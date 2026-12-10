@@ -175,7 +175,12 @@ Return ONLY a single valid JSON object (no prose outside JSON) matching this exa
   ]
 }
 
-Always include at least 1–4 helpful integrityPrompts (especially if a new supplier will be created, if container number was missing/inferred, if m² was converted to sq ft, or if a new Birthstone code is proposed).`;
+Keep the JSON concise so it stays well below the output token limit:
+- summary: at most 2 short sentences; matchReasoning and notes: at most 1 short sentence each.
+- warnings: include only material verification items, with at most 3 short warnings per line item.
+- integrityPrompts: include at most 4 concise prompts, prioritizing entity/consignee mismatch, quantity or unit conversion, and uncertain dates.
+- Do not repeat the same warning in both lineItems and integrityPrompts unless the prompt asks the operator to make a decision.
+Always include at least 1 helpful integrityPrompt (especially if a new supplier will be created, if container number was missing/inferred, if m² was converted to sq ft, or if a new Birthstone code is proposed).`;
 
     type CreateMsgParams = Parameters<typeof anthropic.messages.create>[0];
     type ContentBlockParam = Exclude<CreateMsgParams["messages"][number]["content"], string>[number];
@@ -260,7 +265,34 @@ Always include at least 1–4 helpful integrityPrompts (especially if a new supp
         .map((block) => block.text)
         .join("\n");
 
-      extracted = extractJsonObject(textOutput);
+      try {
+        extracted = extractJsonObject(textOutput);
+      } catch (parseErr) {
+        req.log.warn(
+          { err: parseErr, stopReason: response.stop_reason },
+          "Claude returned malformed invoice JSON; requesting one repair",
+        );
+        const repairResponse = await anthropic.messages.create({
+          model: "claude-sonnet-5-5",
+          max_tokens: 8192,
+          system:
+            "Repair the supplied content into exactly one valid JSON object. Preserve its intended values and structure. Do not add markdown fences or prose. If a value is absent, use null, an empty string, or an empty array as appropriate. Return JSON only.",
+          messages: [
+            {
+              role: "user",
+              content: `The following response was intended to be a JSON object but could not be parsed. Repair its JSON syntax without changing the intended data:\n\n${textOutput}`,
+            },
+          ],
+        });
+        const repairedText = repairResponse.content
+          .filter(
+            (block): block is Extract<typeof block, { type: "text" }> =>
+              block.type === "text",
+          )
+          .map((block) => block.text)
+          .join("\n");
+        extracted = extractJsonObject(repairedText);
+      }
     } catch (aiErr) {
       const msg = aiErr instanceof Error ? aiErr.message : String(aiErr);
       req.log.error({ err: aiErr }, "Claude invoice ingest failed");
