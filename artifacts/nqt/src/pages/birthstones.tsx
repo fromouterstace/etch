@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { Plus, Search, Building2, Globe, Mail, Phone, User } from "lucide-react";
+import { Plus, Search, Building2, Globe, Mail, Phone, User, FileUp } from "lucide-react";
 import {
   useListSuppliers,
   useCreateSupplier,
@@ -9,6 +9,7 @@ import {
   type SupplierInput,
 } from "@workspace/api-client-react";
 import { PageHeader, Empty, ErrorState, TableSkeleton, Birth, th, td, rowCls } from "@/components/bits";
+import { SupplierInvoiceIngestDialog } from "@/components/supplier-invoice-ingest-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -70,6 +71,9 @@ export default function Birthstones() {
   const [supplierOpen, setSupplierOpen] = useState(false);
   const [supplierForm, setSupplierForm] = useState<SupplierInput>(blankSupplier);
   const createSupplier = useCreateSupplier();
+
+  // Claude Invoice Ingest dialog state
+  const [invoiceOpen, setInvoiceOpen] = useState(false);
 
   // Register Birthstone dialog state
   const [open, setOpen] = useState(false);
@@ -145,6 +149,14 @@ export default function Birthstones() {
   return (
     <div className="space-y-6">
       <PageHeader kicker="Stone suppliers & Birthstone material taxonomy" title="Suppliers">
+        <Button
+          data-testid="button-add-supplier-invoice"
+          onClick={() => setInvoiceOpen(true)}
+          className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white"
+        >
+          <FileUp className="w-4 h-4" />
+          Add Supplier Invoice
+        </Button>
         <Button
           data-testid="button-add-supplier"
           onClick={() => setSupplierOpen(true)}
@@ -590,6 +602,12 @@ export default function Birthstones() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <SupplierInvoiceIngestDialog
+        open={invoiceOpen}
+        onOpenChange={setInvoiceOpen}
+        existingSuppliers={suppliers}
+      />
     </div>
   );
 }

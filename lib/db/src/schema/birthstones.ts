@@ -15,6 +15,22 @@ export const suppliersTable = pgTable("suppliers", {
 export type SupplierRow = typeof suppliersTable.$inferSelect;
 export type NewSupplierRow = typeof suppliersTable.$inferInsert;
 
+export const supplierInvoicesTable = pgTable("supplier_invoices", {
+  id: serial("id").primaryKey(),
+  supplierCode: text("supplier_code").notNull(),
+  supplierName: text("supplier_name").notNull(),
+  vendorInvoiceNumber: text("vendor_invoice_number").notNull(),
+  containerNumber: text("container_number").notNull(),
+  invoiceDate: text("invoice_date"),
+  etaDate: text("eta_date"),
+  currency: text("currency").notNull().default("USD"),
+  totalAmount: doublePrecision("total_amount"),
+  ingestedBy: text("ingested_by").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export type SupplierInvoiceRow = typeof supplierInvoicesTable.$inferSelect;
+
 export const birthstonesTable = pgTable("birthstones", {
   id: serial("id").primaryKey(),
   supplierId: text("supplier_id").notNull(),

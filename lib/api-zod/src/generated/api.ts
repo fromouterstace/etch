@@ -183,6 +183,143 @@ export const CreateSupplierResponse = zod.object({
 
 
 /**
+ * @summary Parse a supplier invoice (text, image, or PDF) using Claude and return structured mapping + data integrity prompts
+ */
+export const IngestSupplierInvoiceBody = zod.object({
+  "fileName": zod.string().optional(),
+  "mimeType": zod.string().optional(),
+  "fileBase64": zod.string().optional(),
+  "invoiceText": zod.string().optional()
+})
+
+export const ingestSupplierInvoiceResponseSupplierMatchProposedSupplierSupplierCodeMin = 2;
+export const ingestSupplierInvoiceResponseSupplierMatchProposedSupplierSupplierCodeMax = 6;
+
+export const ingestSupplierInvoiceResponseSupplierMatchProposedSupplierNameMin = 1;
+
+
+
+export const IngestSupplierInvoiceResponse = zod.object({
+  "summary": zod.string(),
+  "supplierMatch": zod.object({
+  "matchStatus": zod.enum(['exact', 'fuzzy', 'new']),
+  "matchedSupplierCode": zod.string().nullish(),
+  "matchedSupplierName": zod.string().nullish(),
+  "confidence": zod.number(),
+  "matchReasoning": zod.string().optional(),
+  "proposedSupplier": zod.object({
+  "supplierCode": zod.string().min(ingestSupplierInvoiceResponseSupplierMatchProposedSupplierSupplierCodeMin).max(ingestSupplierInvoiceResponseSupplierMatchProposedSupplierSupplierCodeMax),
+  "name": zod.string().min(ingestSupplierInvoiceResponseSupplierMatchProposedSupplierNameMin),
+  "country": zod.string().optional(),
+  "contactName": zod.string().optional(),
+  "contactEmail": zod.string().optional(),
+  "contactPhone": zod.string().optional(),
+  "notes": zod.string().optional()
+})
+}),
+  "invoiceMeta": zod.object({
+  "vendorInvoiceNumber": zod.string(),
+  "containerNumber": zod.string(),
+  "invoiceDate": zod.string().nullish(),
+  "etaDate": zod.string().nullish(),
+  "currency": zod.string(),
+  "totalAmount": zod.number().nullish()
+}),
+  "lineItems": zod.array(zod.object({
+  "rawDescription": zod.string(),
+  "stoneClassId": zod.string(),
+  "stoneClassName": zod.string(),
+  "stoneSpeciesId": zod.string(),
+  "stoneSpeciesName": zod.string(),
+  "stoneFinishId": zod.string(),
+  "stoneFinishName": zod.string(),
+  "existingBirthstoneId": zod.int().nullish(),
+  "bundleCount": zod.int(),
+  "slabsPerBundle": zod.int(),
+  "sqFtPerSlab": zod.number(),
+  "pricePerSqFt": zod.number(),
+  "supplierBundleCode": zod.string().nullish(),
+  "supplierBlockCode": zod.string().nullish(),
+  "confidence": zod.number(),
+  "warnings": zod.array(zod.string())
+})),
+  "integrityPrompts": zod.array(zod.object({
+  "id": zod.string(),
+  "severity": zod.enum(['info', 'warning', 'critical']),
+  "field": zod.string(),
+  "question": zod.string(),
+  "recommendation": zod.string()
+}))
+})
+
+
+/**
+ * @summary Commit a user-verified supplier invoice — creating a new supplier if needed, registering Birthstones, and creating Containers/Bundles/Slabs at Den 0.0.0
+ */
+export const commitSupplierInvoiceBodySupplierSupplierCodeMin = 2;
+export const commitSupplierInvoiceBodySupplierSupplierCodeMax = 6;
+
+export const commitSupplierInvoiceBodySupplierNameMin = 1;
+
+export const commitSupplierInvoiceBodyLineItemsMin = 1;
+
+export const commitSupplierInvoiceBodyPerformedByMin = 1;
+
+
+
+export const CommitSupplierInvoiceBody = zod.object({
+  "createNewSupplier": zod.boolean(),
+  "supplier": zod.object({
+  "supplierCode": zod.string().min(commitSupplierInvoiceBodySupplierSupplierCodeMin).max(commitSupplierInvoiceBodySupplierSupplierCodeMax),
+  "name": zod.string().min(commitSupplierInvoiceBodySupplierNameMin),
+  "country": zod.string().optional(),
+  "contactName": zod.string().optional(),
+  "contactEmail": zod.string().optional(),
+  "contactPhone": zod.string().optional(),
+  "notes": zod.string().optional()
+}),
+  "invoiceMeta": zod.object({
+  "vendorInvoiceNumber": zod.string(),
+  "containerNumber": zod.string(),
+  "invoiceDate": zod.string().nullish(),
+  "etaDate": zod.string().nullish(),
+  "currency": zod.string(),
+  "totalAmount": zod.number().nullish()
+}),
+  "lineItems": zod.array(zod.object({
+  "rawDescription": zod.string(),
+  "stoneClassId": zod.string(),
+  "stoneClassName": zod.string(),
+  "stoneSpeciesId": zod.string(),
+  "stoneSpeciesName": zod.string(),
+  "stoneFinishId": zod.string(),
+  "stoneFinishName": zod.string(),
+  "existingBirthstoneId": zod.int().nullish(),
+  "bundleCount": zod.int(),
+  "slabsPerBundle": zod.int(),
+  "sqFtPerSlab": zod.number(),
+  "pricePerSqFt": zod.number(),
+  "supplierBundleCode": zod.string().nullish(),
+  "supplierBlockCode": zod.string().nullish(),
+  "confidence": zod.number(),
+  "warnings": zod.array(zod.string())
+})).min(commitSupplierInvoiceBodyLineItemsMin),
+  "performedBy": zod.string().min(commitSupplierInvoiceBodyPerformedByMin)
+})
+
+export const CommitSupplierInvoiceResponse = zod.object({
+  "invoiceId": zod.int(),
+  "supplierCreated": zod.boolean(),
+  "supplierCode": zod.string(),
+  "supplierName": zod.string(),
+  "birthstonesCreated": zod.array(zod.string()),
+  "containersCreated": zod.array(zod.string()),
+  "bundlesCreated": zod.int(),
+  "slabsCreated": zod.int()
+})
+
+
+/**
  * @summary List all Birthstone material definitions
  */
 export const ListBirthstonesQueryParams = zod.object({

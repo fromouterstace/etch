@@ -37,6 +37,10 @@ import type {
   DenMapResponse,
   GetDenMapParams,
   HealthStatus,
+  InvoiceCommitInput,
+  InvoiceCommitResult,
+  InvoiceIngestInput,
+  InvoiceIngestResult,
   LifecycleStageRef,
   ListBirthstonesParams,
   ListBundlesParams,
@@ -689,6 +693,150 @@ export const useCreateSupplier = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getCreateSupplierMutationOptions(options), queryClient);
+    }
+
+export const getIngestSupplierInvoiceUrl = () => {
+
+
+
+
+  return `/api/suppliers/ingest-invoice`
+}
+
+/**
+ * @summary Parse a supplier invoice (text, image, or PDF) using Claude and return structured mapping + data integrity prompts
+ */
+export const ingestSupplierInvoice = async (invoiceIngestInput: InvoiceIngestInput, options?: Parameters<typeof customFetch>[1]): Promise<InvoiceIngestResult> => {
+
+  return customFetch<InvoiceIngestResult>(getIngestSupplierInvoiceUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(invoiceIngestInput)
+  }
+);}
+
+
+
+
+
+export const getIngestSupplierInvoiceMutationKey = () => ['ingestSupplierInvoice'] as const;
+
+export const getIngestSupplierInvoiceMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ingestSupplierInvoice>>, TError,IngestSupplierInvoiceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof ingestSupplierInvoice>>, TError,IngestSupplierInvoiceMutationVariables, TContext> => {
+
+const mutationKey = getIngestSupplierInvoiceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof ingestSupplierInvoice>>, IngestSupplierInvoiceMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  ingestSupplierInvoice(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type IngestSupplierInvoiceMutationResult = NonNullable<Awaited<ReturnType<typeof ingestSupplierInvoice>>>
+    export type IngestSupplierInvoiceMutationBody = BodyType<InvoiceIngestInput>
+    export type IngestSupplierInvoiceMutationError = ErrorType<unknown>
+    export type IngestSupplierInvoiceMutationVariables = {data: BodyType<InvoiceIngestInput>}
+
+    /** @summary Parse a supplier invoice (text, image, or PDF) using Claude and return structured mapping + data integrity prompts */
+export const useIngestSupplierInvoice = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ingestSupplierInvoice>>, TError,IngestSupplierInvoiceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof ingestSupplierInvoice>>,
+        TError,
+        IngestSupplierInvoiceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getIngestSupplierInvoiceMutationOptions(options), queryClient);
+    }
+
+export const getCommitSupplierInvoiceUrl = () => {
+
+
+
+
+  return `/api/suppliers/commit-invoice`
+}
+
+/**
+ * @summary Commit a user-verified supplier invoice — creating a new supplier if needed, registering Birthstones, and creating Containers/Bundles/Slabs at Den 0.0.0
+ */
+export const commitSupplierInvoice = async (invoiceCommitInput: InvoiceCommitInput, options?: Parameters<typeof customFetch>[1]): Promise<InvoiceCommitResult> => {
+
+  return customFetch<InvoiceCommitResult>(getCommitSupplierInvoiceUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(invoiceCommitInput)
+  }
+);}
+
+
+
+
+
+export const getCommitSupplierInvoiceMutationKey = () => ['commitSupplierInvoice'] as const;
+
+export const getCommitSupplierInvoiceMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof commitSupplierInvoice>>, TError,CommitSupplierInvoiceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof commitSupplierInvoice>>, TError,CommitSupplierInvoiceMutationVariables, TContext> => {
+
+const mutationKey = getCommitSupplierInvoiceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof commitSupplierInvoice>>, CommitSupplierInvoiceMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  commitSupplierInvoice(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CommitSupplierInvoiceMutationResult = NonNullable<Awaited<ReturnType<typeof commitSupplierInvoice>>>
+    export type CommitSupplierInvoiceMutationBody = BodyType<InvoiceCommitInput>
+    export type CommitSupplierInvoiceMutationError = ErrorType<unknown>
+    export type CommitSupplierInvoiceMutationVariables = {data: BodyType<InvoiceCommitInput>}
+
+    /** @summary Commit a user-verified supplier invoice — creating a new supplier if needed, registering Birthstones, and creating Containers/Bundles/Slabs at Den 0.0.0 */
+export const useCommitSupplierInvoice = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof commitSupplierInvoice>>, TError,CommitSupplierInvoiceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof commitSupplierInvoice>>,
+        TError,
+        CommitSupplierInvoiceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCommitSupplierInvoiceMutationOptions(options), queryClient);
     }
 
 export const getListBirthstonesUrl = (params?: ListBirthstonesParams,) => {

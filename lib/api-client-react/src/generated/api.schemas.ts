@@ -43,6 +43,113 @@ export interface SupplierInput {
   notes?: string;
 }
 
+export interface InvoiceIngestInput {
+  fileName?: string;
+  mimeType?: string;
+  fileBase64?: string;
+  invoiceText?: string;
+}
+
+export type IngestedSupplierMatchMatchStatus = typeof IngestedSupplierMatchMatchStatus[keyof typeof IngestedSupplierMatchMatchStatus];
+
+
+export const IngestedSupplierMatchMatchStatus = {
+  exact: 'exact',
+  fuzzy: 'fuzzy',
+  new: 'new',
+} as const;
+
+export interface IngestedSupplierMatch {
+  matchStatus: IngestedSupplierMatchMatchStatus;
+  /** @nullable */
+  matchedSupplierCode?: string | null;
+  /** @nullable */
+  matchedSupplierName?: string | null;
+  confidence: number;
+  matchReasoning?: string;
+  proposedSupplier: SupplierInput;
+}
+
+export interface IngestedInvoiceMeta {
+  vendorInvoiceNumber: string;
+  containerNumber: string;
+  /** @nullable */
+  invoiceDate?: string | null;
+  /** @nullable */
+  etaDate?: string | null;
+  currency: string;
+  /** @nullable */
+  totalAmount?: number | null;
+}
+
+export interface IngestedLineItem {
+  rawDescription: string;
+  stoneClassId: string;
+  stoneClassName: string;
+  stoneSpeciesId: string;
+  stoneSpeciesName: string;
+  stoneFinishId: string;
+  stoneFinishName: string;
+  /** @nullable */
+  existingBirthstoneId?: number | null;
+  bundleCount: number;
+  slabsPerBundle: number;
+  sqFtPerSlab: number;
+  pricePerSqFt: number;
+  /** @nullable */
+  supplierBundleCode?: string | null;
+  /** @nullable */
+  supplierBlockCode?: string | null;
+  confidence: number;
+  warnings: string[];
+}
+
+export type IntegrityPromptSeverity = typeof IntegrityPromptSeverity[keyof typeof IntegrityPromptSeverity];
+
+
+export const IntegrityPromptSeverity = {
+  info: 'info',
+  warning: 'warning',
+  critical: 'critical',
+} as const;
+
+export interface IntegrityPrompt {
+  id: string;
+  severity: IntegrityPromptSeverity;
+  field: string;
+  question: string;
+  recommendation: string;
+}
+
+export interface InvoiceIngestResult {
+  summary: string;
+  supplierMatch: IngestedSupplierMatch;
+  invoiceMeta: IngestedInvoiceMeta;
+  lineItems: IngestedLineItem[];
+  integrityPrompts: IntegrityPrompt[];
+}
+
+export interface InvoiceCommitInput {
+  createNewSupplier: boolean;
+  supplier: SupplierInput;
+  invoiceMeta: IngestedInvoiceMeta;
+  /** @minItems 1 */
+  lineItems: IngestedLineItem[];
+  /** @minLength 1 */
+  performedBy: string;
+}
+
+export interface InvoiceCommitResult {
+  invoiceId: number;
+  supplierCreated: boolean;
+  supplierCode: string;
+  supplierName: string;
+  birthstonesCreated: string[];
+  containersCreated: string[];
+  bundlesCreated: number;
+  slabsCreated: number;
+}
+
 export interface Birthstone {
   id: number;
   supplierId: string;

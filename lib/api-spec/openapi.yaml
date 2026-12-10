@@ -116,6 +116,44 @@ paths:
               schema:
                 $ref: "#/components/schemas/Supplier"
 
+  /suppliers/ingest-invoice:
+    post:
+      operationId: ingestSupplierInvoice
+      tags: [birthstones]
+      summary: Parse a supplier invoice (text, image, or PDF) using Claude and return structured mapping + data integrity prompts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvoiceIngestInput"
+      responses:
+        "200":
+          description: Extracted invoice data, supplier match, and data integrity prompts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceIngestResult"
+
+  /suppliers/commit-invoice:
+    post:
+      operationId: commitSupplierInvoice
+      tags: [birthstones]
+      summary: Commit a user-verified supplier invoice — creating a new supplier if needed, registering Birthstones, and creating Containers/Bundles/Slabs at Den 0.0.0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvoiceCommitInput"
+      responses:
+        "201":
+          description: Committed invoice summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceCommitResult"
+
   /birthstones:
     get:
       operationId: listBirthstones
@@ -644,6 +682,150 @@ components:
         contactEmail: { type: string }
         contactPhone: { type: string }
         notes: { type: string }
+
+    InvoiceIngestInput:
+      type: object
+      properties:
+        fileName: { type: string }
+        mimeType: { type: string }
+        fileBase64: { type: string }
+        invoiceText: { type: string }
+
+    IngestedSupplierMatch:
+      type: object
+      required: [matchStatus, confidence, proposedSupplier]
+      properties:
+        matchStatus: { type: string, enum: [exact, fuzzy, new] }
+        matchedSupplierCode: { type: ["string", "null"] }
+        matchedSupplierName: { type: ["string", "null"] }
+        confidence: { type: number }
+        matchReasoning: { type: string }
+        proposedSupplier:
+          $ref: "#/components/schemas/SupplierInput"
+
+    IngestedInvoiceMeta:
+      type: object
+      required: [vendorInvoiceNumber, containerNumber, currency]
+      properties:
+        vendorInvoiceNumber: { type: string }
+        containerNumber: { type: string }
+        invoiceDate: { type: ["string", "null"] }
+        etaDate: { type: ["string", "null"] }
+        currency: { type: string }
+        totalAmount: { type: ["number", "null"] }
+
+    IngestedLineItem:
+      type: object
+      required:
+        - rawDescription
+        - stoneClassId
+        - stoneClassName
+        - stoneSpeciesId
+        - stoneSpeciesName
+        - stoneFinishId
+        - stoneFinishName
+        - bundleCount
+        - slabsPerBundle
+        - sqFtPerSlab
+        - pricePerSqFt
+        - confidence
+        - warnings
+      properties:
+        rawDescription: { type: string }
+        stoneClassId: { type: string }
+        stoneClassName: { type: string }
+        stoneSpeciesId: { type: string }
+        stoneSpeciesName: { type: string }
+        stoneFinishId: { type: string }
+        stoneFinishName: { type: string }
+        existingBirthstoneId: { type: ["integer", "null"] }
+        bundleCount: { type: integer }
+        slabsPerBundle: { type: integer }
+        sqFtPerSlab: { type: number }
+        pricePerSqFt: { type: number }
+        supplierBundleCode: { type: ["string", "null"] }
+        supplierBlockCode: { type: ["string", "null"] }
+        confidence: { type: number }
+        warnings:
+          type: array
+          items:
+            type: string
+
+    IntegrityPrompt:
+      type: object
+      required: [id, severity, field, question, recommendation]
+      properties:
+        id: { type: string }
+        severity: { type: string, enum: [info, warning, critical] }
+        field: { type: string }
+        question: { type: string }
+        recommendation: { type: string }
+
+    InvoiceIngestResult:
+      type: object
+      required: [summary, supplierMatch, invoiceMeta, lineItems, integrityPrompts]
+      properties:
+        summary: { type: string }
+        supplierMatch:
+          $ref: "#/components/schemas/IngestedSupplierMatch"
+        invoiceMeta:
+          $ref: "#/components/schemas/IngestedInvoiceMeta"
+        lineItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/IngestedLineItem"
+        integrityPrompts:
+          type: array
+          items:
+            $ref: "#/components/schemas/IntegrityPrompt"
+
+    InvoiceCommitInput:
+      type: object
+      required:
+        - createNewSupplier
+        - supplier
+        - invoiceMeta
+        - lineItems
+        - performedBy
+      properties:
+        createNewSupplier: { type: boolean }
+        supplier:
+          $ref: "#/components/schemas/SupplierInput"
+        invoiceMeta:
+          $ref: "#/components/schemas/IngestedInvoiceMeta"
+        lineItems:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/IngestedLineItem"
+        performedBy: { type: string, minLength: 1 }
+
+    InvoiceCommitResult:
+      type: object
+      required:
+        - invoiceId
+        - supplierCreated
+        - supplierCode
+        - supplierName
+        - birthstonesCreated
+        - containersCreated
+        - bundlesCreated
+        - slabsCreated
+      properties:
+        invoiceId: { type: integer }
+        supplierCreated: { type: boolean }
+        supplierCode: { type: string }
+        supplierName: { type: string }
+        birthstonesCreated:
+          type: array
+          items:
+            type: string
+        containersCreated:
+          type: array
+          items:
+            type: string
+        bundlesCreated: { type: integer }
+        slabsCreated: { type: integer }
 
     Birthstone:
       type: object
