@@ -467,6 +467,46 @@ export interface StageRollbackInput {
   reason: string;
 }
 
+export interface ClientDirectoryEntry {
+  id: number;
+  nameKey: string;
+  name: string;
+  /** @nullable */
+  email: string | null;
+  /** @nullable */
+  phone: string | null;
+  archived: boolean;
+  createdAt: string;
+}
+
+export interface ClientDirectoryResponse {
+  clients: ClientDirectoryEntry[];
+  archivedNameKeys: string[];
+}
+
+export interface ClientInput {
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  name: string;
+  /** @nullable */
+  email?: string | null;
+  /**
+     * @maxLength 40
+     * @nullable
+     */
+  phone?: string | null;
+}
+
+export interface ClientArchiveInput {
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  name: string;
+}
+
 export interface SalesQuote {
   id: number;
   quoteCode: string;

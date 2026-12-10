@@ -689,6 +689,55 @@ paths:
                 items:
                   $ref: "#/components/schemas/MovementMemo"
 
+  /clients:
+    get:
+      operationId: listClients
+      tags: [quotes]
+      summary: List active client profiles and archived client keys
+      responses:
+        "200":
+          description: Client directory records and archived-name keys
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientDirectoryResponse"
+    post:
+      operationId: createClient
+      tags: [quotes]
+      summary: Add or restore a client profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClientInput"
+      responses:
+        "201":
+          description: Client profile saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientDirectoryEntry"
+
+  /clients/archive:
+    post:
+      operationId: archiveClient
+      tags: [quotes]
+      summary: Remove a client from the active directory without deleting quote history
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClientArchiveInput"
+      responses:
+        "200":
+          description: Client archived
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientDirectoryEntry"
+
   /quotes:
     get:
       operationId: listQuotes
@@ -1469,6 +1518,45 @@ components:
         qaConfirmed: { type: boolean }
         notes: { type: ["string", "null"] }
         createdAt: { type: string }
+
+    ClientDirectoryEntry:
+      type: object
+      required: [id, nameKey, name, email, phone, archived, createdAt]
+      properties:
+        id: { type: integer }
+        nameKey: { type: string }
+        name: { type: string }
+        email: { type: ["string", "null"] }
+        phone: { type: ["string", "null"] }
+        archived: { type: boolean }
+        createdAt: { type: string }
+
+    ClientDirectoryResponse:
+      type: object
+      required: [clients, archivedNameKeys]
+      properties:
+        clients:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClientDirectoryEntry"
+        archivedNameKeys:
+          type: array
+          items:
+            type: string
+
+    ClientInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        email: { type: ["string", "null"], format: email }
+        phone: { type: ["string", "null"], maxLength: 40 }
+
+    ClientArchiveInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
 
     SalesQuote:
       type: object

@@ -1211,6 +1211,73 @@ export const ListMovementMemosResponse = zod.array(ListMovementMemosResponseItem
 
 
 /**
+ * @summary List active client profiles and archived client keys
+ */
+export const ListClientsResponse = zod.object({
+  "clients": zod.array(zod.object({
+  "id": zod.int(),
+  "nameKey": zod.string(),
+  "name": zod.string(),
+  "email": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "archived": zod.boolean(),
+  "createdAt": zod.string()
+})),
+  "archivedNameKeys": zod.array(zod.string())
+})
+
+
+/**
+ * @summary Add or restore a client profile
+ */
+export const createClientBodyNameMin = 1;
+export const createClientBodyNameMax = 200;
+
+export const createClientBodyPhoneMax = 40;
+
+
+
+export const CreateClientBody = zod.object({
+  "name": zod.string().min(createClientBodyNameMin).max(createClientBodyNameMax),
+  "email": zod.email().nullish(),
+  "phone": zod.string().max(createClientBodyPhoneMax).nullish()
+})
+
+export const CreateClientResponse = zod.object({
+  "id": zod.int(),
+  "nameKey": zod.string(),
+  "name": zod.string(),
+  "email": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "archived": zod.boolean(),
+  "createdAt": zod.string()
+})
+
+
+/**
+ * @summary Remove a client from the active directory without deleting quote history
+ */
+export const archiveClientBodyNameMin = 1;
+export const archiveClientBodyNameMax = 200;
+
+
+
+export const ArchiveClientBody = zod.object({
+  "name": zod.string().min(archiveClientBodyNameMin).max(archiveClientBodyNameMax)
+})
+
+export const ArchiveClientResponse = zod.object({
+  "id": zod.int(),
+  "nameKey": zod.string(),
+  "name": zod.string(),
+  "email": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "archived": zod.boolean(),
+  "createdAt": zod.string()
+})
+
+
+/**
  * @summary List sales quotes and invoices
  */
 export const ListQuotesQueryParams = zod.object({

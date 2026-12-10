@@ -5,6 +5,7 @@ import {
   birthstonesTable,
   slabsTable,
   salesQuotesTable,
+  clientsTable,
   quoteLineItemsTable,
   movementMemosTable,
 } from "@workspace/db";
@@ -257,6 +258,26 @@ router.post("/quotes", async (req, res, next) => {
     const existingQuotes = await db.select().from(salesQuotesTable);
     const dailySeq = existingQuotes.length + 1;
     const quoteCode = buildQuoteCode(initials, dailySeq);
+    const clientName = d.clientName.trim().replace(/\s+/g, " ");
+    await db
+      .insert(clientsTable)
+      .values({
+        nameKey: clientName.normalize("NFKC").toLowerCase(),
+        name: clientName,
+        email: d.clientEmail?.trim() || null,
+        phone: d.clientPhone?.trim() || null,
+        status: 1,
+      })
+      .onConflictDoUpdate({
+        target: clientsTable.nameKey,
+        set: {
+          name: clientName,
+          status: 1,
+          ...(d.clientEmail?.trim() ? { email: d.clientEmail.trim() } : {}),
+          ...(d.clientPhone?.trim() ? { phone: d.clientPhone.trim() } : {}),
+          updatedAt: new Date(),
+        },
+      });
 
     const [created] = await db
       .insert(salesQuotesTable)
