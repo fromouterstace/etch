@@ -1,5 +1,20 @@
 import { pgTable, serial, text, doublePrecision, timestamp } from "drizzle-orm/pg-core";
 
+export const suppliersTable = pgTable("suppliers", {
+  id: serial("id").primaryKey(),
+  supplierCode: text("supplier_code").notNull().unique(),
+  name: text("name").notNull(),
+  country: text("country"),
+  contactName: text("contact_name"),
+  contactEmail: text("contact_email"),
+  contactPhone: text("contact_phone"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export type SupplierRow = typeof suppliersTable.$inferSelect;
+export type NewSupplierRow = typeof suppliersTable.$inferInsert;
+
 export const birthstonesTable = pgTable("birthstones", {
   id: serial("id").primaryKey(),
   supplierId: text("supplier_id").notNull(),

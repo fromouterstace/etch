@@ -9,6 +9,40 @@ export interface HealthStatus {
   status: string;
 }
 
+export interface Supplier {
+  id: number;
+  supplierCode: string;
+  name: string;
+  /** @nullable */
+  country?: string | null;
+  /** @nullable */
+  contactName?: string | null;
+  /** @nullable */
+  contactEmail?: string | null;
+  /** @nullable */
+  contactPhone?: string | null;
+  /** @nullable */
+  notes?: string | null;
+  birthstoneCount: number;
+  slabCount: number;
+  createdAt: string;
+}
+
+export interface SupplierInput {
+  /**
+     * @minLength 2
+     * @maxLength 6
+     */
+  supplierCode: string;
+  /** @minLength 1 */
+  name: string;
+  country?: string;
+  contactName?: string;
+  contactEmail?: string;
+  contactPhone?: string;
+  notes?: string;
+}
+
 export interface Birthstone {
   id: number;
   supplierId: string;

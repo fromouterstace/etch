@@ -84,6 +84,38 @@ paths:
                 items:
                   $ref: "#/components/schemas/LifecycleStageRef"
 
+  /suppliers:
+    get:
+      operationId: listSuppliers
+      tags: [birthstones]
+      summary: List all stone suppliers
+      responses:
+        "200":
+          description: Supplier directory
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Supplier"
+    post:
+      operationId: createSupplier
+      tags: [birthstones]
+      summary: Add a new stone supplier
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SupplierInput"
+      responses:
+        "201":
+          description: Created supplier
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Supplier"
+
   /birthstones:
     get:
       operationId: listBirthstones
@@ -576,6 +608,42 @@ components:
       properties:
         status:
           type: string
+
+    Supplier:
+      type: object
+      required:
+        - id
+        - supplierCode
+        - name
+        - birthstoneCount
+        - slabCount
+        - createdAt
+      properties:
+        id: { type: integer }
+        supplierCode: { type: string }
+        name: { type: string }
+        country: { type: ["string", "null"] }
+        contactName: { type: ["string", "null"] }
+        contactEmail: { type: ["string", "null"] }
+        contactPhone: { type: ["string", "null"] }
+        notes: { type: ["string", "null"] }
+        birthstoneCount: { type: integer }
+        slabCount: { type: integer }
+        createdAt: { type: string }
+
+    SupplierInput:
+      type: object
+      required:
+        - supplierCode
+        - name
+      properties:
+        supplierCode: { type: string, minLength: 2, maxLength: 6 }
+        name: { type: string, minLength: 1 }
+        country: { type: string }
+        contactName: { type: string }
+        contactEmail: { type: string }
+        contactPhone: { type: string }
+        notes: { type: string }
 
     Birthstone:
       type: object

@@ -129,6 +129,60 @@ export const ListLifecycleStagesResponse = zod.array(ListLifecycleStagesResponse
 
 
 /**
+ * @summary List all stone suppliers
+ */
+export const ListSuppliersResponseItem = zod.object({
+  "id": zod.int(),
+  "supplierCode": zod.string(),
+  "name": zod.string(),
+  "country": zod.string().nullish(),
+  "contactName": zod.string().nullish(),
+  "contactEmail": zod.string().nullish(),
+  "contactPhone": zod.string().nullish(),
+  "notes": zod.string().nullish(),
+  "birthstoneCount": zod.int(),
+  "slabCount": zod.int(),
+  "createdAt": zod.string()
+})
+export const ListSuppliersResponse = zod.array(ListSuppliersResponseItem)
+
+
+/**
+ * @summary Add a new stone supplier
+ */
+export const createSupplierBodySupplierCodeMin = 2;
+export const createSupplierBodySupplierCodeMax = 6;
+
+export const createSupplierBodyNameMin = 1;
+
+
+
+export const CreateSupplierBody = zod.object({
+  "supplierCode": zod.string().min(createSupplierBodySupplierCodeMin).max(createSupplierBodySupplierCodeMax),
+  "name": zod.string().min(createSupplierBodyNameMin),
+  "country": zod.string().optional(),
+  "contactName": zod.string().optional(),
+  "contactEmail": zod.string().optional(),
+  "contactPhone": zod.string().optional(),
+  "notes": zod.string().optional()
+})
+
+export const CreateSupplierResponse = zod.object({
+  "id": zod.int(),
+  "supplierCode": zod.string(),
+  "name": zod.string(),
+  "country": zod.string().nullish(),
+  "contactName": zod.string().nullish(),
+  "contactEmail": zod.string().nullish(),
+  "contactPhone": zod.string().nullish(),
+  "notes": zod.string().nullish(),
+  "birthstoneCount": zod.int(),
+  "slabCount": zod.int(),
+  "createdAt": zod.string()
+})
+
+
+/**
  * @summary List all Birthstone material definitions
  */
 export const ListBirthstonesQueryParams = zod.object({

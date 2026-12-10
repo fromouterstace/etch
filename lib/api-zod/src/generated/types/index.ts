@@ -49,5 +49,7 @@ export * from './softDeleteInput';
 export * from './softDeleteInputEntityType';
 export * from './stageRollbackInput';
 export * from './stageTransitionInput';
+export * from './supplier';
+export * from './supplierInput';
 export * from './systemUser';
 export * from './systemUserCanApproveDeletionKey';
