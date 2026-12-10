@@ -37,6 +37,30 @@ function extractJsonObject(raw: string): Record<string, unknown> {
   return JSON.parse(candidate.slice(firstBrace, lastBrace + 1)) as Record<string, unknown>;
 }
 
+function inferMimeType(fileName?: string, rawMime?: string): string {
+  const normalized = (rawMime ?? "").trim().toLowerCase();
+  if (normalized === "image/jpg") return "image/jpeg";
+  if (
+    normalized === "application/pdf" ||
+    normalized === "image/png" ||
+    normalized === "image/jpeg" ||
+    normalized === "image/webp" ||
+    normalized === "image/gif" ||
+    normalized.startsWith("text/")
+  ) {
+    return normalized;
+  }
+  const lower = (fileName ?? "").toLowerCase();
+  if (lower.endsWith(".pdf")) return "application/pdf";
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  if (lower.endsWith(".webp")) return "image/webp";
+  if (lower.endsWith(".gif")) return "image/gif";
+  if (lower.endsWith(".csv")) return "text/csv";
+  if (lower.endsWith(".txt")) return "text/plain";
+  return normalized || "application/octet-stream";
+}
+
 router.post("/suppliers/ingest-invoice", async (req, res, next) => {
   try {
     const parsed = IngestSupplierInvoiceBody.safeParse(req.body);
@@ -157,12 +181,13 @@ Always include at least 1–4 helpful integrityPrompts (especially if a new supp
     type ContentBlockParam = Exclude<CreateMsgParams["messages"][number]["content"], string>[number];
     const contentBlocks: ContentBlockParam[] = [];
 
-    if (fileBase64 && mimeType) {
+    if (fileBase64) {
+      const resolvedMime = inferMimeType(fileName, mimeType);
       const cleanBase64 = fileBase64.includes(",")
         ? fileBase64.split(",")[1]!
         : fileBase64;
 
-      if (mimeType === "application/pdf") {
+      if (resolvedMime === "application/pdf") {
         contentBlocks.push({
           type: "document",
           source: {
@@ -172,26 +197,30 @@ Always include at least 1–4 helpful integrityPrompts (especially if a new supp
           },
         });
       } else if (
-        mimeType === "image/png" ||
-        mimeType === "image/jpeg" ||
-        mimeType === "image/webp" ||
-        mimeType === "image/gif"
+        resolvedMime === "image/png" ||
+        resolvedMime === "image/jpeg" ||
+        resolvedMime === "image/webp" ||
+        resolvedMime === "image/gif"
       ) {
         contentBlocks.push({
           type: "image",
           source: {
             type: "base64",
-            media_type: mimeType,
+            media_type: resolvedMime,
             data: cleanBase64,
           },
         });
-      } else {
-        // Treat other uploaded files (txt, csv, json) as UTF-8 text
-        const decoded = Buffer.from(cleanBase64, "base64").toString("utf-8");
+      } else if (resolvedMime.startsWith("text/") || resolvedMime === "application/json") {
+        const decoded = Buffer.from(cleanBase64, "base64").toString("utf-8").slice(0, 100_000);
         contentBlocks.push({
           type: "text",
           text: `Uploaded file (${fileName ?? "invoice.txt"}):\n\n${decoded}`,
         });
+      } else {
+        res.status(400).json({
+          error: `Unsupported file type "${fileName ?? resolvedMime}". Please upload a PDF, PNG, JPG, WEBP, CSV, or TXT file, or paste the invoice text directly.`,
+        });
+        return;
       }
     }
 
@@ -207,26 +236,39 @@ Always include at least 1–4 helpful integrityPrompts (especially if a new supp
       text: "Analyze this supplier invoice thoroughly and return the structured JSON object with supplier matching, Birthstone line items, and data integrity prompts.",
     });
 
-    req.log.info({ fileName, mimeType }, "Calling Claude Sonnet 5.5 for supplier invoice ingest");
+    req.log.info(
+      { fileName, mimeType, hasFile: Boolean(fileBase64), textLen: invoiceText?.length ?? 0 },
+      "Calling Claude Sonnet 5.5 for supplier invoice ingest",
+    );
 
-    const response = await anthropic.messages.create({
-      model: "claude-sonnet-5-5",
-      max_tokens: 8192,
-      system: systemPrompt,
-      messages: [
-        {
-          role: "user",
-          content: contentBlocks,
-        },
-      ],
-    });
+    let extracted: Record<string, unknown>;
+    try {
+      const response = await anthropic.messages.create({
+        model: "claude-sonnet-5-5",
+        max_tokens: 8192,
+        system: systemPrompt,
+        messages: [
+          {
+            role: "user",
+            content: contentBlocks,
+          },
+        ],
+      });
 
-    const textOutput = response.content
-      .filter((block): block is Extract<typeof block, { type: "text" }> => block.type === "text")
-      .map((block) => block.text)
-      .join("\n");
+      const textOutput = response.content
+        .filter((block): block is Extract<typeof block, { type: "text" }> => block.type === "text")
+        .map((block) => block.text)
+        .join("\n");
 
-    const extracted = extractJsonObject(textOutput);
+      extracted = extractJsonObject(textOutput);
+    } catch (aiErr) {
+      const msg = aiErr instanceof Error ? aiErr.message : String(aiErr);
+      req.log.error({ err: aiErr }, "Claude invoice ingest failed");
+      res.status(502).json({
+        error: `Claude could not process this invoice: ${msg}`,
+      });
+      return;
+    }
 
     // Normalize & guarantee required shape so frontend never crashes
     const rawSup = (extracted["supplierMatch"] ?? {}) as Record<string, unknown>;

@@ -1,4 +1,4 @@
-import express, { type Express } from "express";
+import express, { type Express, type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
 import pinoHttp from "pino-http";
 import router from "./routes";
@@ -26,9 +26,20 @@ app.use(
   }),
 );
 app.use(cors());
-app.use(express.json({ limit: "15mb" }));
-app.use(express.urlencoded({ extended: true, limit: "15mb" }));
+app.use(express.json({ limit: "30mb" }));
+app.use(express.urlencoded({ extended: true, limit: "30mb" }));
 
 app.use("/api", router);
+
+app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
+  const e = err as { status?: number; statusCode?: number; message?: string; type?: string };
+  const status = e.status ?? e.statusCode ?? 500;
+  const message =
+    e.type === "entity.too.large"
+      ? "Uploaded file is too large. Please upload a smaller PDF or image (under 20MB)."
+      : e.message || "Internal server error";
+  req.log?.error({ err, status }, "Unhandled API error");
+  res.status(status).json({ error: message });
+});
 
 export default app;

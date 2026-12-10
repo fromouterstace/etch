@@ -125,6 +125,7 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
   const [itemsConfirmed, setItemsConfirmed] = useState(false);
   const [resolvedPrompts, setResolvedPrompts] = useState<Record<string, boolean>>({});
 
+  const [ingestError, setIngestError] = useState<string>("");
   const [commitResult, setCommitResult] = useState<InvoiceCommitResult | null>(null);
 
   const ingestMutation = useIngestSupplierInvoice();
@@ -136,6 +137,7 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
     setFileName("");
     setMimeType("");
     setFileBase64("");
+    setIngestError("");
     setIngestResult(null);
     setSupplierConfirmed(false);
     setMetaConfirmed(false);
@@ -151,26 +153,64 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
     onOpenChange(nextOpen);
   };
 
+  const inferClientMime = (file: File): string => {
+    if (file.type === "image/jpg") return "image/jpeg";
+    if (file.type) return file.type;
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith(".pdf")) return "application/pdf";
+    if (lower.endsWith(".png")) return "image/png";
+    if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+    if (lower.endsWith(".webp")) return "image/webp";
+    if (lower.endsWith(".csv")) return "text/csv";
+    if (lower.endsWith(".txt")) return "text/plain";
+    return "application/octet-stream";
+  };
+
+  const compressImageIfNeeded = (dataUrl: string, maxDim = 2000): Promise<string> =>
+    new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.85));
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setIngestError("");
+    const detectedMime = inferClientMime(file);
     setFileName(file.name);
-    setMimeType(file.type || "text/plain");
+    setMimeType(detectedMime);
     const reader = new FileReader();
-    reader.onload = () => {
-      const result = typeof reader.result === "string" ? reader.result : "";
-      setFileBase64(result);
+    reader.onload = async () => {
+      const raw = typeof reader.result === "string" ? reader.result : "";
+      if (detectedMime.startsWith("image/") && file.size > 3.5 * 1024 * 1024) {
+        const compressed = await compressImageIfNeeded(raw);
+        setMimeType("image/jpeg");
+        setFileBase64(compressed);
+      } else {
+        setFileBase64(raw);
+      }
     };
     reader.readAsDataURL(file);
   };
 
   const runClaudeIngest = () => {
+    setIngestError("");
     if (!fileBase64 && !invoiceText.trim()) {
-      toast({
-        title: "No invoice provided",
-        description: "Upload a PDF/image/text file or paste invoice text first.",
-        variant: "destructive",
-      });
+      setIngestError("Please upload a PDF, image, or text file, or paste invoice text first.");
       return;
     }
 
@@ -185,6 +225,7 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
       },
       {
         onSuccess: (res) => {
+          setIngestError("");
           setIngestResult(res);
           const isNew = res.supplierMatch.matchStatus === "new";
           setCreateNewSupplier(isNew);
@@ -206,9 +247,11 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
           setStep("verify");
         },
         onError: (err) => {
+          const message = errMsg(err);
+          setIngestError(message);
           toast({
             title: "Claude ingest failed",
-            description: errMsg(err),
+            description: message,
             variant: "destructive",
           });
         },
@@ -370,6 +413,15 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
         {/* STEP 1: UPLOAD / PASTE */}
         {step === "upload" && (
           <div className="space-y-4 py-2">
+            {ingestError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-lg p-3 text-xs flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                <div className="space-y-0.5">
+                  <div className="font-semibold">Claude ingest failed</div>
+                  <div>{ingestError}</div>
+                </div>
+              </div>
+            )}
             <div
               onClick={() => fileInputRef.current?.click()}
               className="border-2 border-dashed border-border hover:border-foreground/40 rounded-xl p-6 text-center cursor-pointer transition-colors bg-secondary/30"
