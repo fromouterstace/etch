@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "wouter";
-import { ArrowLeft, Plus, Printer, ChevronRight } from "lucide-react";
-import { useGetQuote, getGetQuoteQueryKey, useAddQuoteLineItem, useTransitionQuoteStage, useListSlabs, type QuoteTransitionInputAction } from "@workspace/api-client-react";
+import { ArrowLeft, Plus, Printer, ChevronRight, ShieldAlert } from "lucide-react";
+import { useGetQuote, getGetQuoteQueryKey, useAddQuoteLineItem, useTransitionQuoteStage, useListSlabs, useListDeletionRequests, useRequestSoftDelete, type QuoteTransitionInputAction } from "@workspace/api-client-react";
 import { Panel, ErrorState, TableSkeleton, Qbr, Den, Empty, th, td, rowCls } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,15 +29,19 @@ export default function QuoteDetail() {
   const add = useAddQuoteLineItem();
   const tr = useTransitionQuoteStage();
   const { data: avail = [] } = useListSlabs({ availableForQuote: true });
+  const deletionRequests = useListDeletionRequests();
+  const requestVoid = useRequestSoftDelete();
   const [mode, setMode] = useState<"inventory" | "sales_metadata">("inventory");
   const [slabId, setSlabId] = useState("");
   const [desc, setDesc] = useState("");
   const [amt, setAmt] = useState("");
   const [confirm, setConfirm] = useState<{ a: QuoteTransitionInputAction; label: string } | null>(null);
+  const [confirmVoid, setConfirmVoid] = useState(false);
 
   if (isError) return <ErrorState onRetry={() => refetch()} msg={errMsg(error)} />;
   if (isLoading || !data) return <TableSkeleton rows={10} />;
   const { quote: q, lineItems, packingListMemos } = data;
+  const paidSaleVoid = (deletionRequests.data ?? []).find((request) => request.entityType === "paid_sale_void" && request.entityId === q.id && request.status !== "rejected");
   const isOpen = /open|draft/i.test(q.stageLabel) && !/closed/i.test(q.stageLabel);
   const done = /paid|closed sale|cancel/i.test(q.stageLabel) && !/payment/i.test(q.stageLabel);
 
@@ -49,10 +53,26 @@ export default function QuoteDetail() {
     onSuccess: () => { inv(); setSlabId(""); setDesc(""); setAmt(""); toast({ title: "Line item added" }); },
     onError: (e) => toast({ title: "Could not add line", description: errMsg(e), variant: "destructive" }),
   });
+  const submitVoidRequest = () => requestVoid.mutate({
+    data: {
+      entityType: "paid_sale_void",
+      entityId: q.id,
+      requestedBy: code,
+      reason: `Paid sale void and linked-slab archive requested for ${q.quoteCode}.`,
+    },
+  }, {
+    onSuccess: () => {
+      inv();
+      setConfirmVoid(false);
+      toast({ title: "Paid-sale void requested", description: "The quote and slabs stay active until Finance/Admin and Owner approve." });
+    },
+    onError: (e) => toast({ title: "Paid-sale void refused", description: errMsg(e), variant: "destructive" }),
+  });
 
   return (
     <div>
       <Link href="/quotes" data-testid="link-back-quotes" className="inline-flex items-center gap-1.5 text-xs font-mono text-muted-foreground hover:text-foreground mb-4"><ArrowLeft className="w-3.5 h-3.5" />QUOTES</Link>
+      {q.status === -1 && paidSaleVoid?.status === "completed" && <div data-testid="status-paid-sale-voided" className="mb-4 rounded-sm border border-destructive/30 bg-destructive/5 p-3 text-sm"><strong>Paid sale voided and archived.</strong> The transaction and movement history remain for audit; this workflow does not issue a refund.</div>}
       <section className="bg-card border border-card-border rounded-sm p-6 mb-6 rise grid md:grid-cols-[1fr_auto] gap-6">
         <div>
           <div className="font-mono text-[10px] uppercase tracking-[0.25em] text-accent">Stage {q.stage} · {q.stageLabel}</div>
@@ -73,6 +93,8 @@ export default function QuoteDetail() {
               <span className="font-mono opacity-50">{i + 1}</span>{x.label}{i < ACTIONS.length - 1 && <ChevronRight className="w-3 h-3 opacity-40" />}
             </button>))}
           <button data-testid="button-cancel_quote" disabled={tr.isPending || done} onClick={() => setConfirm({ a: "cancel_quote", label: "Cancel Quote" })} className="ml-auto text-xs px-3 py-1.5 border border-destructive/40 text-destructive rounded-sm hover:bg-destructive hover:text-destructive-foreground transition-colors disabled:opacity-40">Cancel Quote</button>
+          {q.stage === 4 && q.status === 1 && !paidSaleVoid && <Button data-testid="button-request-paid-sale-void" variant="destructive" size="sm" className="rounded-sm" disabled={deletionRequests.isLoading || requestVoid.isPending} onClick={() => setConfirmVoid(true)}><ShieldAlert className="w-4 h-4" />Request paid-sale void</Button>}
+          {q.stage === 4 && q.status === 1 && paidSaleVoid && <div data-testid="status-paid-sale-void-request" className="ml-auto text-xs rounded-sm border border-accent/40 bg-accent/10 px-3 py-1.5">Void request: {paidSaleVoid.status.replace("_", " ")} · <Link href="/governance" className="underline underline-offset-2">Governance queue</Link></div>}
         </div>
       </section>
 
@@ -122,6 +144,20 @@ export default function QuoteDetail() {
           <AlertDialogHeader><AlertDialogTitle className="font-display text-2xl">{confirm?.label}?</AlertDialogTitle>
             <AlertDialogDescription>{confirm?.a === "cancel_quote" ? "Cancelling releases every locked slab back to the showroom pool." : "This moves " + q.quoteCode + " forward one stage and syncs linked slab memos."} Signed as {code}.</AlertDialogDescription></AlertDialogHeader>
           <AlertDialogFooter><AlertDialogCancel className="rounded-sm">Back</AlertDialogCancel><AlertDialogAction data-testid="button-confirm-transition" className="rounded-sm" onClick={() => { if (confirm) run(confirm.a, confirm.label); setConfirm(null); }}>Confirm</AlertDialogAction></AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={confirmVoid} onOpenChange={setConfirmVoid}>
+        <AlertDialogContent className="rounded-sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-display text-2xl">Request a paid-sale void?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {q.quoteCode} is marked Paid In Full. This request will not change the quote or its slabs until Finance/Admin and Owner keys are both approved. Approval archives the quote and linked slabs while retaining the transaction and audit history. It does not reverse the payment or issue a refund.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-sm">Keep sale</AlertDialogCancel>
+          <AlertDialogAction data-testid="button-confirm-paid-sale-void" className="rounded-sm bg-destructive text-destructive-foreground hover:bg-destructive/90" disabled={requestVoid.isPending} onClick={(event) => { event.preventDefault(); submitVoidRequest(); }}>{requestVoid.isPending ? "Submitting…" : "Submit void request"}</AlertDialogAction>
+          </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
     </div>

@@ -14,4 +14,5 @@ export const DeletionRequestEntityType = {
   bundle: 'bundle',
   slab: 'slab',
   quote: 'quote',
+  paid_sale_void: 'paid_sale_void',
 } as const;

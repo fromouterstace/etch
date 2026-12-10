@@ -1599,7 +1599,7 @@ export const ListSystemUsersResponse = zod.array(ListSystemUsersResponseItem)
  */
 export const ListDeletionRequestsResponseItem = zod.object({
   "id": zod.int(),
-  "entityType": zod.enum(['container', 'bundle', 'slab', 'quote']),
+  "entityType": zod.enum(['container', 'bundle', 'slab', 'quote', 'paid_sale_void']),
   "entityId": zod.int(),
   "entityRef": zod.string(),
   "requestedBy": zod.string(),
@@ -1613,14 +1613,14 @@ export const ListDeletionRequestsResponse = zod.array(ListDeletionRequestsRespon
 
 
 /**
- * @summary Mark an object with -1 status (enforces no-orphan parent rule)
+ * @summary Request a governed soft-delete or paid-sale void
  */
 export const requestSoftDeleteBodyReasonMin = 3;
 
 
 
 export const RequestSoftDeleteBody = zod.object({
-  "entityType": zod.enum(['container', 'bundle', 'slab', 'quote']),
+  "entityType": zod.enum(['container', 'bundle', 'slab', 'quote', 'paid_sale_void']),
   "entityId": zod.int(),
   "requestedBy": zod.string(),
   "reason": zod.string().min(requestSoftDeleteBodyReasonMin)
@@ -1628,7 +1628,7 @@ export const RequestSoftDeleteBody = zod.object({
 
 export const RequestSoftDeleteResponse = zod.object({
   "id": zod.int(),
-  "entityType": zod.enum(['container', 'bundle', 'slab', 'quote']),
+  "entityType": zod.enum(['container', 'bundle', 'slab', 'quote', 'paid_sale_void']),
   "entityId": zod.int(),
   "entityRef": zod.string(),
   "requestedBy": zod.string(),
@@ -1657,7 +1657,7 @@ export const ApproveDeletionKeyBody = zod.object({
 
 export const ApproveDeletionKeyResponse = zod.object({
   "id": zod.int(),
-  "entityType": zod.enum(['container', 'bundle', 'slab', 'quote']),
+  "entityType": zod.enum(['container', 'bundle', 'slab', 'quote', 'paid_sale_void']),
   "entityId": zod.int(),
   "entityRef": zod.string(),
   "requestedBy": zod.string(),

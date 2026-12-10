@@ -3870,7 +3870,7 @@ export const getRequestSoftDeleteUrl = () => {
 }
 
 /**
- * @summary Mark an object with -1 status (enforces no-orphan parent rule)
+ * @summary Request a governed soft-delete or paid-sale void
  */
 export const requestSoftDelete = async (softDeleteInput: SoftDeleteInput, options?: Parameters<typeof customFetch>[1]): Promise<DeletionRequest> => {
 
@@ -3921,7 +3921,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RequestSoftDeleteMutationError = ErrorType<unknown>
     export type RequestSoftDeleteMutationVariables = {data: BodyType<SoftDeleteInput>}
 
-    /** @summary Mark an object with -1 status (enforces no-orphan parent rule) */
+    /** @summary Request a governed soft-delete or paid-sale void */
 export const useRequestSoftDelete = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof requestSoftDelete>>, TError,RequestSoftDeleteMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<

@@ -53,12 +53,19 @@ export default function Governance() {
 
         <TabsContent value="keys">
           <div className="text-xs text-muted-foreground mb-3 font-mono">Operating as {code} · key authority: <span className="text-foreground">{user?.canApproveDeletionKey ?? "none"}</span></div>
-          {dels.isError ? <ErrorState onRetry={() => dels.refetch()} msg={errMsg(dels.error)} /> : dels.isLoading ? <TableSkeleton /> : !dels.data?.length ? <Empty title="No deletion requests" hint="Nothing is erased in NQT. A -1 soft-delete needs a Finance/SysAdmin key and an Owner key." /> : (
-            <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-3">{dels.data.map((d) => (
+          {dels.isError ? <ErrorState onRetry={() => dels.refetch()} msg={errMsg(dels.error)} /> : dels.isLoading ? <TableSkeleton /> : !dels.data?.length ? <Empty title="No deletion requests" hint="Records are never physically erased. Standard soft-deletes need Finance/Admin and Owner keys; paid-sale voids remain active until both keys are approved." /> : (
+            <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-3">{dels.data.map((d) => {
+              const myKeyAlreadyApplied = user?.canApproveDeletionKey === "finance_admin"
+                ? Boolean(d.financeAdminApprovedBy)
+                : user?.canApproveDeletionKey === "owner"
+                  ? Boolean(d.ownerApprovedBy)
+                  : false;
+              return (
               <div key={d.id} className={cn("bg-card border rounded-sm p-4", d.status === "pending_keys" ? "border-accent/50" : "border-card-border opacity-80")} data-testid={"card-deletion-" + d.id}>
-                <div className="flex justify-between items-start"><div><div className="font-mono text-[10px] uppercase text-muted-foreground">{d.entityType} #{d.entityId}</div><div className="font-mono font-semibold">{d.entityRef}</div></div>
+                <div className="flex justify-between items-start"><div><div className="font-mono text-[10px] uppercase text-muted-foreground">{d.entityType.replaceAll("_", " ")} #{d.entityId}</div><div className="font-mono font-semibold">{d.entityType === "paid_sale_void" ? <Link href={"/quotes/" + d.entityId} className="text-primary hover:underline">{d.entityRef}</Link> : d.entityRef}</div></div>
                   <span className={cn("text-[10px] font-mono uppercase px-1.5 py-0.5 rounded-sm", d.status === "completed" ? "bg-destructive/10 text-destructive" : d.status === "rejected" ? "bg-secondary" : "bg-accent/15 text-accent")}>{d.status.replace("_", " ")}</span></div>
                 <p className="text-sm mt-2">{d.reason}</p>
+                {d.entityType === "paid_sale_void" && <p className="text-xs text-muted-foreground mt-2">The quote and linked slabs stay active until both keys are approved. Approval archives them and records the void; it does not issue a payment refund.</p>}
                 <div className="text-[11px] font-mono text-muted-foreground mt-1">by {d.requestedBy} · {when(d.createdAt)}</div>
                 <div className="grid grid-cols-2 gap-2 mt-3">
                   {[["Finance / SysAdmin", d.financeAdminApprovedBy], ["Owner", d.ownerApprovedBy]].map(([k, v]) => (
@@ -67,8 +74,9 @@ export default function Governance() {
                       <div className="font-mono text-[11px] mt-0.5">{v ?? "awaiting"}</div>
                     </div>))}
                 </div>
-                {d.status === "pending_keys" && <Button data-testid={"button-approve-" + d.id} size="sm" className="rounded-sm w-full mt-3" disabled={appr.isPending || user?.canApproveDeletionKey === "none"} onClick={() => approve(d.id)}><KeyRound className="w-3.5 h-3.5" />{user?.canApproveDeletionKey === "none" ? "Operator holds no key" : "Turn key as " + code}</Button>}
-              </div>))}</div>
+                {d.status === "pending_keys" && <Button data-testid={"button-approve-" + d.id} size="sm" className="rounded-sm w-full mt-3" disabled={appr.isPending || !user || user.canApproveDeletionKey === "none" || myKeyAlreadyApplied} onClick={() => approve(d.id)}><KeyRound className="w-3.5 h-3.5" />{!user || user.canApproveDeletionKey === "none" ? "Operator holds no key" : myKeyAlreadyApplied ? "Your key is already applied" : "Turn key as " + code}</Button>}
+              </div>
+            ); })}</div>
           )}
         </TabsContent>
 

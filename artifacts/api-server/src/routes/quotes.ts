@@ -8,6 +8,7 @@ import {
   clientsTable,
   quoteLineItemsTable,
   movementMemosTable,
+  deletionRequestsTable,
 } from "@workspace/db";
 import {
   ListQuotesQueryParams,
@@ -503,6 +504,10 @@ router.post("/quotes/:id/transition", async (req, res, next) => {
       res.status(404).json({ error: "Quote not found" });
       return;
     }
+    if (quote.status !== 1) {
+      res.status(409).json({ error: "Archived quotes cannot be transitioned." });
+      return;
+    }
 
     const heldSlabs = await db
       .select()
@@ -510,6 +515,21 @@ router.post("/quotes/:id/transition", async (req, res, next) => {
       .where(eq(slabsTable.activeQuoteId, quote.id));
 
     const { action, performedBy, notes } = body.data;
+    const [pendingVoid] = await db
+      .select({ id: deletionRequestsTable.id })
+      .from(deletionRequestsTable)
+      .where(
+        and(
+          eq(deletionRequestsTable.entityType, "paid_sale_void"),
+          eq(deletionRequestsTable.entityId, quote.id),
+          eq(deletionRequestsTable.status, "pending_keys"),
+        ),
+      )
+      .limit(1);
+    if (pendingVoid) {
+      res.status(409).json({ error: "This quote has a pending paid-sale void request and cannot be transitioned." });
+      return;
+    }
 
     if (action === "close_draft") {
       if (quote.stage !== -1) {

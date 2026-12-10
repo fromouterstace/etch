@@ -877,7 +877,7 @@ paths:
     post:
       operationId: requestSoftDelete
       tags: [governance]
-      summary: Mark an object with -1 status (enforces no-orphan parent rule)
+      summary: Request a governed soft-delete or paid-sale void
       requestBody:
         required: true
         content:
@@ -1697,7 +1697,7 @@ components:
         - createdAt
       properties:
         id: { type: integer }
-        entityType: { type: string, enum: [container, bundle, slab, quote] }
+        entityType: { type: string, enum: [container, bundle, slab, quote, paid_sale_void] }
         entityId: { type: integer }
         entityRef: { type: string }
         requestedBy: { type: string }
@@ -1711,7 +1711,7 @@ components:
       type: object
       required: [entityType, entityId, requestedBy, reason]
       properties:
-        entityType: { type: string, enum: [container, bundle, slab, quote] }
+        entityType: { type: string, enum: [container, bundle, slab, quote, paid_sale_void] }
         entityId: { type: integer }
         requestedBy: { type: string }
         reason: { type: string, minLength: 3 }

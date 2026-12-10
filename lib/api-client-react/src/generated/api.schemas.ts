@@ -638,6 +638,7 @@ export const DeletionRequestEntityType = {
   bundle: 'bundle',
   slab: 'slab',
   quote: 'quote',
+  paid_sale_void: 'paid_sale_void',
 } as const;
 
 export type DeletionRequestStatus = typeof DeletionRequestStatus[keyof typeof DeletionRequestStatus];
@@ -672,6 +673,7 @@ export const SoftDeleteInputEntityType = {
   bundle: 'bundle',
   slab: 'slab',
   quote: 'quote',
+  paid_sale_void: 'paid_sale_void',
 } as const;
 
 export interface SoftDeleteInput {
