@@ -53,8 +53,9 @@ export default function Inventory() {
   const ok = (t: string, d?: string) => { inv(); toast({ title: t, description: d }); };
   const fail = (e: unknown) => toast({ title: "Action refused", description: errMsg(e), variant: "destructive" });
   const q = search.toLowerCase();
+  const slabList = (slabs.data ?? []).filter((s) => s.movementStage >= 6);
   const cList = (containers.data ?? []).filter((c) => (whId === undefined || c.whId === whId) && (!q || [c.containerNumber, c.qbrContainerId, c.birthstoneCode, c.vendorInvoiceNumber].join(" ").toLowerCase().includes(q)));
-  const bList = (bundles.data ?? []).filter((b) => !q || [b.qbrBundleId, b.qbrLeftRef, b.birthstoneCode, b.supplierBundleCode ?? ""].join(" ").toLowerCase().includes(q));
+  const bList = (bundles.data ?? []).filter((b) => b.movementStage >= 6 && (!q || [b.qbrBundleId, b.qbrLeftRef, b.birthstoneCode, b.supplierBundleCode ?? ""].join(" ").toLowerCase().includes(q)));
 
   return (
     <div>
@@ -68,16 +69,16 @@ export default function Inventory() {
       </div>
       <Tabs defaultValue="slabs">
         <TabsList className="rounded-sm bg-foreground/[0.06] mb-3">
-          <TabsTrigger value="slabs" data-testid="tab-slabs" className="rounded-sm gap-1.5"><Square className="w-3.5 h-3.5" />Slabs <span className="font-mono text-[10px] opacity-60">{slabs.data?.length ?? ""}</span></TabsTrigger>
+          <TabsTrigger value="slabs" data-testid="tab-slabs" className="rounded-sm gap-1.5"><Square className="w-3.5 h-3.5" />Slabs <span className="font-mono text-[10px] opacity-60">{slabList.length || ""}</span></TabsTrigger>
           <TabsTrigger value="bundles" data-testid="tab-bundles" className="rounded-sm gap-1.5"><Package className="w-3.5 h-3.5" />Bundles <span className="font-mono text-[10px] opacity-60">{bList.length || ""}</span></TabsTrigger>
           <TabsTrigger value="containers" data-testid="tab-containers" className="rounded-sm gap-1.5"><Ship className="w-3.5 h-3.5" />Containers <span className="font-mono text-[10px] opacity-60">{cList.length || ""}</span></TabsTrigger>
         </TabsList>
 
         <TabsContent value="slabs">
-          {slabs.isError ? <ErrorState onRetry={() => slabs.refetch()} msg={errMsg(slabs.error)} /> : slabs.isLoading ? <TableSkeleton rows={10} /> : !slabs.data?.length ? <Empty title="No slabs in this view" hint="Clear the filter or register a container order to seed slabs." /> : (
+          {slabs.isError ? <ErrorState onRetry={() => slabs.refetch()} msg={errMsg(slabs.error)} /> : slabs.isLoading ? <TableSkeleton rows={10} /> : !slabList.length ? <Empty title="No unpacked slabs in this view" hint="Supplier-order slabs appear here after invoice review and unpacking at Den 1.0.1." /> : (
             <div className="bg-card border border-card-border rounded-sm overflow-x-auto"><table className="w-full text-sm">
               <thead><tr><th className={th}>QBR Slab (right)</th><th className={th}>Birthstone</th><th className={th}>Species · Finish</th><th className={th}>Den</th><th className={th}>Stage</th><th className={th + " text-right"}>Sq ft</th><th className={th + " text-right"}>Quote $</th><th className={th}>Lock</th></tr></thead>
-              <tbody>{slabs.data.map((s) => (
+              <tbody>{slabList.map((s) => (
                 <tr key={s.id} onClick={() => nav("/slabs/" + s.id)} className={rowCls + " cursor-pointer"} data-testid={"row-slab-" + s.id}>
                   <td className={td}><Qbr value={s.qbrSlabId} /><div className="font-mono text-[10px] text-muted-foreground">R {s.qbrRightRef}</div></td>
                   <td className={td}><Birth code={s.birthstoneCode} /></td>
@@ -125,7 +126,7 @@ export default function Inventory() {
                   <td className={td}><Stage n={c.movementStage} label={c.stageLabel} /></td>
                   <td className={td + " text-xs"}>{day(c.etaDate)}</td>
                   <td className={td + " text-right font-mono"}>{c.bundleCount} / {c.slabCount}</td>
-                  <td className={td + " text-right"}><AdvBtn id={"container-" + c.id} pending={advC.isPending} onClick={() => advC.mutate({ id: c.id, data: { performedBy: code } }, { onSuccess: () => ok("Container advanced", c.containerNumber), onError: fail })} /></td>
+                  <td className={td + " text-right"}>{c.movementStage === 5 ? <Button data-testid={`button-review-arrival-${c.id}`} variant="outline" size="sm" className="rounded-sm" onClick={() => nav("/warehouse")}>Review at 1.0.0</Button> : <AdvBtn id={"container-" + c.id} pending={advC.isPending} onClick={() => advC.mutate({ id: c.id, data: { performedBy: code } }, { onSuccess: () => ok("Container advanced", c.containerNumber), onError: fail })} />}</td>
                 </tr>))}</tbody>
             </table></div>
           )}

@@ -24,4 +24,5 @@ export interface StageTransitionInput {
   supplierBlockCode?: string;
   /** @minimum 0 */
   salesQuotePrice?: number;
+  invoiceReviewConfirmed?: boolean;
 }

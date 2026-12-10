@@ -456,6 +456,7 @@ export interface StageTransitionInput {
   supplierBlockCode?: string;
   /** @minimum 0 */
   salesQuotePrice?: number;
+  invoiceReviewConfirmed?: boolean;
 }
 
 export interface StageRollbackInput {
@@ -711,6 +712,8 @@ export interface SupplierOrderSummary {
   stageLabel: string;
   totalCrates: number;
   totalSlabs: number;
+  /** @nullable */
+  invoiceDocumentUrl: string | null;
   materials: SupplierOrderMaterial[];
 }
 

@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
-import { Grid3x3, LayoutDashboard, BarChart3, RotateCw, Filter, Package, Search, ArrowRight } from "lucide-react";
+import { Grid3x3, LayoutDashboard, BarChart3, RotateCw, Filter, Package, Search, ArrowRight, FileText } from "lucide-react";
 import { useGetDenMap, getGetDenMapQueryKey, useListBirthstones, useGetDashboardSummary, useListSlabs, getListSlabsQueryKey, useAdvanceContainerStage, type DenSlotSummary } from "@workspace/api-client-react";
 import { PageHeader, Panel, Qbr, Den, Stage, Birth, ErrorState, TableSkeleton, Empty, th, td, rowCls } from "@/components/bits";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -49,6 +50,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
   const { toast } = useToast();
   const invalidate = useInvalidateAll();
   const [sel, setSel] = useState<DenSlotSummary | null>(null);
+  const [invoiceReviewed, setInvoiceReviewed] = useState<Record<number, boolean>>({});
   const map = useMemo(() => {
     const m = new Map<string, DenSlotSummary>();
     (data?.slots ?? []).forEach((s) => { const slabs = supplier === "all" ? s.slabs : s.slabs.filter((x) => supplierCodes.has(x.birthstoneCode)); m.set(s.denCode, { ...s, slabs, slabCount: supplier === "all" ? s.slabCount : slabs.length }); });
@@ -62,20 +64,28 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
     if (stage === -2) return "0.0.1";
     if (stage >= -1 && stage <= 3) return `0.0.${stage + 3}`;
     if (stage === 4) return "1.0.0";
+    if (stage === 5) return "1.0.1";
     return null;
   };
   const advanceOrder = (order: DenSlotSummary["orders"][number]) => {
     const firstMaterial = order.materials[0];
     const targetDen = nextDenForStage(order.stage);
-    if (!firstMaterial || !targetDen) return;
+    if (!firstMaterial || !targetDen || (order.stage === 5 && !invoiceReviewed[order.id])) return;
     advanceContainer.mutate(
-      { id: firstMaterial.id, data: { performedBy: code } },
+      {
+        id: firstMaterial.id,
+        data: {
+          performedBy: code,
+          ...(order.stage === 5 ? { invoiceReviewConfirmed: true } : {}),
+        },
+      },
       {
         onSuccess: (updated) => {
           invalidate();
+          setInvoiceReviewed((current) => ({ ...current, [order.id]: false }));
           setSel((current) => current ? { ...current, denCode: updated.denCode } : current);
           toast({
-            title: "Order advanced",
+            title: order.stage === 5 ? "Invoice approved; order unpacked" : "Order advanced",
             description: `${order.orderCode} and ${order.materials.length} material orders moved to ${updated.denCode}.`,
           });
         },
@@ -125,25 +135,59 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                   <div>
                     <div className="font-mono font-semibold text-sm">{order.orderCode}</div>
                     <div className="text-xs text-muted-foreground">{order.supplierName} · Invoice {order.vendorInvoiceNumber}</div>
+                    {order.invoiceDocumentUrl ? (
+                      <a
+                        href={order.invoiceDocumentUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-1 inline-flex items-center gap-1 text-xs text-primary underline-offset-4 hover:underline"
+                        data-testid={`link-order-invoice-${order.id}`}
+                      >
+                        <FileText className="h-3.5 w-3.5" />
+                        Review supplier invoice
+                      </a>
+                    ) : order.stage === 5 ? (
+                      <div className="mt-1 text-xs text-amber-700">No invoice document is attached; verify the supplier copy before approving.</div>
+                    ) : null}
                     <div className="text-xs text-muted-foreground">Container {order.containerNumber} · {order.totalCrates} crates · {order.totalSlabs} slabs ordered</div>
                   </div>
                   <Stage n={order.stage} label={order.stageLabel} />
                 </div>
                 {nextDenForStage(order.stage) && order.materials.length > 0 && (
                   <div className="rounded-md border border-blue-200 bg-white p-2.5">
+                    {order.stage === 5 && (
+                      <div className="mb-2 rounded-md bg-amber-50 p-2 text-xs leading-relaxed text-amber-900">
+                        Arrival review at 1.0.0. Check the supplier invoice against the material orders before unpacking.
+                      </div>
+                    )}
+                    {order.stage === 5 && (
+                      <label htmlFor={`invoice-reviewed-${order.id}`} className="mb-2 flex items-start gap-2 text-xs leading-relaxed text-foreground">
+                        <Checkbox
+                          id={`invoice-reviewed-${order.id}`}
+                          checked={invoiceReviewed[order.id] ?? false}
+                          onCheckedChange={(checked) =>
+                            setInvoiceReviewed((current) => ({ ...current, [order.id]: checked === true }))
+                          }
+                        />
+                        <span>I reviewed the supplier invoice and confirmed it matches these material orders.</span>
+                      </label>
+                    )}
                     <Button
                       data-testid={`button-advance-order-${order.id}`}
                       size="sm"
                       className="w-full"
-                      disabled={advanceContainer.isPending}
+                      disabled={advanceContainer.isPending || (order.stage === 5 && !invoiceReviewed[order.id])}
                       onClick={() => advanceOrder(order)}
                     >
                       <ArrowRight className="w-4 h-4" />
-                      Advance entire order to {nextDenForStage(order.stage)}
+                      {order.stage === 5
+                        ? "Approve invoice & unpack to 1.0.1"
+                        : `Advance entire order to ${nextDenForStage(order.stage)}`}
                     </Button>
                     <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-                      Moves the parent order, all {order.materials.length} material orders, and their nested crates and slabs one stage.{" "}
-                      {Math.max(0, 5 - order.stage)} {5 - order.stage === 1 ? "step" : "steps"} to 1.0.0.
+                      {order.stage === 5
+                        ? "Approval moves all material orders, crates, and slabs together into Den 1.0.1."
+                        : `Moves the parent order, all ${order.materials.length} material orders, and their nested crates and slabs one stage. ${Math.max(0, 5 - order.stage)} ${5 - order.stage === 1 ? "step" : "steps"} to 1.0.0.`}
                     </p>
                   </div>
                 )}
@@ -177,6 +221,8 @@ function QbrDash() {
   const p = { search: q };
   const look = useListSlabs(p, { query: { enabled: q.length >= 2, queryKey: getListSlabsQueryKey(p) } });
   const max = Math.max(1, ...(data?.stageCounts ?? []).map((s) => s.count));
+  const unpackedResults = (look.data ?? []).filter((s) => s.movementStage >= 6);
+  const pendingOrderMatch = (look.data ?? []).some((s) => s.movementStage < 6);
   return (
     <div className="grid lg:grid-cols-2 gap-4">
       <Panel title="21-Stage Distribution" sub="1-3-7 Double Play Movement Memo lifecycle" icon={BarChart3}>
@@ -187,9 +233,9 @@ function QbrDash() {
       </Panel>
       <Panel title="QBR Palindrome Lookup" sub="Search any QBR slab, bundle or container reference" icon={Search}>
         <Input data-testid="input-qbr-lookup" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type at least 2 characters" className="font-mono rounded-lg mb-3" />
-        {q.length < 2 ? <p className="text-sm text-muted-foreground">Results appear as you type.</p> : look.isLoading ? <TableSkeleton rows={3} /> : !look.data?.length ? <Empty title="No match" hint="No slab carries that QBR fragment." /> : (
+        {q.length < 2 ? <p className="text-sm text-muted-foreground">Results appear as you type.</p> : look.isLoading ? <TableSkeleton rows={3} /> : !unpackedResults.length ? <Empty title={pendingOrderMatch ? "Material is still nested in an order" : "No match"} hint={pendingOrderMatch ? "Supplier orders remain grouped until invoice review at Den 1.0.0 and unpacking into 1.0.1." : "No unpacked slab carries that QBR fragment."} /> : (
           <div className="border border-border rounded-lg overflow-x-auto"><table className="w-full text-sm"><thead><tr><th className={th}>QBR</th><th className={th}>Birthstone</th><th className={th}>Den</th></tr></thead>
-            <tbody>{look.data.slice(0, 25).map((s) => <tr key={s.id} className={rowCls}><td className={td}><Qbr value={s.qbrSlabId} href={"/slabs/" + s.id} /></td><td className={td}><Birth code={s.birthstoneCode} /></td><td className={td}><Den code={s.denCode} /></td></tr>)}</tbody></table></div>
+            <tbody>{unpackedResults.slice(0, 25).map((s) => <tr key={s.id} className={rowCls}><td className={td}><Qbr value={s.qbrSlabId} href={"/slabs/" + s.id} /></td><td className={td}><Birth code={s.birthstoneCode} /></td><td className={td}><Den code={s.denCode} /></td></tr>)}</tbody></table></div>
         )}
       </Panel>
     </div>

@@ -26,8 +26,8 @@ export default function StoneInventory() {
   const suppliers = useMemo(() => Array.from(new Set(stones.map((s) => s.supplierName))).sort(), [stones]);
   const codesForSupplier = useMemo(() => new Set(stones.filter((s) => supplier === "all" || s.supplierName === supplier).map((s) => s.birthstoneCode)), [stones, supplier]);
   const keep = (code: string) => supplier === "all" || codesForSupplier.has(code);
-  const slabs = (slabsQ.data ?? []).filter((s) => keep(s.birthstoneCode));
-  const bundles = (bundlesQ.data ?? []).filter((b) => keep(b.birthstoneCode));
+  const slabs = (slabsQ.data ?? []).filter((s) => s.movementStage >= 6 && keep(s.birthstoneCode));
+  const bundles = (bundlesQ.data ?? []).filter((b) => b.movementStage >= 6 && keep(b.birthstoneCode));
   const containers = (containersQ.data ?? []).filter((c) => keep(c.birthstoneCode));
   const loading = slabsQ.isLoading || bundlesQ.isLoading || containersQ.isLoading;
   const totalDens = [0, 1, 2, 3].reduce((a, w) => a + denCountFor(w), 0);

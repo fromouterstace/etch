@@ -152,7 +152,7 @@ router.get("/dens/map", async (req, res, next) => {
     }
 
     const activeInvoices = invoices.filter(
-      (invoice) => invoice.orderCode && invoice.movementStage <= 4,
+      (invoice) => invoice.orderCode && invoice.movementStage <= 5,
     );
     const orderRows: Array<{
       id: number;
@@ -166,6 +166,7 @@ router.get("/dens/map", async (req, res, next) => {
       stageLabel: string;
       totalCrates: number;
       totalSlabs: number;
+      invoiceDocumentUrl: string | null;
       materials: Array<{
         id: number;
         materialOrderCode: string;
@@ -206,15 +207,20 @@ router.get("/dens/map", async (req, res, next) => {
         stageLabel: stageDef.warehouseEvent,
         totalCrates: materials.reduce((sum, material) => sum + material.crateCount, 0),
         totalSlabs: materials.reduce((sum, material) => sum + material.slabCount, 0),
+        invoiceDocumentUrl: invoice.documentObjectPath
+          ? `/api/storage/invoices/${invoice.id}/document`
+          : null,
         materials,
       });
     }
 
     for (const container of containers) {
+      const awaitingHOUReview =
+        container.movementStage === 5 && container.denCode === "1.0.0";
       if (
         container.supplierInvoiceId != null ||
-        container.movementStage > 4 ||
-        !container.denCode.startsWith("0.")
+        (container.movementStage > 4 && !awaitingHOUReview) ||
+        (!container.denCode.startsWith("0.") && !awaitingHOUReview)
       ) {
         continue;
       }
@@ -234,6 +240,7 @@ router.get("/dens/map", async (req, res, next) => {
         stageLabel: stageDef.warehouseEvent,
         totalCrates: crateCount,
         totalSlabs: slabCount,
+        invoiceDocumentUrl: null,
         materials: [{
           id: container.id,
           materialOrderCode: container.qbrContainerId,
@@ -249,13 +256,13 @@ router.get("/dens/map", async (req, res, next) => {
     const warehouses = [0, 1, 2, 3].map((whId) => ({
       whId,
       name: WAREHOUSE_NAMES[whId] ?? `Warehouse ${whId}`,
-      slabCount: allSlabs.filter((s) => s.movementStage >= 5 && s.whId === whId).length,
+      slabCount: allSlabs.filter((s) => s.movementStage >= 6 && s.whId === whId).length,
       orderCount: orderRows.filter((order) => Number(order.denCode.split(".")[0]) === whId).length,
     }));
 
-    // Procurement and international-transit slots display parent orders; slabs
-    // become warehouse inventory only after the shipment reaches Houston (stage 5).
-    const slabs = allSlabs.filter((slab) => slab.movementStage >= 5);
+    // Stage 5 is the HOU arrival review hold. Slabs become inventory only after
+    // invoice approval advances the order to stage 6 (Den 1.0.1).
+    const slabs = allSlabs.filter((slab) => slab.movementStage >= 6);
     const filteredSlabs =
       parsed.data.warehouseId !== undefined
         ? slabs.filter((s) => s.whId === parsed.data.warehouseId)
@@ -286,10 +293,10 @@ router.get("/dens/map", async (req, res, next) => {
         const first = group[0];
         const firstOrder = orders[0];
         const stage = first?.movementStage ?? firstOrder?.stage ?? -2;
-        const whId = first?.whId ?? 0;
+        const whId = first?.whId ?? (firstOrder ? Number(firstOrder.denCode.split(".")[0]) : 0);
         const stageDef = getStageDef(stage);
         const isPhysical =
-          (whId === 1 && stage === 8) ||
+          (whId === 1 && stage >= 5 && stage <= 8) ||
           (whId === 2 && stage === 15);
         return {
           denCode,

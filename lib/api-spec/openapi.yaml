@@ -1475,6 +1475,7 @@ components:
         supplierBundleCode: { type: string }
         supplierBlockCode: { type: string }
         salesQuotePrice: { type: number, minimum: 0 }
+        invoiceReviewConfirmed: { type: boolean }
 
     StageRollbackInput:
       type: object
@@ -1774,7 +1775,7 @@ components:
 
     SupplierOrderSummary:
       type: object
-      required: [id, orderCode, vendorInvoiceNumber, containerNumber, supplierCode, supplierName, denCode, stage, stageLabel, totalCrates, totalSlabs, materials]
+      required: [id, orderCode, vendorInvoiceNumber, containerNumber, supplierCode, supplierName, denCode, stage, stageLabel, totalCrates, totalSlabs, invoiceDocumentUrl, materials]
       properties:
         id: { type: integer }
         orderCode: { type: string }
@@ -1787,6 +1788,7 @@ components:
         stageLabel: { type: string }
         totalCrates: { type: integer }
         totalSlabs: { type: integer }
+        invoiceDocumentUrl: { type: ["string", "null"] }
         materials:
           type: array
           items:

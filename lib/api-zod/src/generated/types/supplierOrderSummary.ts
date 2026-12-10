@@ -19,5 +19,7 @@ export interface SupplierOrderSummary {
   stageLabel: string;
   totalCrates: number;
   totalSlabs: number;
+  /** @nullable */
+  invoiceDocumentUrl: string | null;
   materials: SupplierOrderMaterial[];
 }

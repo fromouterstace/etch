@@ -123,6 +123,7 @@ export const GetDenMapResponse = zod.object({
   "stageLabel": zod.string(),
   "totalCrates": zod.int(),
   "totalSlabs": zod.int(),
+  "invoiceDocumentUrl": zod.string().nullable(),
   "materials": zod.array(zod.object({
   "id": zod.int(),
   "materialOrderCode": zod.string(),
@@ -837,7 +838,8 @@ export const AdvanceContainerStageBody = zod.object({
   "whSlot": zod.int().min(advanceContainerStageBodyWhSlotMin).max(advanceContainerStageBodyWhSlotMax).optional(),
   "supplierBundleCode": zod.string().optional(),
   "supplierBlockCode": zod.string().optional(),
-  "salesQuotePrice": zod.number().min(advanceContainerStageBodySalesQuotePriceMin).optional()
+  "salesQuotePrice": zod.number().min(advanceContainerStageBodySalesQuotePriceMin).optional(),
+  "invoiceReviewConfirmed": zod.boolean().optional()
 })
 
 export const AdvanceContainerStageResponse = zod.object({
@@ -946,7 +948,8 @@ export const AdvanceBundleStageBody = zod.object({
   "whSlot": zod.int().min(advanceBundleStageBodyWhSlotMin).max(advanceBundleStageBodyWhSlotMax).optional(),
   "supplierBundleCode": zod.string().optional(),
   "supplierBlockCode": zod.string().optional(),
-  "salesQuotePrice": zod.number().min(advanceBundleStageBodySalesQuotePriceMin).optional()
+  "salesQuotePrice": zod.number().min(advanceBundleStageBodySalesQuotePriceMin).optional(),
+  "invoiceReviewConfirmed": zod.boolean().optional()
 })
 
 export const AdvanceBundleStageResponse = zod.object({
@@ -1099,7 +1102,8 @@ export const AdvanceSlabStageBody = zod.object({
   "whSlot": zod.int().min(advanceSlabStageBodyWhSlotMin).max(advanceSlabStageBodyWhSlotMax).optional(),
   "supplierBundleCode": zod.string().optional(),
   "supplierBlockCode": zod.string().optional(),
-  "salesQuotePrice": zod.number().min(advanceSlabStageBodySalesQuotePriceMin).optional()
+  "salesQuotePrice": zod.number().min(advanceSlabStageBodySalesQuotePriceMin).optional(),
+  "invoiceReviewConfirmed": zod.boolean().optional()
 })
 
 export const AdvanceSlabStageResponse = zod.object({
