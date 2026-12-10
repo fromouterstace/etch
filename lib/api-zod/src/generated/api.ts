@@ -277,8 +277,12 @@ export const GetSupplierPerformanceResponse = zod.object({
 })),
   "invoices": zod.array(zod.object({
   "id": zod.int(),
+  "orderCode": zod.string().nullable(),
+  "supplierInvoiceRef": zod.string().nullable(),
   "vendorInvoiceNumber": zod.string(),
   "containerNumber": zod.string(),
+  "documentUrl": zod.string().nullable(),
+  "documentFileName": zod.string().nullable(),
   "invoiceDate": zod.string().nullish(),
   "etaDate": zod.string().nullish(),
   "currency": zod.string(),
@@ -363,6 +367,140 @@ export const RemoveSupplierPocParams = zod.object({
 })
 
 export const RemoveSupplierPocResponse = zod.void()
+
+
+/**
+ * @summary Request a private invoice upload URL
+ */
+export const requestUploadUrlBodyNameMin = 1;
+
+export const requestUploadUrlBodySizeMin = 1;
+
+export const requestUploadUrlBodyContentTypeMin = 1;
+
+
+
+export const RequestUploadUrlBody = zod.object({
+  "name": zod.string().min(requestUploadUrlBodyNameMin),
+  "size": zod.int().min(requestUploadUrlBodySizeMin),
+  "contentType": zod.string().min(requestUploadUrlBodyContentTypeMin)
+})
+
+export const requestUploadUrlResponseMetadataNameMin = 1;
+
+export const requestUploadUrlResponseMetadataSizeMin = 1;
+
+export const requestUploadUrlResponseMetadataContentTypeMin = 1;
+
+
+
+export const RequestUploadUrlResponse = zod.object({
+  "uploadURL": zod.url(),
+  "objectPath": zod.string(),
+  "metadata": zod.object({
+  "name": zod.string().min(requestUploadUrlResponseMetadataNameMin),
+  "size": zod.int().min(requestUploadUrlResponseMetadataSizeMin),
+  "contentType": zod.string().min(requestUploadUrlResponseMetadataContentTypeMin)
+})
+})
+
+
+/**
+ * @summary Open a private supplier invoice document
+ */
+export const GetSupplierInvoiceDocumentParams = zod.object({
+  "invoiceId": zod.coerce.number().int()
+})
+
+export const GetSupplierInvoiceDocumentResponse = zod.unknown()
+
+
+/**
+ * @summary Get current authentication state
+ */
+export const GetCurrentAuthUserHeader = zod.object({
+  "Authorization": zod.string().optional()
+})
+
+export const GetCurrentAuthUserResponse = zod.object({
+  "user": zod.union([zod.object({
+  "id": zod.string(),
+  "email": zod.email().nullable(),
+  "firstName": zod.string().nullable(),
+  "lastName": zod.string().nullable(),
+  "profileImageUrl": zod.string().nullable()
+}),zod.null()])
+})
+
+
+/**
+ * @summary Start browser login
+ */
+export const BeginBrowserLoginQueryParams = zod.object({
+  "returnTo": zod.coerce.string().optional()
+})
+
+export const BeginBrowserLoginResponse = zod.void()
+
+
+/**
+ * @summary Complete browser login
+ */
+export const HandleBrowserLoginCallbackResponse = zod.void()
+
+
+/**
+ * @summary End browser session
+ */
+export const LogoutBrowserSessionQueryParams = zod.object({
+  "returnTo": zod.coerce.string().optional()
+})
+
+export const LogoutBrowserSessionHeader = zod.object({
+  "Authorization": zod.string().optional()
+})
+
+export const LogoutBrowserSessionResponse = zod.void()
+
+
+/**
+ * @summary Exchange mobile authorization code
+ */
+export const exchangeMobileAuthorizationCodeBodyCodeMin = 1;
+
+export const exchangeMobileAuthorizationCodeBodyCodeVerifierMin = 1;
+
+export const exchangeMobileAuthorizationCodeBodyRedirectUriMin = 1;
+
+export const exchangeMobileAuthorizationCodeBodyStateMin = 1;
+
+export const exchangeMobileAuthorizationCodeBodyNonceMin = 1;
+
+
+
+export const ExchangeMobileAuthorizationCodeBody = zod.object({
+  "code": zod.string().min(exchangeMobileAuthorizationCodeBodyCodeMin),
+  "code_verifier": zod.string().min(exchangeMobileAuthorizationCodeBodyCodeVerifierMin),
+  "redirect_uri": zod.url().min(exchangeMobileAuthorizationCodeBodyRedirectUriMin),
+  "state": zod.string().min(exchangeMobileAuthorizationCodeBodyStateMin),
+  "nonce": zod.string().min(exchangeMobileAuthorizationCodeBodyNonceMin).optional()
+})
+
+export const ExchangeMobileAuthorizationCodeResponse = zod.object({
+  "token": zod.string()
+})
+
+
+/**
+ * @summary End mobile session
+ */
+export const LogoutMobileSessionHeader = zod.object({
+  "Authorization": zod.string().optional()
+})
+
+export const LogoutMobileSessionResponse = zod.object({
+  "success": zod.literal(true)
+})
 
 
 /**
@@ -452,6 +590,14 @@ export const commitSupplierInvoiceBodyLineItemsMin = 1;
 
 export const commitSupplierInvoiceBodyPerformedByMin = 1;
 
+export const commitSupplierInvoiceBodyDocumentObjectPathMin = 1;
+
+export const commitSupplierInvoiceBodyDocumentFileNameMin = 1;
+
+export const commitSupplierInvoiceBodyDocumentContentTypeMin = 1;
+
+export const commitSupplierInvoiceBodyDocumentSizeMin = 1;
+
 
 
 export const CommitSupplierInvoiceBody = zod.object({
@@ -491,7 +637,13 @@ export const CommitSupplierInvoiceBody = zod.object({
   "confidence": zod.number(),
   "warnings": zod.array(zod.string())
 })).min(commitSupplierInvoiceBodyLineItemsMin),
-  "performedBy": zod.string().min(commitSupplierInvoiceBodyPerformedByMin)
+  "performedBy": zod.string().min(commitSupplierInvoiceBodyPerformedByMin),
+  "document": zod.object({
+  "objectPath": zod.string().min(commitSupplierInvoiceBodyDocumentObjectPathMin),
+  "fileName": zod.string().min(commitSupplierInvoiceBodyDocumentFileNameMin),
+  "contentType": zod.string().min(commitSupplierInvoiceBodyDocumentContentTypeMin),
+  "size": zod.int().min(commitSupplierInvoiceBodyDocumentSizeMin)
+}).optional()
 })
 
 export const CommitSupplierInvoiceResponse = zod.object({

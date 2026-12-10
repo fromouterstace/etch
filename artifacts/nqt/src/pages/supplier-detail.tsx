@@ -574,6 +574,7 @@ export default function SupplierDetail() {
               <table className="w-full text-sm">
                 <thead>
                   <tr>
+                    <th className={th}>Supplier Invoice ID / Document</th>
                     <th className={th}>Vendor Invoice #</th>
                     <th className={th}>Container</th>
                     <th className={th}>Invoice Date</th>
@@ -585,6 +586,26 @@ export default function SupplierDetail() {
                 <tbody>
                   {invoices.map((invRow) => (
                     <tr key={invRow.id} className={rowCls}>
+                      <td className={td + " font-mono font-semibold whitespace-nowrap"}>
+                        {invRow.supplierInvoiceRef ? (
+                          invRow.documentUrl ? (
+                            <a
+                              href={invRow.documentUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={invRow.documentFileName ?? "Open invoice document"}
+                              className="text-primary underline-offset-4 hover:underline"
+                              data-testid={`link-invoice-document-${invRow.id}`}
+                            >
+                              {invRow.supplierInvoiceRef}
+                            </a>
+                          ) : (
+                            <span data-testid={`text-invoice-reference-${invRow.id}`}>
+                              {invRow.supplierInvoiceRef}
+                            </span>
+                          )
+                        ) : "—"}
+                      </td>
                       <td className={td + " font-mono font-semibold"}>{invRow.vendorInvoiceNumber}</td>
                       <td className={td + " font-mono text-xs"}>{invRow.containerNumber}</td>
                       <td className={td + " font-mono text-xs"}>{invRow.invoiceDate ?? "—"}</td>

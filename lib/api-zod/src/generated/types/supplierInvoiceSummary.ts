@@ -8,8 +8,16 @@
 
 export interface SupplierInvoiceSummary {
   id: number;
+  /** @nullable */
+  orderCode: string | null;
+  /** @nullable */
+  supplierInvoiceRef: string | null;
   vendorInvoiceNumber: string;
   containerNumber: string;
+  /** @nullable */
+  documentUrl: string | null;
+  /** @nullable */
+  documentFileName: string | null;
   /** @nullable */
   invoiceDate?: string | null;
   /** @nullable */

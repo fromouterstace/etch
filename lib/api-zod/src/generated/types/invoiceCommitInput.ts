@@ -8,6 +8,7 @@
 import type { IngestedInvoiceMeta } from './ingestedInvoiceMeta';
 import type { IngestedLineItem } from './ingestedLineItem';
 import type { SupplierInput } from './supplierInput';
+import type { SupplierInvoiceDocumentInput } from './supplierInvoiceDocumentInput';
 
 export interface InvoiceCommitInput {
   createNewSupplier: boolean;
@@ -17,4 +18,5 @@ export interface InvoiceCommitInput {
   lineItems: IngestedLineItem[];
   /** @minLength 1 */
   performedBy: string;
+  document?: SupplierInvoiceDocumentInput;
 }

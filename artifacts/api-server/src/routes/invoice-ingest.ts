@@ -12,6 +12,7 @@ import {
   slabsTable,
   movementMemosTable,
 } from "@workspace/db";
+import { ObjectStorageService } from "../lib/objectStorage";
 import {
   IngestSupplierInvoiceBody,
   CommitSupplierInvoiceBody,
@@ -21,6 +22,15 @@ import {
 } from "../lib/nqt-standards";
 
 const router: IRouter = Router();
+const objectStorageService = new ObjectStorageService();
+const ALLOWED_DOCUMENT_TYPES = new Set([
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "text/plain",
+  "text/csv",
+]);
 
 function extractJsonObject(raw: string): Record<string, unknown> {
   const trimmed = raw.trim();
@@ -442,7 +452,36 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
       return;
     }
 
-    const { createNewSupplier, supplier, invoiceMeta, lineItems, performedBy } = parsed.data;
+    const {
+      createNewSupplier,
+      supplier,
+      invoiceMeta,
+      lineItems,
+      performedBy,
+      document,
+    } = parsed.data;
+
+    if (document) {
+      if (!req.isAuthenticated()) {
+        res.status(401).json({ error: "Login is required to attach invoice documents." });
+        return;
+      }
+      if (
+        !/^\/objects\/uploads\/[a-f0-9-]{36}$/i.test(document.objectPath) ||
+        !ALLOWED_DOCUMENT_TYPES.has(document.contentType) ||
+        document.size > 20 * 1024 * 1024
+      ) {
+        res.status(400).json({ error: "Invalid invoice document metadata." });
+        return;
+      }
+      try {
+        await objectStorageService.getObjectEntityFile(document.objectPath);
+      } catch {
+        res.status(400).json({ error: "The uploaded invoice document could not be found." });
+        return;
+      }
+    }
+
     const supplierCode = supplier.supplierCode.trim().toUpperCase();
     const supplierName = supplier.name.trim();
 
@@ -511,6 +550,10 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         currency: invoiceMeta.currency || "USD",
         totalAmount: invoiceMeta.totalAmount ?? null,
         ingestedBy: performedBy,
+        documentObjectPath: document?.objectPath ?? null,
+        documentFileName: document?.fileName ?? null,
+        documentMimeType: document?.contentType ?? null,
+        documentSize: document?.size ?? null,
       })
       .returning();
 

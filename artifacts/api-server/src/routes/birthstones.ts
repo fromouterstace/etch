@@ -484,8 +484,12 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
       .filter((c) => !seenInvoiceNums.has(c.vendorInvoiceNumber))
       .map((c) => ({
         id: -c.id,
+        orderCode: null,
+        supplierInvoiceRef: null,
         vendorInvoiceNumber: c.vendorInvoiceNumber,
         containerNumber: c.containerNumber,
+        documentUrl: null,
+        documentFileName: null,
         invoiceDate: c.createdAt.toISOString().slice(0, 10),
         etaDate: c.etaDate ?? null,
         currency: "USD",
@@ -497,8 +501,16 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
     const invoices = [
       ...ingestedInvoices.map((i) => ({
         id: i.id,
+        orderCode: i.orderCode ?? null,
+        supplierInvoiceRef: i.orderCode
+          ? `${i.containerNumber.replace(/[\s-]/g, "")}_${i.orderCode}`
+          : null,
         vendorInvoiceNumber: i.vendorInvoiceNumber,
         containerNumber: i.containerNumber,
+        documentUrl: i.documentObjectPath
+          ? `/api/storage/invoices/${i.id}/document`
+          : null,
+        documentFileName: i.documentFileName ?? null,
         invoiceDate: i.invoiceDate ?? null,
         etaDate: i.etaDate ?? null,
         currency: i.currency,

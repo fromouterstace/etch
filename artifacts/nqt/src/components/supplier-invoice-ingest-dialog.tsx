@@ -17,6 +17,7 @@ import {
 import {
   useIngestSupplierInvoice,
   useCommitSupplierInvoice,
+  useRequestUploadUrl,
   type Supplier,
   type InvoiceIngestResult,
   type SupplierInput,
@@ -35,6 +36,7 @@ import { useOperator } from "@/lib/operator";
 import { useInvalidateAll } from "@/lib/invalidate";
 import { errMsg } from "@/lib/fmt";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@workspace/replit-auth-web";
 
 const SAMPLE_NEW_SUPPLIER_INVOICE = `COMMERCIAL INVOICE & PACKING LIST
 Supplier: Brasigran Stone Exports Ltda.
@@ -87,6 +89,7 @@ type Step = "upload" | "verify" | "done";
 export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppliers }: Props) {
   const [, navigate] = useLocation();
   const { code: operatorCode } = useOperator();
+  const auth = useAuth();
   const inv = useInvalidateAll();
   const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -96,6 +99,14 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
   const [fileName, setFileName] = useState<string>("");
   const [mimeType, setMimeType] = useState<string>("");
   const [fileBase64, setFileBase64] = useState<string>("");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [uploadedDocument, setUploadedDocument] = useState<{
+    objectPath: string;
+    fileName: string;
+    contentType: string;
+    size: number;
+  } | null>(null);
+  const [isUploadingDocument, setIsUploadingDocument] = useState(false);
 
   // Editable verification state populated by Claude
   const [ingestResult, setIngestResult] = useState<InvoiceIngestResult | null>(null);
@@ -130,6 +141,7 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
 
   const ingestMutation = useIngestSupplierInvoice();
   const commitMutation = useCommitSupplierInvoice();
+  const uploadUrlMutation = useRequestUploadUrl();
 
   const resetAll = () => {
     setStep("upload");
@@ -137,6 +149,9 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
     setFileName("");
     setMimeType("");
     setFileBase64("");
+    setSelectedFile(null);
+    setUploadedDocument(null);
+    setIsUploadingDocument(false);
     setIngestError("");
     setIngestResult(null);
     setSupplierConfirmed(false);
@@ -190,6 +205,8 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
     const file = e.target.files?.[0];
     if (!file) return;
     setIngestError("");
+    setSelectedFile(file);
+    setUploadedDocument(null);
     const detectedMime = inferClientMime(file);
     setFileName(file.name);
     setMimeType(detectedMime);
@@ -325,37 +342,68 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
     invoiceMeta.containerNumber.trim().length >= 1 &&
     lineItems.length > 0;
 
-  const handleCommit = () => {
-    if (!canCommit) return;
-    commitMutation.mutate(
-      {
+  const handleCommit = async () => {
+    if (!canCommit || isUploadingDocument || commitMutation.isPending) return;
+    if (selectedFile && !auth.isAuthenticated) {
+      auth.login(window.location.pathname);
+      return;
+    }
+
+    setIsUploadingDocument(true);
+    try {
+      let document = uploadedDocument;
+      if (selectedFile && !document) {
+        const contentType = inferClientMime(selectedFile);
+        const upload = await uploadUrlMutation.mutateAsync({
+          data: {
+            name: selectedFile.name,
+            size: selectedFile.size,
+            contentType,
+          },
+        });
+        const uploadResponse = await fetch(upload.uploadURL, {
+          method: "PUT",
+          headers: { "Content-Type": contentType },
+          body: selectedFile,
+        });
+        if (!uploadResponse.ok) {
+          throw new Error("Could not upload the invoice document to private storage.");
+        }
+        document = {
+          objectPath: upload.objectPath,
+          fileName: selectedFile.name,
+          contentType,
+          size: selectedFile.size,
+        };
+        setUploadedDocument(document);
+      }
+
+      const res = await commitMutation.mutateAsync({
         data: {
           createNewSupplier,
           supplier: supplierForm,
           invoiceMeta,
           lineItems,
           performedBy: operatorCode || "OPS_KD_MGR",
+          ...(document ? { document } : {}),
         },
-      },
-      {
-        onSuccess: (res) => {
-          inv();
-          setCommitResult(res);
-          setStep("done");
-          toast({
-            title: "Supplier invoice committed",
-            description: `${res.orderCode} · ${lineItems.length} material orders / ${res.slabsCreated} slabs at Den ${res.denCode}`,
-          });
-        },
-        onError: (err) => {
-          toast({
-            title: "Commit failed",
-            description: errMsg(err),
-            variant: "destructive",
-          });
-        },
-      },
-    );
+      });
+      inv();
+      setCommitResult(res);
+      setStep("done");
+      toast({
+        title: "Supplier invoice committed",
+        description: `${res.orderCode} · ${lineItems.length} material orders / ${res.slabsCreated} slabs at Den ${res.denCode}`,
+      });
+    } catch (error) {
+      toast({
+        title: selectedFile ? "Invoice document or commit failed" : "Commit failed",
+        description: errMsg(error),
+        variant: "destructive",
+      });
+    } finally {
+      setIsUploadingDocument(false);
+    }
   };
 
   return (
@@ -422,15 +470,38 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
                 </div>
               </div>
             )}
+            {!auth.isAuthenticated && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-secondary/30 p-3">
+                <p className="text-xs text-muted-foreground" data-testid="text-invoice-login-required">
+                  Sign in to attach and securely store invoice documents. You can still paste invoice text.
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={auth.isLoading}
+                  onClick={() => auth.login(window.location.pathname)}
+                  data-testid="button-login-for-invoice"
+                >
+                  Sign in
+                </Button>
+              </div>
+            )}
             <div
               onClick={() => fileInputRef.current?.click()}
-              className="border-2 border-dashed border-border hover:border-foreground/40 rounded-xl p-6 text-center cursor-pointer transition-colors bg-secondary/30"
+              className={cn(
+                "border-2 border-dashed border-border rounded-xl p-6 text-center transition-colors bg-secondary/30",
+                auth.isAuthenticated
+                  ? "hover:border-foreground/40 cursor-pointer"
+                  : "cursor-not-allowed opacity-70",
+              )}
             >
               <input
                 ref={fileInputRef}
                 type="file"
                 accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv"
                 onChange={handleFileChange}
+                disabled={auth.isLoading || !auth.isAuthenticated}
                 className="hidden"
                 data-testid="input-invoice-file"
               />
@@ -1066,13 +1137,13 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
                 <Button
                   data-testid="button-commit-invoice"
                   className="rounded-lg"
-                  disabled={!canCommit || commitMutation.isPending}
+                  disabled={!canCommit || commitMutation.isPending || isUploadingDocument}
                   onClick={handleCommit}
                 >
-                  {commitMutation.isPending ? (
+                  {isUploadingDocument || commitMutation.isPending ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      Committing...
+                      {selectedFile && !uploadedDocument ? "Uploading document..." : "Committing..."}
                     </>
                   ) : (
                     <>

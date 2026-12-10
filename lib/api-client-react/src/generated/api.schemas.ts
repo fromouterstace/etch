@@ -66,8 +66,16 @@ export interface SupplierInput {
 
 export interface SupplierInvoiceSummary {
   id: number;
+  /** @nullable */
+  orderCode: string | null;
+  /** @nullable */
+  supplierInvoiceRef: string | null;
   vendorInvoiceNumber: string;
   containerNumber: string;
+  /** @nullable */
+  documentUrl: string | null;
+  /** @nullable */
+  documentFileName: string | null;
   /** @nullable */
   invoiceDate?: string | null;
   /** @nullable */
@@ -262,6 +270,17 @@ export interface InvoiceIngestResult {
   integrityPrompts: IntegrityPrompt[];
 }
 
+export interface SupplierInvoiceDocumentInput {
+  /** @minLength 1 */
+  objectPath: string;
+  /** @minLength 1 */
+  fileName: string;
+  /** @minLength 1 */
+  contentType: string;
+  /** @minimum 1 */
+  size: number;
+}
+
 export interface InvoiceCommitInput {
   createNewSupplier: boolean;
   supplier: SupplierInput;
@@ -270,6 +289,7 @@ export interface InvoiceCommitInput {
   lineItems: IngestedLineItem[];
   /** @minLength 1 */
   performedBy: string;
+  document?: SupplierInvoiceDocumentInput;
 }
 
 export interface InvoiceCommitResult {
@@ -679,6 +699,63 @@ export interface DenMapResponse {
   slots: DenSlotSummary[];
 }
 
+export interface UploadUrlRequest {
+  /** @minLength 1 */
+  name: string;
+  /** @minimum 1 */
+  size: number;
+  /** @minLength 1 */
+  contentType: string;
+}
+
+export interface UploadUrlResponse {
+  uploadURL: string;
+  objectPath: string;
+  metadata: UploadUrlRequest;
+}
+
+export interface AuthUser {
+  id: string;
+  /** @nullable */
+  email: string | null;
+  /** @nullable */
+  firstName: string | null;
+  /** @nullable */
+  lastName: string | null;
+  /** @nullable */
+  profileImageUrl: string | null;
+}
+
+export interface AuthUserEnvelope {
+  user: AuthUser | null;
+}
+
+export interface MobileTokenExchangeRequest {
+  /** @minLength 1 */
+  code: string;
+  /** @minLength 1 */
+  code_verifier: string;
+  /** @minLength 1 */
+  redirect_uri: string;
+  /** @minLength 1 */
+  state: string;
+  /** @minLength 1 */
+  nonce?: string;
+}
+
+export interface MobileTokenExchangeSuccess {
+  token: string;
+}
+
+export const LogoutSuccessValue = {
+  success: true,
+} as const;
+export type LogoutSuccess = typeof LogoutSuccessValue;
+
+export interface ErrorEnvelope {
+  error: string;
+}
+
 export type DashboardSummaryPhaseCountsItem = {
   whId: number;
   label: string;
@@ -707,6 +784,8 @@ export interface DashboardSummary {
   recentMovements: MovementMemo[];
 }
 
+export type AuthorizationSessionHeaderParameter = string;
+
 export type GetDenMapParams = {
   warehouseId?: GetDenMapWarehouseId;
 };
@@ -720,6 +799,14 @@ export const GetDenMapWarehouseId = {
   NUMBER_2: 2,
   NUMBER_3: 3,
 } as const;
+
+export type BeginBrowserLoginParams = {
+  returnTo?: string;
+};
+
+export type LogoutBrowserSessionParams = {
+  returnTo?: string;
+};
 
 export type ListBirthstonesParams = {
   search?: string;

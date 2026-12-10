@@ -6,10 +6,14 @@ import inventoryRouter from "./inventory";
 import quotesRouter from "./quotes";
 import governanceRouter from "./governance";
 import invoiceIngestRouter from "./invoice-ingest";
+import authRouter from "./auth";
+import storageRouter from "./storage";
 
 const router: IRouter = Router();
 
 router.use(healthRouter);
+router.use(authRouter);
+router.use(storageRouter);
 router.use(dashboardRouter);
 router.use(birthstonesRouter);
 router.use(invoiceIngestRouter);
