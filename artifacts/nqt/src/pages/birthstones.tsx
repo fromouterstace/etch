@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { useLocation } from "wouter";
+import { Link } from "wouter";
 import { Plus, Search, Building2, Globe, Mail, Phone, User, FileUp, ArrowUpRight } from "lucide-react";
 import {
   useListSuppliers,
@@ -43,8 +43,14 @@ const blankSupplier: SupplierInput = {
   notes: "",
 };
 
+const supplierSlug = (name: string) =>
+  name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
 export default function Birthstones() {
-  const [, navigate] = useLocation();
   const [search, setSearch] = useState("");
   const [cls, setCls] = useState<string>("");
   const [selectedSupplier, setSelectedSupplier] = useState<string>("");
@@ -218,75 +224,81 @@ export default function Birthstones() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {suppliers.map((s) => {
+              const href = `/suppliers/${supplierSlug(s.name)}`;
               return (
                 <div
                   key={s.id}
                   data-testid={"card-supplier-" + s.supplierCode}
-                  onClick={() => navigate(`/suppliers/${encodeURIComponent(s.name)}`)}
-                  className="group bg-card border border-card-border rounded-xl p-4 cursor-pointer transition-all hover:shadow-md hover:border-foreground/40"
+                  className="group relative bg-card border border-card-border rounded-xl p-4 transition-all hover:shadow-md hover:border-foreground/40"
                 >
-                  <div className="flex items-start justify-between gap-2 mb-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-foreground text-background font-mono text-xs font-semibold">
-                          {s.supplierCode}
-                        </span>
-                        <h3 className="font-semibold text-sm text-foreground truncate">{s.name}</h3>
+                  <Link
+                    href={href}
+                    className="block focus:outline-none"
+                    data-testid={"link-supplier-" + s.supplierCode}
+                  >
+                    <div className="flex items-start justify-between gap-2 mb-2 pr-24">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-foreground text-background font-mono text-xs font-semibold shrink-0">
+                            {s.supplierCode}
+                          </span>
+                          <h3 className="font-semibold text-sm text-foreground truncate group-hover:text-blue-600 transition-colors">
+                            {s.name}
+                          </h3>
+                        </div>
+                        {s.country && (
+                          <div className="flex items-center gap-1.5 text-xs text-muted-foreground mt-1.5">
+                            <Globe className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{s.country}</span>
+                          </div>
+                        )}
                       </div>
-                      {s.country && (
-                        <div className="flex items-center gap-1.5 text-xs text-muted-foreground mt-1.5">
-                          <Globe className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate">{s.country}</span>
+                    </div>
+
+                    <div className="space-y-1 text-xs text-muted-foreground mt-3 pt-3 border-t border-border/60">
+                      {s.contactName && (
+                        <div className="flex items-center gap-1.5">
+                          <User className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{s.contactName}</span>
+                        </div>
+                      )}
+                      {s.contactEmail && (
+                        <div className="flex items-center gap-1.5">
+                          <Mail className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{s.contactEmail}</span>
+                        </div>
+                      )}
+                      {s.contactPhone && (
+                        <div className="flex items-center gap-1.5">
+                          <Phone className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{s.contactPhone}</span>
                         </div>
                       )}
                     </div>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 px-2 text-xs shrink-0"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openBirthstoneForSupplier(s.supplierCode, s.name);
-                      }}
-                    >
-                      <Plus className="w-3 h-3" />
-                      Birthstone
-                    </Button>
-                  </div>
 
-                  <div className="space-y-1 text-xs text-muted-foreground mt-3 pt-3 border-t border-border/60">
-                    {s.contactName && (
-                      <div className="flex items-center gap-1.5">
-                        <User className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">{s.contactName}</span>
-                      </div>
-                    )}
-                    {s.contactEmail && (
-                      <div className="flex items-center gap-1.5">
-                        <Mail className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">{s.contactEmail}</span>
-                      </div>
-                    )}
-                    {s.contactPhone && (
-                      <div className="flex items-center gap-1.5">
-                        <Phone className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">{s.contactPhone}</span>
-                      </div>
-                    )}
-                  </div>
+                    <div className="flex items-center justify-between mt-3 pt-3 border-t border-border/60 text-xs">
+                      <span className="text-muted-foreground">
+                        <strong className="font-mono text-foreground">{s.birthstoneCount}</strong>{" "}
+                        {s.birthstoneCount === 1 ? "Birthstone" : "Birthstones"} ·{" "}
+                        <strong className="font-mono text-foreground">{s.slabCount}</strong>{" "}
+                        {s.slabCount === 1 ? "Slab" : "Slabs"}
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-medium text-blue-600 group-hover:translate-x-0.5 transition-transform">
+                        Performance
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </span>
+                    </div>
+                  </Link>
 
-                  <div className="flex items-center justify-between mt-3 pt-3 border-t border-border/60 text-xs">
-                    <span className="text-muted-foreground">
-                      <strong className="font-mono text-foreground">{s.birthstoneCount}</strong>{" "}
-                      {s.birthstoneCount === 1 ? "Birthstone" : "Birthstones"} ·{" "}
-                      <strong className="font-mono text-foreground">{s.slabCount}</strong>{" "}
-                      {s.slabCount === 1 ? "Slab" : "Slabs"}
-                    </span>
-                    <span className="inline-flex items-center gap-1 font-medium text-blue-600 group-hover:translate-x-0.5 transition-transform">
-                      Performance
-                      <ArrowUpRight className="w-3.5 h-3.5" />
-                    </span>
-                  </div>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 text-xs absolute top-3.5 right-3.5 z-10"
+                    onClick={() => openBirthstoneForSupplier(s.supplierCode, s.name)}
+                  >
+                    <Plus className="w-3 h-3" />
+                    Birthstone
+                  </Button>
                 </div>
               );
             })}
@@ -360,10 +372,15 @@ export default function Birthstones() {
                       <Birth code={b.birthstoneCode} />
                     </td>
                     <td className={td}>
-                      <span className="font-mono text-[10px] text-muted-foreground mr-1.5">
-                        {b.supplierId}
-                      </span>
-                      {b.supplierName}
+                      <Link
+                        href={`/suppliers/${supplierSlug(b.supplierName)}`}
+                        className="hover:text-blue-600 hover:underline underline-offset-2"
+                      >
+                        <span className="font-mono text-[10px] text-muted-foreground mr-1.5">
+                          {b.supplierId}
+                        </span>
+                        {b.supplierName}
+                      </Link>
                     </td>
                     <td className={td}>
                       <span className="font-mono text-[10px] text-muted-foreground mr-1.5">
