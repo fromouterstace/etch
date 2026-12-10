@@ -203,7 +203,8 @@ export interface IngestedLineItem {
   /** @nullable */
   existingBirthstoneId?: number | null;
   bundleCount: number;
-  slabsPerBundle: number;
+  /** @minimum 1 */
+  totalSlabCount: number;
   sqFtPerSlab: number;
   pricePerSqFt: number;
   /** @nullable */
@@ -251,6 +252,8 @@ export interface InvoiceCommitInput {
 
 export interface InvoiceCommitResult {
   invoiceId: number;
+  orderCode: string;
+  denCode: string;
   supplierCreated: boolean;
   supplierCode: string;
   supplierName: string;
@@ -602,6 +605,31 @@ export interface DeletionApprovalInput {
   approverUserCode: string;
 }
 
+export interface SupplierOrderMaterial {
+  id: number;
+  materialOrderCode: string;
+  birthstoneCode: string;
+  speciesName: string;
+  finishName: string;
+  crateCount: number;
+  slabCount: number;
+}
+
+export interface SupplierOrderSummary {
+  id: number;
+  orderCode: string;
+  vendorInvoiceNumber: string;
+  containerNumber: string;
+  supplierCode: string;
+  supplierName: string;
+  denCode: string;
+  stage: number;
+  stageLabel: string;
+  totalCrates: number;
+  totalSlabs: number;
+  materials: SupplierOrderMaterial[];
+}
+
 export interface DenSlotSummary {
   denCode: string;
   whId: number;
@@ -612,13 +640,16 @@ export interface DenSlotSummary {
   label: string;
   isVirtual: boolean;
   slabCount: number;
+  orderCount: number;
   slabs: Slab[];
+  orders: SupplierOrderSummary[];
 }
 
 export type DenMapResponseWarehousesItem = {
   whId: number;
   name: string;
   slabCount: number;
+  orderCount: number;
 };
 
 export interface DenMapResponse {

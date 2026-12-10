@@ -72,7 +72,8 @@ export const GetDenMapResponse = zod.object({
   "warehouses": zod.array(zod.object({
   "whId": zod.int(),
   "name": zod.string(),
-  "slabCount": zod.int()
+  "slabCount": zod.int(),
+  "orderCount": zod.int()
 })),
   "slots": zod.array(zod.object({
   "denCode": zod.string(),
@@ -82,6 +83,7 @@ export const GetDenMapResponse = zod.object({
   "label": zod.string(),
   "isVirtual": zod.boolean(),
   "slabCount": zod.int(),
+  "orderCount": zod.int(),
   "slabs": zod.array(zod.object({
   "id": zod.int(),
   "bundleId": zod.int(),
@@ -108,6 +110,28 @@ export const GetDenMapResponse = zod.object({
   "activeQuoteId": zod.int().nullish(),
   "activeQuoteCode": zod.string().nullish(),
   "status": zod.int()
+})),
+  "orders": zod.array(zod.object({
+  "id": zod.int(),
+  "orderCode": zod.string(),
+  "vendorInvoiceNumber": zod.string(),
+  "containerNumber": zod.string(),
+  "supplierCode": zod.string(),
+  "supplierName": zod.string(),
+  "denCode": zod.string(),
+  "stage": zod.int(),
+  "stageLabel": zod.string(),
+  "totalCrates": zod.int(),
+  "totalSlabs": zod.int(),
+  "materials": zod.array(zod.object({
+  "id": zod.int(),
+  "materialOrderCode": zod.string(),
+  "birthstoneCode": zod.string(),
+  "speciesName": zod.string(),
+  "finishName": zod.string(),
+  "crateCount": zod.int(),
+  "slabCount": zod.int()
+}))
 }))
 }))
 })
@@ -307,6 +331,8 @@ export const ingestSupplierInvoiceResponseSupplierMatchProposedSupplierSupplierC
 
 export const ingestSupplierInvoiceResponseSupplierMatchProposedSupplierNameMin = 1;
 
+export const ingestSupplierInvoiceResponseLineItemsItemTotalSlabCountMin = 1;
+
 
 
 export const IngestSupplierInvoiceResponse = zod.object({
@@ -345,7 +371,7 @@ export const IngestSupplierInvoiceResponse = zod.object({
   "stoneFinishName": zod.string(),
   "existingBirthstoneId": zod.int().nullish(),
   "bundleCount": zod.int(),
-  "slabsPerBundle": zod.int(),
+  "totalSlabCount": zod.int().min(ingestSupplierInvoiceResponseLineItemsItemTotalSlabCountMin),
   "sqFtPerSlab": zod.number(),
   "pricePerSqFt": zod.number(),
   "supplierBundleCode": zod.string().nullish(),
@@ -370,6 +396,8 @@ export const commitSupplierInvoiceBodySupplierSupplierCodeMin = 2;
 export const commitSupplierInvoiceBodySupplierSupplierCodeMax = 6;
 
 export const commitSupplierInvoiceBodySupplierNameMin = 1;
+
+export const commitSupplierInvoiceBodyLineItemsItemTotalSlabCountMin = 1;
 
 export const commitSupplierInvoiceBodyLineItemsMin = 1;
 
@@ -406,7 +434,7 @@ export const CommitSupplierInvoiceBody = zod.object({
   "stoneFinishName": zod.string(),
   "existingBirthstoneId": zod.int().nullish(),
   "bundleCount": zod.int(),
-  "slabsPerBundle": zod.int(),
+  "totalSlabCount": zod.int().min(commitSupplierInvoiceBodyLineItemsItemTotalSlabCountMin),
   "sqFtPerSlab": zod.number(),
   "pricePerSqFt": zod.number(),
   "supplierBundleCode": zod.string().nullish(),
@@ -419,6 +447,8 @@ export const CommitSupplierInvoiceBody = zod.object({
 
 export const CommitSupplierInvoiceResponse = zod.object({
   "invoiceId": zod.int(),
+  "orderCode": zod.string(),
+  "denCode": zod.string(),
   "supplierCreated": zod.boolean(),
   "supplierCode": zod.string(),
   "supplierName": zod.string(),

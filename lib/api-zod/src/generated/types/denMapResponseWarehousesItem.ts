@@ -10,4 +10,5 @@ export type DenMapResponseWarehousesItem = {
   whId: number;
   name: string;
   slabCount: number;
+  orderCount: number;
 };

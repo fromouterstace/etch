@@ -1,4 +1,4 @@
-import { pgTable, serial, text, doublePrecision, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, doublePrecision, timestamp } from "drizzle-orm/pg-core";
 
 export const suppliersTable = pgTable("suppliers", {
   id: serial("id").primaryKey(),
@@ -17,10 +17,13 @@ export type NewSupplierRow = typeof suppliersTable.$inferInsert;
 
 export const supplierInvoicesTable = pgTable("supplier_invoices", {
   id: serial("id").primaryKey(),
+  orderCode: text("order_code"),
   supplierCode: text("supplier_code").notNull(),
   supplierName: text("supplier_name").notNull(),
   vendorInvoiceNumber: text("vendor_invoice_number").notNull(),
   containerNumber: text("container_number").notNull(),
+  denCode: text("den_code").notNull().default("0.0.1"),
+  movementStage: integer("movement_stage").notNull().default(-1),
   invoiceDate: text("invoice_date"),
   etaDate: text("eta_date"),
   currency: text("currency").notNull().default("USD"),

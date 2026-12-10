@@ -17,9 +17,6 @@ import {
 } from "@workspace/api-zod";
 import {
   buildBirthstoneCode,
-  buildContainerQbrId,
-  buildBundleQbr,
-  buildSlabQbr,
 } from "../lib/nqt-standards";
 
 const router: IRouter = Router();
@@ -105,6 +102,11 @@ router.post("/suppliers/ingest-invoice", async (req, res, next) => {
     const systemPrompt = `You are the Texas Counter Fitters (TCF) NaturalQuoteTracker (NQT) Claude Invoice Ingest specialist.
 Your job is to read a stone supplier invoice or packing list with extreme care for DATA INTEGRITY, map it to existing TCF suppliers and Birthstone codes whenever possible, or propose clean new codes when no match exists, and actively surface every ambiguity, assumption, unit conversion (e.g. m² to sq ft where 1 m² = 10.7639 sq ft), missing field, or new entity creation as explicit integrityPrompts so the human operator verifies before committing to PostgreSQL.
 
+Quantity rules:
+- bundleCount is the number of crates/bundles on this material line.
+- totalSlabCount is the total slabs across the entire material line, not slabs per crate. For example, "2 crates - 11 slabs" means bundleCount=2 and totalSlabCount=11, never 22.
+- Keep the stated total slab count independent from the crate count. If the invoice is ambiguous, use the best-supported total and add a warning/integrity prompt instead of multiplying counts.
+
 TCF Birthstone Standard:
 - supplierCode: 2–6 uppercase letters/digits (e.g. TGM, VEX, ITL, BRG)
 - stoneClassId: 3-letter code (GRA = Granite, QTE = Quartzite, MRB = Marble, DOL = Dolomite, ONX = Onyx, QTZ = Quartz, SOA = Soapstone)
@@ -154,8 +156,8 @@ Return ONLY a single valid JSON object (no prose outside JSON) matching this exa
       "stoneFinishId": "3-letter uppercase",
       "stoneFinishName": "e.g. Leathered",
       "existingBirthstoneId": number or null,
-      "bundleCount": integer >= 1,
-      "slabsPerBundle": integer >= 1,
+      "bundleCount": integer >= 1 (number of crates on this material line),
+      "totalSlabCount": integer >= 1 (total number of slabs across all crates on this material line),
       "sqFtPerSlab": number (default ~61.67 if dimensions not listed),
       "pricePerSqFt": number (USD per sq ft),
       "supplierBundleCode": "string or null",
@@ -352,7 +354,10 @@ Always include at least 1 helpful integrityPrompt (especially if a new supplier 
         stoneFinishName: String(item["stoneFinishName"] ?? "Polished"),
         existingBirthstoneId: matchedBs?.id ?? (typeof item["existingBirthstoneId"] === "number" ? item["existingBirthstoneId"] : null),
         bundleCount: Math.max(1, Math.round(Number(item["bundleCount"]) || 1)),
-        slabsPerBundle: Math.max(1, Math.round(Number(item["slabsPerBundle"]) || 5)),
+        totalSlabCount: Math.max(
+          1,
+          Math.round(Number(item["totalSlabCount"] ?? item["totalSlabs"] ?? item["slabsPerBundle"]) || 5),
+        ),
         sqFtPerSlab: Math.max(1, Number(item["sqFtPerSlab"]) || 61.67),
         pricePerSqFt: Math.max(0, Number(item["pricePerSqFt"]) || 95),
         supplierBundleCode: item["supplierBundleCode"] ? String(item["supplierBundleCode"]) : null,
@@ -463,14 +468,34 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
       supplierCreated = false;
     }
 
-    // 2. Record audit entry in supplier_invoices
+    if (lineItems.some((item) => item.totalSlabCount < item.bundleCount)) {
+      res.status(400).json({ error: "Each crate must contain at least one slab. Check the material-line crate and total-slab counts." });
+      return;
+    }
+
+    // 2. Create one supplier order parent and keep material lines beneath it.
+    const previousInvoices = await db
+      .select({ orderCode: supplierInvoicesTable.orderCode })
+      .from(supplierInvoicesTable);
+    const nextOrderOrdinal =
+      Math.max(
+        125,
+        ...previousInvoices
+          .map((row) => Number(row.orderCode?.match(/^(\d+)\./)?.[1] ?? 0))
+          .filter(Number.isFinite),
+      ) + 1;
+    const totalCrates = lineItems.reduce((sum, item) => sum + item.bundleCount, 0);
+    const orderCode = `${nextOrderOrdinal}.${totalCrates}.${supplierCode}`;
     const [invoiceRow] = await db
       .insert(supplierInvoicesTable)
       .values({
+        orderCode,
         supplierCode,
         supplierName,
         vendorInvoiceNumber: invoiceMeta.vendorInvoiceNumber.trim(),
         containerNumber: invoiceMeta.containerNumber.trim().toUpperCase(),
+        denCode: "0.0.1",
+        movementStage: -1,
         invoiceDate: invoiceMeta.invoiceDate ?? null,
         etaDate: invoiceMeta.etaDate ?? null,
         currency: invoiceMeta.currency || "USD",
@@ -484,7 +509,7 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
     let bundlesCreated = 0;
     let slabsCreated = 0;
 
-    // 3. Process each verified line item -> Birthstone + Container + Bundles + Slabs at Den 0.0.0
+    // 3. Create one material-order container per line under the parent supplier order.
     for (let idx = 0; idx < lineItems.length; idx++) {
       const item = lineItems[idx]!;
       const bsCode = buildBirthstoneCode(
@@ -537,70 +562,59 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         .values({
           containerNumber: candidateContainerNum,
           vendorInvoiceNumber: invoiceMeta.vendorInvoiceNumber.trim(),
+          supplierInvoiceId: invoiceRow!.id,
           birthstoneId: bs.id,
-          qbrContainerId: "PENDING",
+          qbrContainerId: `${nextOrderOrdinal}.${item.bundleCount}.${bs.birthstoneCode}`,
           whId: 0,
-          denCode: "0.0.0",
-          movementStage: -2,
+          denCode: "0.0.1",
+          movementStage: -1,
           etaDate: invoiceMeta.etaDate ?? null,
           status: 1,
         })
         .returning();
 
-      const qbrContainerId = buildContainerQbrId(rawContainer!.id, bs.birthstoneCode);
-      await db
-        .update(containersTable)
-        .set({ qbrContainerId })
-        .where(eq(containersTable.id, rawContainer!.id));
+      const materialOrderCode = `${nextOrderOrdinal}.${item.bundleCount}.${bs.birthstoneCode}`;
 
       containersCreated.push(candidateContainerNum);
 
+      const slabsPerCrate = Math.floor(item.totalSlabCount / item.bundleCount);
+      const extraSlabs = item.totalSlabCount % item.bundleCount;
       for (let bSeq = 1; bSeq <= item.bundleCount; bSeq++) {
-        const bQbr = buildBundleQbr(
-          candidateContainerNum,
-          rawContainer!.id,
-          bSeq,
-          bs.birthstoneCode,
-        );
+        const bundleQbrId = `${materialOrderCode}.${bSeq}`;
         const [bundle] = await db
           .insert(bundlesTable)
           .values({
             containerId: rawContainer!.id,
             bundleSeq: bSeq,
-            qbrBundleId: bQbr.qbrBundleId,
-            qbrLeftRef: bQbr.qbrLeftRef,
+            qbrBundleId: bundleQbrId,
+            qbrLeftRef: `${candidateContainerNum}_${bundleQbrId}`,
             supplierBundleCode: item.supplierBundleCode ?? null,
             supplierBlockCode: item.supplierBlockCode ?? null,
             whId: 0,
-            denCode: "0.0.0",
-            movementStage: -2,
+            denCode: "0.0.1",
+            movementStage: -1,
             status: 1,
           })
           .returning();
         bundlesCreated += 1;
 
         const slabRows = [];
-        for (let sSeq = 1; sSeq <= item.slabsPerBundle; sSeq++) {
-          const sQbr = buildSlabQbr(
-            candidateContainerNum,
-            rawContainer!.id,
-            bSeq,
-            sSeq,
-            bs.birthstoneCode,
-          );
+        const slabsInCrate = slabsPerCrate + (bSeq <= extraSlabs ? 1 : 0);
+        for (let sSeq = 1; sSeq <= slabsInCrate; sSeq++) {
+          const qbrSlabId = `${materialOrderCode}.${bSeq}.${sSeq}`;
           slabRows.push({
             bundleId: bundle!.id,
             containerId: rawContainer!.id,
             birthstoneId: bs.id,
             slabSeq: sSeq,
-            qbrSlabId: sQbr.qbrSlabId,
-            qbrRightRef: sQbr.qbrRightRef,
+            qbrSlabId,
+            qbrRightRef: `${bs.birthstoneCode}.${bSeq}.${sSeq}_${candidateContainerNum}`,
             lengthIn: 120,
             widthIn: 74,
             sqFt: Math.round(item.sqFtPerSlab * 100) / 100,
             whId: 0,
-            denCode: "0.0.0",
-            movementStage: -2,
+            denCode: "0.0.1",
+            movementStage: -1,
             status: 1,
           });
         }
@@ -616,19 +630,21 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         entityRef: candidateContainerNum,
         version: 1,
         fromDen: "0.0.0",
-        toDen: "0.0.0",
+        toDen: "0.0.1",
         fromStage: -2,
-        toStage: -2,
-        eventLabel: `Open; Ordered — Ingested via Claude from Invoice ${invoiceMeta.vendorInvoiceNumber}`,
+        toStage: -1,
+        eventLabel: `Approved Material Orders; Awaiting Export — Ingested via Claude from Invoice ${invoiceMeta.vendorInvoiceNumber}`,
         performedBy,
         isRollback: false,
         qaConfirmed: true,
-        notes: `${supplierCode} (${supplierName}) · ${item.bundleCount} bundle(s) × ${item.slabsPerBundle} slabs`,
+        notes: `Order ${orderCode} · material ${materialOrderCode} · ${item.bundleCount} crate(s) / ${item.totalSlabCount} total slabs`,
       });
     }
 
     res.status(201).json({
       invoiceId: invoiceRow!.id,
+      orderCode,
+      denCode: "0.0.1",
       supplierCreated,
       supplierCode,
       supplierName,

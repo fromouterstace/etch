@@ -298,7 +298,7 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
         stoneFinishName: "Polished",
         existingBirthstoneId: null,
         bundleCount: 1,
-        slabsPerBundle: 5,
+        totalSlabCount: 5,
         sqFtPerSlab: 61.67,
         pricePerSqFt: 100,
         supplierBundleCode: null,
@@ -344,7 +344,7 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
           setStep("done");
           toast({
             title: "Supplier invoice committed",
-            description: `${res.supplierCode} · ${res.bundlesCreated} bundles / ${res.slabsCreated} slabs added at Den 0.0.0`,
+            description: `${res.orderCode} · ${lineItems.length} material orders / ${res.slabsCreated} slabs at Den ${res.denCode}`,
           });
         },
         onError: (err) => {
@@ -771,7 +771,7 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
             <div className="bg-card border border-card-border rounded-xl p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="font-semibold text-sm">
-                  3. Extracted Birthstones, Bundles & Slabs ({lineItems.length})
+                  3. Extracted Birthstones, Crates & Slabs ({lineItems.length})
                 </h3>
                 <Button
                   type="button"
@@ -908,7 +908,7 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         <div>
                           <Label className="text-[10px] font-mono uppercase text-muted-foreground">
-                            Bundles
+                            Crates
                           </Label>
                           <Input
                             type="number"
@@ -922,15 +922,15 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
                         </div>
                         <div>
                           <Label className="text-[10px] font-mono uppercase text-muted-foreground">
-                            Slabs / Bundle
+                            Total Slabs
                           </Label>
                           <Input
                             type="number"
                             min={1}
-                            value={item.slabsPerBundle}
+                            value={item.totalSlabCount}
                             onChange={(e) =>
                               updateLineItem(idx, {
-                                slabsPerBundle: Math.max(1, Number(e.target.value) || 1),
+                                totalSlabCount: Math.max(1, Number(e.target.value) || 1),
                               })
                             }
                             className="h-8 font-mono text-xs rounded-md"
@@ -986,7 +986,7 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
                   onCheckedChange={(v) => setItemsConfirmed(Boolean(v))}
                 />
                 <span>
-                  I confirm all Birthstone codes, bundle/slab quantities, and $/sq ft pricing.
+                  I confirm all Birthstone codes, crate and total slab quantities, and $/sq ft pricing.
                 </span>
               </label>
             </div>
@@ -1105,13 +1105,14 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
                   </div>
                 </div>
                 <div className="bg-white rounded-lg p-3 border border-emerald-100">
-                  <div className="text-muted-foreground">Containers (Den 0.0.0)</div>
+                  <div className="text-muted-foreground">Supplier Order · Den {commitResult.denCode}</div>
                   <div className="font-mono font-bold text-sm mt-0.5">
-                    {commitResult.containersCreated.join(", ")}
+                    {commitResult.orderCode}
                   </div>
+                  <div className="text-emerald-700">{commitResult.containersCreated.length} material orders</div>
                 </div>
                 <div className="bg-white rounded-lg p-3 border border-emerald-100">
-                  <div className="text-muted-foreground">Bundles Created</div>
+                  <div className="text-muted-foreground">Crates Created</div>
                   <div className="font-mono font-bold text-sm mt-0.5">
                     {commitResult.bundlesCreated}
                   </div>

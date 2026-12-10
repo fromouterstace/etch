@@ -8,6 +8,7 @@ import {
   slabsTable,
   movementMemosTable,
   salesQuotesTable,
+  supplierInvoicesTable,
 } from "@workspace/db";
 import {
   ListContainersQueryParams,
@@ -335,6 +336,151 @@ router.post("/containers/:id/advance", async (req, res, next) => {
     if (container.movementStage >= 15) {
       res.status(400).json({
         error: "Container has reached TCF Showroom. Advance individual slabs or use the Quote Builder.",
+      });
+      return;
+    }
+
+    if (container.supplierInvoiceId != null) {
+      const [order] = await db
+        .select()
+        .from(supplierInvoicesTable)
+        .where(eq(supplierInvoicesTable.id, container.supplierInvoiceId));
+      if (!order) {
+        res.status(409).json({ error: "The parent supplier order is missing; this material order cannot advance." });
+        return;
+      }
+
+      const orderMaterials = await db
+        .select()
+        .from(containersTable)
+        .where(and(
+          eq(containersTable.supplierInvoiceId, order.id),
+          eq(containersTable.status, 1),
+        ));
+      if (orderMaterials.some((material) => material.movementStage !== order.movementStage)) {
+        res.status(409).json({ error: "Supplier-order materials are out of sync. Reconcile the parent order before advancing." });
+        return;
+      }
+      if (order.movementStage >= 15) {
+        res.status(400).json({ error: "This supplier order is in the TCF showroom; advance individual slabs or use the Quote Builder." });
+        return;
+      }
+
+      const previousStage = order.movementStage;
+      const nextStage = previousStage + 1;
+      const nextDef = getStageDef(nextStage);
+      const orderDen = resolveDenForStage(nextStage, {
+        whLocationId: body.data.whLocationId,
+        whSlot: body.data.whSlot,
+        bundleRef: order.orderCode ?? order.vendorInvoiceNumber,
+      });
+
+      await db
+        .update(supplierInvoicesTable)
+        .set({ movementStage: nextStage, denCode: orderDen.denCode })
+        .where(eq(supplierInvoicesTable.id, order.id));
+
+      let selectedUpdated: typeof container | undefined;
+      let selectedBundleCount = 0;
+      let selectedSlabCount = 0;
+      for (const material of orderMaterials) {
+        const [updatedMaterial] = await db
+          .update(containersTable)
+          .set({ movementStage: nextStage, whId: orderDen.whId, denCode: orderDen.denCode })
+          .where(eq(containersTable.id, material.id))
+          .returning();
+        if (material.id === container.id) selectedUpdated = updatedMaterial;
+
+        const nestedBundles = await db
+          .select()
+          .from(bundlesTable)
+          .where(and(eq(bundlesTable.containerId, material.id), eq(bundlesTable.status, 1)));
+        if (material.id === container.id) selectedBundleCount = nestedBundles.length;
+        for (const bundle of nestedBundles) {
+          const bundleDen = resolveDenForStage(nextStage, {
+            whLocationId: body.data.whLocationId ?? bundle.whLocationId ?? 1,
+            whSlot: body.data.whSlot ?? bundle.whSlot ?? (bundle.bundleSeq - 1) % 10,
+            bundleRef: bundle.supplierBundleCode ?? `B${bundle.id}`,
+          });
+          await db
+            .update(bundlesTable)
+            .set({
+              movementStage: nextStage,
+              whId: bundleDen.whId,
+              whLocationId: bundleDen.whLocationId,
+              whSlot: bundleDen.whSlot,
+              denCode: bundleDen.denCode,
+              ...(body.data.supplierBundleCode ? { supplierBundleCode: body.data.supplierBundleCode } : {}),
+              ...(body.data.supplierBlockCode ? { supplierBlockCode: body.data.supplierBlockCode } : {}),
+            })
+            .where(eq(bundlesTable.id, bundle.id));
+        }
+
+        const nestedSlabs = await db
+          .select()
+          .from(slabsTable)
+          .where(and(eq(slabsTable.containerId, material.id), eq(slabsTable.status, 1)));
+        if (material.id === container.id) selectedSlabCount = nestedSlabs.length;
+        for (const slab of nestedSlabs) {
+          if (slab.activeQuoteId != null) continue;
+          const slabDen = resolveDenForStage(nextStage, {
+            whLocationId: body.data.whLocationId ?? slab.whLocationId ?? 1,
+            whSlot: body.data.whSlot ?? (slab.slabSeq - 1) % 10,
+            bundleRef: `B${slab.bundleId}`,
+          });
+          await db
+            .update(slabsTable)
+            .set({
+              movementStage: nextStage,
+              whId: slabDen.whId,
+              whLocationId: slabDen.whLocationId,
+              whSlot: slabDen.whSlot,
+              denCode: slabDen.denCode,
+              originalDenCode: nextStage === 15 ? slabDen.denCode : slab.originalDenCode,
+            })
+            .where(eq(slabsTable.id, slab.id));
+        }
+
+        const priorMemos = await db
+          .select()
+          .from(movementMemosTable)
+          .where(and(
+            eq(movementMemosTable.entityType, "container"),
+            eq(movementMemosTable.entityId, material.id),
+          ));
+        await db.insert(movementMemosTable).values({
+          entityType: "container",
+          entityId: material.id,
+          entityRef: material.containerNumber,
+          version: priorMemos.length + 1,
+          fromDen: material.denCode,
+          toDen: orderDen.denCode,
+          fromStage: previousStage,
+          toStage: nextStage,
+          eventLabel: nextDef.warehouseEvent,
+          performedBy: body.data.performedBy,
+          isRollback: false,
+          qaConfirmed: true,
+          notes: `Advanced with parent supplier order ${order.orderCode ?? order.vendorInvoiceNumber}.`,
+        });
+      }
+
+      res.json({
+        id: selectedUpdated!.id,
+        containerNumber: selectedUpdated!.containerNumber,
+        vendorInvoiceNumber: selectedUpdated!.vendorInvoiceNumber,
+        birthstoneId: selectedUpdated!.birthstoneId,
+        birthstoneCode: container.qbrContainerId.split(".").slice(2).join("."),
+        qbrContainerId: selectedUpdated!.qbrContainerId,
+        whId: selectedUpdated!.whId,
+        denCode: selectedUpdated!.denCode,
+        movementStage: selectedUpdated!.movementStage,
+        stageLabel: nextDef.warehouseEvent,
+        status: selectedUpdated!.status,
+        bundleCount: selectedBundleCount,
+        slabCount: selectedSlabCount,
+        etaDate: selectedUpdated!.etaDate ?? null,
+        createdAt: selectedUpdated!.createdAt.toISOString(),
       });
       return;
     }

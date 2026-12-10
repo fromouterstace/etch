@@ -17,7 +17,8 @@ export interface IngestedLineItem {
   /** @nullable */
   existingBirthstoneId?: number | null;
   bundleCount: number;
-  slabsPerBundle: number;
+  /** @minimum 1 */
+  totalSlabCount: number;
   sqFtPerSlab: number;
   pricePerSqFt: number;
   /** @nullable */

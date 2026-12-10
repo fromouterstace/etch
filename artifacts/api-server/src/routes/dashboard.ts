@@ -3,6 +3,9 @@ import { desc, eq } from "drizzle-orm";
 import {
   db,
   birthstonesTable,
+  supplierInvoicesTable,
+  containersTable,
+  bundlesTable,
   slabsTable,
   movementMemosTable,
   salesQuotesTable,
@@ -113,27 +116,146 @@ router.get("/dashboard/summary", async (_req, res, next) => {
 
 router.get("/dens/map", async (req, res, next) => {
   try {
-    const parsed = GetDenMapQueryParams.safeParse(req.query);
+    const parsed = GetDenMapQueryParams.safeParse({
+      ...req.query,
+      ...(req.query.warehouseId !== undefined
+        ? { warehouseId: Number(req.query.warehouseId) }
+        : {}),
+    });
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.message });
       return;
     }
 
-    const [slabs, birthstones, quotes] = await Promise.all([
+    const [allSlabs, birthstones, quotes, invoices, containers, bundles] = await Promise.all([
       db.select().from(slabsTable).where(eq(slabsTable.status, 1)),
       db.select().from(birthstonesTable),
       db.select().from(salesQuotesTable),
+      db.select().from(supplierInvoicesTable),
+      db.select().from(containersTable).where(eq(containersTable.status, 1)),
+      db.select().from(bundlesTable).where(eq(bundlesTable.status, 1)),
     ]);
 
     const bsMap = new Map(birthstones.map((b) => [b.id, b]));
     const quoteMap = new Map(quotes.map((q) => [q.id, q]));
+    const bundlesByContainer = new Map<number, typeof bundles>();
+    for (const bundle of bundles) {
+      const list = bundlesByContainer.get(bundle.containerId) ?? [];
+      list.push(bundle);
+      bundlesByContainer.set(bundle.containerId, list);
+    }
+    const slabsByContainer = new Map<number, typeof allSlabs>();
+    for (const slab of allSlabs) {
+      const list = slabsByContainer.get(slab.containerId) ?? [];
+      list.push(slab);
+      slabsByContainer.set(slab.containerId, list);
+    }
+
+    const activeInvoices = invoices.filter(
+      (invoice) => invoice.orderCode && invoice.movementStage <= 4,
+    );
+    const orderRows: Array<{
+      id: number;
+      orderCode: string;
+      vendorInvoiceNumber: string;
+      containerNumber: string;
+      supplierCode: string;
+      supplierName: string;
+      denCode: string;
+      stage: number;
+      stageLabel: string;
+      totalCrates: number;
+      totalSlabs: number;
+      materials: Array<{
+        id: number;
+        materialOrderCode: string;
+        birthstoneCode: string;
+        speciesName: string;
+        finishName: string;
+        crateCount: number;
+        slabCount: number;
+      }>;
+    }> = [];
+
+    for (const invoice of activeInvoices) {
+      const materialContainers = containers.filter(
+        (container) => container.supplierInvoiceId === invoice.id,
+      );
+      const materials = materialContainers.map((container) => {
+        const birthstone = bsMap.get(container.birthstoneId);
+        return {
+          id: container.id,
+          materialOrderCode: container.qbrContainerId,
+          birthstoneCode: birthstone?.birthstoneCode ?? "",
+          speciesName: birthstone?.stoneSpeciesName ?? "",
+          finishName: birthstone?.stoneFinishName ?? "",
+          crateCount: bundlesByContainer.get(container.id)?.length ?? 0,
+          slabCount: (slabsByContainer.get(container.id) ?? []).length,
+        };
+      });
+      const stageDef = getStageDef(invoice.movementStage);
+      orderRows.push({
+        id: invoice.id,
+        orderCode: invoice.orderCode!,
+        vendorInvoiceNumber: invoice.vendorInvoiceNumber,
+        containerNumber: invoice.containerNumber,
+        supplierCode: invoice.supplierCode,
+        supplierName: invoice.supplierName,
+        denCode: invoice.denCode,
+        stage: invoice.movementStage,
+        stageLabel: stageDef.warehouseEvent,
+        totalCrates: materials.reduce((sum, material) => sum + material.crateCount, 0),
+        totalSlabs: materials.reduce((sum, material) => sum + material.slabCount, 0),
+        materials,
+      });
+    }
+
+    for (const container of containers) {
+      if (
+        container.supplierInvoiceId != null ||
+        container.movementStage > 4 ||
+        !container.denCode.startsWith("0.")
+      ) {
+        continue;
+      }
+      const birthstone = bsMap.get(container.birthstoneId);
+      const stageDef = getStageDef(container.movementStage);
+      const crateCount = bundlesByContainer.get(container.id)?.length ?? 0;
+      const slabCount = (slabsByContainer.get(container.id) ?? []).length;
+      orderRows.push({
+        id: -container.id,
+        orderCode: container.qbrContainerId,
+        vendorInvoiceNumber: container.vendorInvoiceNumber,
+        containerNumber: container.containerNumber,
+        supplierCode: birthstone?.supplierId ?? "",
+        supplierName: birthstone?.supplierName ?? "",
+        denCode: container.denCode,
+        stage: container.movementStage,
+        stageLabel: stageDef.warehouseEvent,
+        totalCrates: crateCount,
+        totalSlabs: slabCount,
+        materials: [{
+          id: container.id,
+          materialOrderCode: container.qbrContainerId,
+          birthstoneCode: birthstone?.birthstoneCode ?? "",
+          speciesName: birthstone?.stoneSpeciesName ?? "",
+          finishName: birthstone?.stoneFinishName ?? "",
+          crateCount,
+          slabCount,
+        }],
+      });
+    }
 
     const warehouses = [0, 1, 2, 3].map((whId) => ({
       whId,
       name: WAREHOUSE_NAMES[whId] ?? `Warehouse ${whId}`,
-      slabCount: slabs.filter((s) => s.whId === whId).length,
+      slabCount: allSlabs.filter((s) => s.movementStage >= 5 && s.whId === whId).length,
+      orderCount: orderRows.filter((order) => Number(order.denCode.split(".")[0]) === whId).length,
     }));
 
+    // Procurement and international-transit slots display parent orders; slabs
+    // become warehouse inventory only after the shipment reaches Houston (stage 5).
+    const slabs = allSlabs.filter((slab) => slab.movementStage >= 5);
     const filteredSlabs =
       parsed.data.warehouseId !== undefined
         ? slabs.filter((s) => s.whId === parsed.data.warehouseId)
@@ -146,21 +268,39 @@ router.get("/dens/map", async (req, res, next) => {
       slotGroups.set(slab.denCode, group);
     }
 
-    const slots = Array.from(slotGroups.entries())
-      .map(([denCode, group]) => {
-        const first = group[0]!;
-        const stageDef = getStageDef(first.movementStage);
+    const filteredOrderRows =
+      parsed.data.warehouseId !== undefined
+        ? orderRows.filter((order) => Number(order.denCode.split(".")[0]) === parsed.data.warehouseId)
+        : orderRows;
+    const filteredOrdersByDen = new Map<string, typeof orderRows>();
+    for (const order of filteredOrderRows) {
+      const list = filteredOrdersByDen.get(order.denCode) ?? [];
+      list.push(order);
+      filteredOrdersByDen.set(order.denCode, list);
+    }
+    const slotCodes = new Set([...slotGroups.keys(), ...filteredOrdersByDen.keys()]);
+    const slots = Array.from(slotCodes)
+      .map((denCode) => {
+        const group = slotGroups.get(denCode) ?? [];
+        const orders = filteredOrdersByDen.get(denCode) ?? [];
+        const first = group[0];
+        const firstOrder = orders[0];
+        const stage = first?.movementStage ?? firstOrder?.stage ?? -2;
+        const whId = first?.whId ?? 0;
+        const stageDef = getStageDef(stage);
         const isPhysical =
-          (first.whId === 1 && first.movementStage === 8) ||
-          (first.whId === 2 && first.movementStage === 15);
+          (whId === 1 && stage === 8) ||
+          (whId === 2 && stage === 15);
         return {
           denCode,
-          whId: first.whId,
-          whLocationId: first.whLocationId ?? null,
-          whSlot: first.whSlot ?? null,
-          label: stageDef.warehouseEvent,
+          whId,
+          whLocationId: first?.whLocationId ?? null,
+          whSlot: first?.whSlot ?? null,
+          label: first?.movementStage !== undefined ? stageDef.warehouseEvent : firstOrder?.stageLabel ?? stageDef.warehouseEvent,
           isVirtual: !isPhysical,
           slabCount: group.length,
+          orderCount: orders.length,
+          orders,
           slabs: group.map((s) => {
             const bs = bsMap.get(s.birthstoneId);
             const q = s.activeQuoteId ? quoteMap.get(s.activeQuoteId) : null;

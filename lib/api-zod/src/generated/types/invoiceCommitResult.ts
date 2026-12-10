@@ -8,6 +8,8 @@
 
 export interface InvoiceCommitResult {
   invoiceId: number;
+  orderCode: string;
+  denCode: string;
   supplierCreated: boolean;
   supplierCode: string;
   supplierName: string;

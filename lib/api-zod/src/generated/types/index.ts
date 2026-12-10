@@ -62,6 +62,8 @@ export * from './stageTransitionInput';
 export * from './supplier';
 export * from './supplierInput';
 export * from './supplierInvoiceSummary';
+export * from './supplierOrderMaterial';
+export * from './supplierOrderSummary';
 export * from './supplierPerformance';
 export * from './supplierPerformanceMetrics';
 export * from './systemUser';

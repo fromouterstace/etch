@@ -1,10 +1,11 @@
 import { pgTable, serial, integer, text, doublePrecision, timestamp } from "drizzle-orm/pg-core";
-import { birthstonesTable } from "./birthstones";
+import { birthstonesTable, supplierInvoicesTable } from "./birthstones";
 
 export const containersTable = pgTable("containers", {
   id: serial("id").primaryKey(),
   containerNumber: text("container_number").notNull().unique(),
   vendorInvoiceNumber: text("vendor_invoice_number").notNull(),
+  supplierInvoiceId: integer("supplier_invoice_id").references(() => supplierInvoicesTable.id),
   birthstoneId: integer("birthstone_id")
     .notNull()
     .references(() => birthstonesTable.id),

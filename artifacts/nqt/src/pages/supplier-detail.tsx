@@ -332,7 +332,7 @@ export default function SupplierDetail() {
 
         {tab === "containers" && (
           containers.length === 0 ? (
-            <Empty title="No containers recorded yet" hint="Upload a supplier invoice to create a container at Den 0.0.0." />
+            <Empty title="No material orders recorded yet" hint="Upload a supplier invoice to create one grouped supplier order at Den 0.0.1." />
           ) : (
             <div className="bg-card border border-card-border rounded-xl overflow-x-auto">
               <table className="w-full text-sm">

@@ -49,11 +49,15 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
   }, [data, supplier, supplierCodes]);
   const known = new Set(FACILITIES.flatMap((f) => f.zones.flatMap((z) => z.codes)));
   const virtual = Array.from(map.values()).filter((s) => !known.has(s.denCode));
-  const open = (code: string) => setSel(map.get(code) ?? { denCode: code, whId: Number(code[0]), label: "Empty Den", isVirtual: false, slabCount: 0, slabs: [] });
-  const Cell = ({ code }: { code: string }) => { const n = map.get(code)?.slabCount ?? 0; return (
+  const open = (code: string) => setSel(map.get(code) ?? { denCode: code, whId: Number(code[0]), label: "Empty Den", isVirtual: false, slabCount: 0, slabs: [], orderCount: 0, orders: [] });
+  const Cell = ({ code }: { code: string }) => {
+    const slot = map.get(code);
+    const orderCount = slot?.orderCount ?? 0;
+    const n = orderCount > 0 ? orderCount : slot?.slabCount ?? 0;
+    return (
     <button data-testid={"den-cell-" + code} onClick={() => open(code)} className={cn("rounded-lg border px-2 py-2 text-center transition-all hover:-translate-y-0.5 hover:shadow-sm", n ? "bg-orange-50 border-orange-200" : "bg-secondary/60 border-border")}>
       <div className="font-mono text-[12px] text-foreground/80">{code}</div>
-      <span className={cn("inline-flex items-center gap-1 mt-1.5 text-[10.5px] font-medium px-2 py-0.5 rounded-full", n ? "bg-blue-500 text-white" : "bg-gray-200/80 text-foreground/70")}><Package className="w-3 h-3" />{n} slabs</span>
+      <span className={cn("inline-flex items-center gap-1 mt-1.5 text-[10.5px] font-medium px-2 py-0.5 rounded-full", n ? "bg-blue-500 text-white" : "bg-gray-200/80 text-foreground/70")}><Package className="w-3 h-3" />{n} {orderCount > 0 ? (n === 1 ? "order" : "orders") : "slabs"}</span>
     </button>); };
   return (
     <Panel title="Interactive Warehouse Grid" icon={Grid3x3}>
@@ -80,13 +84,35 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
       )}
       <Sheet open={!!sel} onOpenChange={(o) => !o && setSel(null)}>
         <SheetContent className="w-full sm:max-w-md">
-          <SheetHeader><SheetTitle className="font-mono text-2xl">{sel?.denCode}</SheetTitle><p className="text-sm text-muted-foreground">{sel?.label} · {sel?.isVirtual ? "virtual" : "physical"} · {sel?.slabCount} slabs</p></SheetHeader>
+          <SheetHeader><SheetTitle className="font-mono text-2xl">{sel?.denCode}</SheetTitle><p className="text-sm text-muted-foreground">{sel?.label} · {sel?.isVirtual ? "virtual" : "physical"} · {sel?.orderCount ? `${sel.orderCount} ${sel.orderCount === 1 ? "order" : "orders"}` : `${sel?.slabCount ?? 0} slabs`}</p></SheetHeader>
           <div className="mt-4 space-y-2 overflow-y-auto max-h-[80vh]">
-            {!sel?.slabs.length ? <Empty title="Den is empty" hint="No slabs are slotted at this coordinate." /> : sel.slabs.map((s) => (
+            {sel?.orders.map((order) => (
+              <div key={`order-${order.id}`} className="border border-blue-200 bg-blue-50/60 rounded-lg p-3 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-mono font-semibold text-sm">{order.orderCode}</div>
+                    <div className="text-xs text-muted-foreground">{order.supplierName} · Invoice {order.vendorInvoiceNumber}</div>
+                    <div className="text-xs text-muted-foreground">Container {order.containerNumber} · {order.totalCrates} crates · {order.totalSlabs} slabs ordered</div>
+                  </div>
+                  <Stage n={order.stage} label={order.stageLabel} />
+                </div>
+                <div className="space-y-1">
+                  {order.materials.map((material) => (
+                    <div key={material.id} className="rounded-md bg-white border border-blue-100 px-2.5 py-2 text-xs">
+                      <div className="font-mono font-medium">{material.materialOrderCode}</div>
+                      <div className="text-muted-foreground">{material.speciesName} · {material.finishName} · {material.crateCount} crates · {material.slabCount} slabs</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+            {!sel?.orders.length && !sel?.slabs.length ? <Empty title="Den is empty" hint="No orders or slabs are assigned to this coordinate." /> : null}
+            {sel?.slabs.map((s) => (
               <Link key={s.id} href={"/slabs/" + s.id} data-testid={"link-den-slab-" + s.id} className="block border border-border rounded-lg p-3 hover:bg-secondary transition-colors">
                 <Qbr value={s.qbrSlabId} /><div className="text-xs text-muted-foreground flex justify-between mt-1"><span>{s.speciesName} · {s.finishName}</span><span className="tnum">{s.sqFt.toFixed(1)} ft²</span></div>
                 <div className="mt-1.5"><Stage n={s.movementStage} label={s.stageLabel} /></div>
-              </Link>))}
+              </Link>
+            ))}
           </div>
         </SheetContent>
       </Sheet>

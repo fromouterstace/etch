@@ -830,7 +830,7 @@ components:
         - stoneFinishId
         - stoneFinishName
         - bundleCount
-        - slabsPerBundle
+        - totalSlabCount
         - sqFtPerSlab
         - pricePerSqFt
         - confidence
@@ -845,7 +845,7 @@ components:
         stoneFinishName: { type: string }
         existingBirthstoneId: { type: ["integer", "null"] }
         bundleCount: { type: integer }
-        slabsPerBundle: { type: integer }
+        totalSlabCount: { type: integer, minimum: 1 }
         sqFtPerSlab: { type: number }
         pricePerSqFt: { type: number }
         supplierBundleCode: { type: ["string", "null"] }
@@ -909,6 +909,8 @@ components:
       type: object
       required:
         - invoiceId
+        - orderCode
+        - denCode
         - supplierCreated
         - supplierCode
         - supplierName
@@ -918,6 +920,8 @@ components:
         - slabsCreated
       properties:
         invoiceId: { type: integer }
+        orderCode: { type: string }
+        denCode: { type: string }
         supplierCreated: { type: boolean }
         supplierCode: { type: string }
         supplierName: { type: string }
@@ -1380,7 +1384,7 @@ components:
 
     DenSlotSummary:
       type: object
-      required: [denCode, whId, label, isVirtual, slabCount, slabs]
+      required: [denCode, whId, label, isVirtual, slabCount, slabs, orderCount, orders]
       properties:
         denCode: { type: string }
         whId: { type: integer }
@@ -1389,10 +1393,47 @@ components:
         label: { type: string }
         isVirtual: { type: boolean }
         slabCount: { type: integer }
+        orderCount: { type: integer }
         slabs:
           type: array
           items:
             $ref: "#/components/schemas/Slab"
+        orders:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupplierOrderSummary"
+
+    SupplierOrderMaterial:
+      type: object
+      required: [id, materialOrderCode, birthstoneCode, speciesName, finishName, crateCount, slabCount]
+      properties:
+        id: { type: integer }
+        materialOrderCode: { type: string }
+        birthstoneCode: { type: string }
+        speciesName: { type: string }
+        finishName: { type: string }
+        crateCount: { type: integer }
+        slabCount: { type: integer }
+
+    SupplierOrderSummary:
+      type: object
+      required: [id, orderCode, vendorInvoiceNumber, containerNumber, supplierCode, supplierName, denCode, stage, stageLabel, totalCrates, totalSlabs, materials]
+      properties:
+        id: { type: integer }
+        orderCode: { type: string }
+        vendorInvoiceNumber: { type: string }
+        containerNumber: { type: string }
+        supplierCode: { type: string }
+        supplierName: { type: string }
+        denCode: { type: string }
+        stage: { type: integer }
+        stageLabel: { type: string }
+        totalCrates: { type: integer }
+        totalSlabs: { type: integer }
+        materials:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupplierOrderMaterial"
 
     DenMapResponse:
       type: object
@@ -1402,11 +1443,12 @@ components:
           type: array
           items:
             type: object
-            required: [whId, name, slabCount]
+            required: [whId, name, slabCount, orderCount]
             properties:
               whId: { type: integer }
               name: { type: string }
               slabCount: { type: integer }
+              orderCount: { type: integer }
         slots:
           type: array
           items:

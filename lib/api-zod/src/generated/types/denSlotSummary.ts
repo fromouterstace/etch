@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { Slab } from './slab';
+import type { SupplierOrderSummary } from './supplierOrderSummary';
 
 export interface DenSlotSummary {
   denCode: string;
@@ -17,5 +18,7 @@ export interface DenSlotSummary {
   label: string;
   isVirtual: boolean;
   slabCount: number;
+  orderCount: number;
   slabs: Slab[];
+  orders: SupplierOrderSummary[];
 }
