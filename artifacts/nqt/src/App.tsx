@@ -1,0 +1,61 @@
+import { type ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ErrorBoundary } from '@/components/error-boundary';
+import { Toaster } from '@/components/ui/toaster';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import NotFound from '@/pages/not-found';
+import Dashboard from '@/pages/dashboard';
+import Inventory from '@/pages/inventory';
+import SlabDetail from '@/pages/slab-detail';
+import Dens from '@/pages/dens';
+import Quotes from '@/pages/quotes';
+import QuoteDetail from '@/pages/quote-detail';
+import Birthstones from '@/pages/birthstones';
+import Governance from '@/pages/governance';
+import { Shell } from '@/components/shell';
+import { OperatorProvider } from '@/lib/operator';
+import { Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
+
+const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: false } } });
+
+function Router() {
+  return (
+    <Shell>
+      <RoutedErrorBoundary>
+        <Switch>
+          <Route path="/" component={Dashboard} />
+          <Route path="/inventory" component={Inventory} />
+          <Route path="/slabs/:id" component={SlabDetail} />
+          <Route path="/dens" component={Dens} />
+          <Route path="/quotes" component={Quotes} />
+          <Route path="/quotes/:id" component={QuoteDetail} />
+          <Route path="/birthstones" component={Birthstones} />
+          <Route path="/governance" component={Governance} />
+          <Route component={NotFound} />
+        </Switch>
+      </RoutedErrorBoundary>
+    </Shell>
+  );
+}
+
+function RoutedErrorBoundary({ children }: { children: ReactNode }) {
+  const [location] = useLocation();
+  return <ErrorBoundary resetKey={location}>{children}</ErrorBoundary>;
+}
+
+function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        <OperatorProvider>
+          <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
+            <Router />
+          </WouterRouter>
+        </OperatorProvider>
+        <Toaster />
+      </TooltipProvider>
+    </QueryClientProvider>
+  );
+}
+
+export default App;

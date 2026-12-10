@@ -1,0 +1,36 @@
+import { pgTable, serial, integer, text, doublePrecision, timestamp } from "drizzle-orm/pg-core";
+
+export const salesQuotesTable = pgTable("sales_quotes", {
+  id: serial("id").primaryKey(),
+  quoteCode: text("quote_code").notNull().unique(),
+  invoiceCode: text("invoice_code"),
+  transactionId: text("transaction_id"),
+  clientName: text("client_name").notNull(),
+  clientEmail: text("client_email"),
+  clientPhone: text("client_phone"),
+  employeeInitials: text("employee_initials").notNull(),
+  salesRepUserId: text("sales_rep_user_id").notNull(),
+  stage: integer("stage").notNull().default(-1), // -1..5
+  subtotal: doublePrecision("subtotal").notNull().default(0),
+  discountTotal: doublePrecision("discount_total").notNull().default(0),
+  totalAmount: doublePrecision("total_amount").notNull().default(0),
+  status: integer("status").notNull().default(1),
+  paidAt: timestamp("paid_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const quoteLineItemsTable = pgTable("quote_line_items", {
+  id: serial("id").primaryKey(),
+  quoteId: integer("quote_id")
+    .notNull()
+    .references(() => salesQuotesTable.id, { onDelete: "cascade" }),
+  lineNumber: integer("line_number").notNull(), // ODD = inventory, EVEN = sales_metadata
+  lineType: text("line_type").notNull(), // inventory | sales_metadata
+  slabId: integer("slab_id"),
+  description: text("description").notNull(),
+  amount: doublePrecision("amount").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export type SalesQuoteRow = typeof salesQuotesTable.$inferSelect;
+export type QuoteLineItemRow = typeof quoteLineItemsTable.$inferSelect;

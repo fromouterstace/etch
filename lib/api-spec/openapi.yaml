@@ -1,0 +1,1108 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: Texas Counter Fitters NaturalQuoteTracker (NQT) API specification
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: dashboard
+    description: Executive & operations summary
+  - name: birthstones
+    description: Birthstone material taxonomy & QBR codes
+  - name: inventory
+    description: Containers, bundles, and slabs
+  - name: movements
+    description: 1-3-7 Double Play Movement Memos & Den map
+  - name: quotes
+    description: Sales Quotes, Invoices, Packing Lists, and Reservation Locking
+  - name: governance
+    description: System users, 2-key deletion approvals, and NQT standards reference
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+
+  /dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      tags: [dashboard]
+      summary: Get NQT operations & sales dashboard summary
+      responses:
+        "200":
+          description: Dashboard summary metrics, phase distribution, and recent activity
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+
+  /dens/map:
+    get:
+      operationId: getDenMap
+      tags: [movements]
+      summary: Get live physical and virtual Den occupancy map
+      parameters:
+        - name: warehouseId
+          in: query
+          required: false
+          schema:
+            type: integer
+            enum: [0, 1, 2, 3]
+      responses:
+        "200":
+          description: Den occupancy map
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DenMapResponse"
+
+  /standards/stages:
+    get:
+      operationId: listLifecycleStages
+      tags: [governance]
+      summary: List all 21 Movement Memo stages and synced Sales Quote stages
+      responses:
+        "200":
+          description: Lifecycle stage reference
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LifecycleStageRef"
+
+  /birthstones:
+    get:
+      operationId: listBirthstones
+      tags: [birthstones]
+      summary: List all Birthstone material definitions
+      parameters:
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: stoneClass
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Birthstone catalog
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Birthstone"
+    post:
+      operationId: createBirthstone
+      tags: [birthstones]
+      summary: Register a new Birthstone material code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BirthstoneInput"
+      responses:
+        "201":
+          description: Created birthstone
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Birthstone"
+
+  /containers:
+    get:
+      operationId: listContainers
+      tags: [inventory]
+      summary: List stone procurement containers
+      parameters:
+        - name: includeDeleted
+          in: query
+          required: false
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Container list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Container"
+    post:
+      operationId: createContainer
+      tags: [inventory]
+      summary: Create a new container order (stage 0.0.0)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContainerInput"
+      responses:
+        "201":
+          description: Created container
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Container"
+
+  /containers/{id}/advance:
+    post:
+      operationId: advanceContainerStage
+      tags: [inventory]
+      summary: Advance container and nested bundles/slabs by one Movement Memo step
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StageTransitionInput"
+      responses:
+        "200":
+          description: Updated container
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Container"
+
+  /bundles:
+    get:
+      operationId: listBundles
+      tags: [inventory]
+      summary: List stone bundles
+      parameters:
+        - name: containerId
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: warehouseId
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Bundle list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Bundle"
+    post:
+      operationId: createBundle
+      tags: [inventory]
+      summary: Create a bundle inside a container (with optional initial slab generation)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BundleInput"
+      responses:
+        "201":
+          description: Created bundle
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bundle"
+
+  /bundles/{id}/advance:
+    post:
+      operationId: advanceBundleStage
+      tags: [inventory]
+      summary: Advance bundle and its slabs by one Movement Memo step
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StageTransitionInput"
+      responses:
+        "200":
+          description: Updated bundle
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bundle"
+
+  /slabs:
+    get:
+      operationId: listSlabs
+      tags: [inventory]
+      summary: List individual stone slabs with QBR and Den details
+      parameters:
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: warehouseId
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: availableForQuote
+          in: query
+          required: false
+          schema:
+            type: boolean
+        - name: bundleId
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Slab list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Slab"
+
+  /slabs/{id}:
+    get:
+      operationId: getSlab
+      tags: [inventory]
+      summary: Get detailed slab record with Movement Memo chain of custody
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Slab detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SlabDetail"
+
+  /slabs/{id}/advance:
+    post:
+      operationId: advanceSlabStage
+      tags: [movements]
+      summary: Advance a slab one Movement Memo stage forward
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StageTransitionInput"
+      responses:
+        "200":
+          description: Updated slab
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Slab"
+
+  /slabs/{id}/rollback:
+    post:
+      operationId: rollbackSlabStage
+      tags: [movements]
+      summary: Roll back a slab one stage with required manager approval
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StageRollbackInput"
+      responses:
+        "200":
+          description: Rolled-back slab
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Slab"
+
+  /movements:
+    get:
+      operationId: listMovementMemos
+      tags: [movements]
+      summary: List versioned Movement Memos across inventory
+      parameters:
+        - name: slabId
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Movement memo log
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MovementMemo"
+
+  /quotes:
+    get:
+      operationId: listQuotes
+      tags: [quotes]
+      summary: List sales quotes and invoices
+      parameters:
+        - name: stage
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Sales quote list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SalesQuote"
+    post:
+      operationId: createQuote
+      tags: [quotes]
+      summary: Create an Open Sales Draft (stage -1) and lock selected slabs to Den 2.0.2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalesQuoteInput"
+      responses:
+        "201":
+          description: Created sales quote draft
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SalesQuoteDetail"
+
+  /quotes/{id}:
+    get:
+      operationId: getQuote
+      tags: [quotes]
+      summary: Get sales quote/invoice detail with odd/even line items and packing list memos
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Quote detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SalesQuoteDetail"
+
+  /quotes/{id}/line-items:
+    post:
+      operationId: addQuoteLineItem
+      tags: [quotes]
+      summary: Add an inventory slab (odd line) or sales metadata/discount (even line) to an open draft
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuoteLineItemInput"
+      responses:
+        "201":
+          description: Updated quote detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SalesQuoteDetail"
+
+  /quotes/{id}/transition:
+    post:
+      operationId: transitionQuoteStage
+      tags: [quotes]
+      summary: Transition quote/invoice stage (send, finalize to invoice, payment, paid, close, or cancel)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuoteTransitionInput"
+      responses:
+        "200":
+          description: Updated quote detail with synced slab dens and movement memos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SalesQuoteDetail"
+
+  /governance/users:
+    get:
+      operationId: listSystemUsers
+      tags: [governance]
+      summary: List TCF System Users following (TEAM)_(INITIALS)_(ROLE) standard
+      responses:
+        "200":
+          description: System users
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SystemUser"
+
+  /governance/deletions:
+    get:
+      operationId: listDeletionRequests
+      tags: [governance]
+      summary: List soft-deleted (-1 status) objects awaiting 2-key permanent deletion
+      responses:
+        "200":
+          description: Pending deletion requests
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DeletionRequest"
+    post:
+      operationId: requestSoftDelete
+      tags: [governance]
+      summary: Mark an object with -1 status (enforces no-orphan parent rule)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SoftDeleteInput"
+      responses:
+        "201":
+          description: Soft-delete request created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeletionRequest"
+
+  /governance/deletions/{id}/approve:
+    post:
+      operationId: approveDeletionKey
+      tags: [governance]
+      summary: Apply Finance/SysAdmin or Owner key to a pending -1 deletion
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeletionApprovalInput"
+      responses:
+        "200":
+          description: Updated deletion request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeletionRequest"
+
+components:
+  schemas:
+    HealthStatus:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+
+    Birthstone:
+      type: object
+      required:
+        - id
+        - supplierId
+        - supplierName
+        - stoneClassId
+        - stoneClassName
+        - stoneSpeciesId
+        - stoneSpeciesName
+        - stoneFinishId
+        - stoneFinishName
+        - birthstoneCode
+        - defaultPricePerSqFt
+        - slabCount
+      properties:
+        id: { type: integer }
+        supplierId: { type: string }
+        supplierName: { type: string }
+        stoneClassId: { type: string }
+        stoneClassName: { type: string }
+        stoneSpeciesId: { type: string }
+        stoneSpeciesName: { type: string }
+        stoneFinishId: { type: string }
+        stoneFinishName: { type: string }
+        birthstoneCode: { type: string }
+        defaultPricePerSqFt: { type: number }
+        slabCount: { type: integer }
+
+    BirthstoneInput:
+      type: object
+      required:
+        - supplierId
+        - supplierName
+        - stoneClassId
+        - stoneClassName
+        - stoneSpeciesId
+        - stoneSpeciesName
+        - stoneFinishId
+        - stoneFinishName
+        - defaultPricePerSqFt
+      properties:
+        supplierId: { type: string, minLength: 2, maxLength: 6 }
+        supplierName: { type: string, minLength: 1 }
+        stoneClassId: { type: string, minLength: 2, maxLength: 6 }
+        stoneClassName: { type: string, minLength: 1 }
+        stoneSpeciesId: { type: string, minLength: 2, maxLength: 6 }
+        stoneSpeciesName: { type: string, minLength: 1 }
+        stoneFinishId: { type: string, minLength: 2, maxLength: 6 }
+        stoneFinishName: { type: string, minLength: 1 }
+        defaultPricePerSqFt: { type: number, minimum: 0 }
+
+    Container:
+      type: object
+      required:
+        - id
+        - containerNumber
+        - vendorInvoiceNumber
+        - birthstoneId
+        - birthstoneCode
+        - qbrContainerId
+        - whId
+        - denCode
+        - movementStage
+        - stageLabel
+        - status
+        - bundleCount
+        - slabCount
+        - createdAt
+      properties:
+        id: { type: integer }
+        containerNumber: { type: string }
+        vendorInvoiceNumber: { type: string }
+        birthstoneId: { type: integer }
+        birthstoneCode: { type: string }
+        qbrContainerId: { type: string }
+        whId: { type: integer }
+        denCode: { type: string }
+        movementStage: { type: integer }
+        stageLabel: { type: string }
+        status: { type: integer }
+        bundleCount: { type: integer }
+        slabCount: { type: integer }
+        etaDate: { type: ["string", "null"] }
+        createdAt: { type: string }
+
+    ContainerInput:
+      type: object
+      required:
+        - containerNumber
+        - vendorInvoiceNumber
+        - birthstoneId
+        - bundleCount
+        - slabsPerBundle
+      properties:
+        containerNumber: { type: string, minLength: 1 }
+        vendorInvoiceNumber: { type: string, minLength: 1 }
+        birthstoneId: { type: integer }
+        bundleCount: { type: integer, minimum: 1, maximum: 12 }
+        slabsPerBundle: { type: integer, minimum: 1, maximum: 20 }
+        etaDate: { type: string }
+        performedBy: { type: string }
+
+    Bundle:
+      type: object
+      required:
+        - id
+        - containerId
+        - bundleSeq
+        - qbrBundleId
+        - qbrLeftRef
+        - birthstoneCode
+        - whId
+        - denCode
+        - movementStage
+        - stageLabel
+        - status
+        - slabCount
+      properties:
+        id: { type: integer }
+        containerId: { type: integer }
+        bundleSeq: { type: integer }
+        qbrBundleId: { type: string }
+        qbrLeftRef: { type: string }
+        birthstoneCode: { type: string }
+        supplierBundleCode: { type: ["string", "null"] }
+        supplierBlockCode: { type: ["string", "null"] }
+        whId: { type: integer }
+        denCode: { type: string }
+        movementStage: { type: integer }
+        stageLabel: { type: string }
+        status: { type: integer }
+        slabCount: { type: integer }
+
+    BundleInput:
+      type: object
+      required: [containerId, slabCount]
+      properties:
+        containerId: { type: integer }
+        supplierBundleCode: { type: string }
+        supplierBlockCode: { type: string }
+        slabCount: { type: integer, minimum: 1, maximum: 20 }
+        performedBy: { type: string }
+
+    Slab:
+      type: object
+      required:
+        - id
+        - bundleId
+        - containerId
+        - slabSeq
+        - qbrSlabId
+        - qbrRightRef
+        - birthstoneCode
+        - speciesName
+        - stoneClassName
+        - finishName
+        - supplierName
+        - lengthIn
+        - widthIn
+        - sqFt
+        - whId
+        - denCode
+        - movementStage
+        - stageLabel
+        - status
+      properties:
+        id: { type: integer }
+        bundleId: { type: integer }
+        containerId: { type: integer }
+        slabSeq: { type: integer }
+        qbrSlabId: { type: string }
+        qbrRightRef: { type: string }
+        birthstoneCode: { type: string }
+        speciesName: { type: string }
+        stoneClassName: { type: string }
+        finishName: { type: string }
+        supplierName: { type: string }
+        lengthIn: { type: number }
+        widthIn: { type: number }
+        sqFt: { type: number }
+        salesQuotePrice: { type: ["number", "null"] }
+        whId: { type: integer }
+        whLocationId: { type: ["integer", "null"] }
+        whSlot: { type: ["integer", "null"] }
+        denCode: { type: string }
+        originalDenCode: { type: ["string", "null"] }
+        movementStage: { type: integer }
+        stageLabel: { type: string }
+        activeQuoteId: { type: ["integer", "null"] }
+        activeQuoteCode: { type: ["string", "null"] }
+        status: { type: integer }
+
+    SlabDetail:
+      type: object
+      required: [slab, movementMemos, nextStage, canRollback]
+      properties:
+        slab:
+          $ref: "#/components/schemas/Slab"
+        movementMemos:
+          type: array
+          items:
+            $ref: "#/components/schemas/MovementMemo"
+        nextStage:
+          oneOf:
+            - $ref: "#/components/schemas/LifecycleStageRef"
+            - type: "null"
+        canRollback:
+          type: boolean
+
+    StageTransitionInput:
+      type: object
+      required: [performedBy]
+      properties:
+        performedBy: { type: string, minLength: 1 }
+        notes: { type: string }
+        whLocationId: { type: integer, minimum: 1, maximum: 10 }
+        whSlot: { type: integer, minimum: 0, maximum: 9 }
+        supplierBundleCode: { type: string }
+        supplierBlockCode: { type: string }
+        salesQuotePrice: { type: number, minimum: 0 }
+
+    StageRollbackInput:
+      type: object
+      required: [performedBy, managerApprovedBy, reason]
+      properties:
+        performedBy: { type: string, minLength: 1 }
+        managerApprovedBy: { type: string, minLength: 1 }
+        reason: { type: string, minLength: 3 }
+
+    MovementMemo:
+      type: object
+      required:
+        - id
+        - entityType
+        - entityId
+        - entityRef
+        - version
+        - fromDen
+        - toDen
+        - fromStage
+        - toStage
+        - eventLabel
+        - performedBy
+        - isRollback
+        - qaConfirmed
+        - createdAt
+      properties:
+        id: { type: integer }
+        entityType: { type: string, enum: [container, bundle, slab] }
+        entityId: { type: integer }
+        entityRef: { type: string }
+        version: { type: integer }
+        fromDen: { type: string }
+        toDen: { type: string }
+        fromStage: { type: integer }
+        toStage: { type: integer }
+        eventLabel: { type: string }
+        performedBy: { type: string }
+        managerApprovedBy: { type: ["string", "null"] }
+        isRollback: { type: boolean }
+        qaConfirmed: { type: boolean }
+        notes: { type: ["string", "null"] }
+        createdAt: { type: string }
+
+    SalesQuote:
+      type: object
+      required:
+        - id
+        - quoteCode
+        - clientName
+        - employeeInitials
+        - salesRepUserId
+        - stage
+        - stageLabel
+        - subtotal
+        - discountTotal
+        - totalAmount
+        - slabCount
+        - status
+        - createdAt
+      properties:
+        id: { type: integer }
+        quoteCode: { type: string }
+        invoiceCode: { type: ["string", "null"] }
+        transactionId: { type: ["string", "null"] }
+        clientName: { type: string }
+        clientEmail: { type: ["string", "null"] }
+        clientPhone: { type: ["string", "null"] }
+        employeeInitials: { type: string }
+        salesRepUserId: { type: string }
+        stage: { type: integer }
+        stageLabel: { type: string }
+        subtotal: { type: number }
+        discountTotal: { type: number }
+        totalAmount: { type: number }
+        slabCount: { type: integer }
+        status: { type: integer }
+        paidAt: { type: ["string", "null"] }
+        createdAt: { type: string }
+
+    QuoteLineItem:
+      type: object
+      required:
+        - id
+        - quoteId
+        - lineNumber
+        - lineType
+        - description
+        - amount
+      properties:
+        id: { type: integer }
+        quoteId: { type: integer }
+        lineNumber: { type: integer }
+        lineType: { type: string, enum: [inventory, sales_metadata] }
+        slabId: { type: ["integer", "null"] }
+        qbrSlabId: { type: ["string", "null"] }
+        denCode: { type: ["string", "null"] }
+        description: { type: string }
+        amount: { type: number }
+
+    SalesQuoteDetail:
+      type: object
+      required: [quote, lineItems, packingListMemos]
+      properties:
+        quote:
+          $ref: "#/components/schemas/SalesQuote"
+        lineItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/QuoteLineItem"
+        packingListMemos:
+          type: array
+          items:
+            $ref: "#/components/schemas/MovementMemo"
+
+    SalesQuoteInput:
+      type: object
+      required: [clientName, salesRepUserId, slabIds]
+      properties:
+        clientName: { type: string, minLength: 1 }
+        clientEmail: { type: string }
+        clientPhone: { type: string }
+        salesRepUserId: { type: string, minLength: 1 }
+        slabIds:
+          type: array
+          items:
+            type: integer
+          minItems: 1
+        discountDescription: { type: string }
+        discountAmount: { type: number }
+
+    QuoteLineItemInput:
+      type: object
+      required: [lineType, performedBy]
+      properties:
+        lineType: { type: string, enum: [inventory, sales_metadata] }
+        slabId: { type: integer }
+        description: { type: string }
+        amount: { type: number }
+        performedBy: { type: string }
+
+    QuoteTransitionInput:
+      type: object
+      required: [action, performedBy]
+      properties:
+        action:
+          type: string
+          enum:
+            - close_draft
+            - send_quote
+            - finalize_invoice
+            - start_payment
+            - mark_paid
+            - close_sale
+            - cancel_quote
+        performedBy: { type: string, minLength: 1 }
+        notes: { type: string }
+
+    SystemUser:
+      type: object
+      required: [id, userCode, fullName, team, initials, role, canApproveDeletionKey]
+      properties:
+        id: { type: integer }
+        userCode: { type: string }
+        fullName: { type: string }
+        team: { type: string }
+        initials: { type: string }
+        role: { type: string }
+        canApproveDeletionKey: { type: string, enum: [none, finance_admin, owner] }
+
+    DeletionRequest:
+      type: object
+      required:
+        - id
+        - entityType
+        - entityId
+        - entityRef
+        - requestedBy
+        - reason
+        - status
+        - createdAt
+      properties:
+        id: { type: integer }
+        entityType: { type: string, enum: [container, bundle, slab, quote] }
+        entityId: { type: integer }
+        entityRef: { type: string }
+        requestedBy: { type: string }
+        reason: { type: string }
+        financeAdminApprovedBy: { type: ["string", "null"] }
+        ownerApprovedBy: { type: ["string", "null"] }
+        status: { type: string, enum: [pending_keys, completed, rejected] }
+        createdAt: { type: string }
+
+    SoftDeleteInput:
+      type: object
+      required: [entityType, entityId, requestedBy, reason]
+      properties:
+        entityType: { type: string, enum: [container, bundle, slab, quote] }
+        entityId: { type: integer }
+        requestedBy: { type: string }
+        reason: { type: string, minLength: 3 }
+
+    DeletionApprovalInput:
+      type: object
+      required: [approverUserCode]
+      properties:
+        approverUserCode: { type: string, minLength: 1 }
+
+    LifecycleStageRef:
+      type: object
+      required:
+        - stage
+        - phase
+        - phaseName
+        - denPattern
+        - warehouseEvent
+      properties:
+        stage: { type: integer }
+        phase: { type: integer }
+        phaseName: { type: string }
+        denPattern: { type: string }
+        warehouseEvent: { type: string }
+        salesQuoteStage: { type: ["integer", "null"] }
+        salesQuoteEvent: { type: ["string", "null"] }
+
+    DenSlotSummary:
+      type: object
+      required: [denCode, whId, label, isVirtual, slabCount, slabs]
+      properties:
+        denCode: { type: string }
+        whId: { type: integer }
+        whLocationId: { type: ["integer", "null"] }
+        whSlot: { type: ["integer", "null"] }
+        label: { type: string }
+        isVirtual: { type: boolean }
+        slabCount: { type: integer }
+        slabs:
+          type: array
+          items:
+            $ref: "#/components/schemas/Slab"
+
+    DenMapResponse:
+      type: object
+      required: [warehouses, slots]
+      properties:
+        warehouses:
+          type: array
+          items:
+            type: object
+            required: [whId, name, slabCount]
+            properties:
+              whId: { type: integer }
+              name: { type: string }
+              slabCount: { type: integer }
+        slots:
+          type: array
+          items:
+            $ref: "#/components/schemas/DenSlotSummary"
+
+    DashboardSummary:
+      type: object
+      required:
+        - totalSlabs
+        - availableShowroomSlabs
+        - lockedInQuotesSlabs
+        - inTransitSlabs
+        - houstonSlabs
+        - soldSlabs
+        - activeQuotesCount
+        - pipelineQuoteValue
+        - paidRevenue
+        - pendingDeletionsCount
+        - phaseCounts
+        - stageCounts
+        - recentMovements
+      properties:
+        totalSlabs: { type: integer }
+        availableShowroomSlabs: { type: integer }
+        lockedInQuotesSlabs: { type: integer }
+        inTransitSlabs: { type: integer }
+        houstonSlabs: { type: integer }
+        soldSlabs: { type: integer }
+        activeQuotesCount: { type: integer }
+        pipelineQuoteValue: { type: number }
+        paidRevenue: { type: number }
+        pendingDeletionsCount: { type: integer }
+        phaseCounts:
+          type: array
+          items:
+            type: object
+            required: [whId, label, count]
+            properties:
+              whId: { type: integer }
+              label: { type: string }
+              count: { type: integer }
+        stageCounts:
+          type: array
+          items:
+            type: object
+            required: [stage, label, count]
+            properties:
+              stage: { type: integer }
+              label: { type: string }
+              count: { type: integer }
+        recentMovements:
+          type: array
+          items:
+            $ref: "#/components/schemas/MovementMemo"

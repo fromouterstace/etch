@@ -1,0 +1,137 @@
+import { useState } from "react";
+import { Link, useParams } from "wouter";
+import { ArrowLeft, ChevronRight, Undo2, ShieldAlert, CheckCircle2 } from "lucide-react";
+import { useGetSlab, getGetSlabQueryKey, useAdvanceSlabStage, useRollbackSlabStage } from "@workspace/api-client-react";
+import { Den, Qbr, Stage, Birth, Panel, ErrorState, TableSkeleton, Empty } from "@/components/bits";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { useToast } from "@/hooks/use-toast";
+import { useOperator } from "@/lib/operator";
+import { useInvalidateAll } from "@/lib/invalidate";
+import { usd, when, errMsg, phaseOf } from "@/lib/fmt";
+
+export default function SlabDetail() {
+  const params = useParams<{ id: string }>();
+  const id = Number(params.id);
+  const { data, isLoading, isError, error, refetch } = useGetSlab(id, { query: { enabled: !!id, queryKey: getGetSlabQueryKey(id) } });
+  const { code, users } = useOperator();
+  const { toast } = useToast();
+  const inv = useInvalidateAll();
+  const adv = useAdvanceSlabStage();
+  const rb = useRollbackSlabStage();
+  const [aOpen, setAOpen] = useState(false);
+  const [rOpen, setROpen] = useState(false);
+  const [notes, setNotes] = useState("");
+  const [loc, setLoc] = useState("");
+  const [slot, setSlot] = useState("");
+  const [price, setPrice] = useState("");
+  const [mgr, setMgr] = useState("");
+  const [reason, setReason] = useState("");
+
+  if (isError) return <ErrorState onRetry={() => refetch()} msg={errMsg(error)} />;
+  if (isLoading || !data) return <div className="space-y-4"><div className="h-28 bg-foreground/5 animate-pulse rounded-sm" /><TableSkeleton rows={8} /></div>;
+  const { slab: s, movementMemos, nextStage, canRollback } = data;
+  const ph = phaseOf(s.whId);
+  const next = nextStage;
+  const needsDen = !!next && next.denPattern.startsWith("2.(");
+  const needsPrice = !!next && /quote|price|sale/i.test(next.warehouseEvent + " " + (next.salesQuoteEvent ?? ""));
+  const managers = users.filter((u) => /LEAD|DIR|ADM|OWN|MGR/.test(u.userCode));
+
+  const doAdvance = () => adv.mutate({ id, data: { performedBy: code, notes: notes || undefined, whLocationId: loc ? Number(loc) : undefined, whSlot: slot !== "" ? Number(slot) : undefined, salesQuotePrice: price ? Number(price) : undefined } }, {
+    onSuccess: () => { inv(); setAOpen(false); setNotes(""); toast({ title: "Stage advanced", description: s.qbrSlabId }); },
+    onError: (e) => toast({ title: "Advance refused", description: errMsg(e), variant: "destructive" }),
+  });
+  const doRollback = () => rb.mutate({ id, data: { performedBy: code, managerApprovedBy: mgr, reason } }, {
+    onSuccess: () => { inv(); setROpen(false); setReason(""); toast({ title: "Rolled back one stage", description: "Approved by " + mgr }); },
+    onError: (e) => toast({ title: "Rollback refused", description: errMsg(e), variant: "destructive" }),
+  });
+
+  return (
+    <div>
+      <Link href="/inventory" data-testid="link-back-inventory" className="inline-flex items-center gap-1.5 text-xs font-mono text-muted-foreground hover:text-foreground mb-4"><ArrowLeft className="w-3.5 h-3.5" />INVENTORY</Link>
+      <section className="relative bg-card border border-card-border rounded-sm overflow-hidden rise mb-6">
+        <div className="absolute inset-y-0 left-0 w-1.5" style={{ background: "hsl(" + ph.hue + ")" }} />
+        <div className="grid lg:grid-cols-[1.3fr_1fr]">
+          <div className="p-6 pl-8">
+            <div className="font-mono text-[10px] uppercase tracking-[0.25em] text-accent">Chain of custody · slab #{s.slabSeq}</div>
+            <div className="mt-2 text-2xl md:text-3xl break-all" data-testid="text-qbr-slab"><Qbr value={s.qbrSlabId} /></div>
+            <div className="font-display text-xl mt-1">{s.speciesName} <span className="text-muted-foreground">{s.finishName}</span></div>
+            <div className="flex flex-wrap gap-2 mt-3 items-center"><Birth code={s.birthstoneCode} /><span className="text-xs text-muted-foreground">{s.stoneClassName} · {s.supplierName}</span></div>
+            <dl className="grid grid-cols-2 md:grid-cols-4 gap-x-4 gap-y-3 mt-5 text-sm">
+              {[["QBR right", s.qbrRightRef], ["Dimensions", s.lengthIn + " x " + s.widthIn + " in"], ["Area", s.sqFt.toFixed(2) + " sf"], ["Quote price", usd(s.salesQuotePrice)], ["Bundle", "#" + s.bundleId], ["Container", "#" + s.containerId], ["Origin Den", s.originalDenCode ?? "—"], ["Active quote", s.activeQuoteCode ?? "none"]].map(([k, v]) => (
+                <div key={k}><dt className="font-mono text-[9.5px] uppercase tracking-widest text-muted-foreground">{k}</dt><dd className="font-mono text-[12.5px] mt-0.5">{k === "Active quote" && s.activeQuoteId ? <Link className="text-accent hover:underline" href={"/quotes/" + s.activeQuoteId}>{v}</Link> : v}</dd></div>))}
+            </dl>
+          </div>
+          <div className="bg-sidebar text-sidebar-foreground p-6 flex flex-col">
+            <div className="font-mono text-[10px] uppercase tracking-widest opacity-60">Current Den</div>
+            <div className="font-mono text-5xl font-bold mt-1 tracking-tight" data-testid="text-den">{s.denCode}</div>
+            <div className="text-xs opacity-70 mt-1">Phase {s.whId} · {ph.name}{s.whLocationId != null ? " · location " + s.whLocationId + " slot " + s.whSlot : ""}</div>
+            <div className="mt-4 pt-4 border-t border-sidebar-border">
+              <div className="font-mono text-[10px] uppercase tracking-widest opacity-60 mb-1.5">Stage</div>
+              <div className="flex items-center gap-2"><span className="font-mono text-2xl font-bold text-sidebar-primary">{String(s.movementStage).padStart(2, "0")}</span><span className="text-sm">{s.stageLabel}</span></div>
+              {next && <div className="text-xs opacity-60 mt-1 flex items-center gap-1">Next <ChevronRight className="w-3 h-3" /> {next.stage} · {next.warehouseEvent} <span className="font-mono">({next.denPattern})</span></div>}
+            </div>
+            <div className="mt-auto pt-5 flex gap-2 flex-wrap">
+              <Button data-testid="button-advance-slab" disabled={!next} onClick={() => setAOpen(true)} className="rounded-sm bg-sidebar-primary text-sidebar-primary-foreground border-0 hover:opacity-90">{next ? "Advance +1" : "Final stage"}<ChevronRight className="w-4 h-4" /></Button>
+              <Button data-testid="button-rollback-slab" disabled={!canRollback} onClick={() => setROpen(true)} variant="outline" className="rounded-sm bg-transparent text-sidebar-foreground border-sidebar-border hover:bg-sidebar-accent"><Undo2 className="w-4 h-4" />Rollback -1</Button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <Panel title="Movement Memo history" meta={movementMemos.length + " memos"}>
+        {movementMemos.length === 0 ? <Empty title="No memos recorded" hint="This slab has not moved since registration." /> : (
+          <ol className="relative border-l border-foreground/15 ml-2 space-y-4">
+            {movementMemos.map((m) => (
+              <li key={m.id} className="pl-5 relative" data-testid={"memo-" + m.id}>
+                <span className={"absolute -left-[5px] top-1.5 w-2.5 h-2.5 rotate-45 " + (m.isRollback ? "bg-destructive" : "bg-primary")} />
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="font-mono text-[10.5px] text-muted-foreground">v{m.version} · {when(m.createdAt)}</span>
+                  <span className="font-medium text-sm">{m.isRollback && <Undo2 className="inline w-3.5 h-3.5 text-destructive mr-1" />}{m.eventLabel}</span>
+                  {m.qaConfirmed && <CheckCircle2 className="w-3.5 h-3.5 text-primary" />}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 mt-1 text-xs"><Den code={m.fromDen} /><ChevronRight className="w-3 h-3 text-muted-foreground" /><Den code={m.toDen} /><Stage n={m.toStage} /><span className="font-mono text-muted-foreground">by {m.performedBy}{m.managerApprovedBy ? " · approved " + m.managerApprovedBy : ""}</span></div>
+                {m.notes && <p className="text-xs text-muted-foreground mt-1 italic">{m.notes}</p>}
+              </li>))}
+          </ol>
+        )}
+      </Panel>
+
+      <Dialog open={aOpen} onOpenChange={setAOpen}>
+        <DialogContent className="rounded-sm max-w-md">
+          <DialogHeader><DialogTitle className="font-display text-2xl">Advance to stage {next?.stage}</DialogTitle></DialogHeader>
+          {next && <div className="text-sm bg-secondary p-3 rounded-sm"><div>{next.warehouseEvent}</div><div className="font-mono text-xs text-muted-foreground mt-0.5">Den pattern {next.denPattern}{next.salesQuoteEvent ? " · quote: " + next.salesQuoteEvent : ""}</div></div>}
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div><Label className="text-[10px] font-mono uppercase">Location 1-10 {needsDen && <span className="text-accent">required</span>}</Label><Input data-testid="input-location" type="number" min={1} max={10} value={loc} onChange={(e) => setLoc(e.target.value)} className="font-mono rounded-sm" /></div>
+              <div><Label className="text-[10px] font-mono uppercase">Slot 0-9 {needsDen && <span className="text-accent">required</span>}</Label><Input data-testid="input-slot" type="number" min={0} max={9} value={slot} onChange={(e) => setSlot(e.target.value)} className="font-mono rounded-sm" /></div>
+            </div>
+            {(loc || slot) && <div className="font-mono text-xs">Target Den <Den code={"2." + (loc || "?") + "." + (slot || "?")} /></div>}
+            <div><Label className="text-[10px] font-mono uppercase">Sales quote price {needsPrice && <span className="text-accent">required</span>}</Label><Input data-testid="input-price" type="number" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} className="font-mono rounded-sm" placeholder="optional" /></div>
+            <div><Label className="text-[10px] font-mono uppercase">Notes</Label><Textarea data-testid="input-notes" value={notes} onChange={(e) => setNotes(e.target.value)} className="rounded-sm" /></div>
+            <div className="font-mono text-[11px] text-muted-foreground">Signed as {code}</div>
+          </div>
+          <DialogFooter><Button variant="outline" className="rounded-sm" onClick={() => setAOpen(false)}>Cancel</Button><Button data-testid="button-confirm-advance" className="rounded-sm" disabled={adv.isPending} onClick={doAdvance}>{adv.isPending ? "Recording" : "Record memo"}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={rOpen} onOpenChange={setROpen}>
+        <DialogContent className="rounded-sm max-w-md">
+          <DialogHeader><DialogTitle className="font-display text-2xl flex items-center gap-2"><ShieldAlert className="w-5 h-5 text-destructive" />Manager rollback</DialogTitle></DialogHeader>
+          <p className="text-sm text-muted-foreground">Rolls {s.qbrSlabId} back exactly one stage. A rollback memo is written and requires a manager signature.</p>
+          <div className="space-y-3">
+            <div><Label className="text-[10px] font-mono uppercase">Approving manager</Label>
+              <Select value={mgr} onValueChange={setMgr}><SelectTrigger data-testid="select-manager" className="rounded-sm font-mono text-xs"><SelectValue placeholder="Choose manager" /></SelectTrigger>
+                <SelectContent>{(managers.length ? managers : users).map((u) => <SelectItem key={u.userCode} value={u.userCode} className="font-mono text-xs">{u.userCode}</SelectItem>)}</SelectContent></Select></div>
+            <div><Label className="text-[10px] font-mono uppercase">Reason (min 3 chars)</Label><Textarea data-testid="input-reason" value={reason} onChange={(e) => setReason(e.target.value)} className="rounded-sm" /></div>
+          </div>
+          <DialogFooter><Button variant="outline" className="rounded-sm" onClick={() => setROpen(false)}>Cancel</Button><Button data-testid="button-confirm-rollback" variant="destructive" className="rounded-sm" disabled={rb.isPending || !mgr || reason.length < 3} onClick={doRollback}>Approve rollback</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

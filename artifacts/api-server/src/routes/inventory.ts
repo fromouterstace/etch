@@ -1,0 +1,1007 @@
+import { Router, type IRouter } from "express";
+import { and, desc, eq } from "drizzle-orm";
+import {
+  db,
+  birthstonesTable,
+  containersTable,
+  bundlesTable,
+  slabsTable,
+  movementMemosTable,
+  salesQuotesTable,
+} from "@workspace/db";
+import {
+  ListContainersQueryParams,
+  CreateContainerBody,
+  AdvanceContainerStageParams,
+  AdvanceContainerStageBody,
+  ListBundlesQueryParams,
+  CreateBundleBody,
+  AdvanceBundleStageParams,
+  AdvanceBundleStageBody,
+  ListSlabsQueryParams,
+  GetSlabParams,
+  AdvanceSlabStageParams,
+  AdvanceSlabStageBody,
+  RollbackSlabStageParams,
+  RollbackSlabStageBody,
+  ListMovementMemosQueryParams,
+} from "@workspace/api-zod";
+import {
+  buildContainerQbrId,
+  buildBundleQbr,
+  buildSlabQbr,
+  getStageDef,
+  resolveDenForStage,
+} from "../lib/nqt-standards";
+import { mapMemoRow } from "./dashboard";
+
+const router: IRouter = Router();
+
+async function recordMemo(input: {
+  entityType: "container" | "bundle" | "slab";
+  entityId: number;
+  entityRef: string;
+  fromDen: string;
+  toDen: string;
+  fromStage: number;
+  toStage: number;
+  eventLabel: string;
+  performedBy: string;
+  managerApprovedBy?: string | null;
+  isRollback?: boolean;
+  notes?: string | null;
+}) {
+  const existing = await db
+    .select()
+    .from(movementMemosTable)
+    .where(
+      and(
+        eq(movementMemosTable.entityType, input.entityType),
+        eq(movementMemosTable.entityId, input.entityId),
+      ),
+    );
+  const version = existing.length + 1;
+  const [row] = await db
+    .insert(movementMemosTable)
+    .values({
+      entityType: input.entityType,
+      entityId: input.entityId,
+      entityRef: input.entityRef,
+      version,
+      fromDen: input.fromDen,
+      toDen: input.toDen,
+      fromStage: input.fromStage,
+      toStage: input.toStage,
+      eventLabel: input.eventLabel,
+      performedBy: input.performedBy,
+      managerApprovedBy: input.managerApprovedBy ?? null,
+      isRollback: input.isRollback ?? false,
+      qaConfirmed: true,
+      notes: input.notes ?? null,
+    })
+    .returning();
+  return row!;
+}
+
+async function formatSlab(
+  s: typeof slabsTable.$inferSelect,
+  bsMap?: Map<number, typeof birthstonesTable.$inferSelect>,
+  quoteMap?: Map<number, typeof salesQuotesTable.$inferSelect>,
+) {
+  let bs = bsMap?.get(s.birthstoneId);
+  if (!bs) {
+    const [found] = await db
+      .select()
+      .from(birthstonesTable)
+      .where(eq(birthstonesTable.id, s.birthstoneId));
+    bs = found;
+  }
+  let q = s.activeQuoteId ? quoteMap?.get(s.activeQuoteId) : undefined;
+  if (s.activeQuoteId && !q) {
+    const [foundQ] = await db
+      .select()
+      .from(salesQuotesTable)
+      .where(eq(salesQuotesTable.id, s.activeQuoteId));
+    q = foundQ;
+  }
+  return {
+    id: s.id,
+    bundleId: s.bundleId,
+    containerId: s.containerId,
+    slabSeq: s.slabSeq,
+    qbrSlabId: s.qbrSlabId,
+    qbrRightRef: s.qbrRightRef,
+    birthstoneCode: bs?.birthstoneCode ?? "",
+    speciesName: bs?.stoneSpeciesName ?? "",
+    stoneClassName: bs?.stoneClassName ?? "",
+    finishName: bs?.stoneFinishName ?? "",
+    supplierName: bs?.supplierName ?? "",
+    lengthIn: s.lengthIn,
+    widthIn: s.widthIn,
+    sqFt: s.sqFt,
+    salesQuotePrice: s.salesQuotePrice ?? null,
+    whId: s.whId,
+    whLocationId: s.whLocationId ?? null,
+    whSlot: s.whSlot ?? null,
+    denCode: s.denCode,
+    originalDenCode: s.originalDenCode ?? null,
+    movementStage: s.movementStage,
+    stageLabel: getStageDef(s.movementStage).warehouseEvent,
+    activeQuoteId: s.activeQuoteId ?? null,
+    activeQuoteCode: q?.quoteCode ?? null,
+    status: s.status,
+  };
+}
+
+// --- CONTAINERS ---
+
+router.get("/containers", async (req, res, next) => {
+  try {
+    const parsed = ListContainersQueryParams.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+
+    const [containers, birthstones, bundles, slabs] = await Promise.all([
+      parsed.data.includeDeleted
+        ? db.select().from(containersTable).orderBy(desc(containersTable.createdAt))
+        : db
+            .select()
+            .from(containersTable)
+            .where(eq(containersTable.status, 1))
+            .orderBy(desc(containersTable.createdAt)),
+      db.select().from(birthstonesTable),
+      db.select().from(bundlesTable).where(eq(bundlesTable.status, 1)),
+      db.select().from(slabsTable).where(eq(slabsTable.status, 1)),
+    ]);
+
+    const bsMap = new Map(birthstones.map((b) => [b.id, b]));
+    const bundleCounts = new Map<number, number>();
+    for (const b of bundles) {
+      bundleCounts.set(b.containerId, (bundleCounts.get(b.containerId) ?? 0) + 1);
+    }
+    const slabCounts = new Map<number, number>();
+    for (const s of slabs) {
+      slabCounts.set(s.containerId, (slabCounts.get(s.containerId) ?? 0) + 1);
+    }
+
+    res.json(
+      containers.map((c) => {
+        const bs = bsMap.get(c.birthstoneId);
+        return {
+          id: c.id,
+          containerNumber: c.containerNumber,
+          vendorInvoiceNumber: c.vendorInvoiceNumber,
+          birthstoneId: c.birthstoneId,
+          birthstoneCode: bs?.birthstoneCode ?? "",
+          qbrContainerId: c.qbrContainerId,
+          whId: c.whId,
+          denCode: c.denCode,
+          movementStage: c.movementStage,
+          stageLabel: getStageDef(c.movementStage).warehouseEvent,
+          status: c.status,
+          bundleCount: bundleCounts.get(c.id) ?? 0,
+          slabCount: slabCounts.get(c.id) ?? 0,
+          etaDate: c.etaDate ?? null,
+          createdAt: c.createdAt.toISOString(),
+        };
+      }),
+    );
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/containers", async (req, res, next) => {
+  try {
+    const parsed = CreateContainerBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+
+    const d = parsed.data;
+    const [bs] = await db
+      .select()
+      .from(birthstonesTable)
+      .where(eq(birthstonesTable.id, d.birthstoneId));
+    if (!bs) {
+      res.status(404).json({ error: "Birthstone not found" });
+      return;
+    }
+
+    const [created] = await db
+      .insert(containersTable)
+      .values({
+        containerNumber: d.containerNumber.toUpperCase(),
+        vendorInvoiceNumber: d.vendorInvoiceNumber,
+        birthstoneId: d.birthstoneId,
+        qbrContainerId: "PENDING",
+        whId: 0,
+        denCode: "0.0.0",
+        movementStage: -2,
+        etaDate: d.etaDate ?? null,
+        status: 1,
+      })
+      .returning();
+
+    const qbrContainerId = buildContainerQbrId(created!.id, bs.birthstoneCode);
+    const [container] = await db
+      .update(containersTable)
+      .set({ qbrContainerId })
+      .where(eq(containersTable.id, created!.id))
+      .returning();
+
+    // Generate nested bundles and slabs at 0.0.0
+    for (let bSeq = 1; bSeq <= d.bundleCount; bSeq++) {
+      const bQbr = buildBundleQbr(container!.containerNumber, container!.id, bSeq, bs.birthstoneCode);
+      const [bundle] = await db
+        .insert(bundlesTable)
+        .values({
+          containerId: container!.id,
+          bundleSeq: bSeq,
+          qbrBundleId: bQbr.qbrBundleId,
+          qbrLeftRef: bQbr.qbrLeftRef,
+          whId: 0,
+          denCode: "0.0.0",
+          movementStage: -2,
+          status: 1,
+        })
+        .returning();
+
+      const slabRows = [];
+      for (let sSeq = 1; sSeq <= d.slabsPerBundle; sSeq++) {
+        const sQbr = buildSlabQbr(
+          container!.containerNumber,
+          container!.id,
+          bSeq,
+          sSeq,
+          bs.birthstoneCode,
+        );
+        slabRows.push({
+          bundleId: bundle!.id,
+          containerId: container!.id,
+          birthstoneId: bs.id,
+          slabSeq: sSeq,
+          qbrSlabId: sQbr.qbrSlabId,
+          qbrRightRef: sQbr.qbrRightRef,
+          lengthIn: 120,
+          widthIn: 74,
+          sqFt: 61.67,
+          whId: 0,
+          denCode: "0.0.0",
+          movementStage: -2,
+          status: 1,
+        });
+      }
+      if (slabRows.length > 0) {
+        await db.insert(slabsTable).values(slabRows);
+      }
+    }
+
+    await recordMemo({
+      entityType: "container",
+      entityId: container!.id,
+      entityRef: container!.containerNumber,
+      fromDen: "0.0.0",
+      toDen: "0.0.0",
+      fromStage: -2,
+      toStage: -2,
+      eventLabel: "Open; Ordered — Container created with nested bundles & slabs",
+      performedBy: d.performedBy ?? "OPS_KD_MGR",
+      notes: `Vendor Invoice ${d.vendorInvoiceNumber} (${d.bundleCount} bundles × ${d.slabsPerBundle} slabs)`,
+    });
+
+    res.status(201).json({
+      id: container!.id,
+      containerNumber: container!.containerNumber,
+      vendorInvoiceNumber: container!.vendorInvoiceNumber,
+      birthstoneId: container!.birthstoneId,
+      birthstoneCode: bs.birthstoneCode,
+      qbrContainerId: container!.qbrContainerId,
+      whId: container!.whId,
+      denCode: container!.denCode,
+      movementStage: container!.movementStage,
+      stageLabel: getStageDef(container!.movementStage).warehouseEvent,
+      status: container!.status,
+      bundleCount: d.bundleCount,
+      slabCount: d.bundleCount * d.slabsPerBundle,
+      etaDate: container!.etaDate ?? null,
+      createdAt: container!.createdAt.toISOString(),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/containers/:id/advance", async (req, res, next) => {
+  try {
+    const params = AdvanceContainerStageParams.safeParse({ id: Number(req.params.id) });
+    const body = AdvanceContainerStageBody.safeParse(req.body);
+    if (!params.success || !body.success) {
+      res.status(400).json({ error: "Invalid container advance payload" });
+      return;
+    }
+
+    const [container] = await db
+      .select()
+      .from(containersTable)
+      .where(eq(containersTable.id, params.data.id));
+    if (!container) {
+      res.status(404).json({ error: "Container not found" });
+      return;
+    }
+    if (container.movementStage >= 15) {
+      res.status(400).json({
+        error: "Container has reached TCF Showroom. Advance individual slabs or use the Quote Builder.",
+      });
+      return;
+    }
+
+    const nextStage = container.movementStage + 1;
+    const nextDef = getStageDef(nextStage);
+    const den = resolveDenForStage(nextStage, {
+      whLocationId: body.data.whLocationId,
+      whSlot: body.data.whSlot,
+      bundleRef: container.containerNumber,
+    });
+
+    const [updated] = await db
+      .update(containersTable)
+      .set({
+        movementStage: nextStage,
+        whId: den.whId,
+        denCode: den.denCode,
+      })
+      .where(eq(containersTable.id, container.id))
+      .returning();
+
+    // Cascade 1-step advance to nested bundles & slabs that are at the container's previous stage
+    const nestedBundles = await db
+      .select()
+      .from(bundlesTable)
+      .where(and(eq(bundlesTable.containerId, container.id), eq(bundlesTable.status, 1)));
+
+    for (const b of nestedBundles) {
+      if (b.movementStage === container.movementStage) {
+        const bDen = resolveDenForStage(nextStage, {
+          whLocationId: body.data.whLocationId ?? b.whLocationId ?? 1,
+          whSlot: body.data.whSlot ?? b.whSlot ?? (b.bundleSeq - 1) % 10,
+          bundleRef: b.supplierBundleCode ?? `B${b.id}`,
+        });
+        await db
+          .update(bundlesTable)
+          .set({
+            movementStage: nextStage,
+            whId: bDen.whId,
+            whLocationId: bDen.whLocationId,
+            whSlot: bDen.whSlot,
+            denCode: bDen.denCode,
+            ...(body.data.supplierBundleCode ? { supplierBundleCode: body.data.supplierBundleCode } : {}),
+            ...(body.data.supplierBlockCode ? { supplierBlockCode: body.data.supplierBlockCode } : {}),
+          })
+          .where(eq(bundlesTable.id, b.id));
+      }
+    }
+
+    const nestedSlabs = await db
+      .select()
+      .from(slabsTable)
+      .where(and(eq(slabsTable.containerId, container.id), eq(slabsTable.status, 1)));
+
+    const [bs] = await db
+      .select()
+      .from(birthstonesTable)
+      .where(eq(birthstonesTable.id, container.birthstoneId));
+
+    for (const s of nestedSlabs) {
+      if (s.movementStage === container.movementStage && s.activeQuoteId == null) {
+        const sDen = resolveDenForStage(nextStage, {
+          whLocationId: body.data.whLocationId ?? s.whLocationId ?? 1,
+          whSlot: body.data.whSlot ?? (s.slabSeq - 1) % 10,
+          bundleRef: `B${s.bundleId}`,
+        });
+        const autoPrice =
+          nextStage === 13 && s.salesQuotePrice == null
+            ? body.data.salesQuotePrice ?? Math.round((bs?.defaultPricePerSqFt ?? 95) * s.sqFt)
+            : body.data.salesQuotePrice ?? s.salesQuotePrice;
+        await db
+          .update(slabsTable)
+          .set({
+            movementStage: nextStage,
+            whId: sDen.whId,
+            whLocationId: sDen.whLocationId,
+            whSlot: sDen.whSlot,
+            denCode: sDen.denCode,
+            originalDenCode: nextStage === 15 ? sDen.denCode : s.originalDenCode,
+            salesQuotePrice: autoPrice,
+          })
+          .where(eq(slabsTable.id, s.id));
+      }
+    }
+
+    await recordMemo({
+      entityType: "container",
+      entityId: container.id,
+      entityRef: container.containerNumber,
+      fromDen: container.denCode,
+      toDen: den.denCode,
+      fromStage: container.movementStage,
+      toStage: nextStage,
+      eventLabel: nextDef.warehouseEvent,
+      performedBy: body.data.performedBy,
+      notes: body.data.notes ?? null,
+    });
+
+    res.json({
+      id: updated!.id,
+      containerNumber: updated!.containerNumber,
+      vendorInvoiceNumber: updated!.vendorInvoiceNumber,
+      birthstoneId: updated!.birthstoneId,
+      birthstoneCode: bs?.birthstoneCode ?? "",
+      qbrContainerId: updated!.qbrContainerId,
+      whId: updated!.whId,
+      denCode: updated!.denCode,
+      movementStage: updated!.movementStage,
+      stageLabel: nextDef.warehouseEvent,
+      status: updated!.status,
+      bundleCount: nestedBundles.length,
+      slabCount: nestedSlabs.length,
+      etaDate: updated!.etaDate ?? null,
+      createdAt: updated!.createdAt.toISOString(),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// --- BUNDLES ---
+
+router.get("/bundles", async (req, res, next) => {
+  try {
+    const parsed = ListBundlesQueryParams.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+
+    const [bundles, containers, birthstones, slabs] = await Promise.all([
+      db.select().from(bundlesTable).where(eq(bundlesTable.status, 1)),
+      db.select().from(containersTable),
+      db.select().from(birthstonesTable),
+      db.select().from(slabsTable).where(eq(slabsTable.status, 1)),
+    ]);
+
+    const cMap = new Map(containers.map((c) => [c.id, c]));
+    const bsMap = new Map(birthstones.map((b) => [b.id, b]));
+    const slabCountByBundle = new Map<number, number>();
+    for (const s of slabs) {
+      slabCountByBundle.set(s.bundleId, (slabCountByBundle.get(s.bundleId) ?? 0) + 1);
+    }
+
+    let result = bundles.map((b) => {
+      const c = cMap.get(b.containerId);
+      const bs = c ? bsMap.get(c.birthstoneId) : undefined;
+      return {
+        id: b.id,
+        containerId: b.containerId,
+        bundleSeq: b.bundleSeq,
+        qbrBundleId: b.qbrBundleId,
+        qbrLeftRef: b.qbrLeftRef,
+        birthstoneCode: bs?.birthstoneCode ?? "",
+        supplierBundleCode: b.supplierBundleCode ?? null,
+        supplierBlockCode: b.supplierBlockCode ?? null,
+        whId: b.whId,
+        denCode: b.denCode,
+        movementStage: b.movementStage,
+        stageLabel: getStageDef(b.movementStage).warehouseEvent,
+        status: b.status,
+        slabCount: slabCountByBundle.get(b.id) ?? 0,
+      };
+    });
+
+    if (parsed.data.containerId !== undefined) {
+      result = result.filter((b) => b.containerId === parsed.data.containerId);
+    }
+    if (parsed.data.warehouseId !== undefined) {
+      result = result.filter((b) => b.whId === parsed.data.warehouseId);
+    }
+
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/bundles", async (req, res, next) => {
+  try {
+    const parsed = CreateBundleBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+
+    const d = parsed.data;
+    const [container] = await db
+      .select()
+      .from(containersTable)
+      .where(eq(containersTable.id, d.containerId));
+    if (!container) {
+      res.status(404).json({ error: "Container not found" });
+      return;
+    }
+    const [bs] = await db
+      .select()
+      .from(birthstonesTable)
+      .where(eq(birthstonesTable.id, container.birthstoneId));
+
+    const existingBundles = await db
+      .select()
+      .from(bundlesTable)
+      .where(eq(bundlesTable.containerId, container.id));
+    const bundleSeq = existingBundles.length + 1;
+    const bQbr = buildBundleQbr(container.containerNumber, container.id, bundleSeq, bs!.birthstoneCode);
+
+    const [bundle] = await db
+      .insert(bundlesTable)
+      .values({
+        containerId: container.id,
+        bundleSeq,
+        qbrBundleId: bQbr.qbrBundleId,
+        qbrLeftRef: bQbr.qbrLeftRef,
+        supplierBundleCode: d.supplierBundleCode ?? null,
+        supplierBlockCode: d.supplierBlockCode ?? null,
+        whId: container.whId,
+        denCode: container.denCode,
+        movementStage: container.movementStage,
+        status: 1,
+      })
+      .returning();
+
+    const slabRows = [];
+    for (let sSeq = 1; sSeq <= d.slabCount; sSeq++) {
+      const sQbr = buildSlabQbr(
+        container.containerNumber,
+        container.id,
+        bundleSeq,
+        sSeq,
+        bs!.birthstoneCode,
+      );
+      slabRows.push({
+        bundleId: bundle!.id,
+        containerId: container.id,
+        birthstoneId: bs!.id,
+        slabSeq: sSeq,
+        qbrSlabId: sQbr.qbrSlabId,
+        qbrRightRef: sQbr.qbrRightRef,
+        lengthIn: 120,
+        widthIn: 74,
+        sqFt: 61.67,
+        whId: container.whId,
+        denCode: container.denCode,
+        movementStage: container.movementStage,
+        status: 1,
+      });
+    }
+    if (slabRows.length > 0) {
+      await db.insert(slabsTable).values(slabRows);
+    }
+
+    await recordMemo({
+      entityType: "bundle",
+      entityId: bundle!.id,
+      entityRef: bundle!.qbrBundleId,
+      fromDen: container.denCode,
+      toDen: container.denCode,
+      fromStage: container.movementStage,
+      toStage: container.movementStage,
+      eventLabel: `Bundle created with ${d.slabCount} nested slabs`,
+      performedBy: d.performedBy ?? "WH_JM_LEAD",
+    });
+
+    res.status(201).json({
+      id: bundle!.id,
+      containerId: bundle!.containerId,
+      bundleSeq: bundle!.bundleSeq,
+      qbrBundleId: bundle!.qbrBundleId,
+      qbrLeftRef: bundle!.qbrLeftRef,
+      birthstoneCode: bs!.birthstoneCode,
+      supplierBundleCode: bundle!.supplierBundleCode ?? null,
+      supplierBlockCode: bundle!.supplierBlockCode ?? null,
+      whId: bundle!.whId,
+      denCode: bundle!.denCode,
+      movementStage: bundle!.movementStage,
+      stageLabel: getStageDef(bundle!.movementStage).warehouseEvent,
+      status: bundle!.status,
+      slabCount: d.slabCount,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/bundles/:id/advance", async (req, res, next) => {
+  try {
+    const params = AdvanceBundleStageParams.safeParse({ id: Number(req.params.id) });
+    const body = AdvanceBundleStageBody.safeParse(req.body);
+    if (!params.success || !body.success) {
+      res.status(400).json({ error: "Invalid bundle advance payload" });
+      return;
+    }
+
+    const [bundle] = await db
+      .select()
+      .from(bundlesTable)
+      .where(eq(bundlesTable.id, params.data.id));
+    if (!bundle) {
+      res.status(404).json({ error: "Bundle not found" });
+      return;
+    }
+    if (bundle.movementStage >= 15) {
+      res.status(400).json({
+        error: "Bundle has already been unpacked into TCF Showroom. Advance individual slabs or use Quote Builder.",
+      });
+      return;
+    }
+
+    const nextStage = bundle.movementStage + 1;
+    const nextDef = getStageDef(nextStage);
+    const den = resolveDenForStage(nextStage, {
+      whLocationId: body.data.whLocationId ?? bundle.whLocationId ?? 1,
+      whSlot: body.data.whSlot ?? bundle.whSlot ?? 0,
+      bundleRef: body.data.supplierBundleCode ?? bundle.supplierBundleCode ?? `B${bundle.id}`,
+    });
+
+    const [updated] = await db
+      .update(bundlesTable)
+      .set({
+        movementStage: nextStage,
+        whId: den.whId,
+        whLocationId: den.whLocationId,
+        whSlot: den.whSlot,
+        denCode: den.denCode,
+        ...(body.data.supplierBundleCode ? { supplierBundleCode: body.data.supplierBundleCode } : {}),
+        ...(body.data.supplierBlockCode ? { supplierBlockCode: body.data.supplierBlockCode } : {}),
+      })
+      .where(eq(bundlesTable.id, bundle.id))
+      .returning();
+
+    const [container] = await db
+      .select()
+      .from(containersTable)
+      .where(eq(containersTable.id, bundle.containerId));
+    const [bs] = container
+      ? await db.select().from(birthstonesTable).where(eq(birthstonesTable.id, container.birthstoneId))
+      : [undefined];
+
+    const bundleSlabs = await db
+      .select()
+      .from(slabsTable)
+      .where(and(eq(slabsTable.bundleId, bundle.id), eq(slabsTable.status, 1)));
+
+    for (const s of bundleSlabs) {
+      if (s.movementStage === bundle.movementStage && s.activeQuoteId == null) {
+        const sDen = resolveDenForStage(nextStage, {
+          whLocationId: body.data.whLocationId ?? s.whLocationId ?? 1,
+          whSlot: body.data.whSlot ?? (s.slabSeq - 1) % 10,
+          bundleRef: updated!.supplierBundleCode ?? `B${bundle.id}`,
+        });
+        const autoPrice =
+          nextStage === 13 && s.salesQuotePrice == null
+            ? body.data.salesQuotePrice ?? Math.round((bs?.defaultPricePerSqFt ?? 95) * s.sqFt)
+            : body.data.salesQuotePrice ?? s.salesQuotePrice;
+        await db
+          .update(slabsTable)
+          .set({
+            movementStage: nextStage,
+            whId: sDen.whId,
+            whLocationId: sDen.whLocationId,
+            whSlot: sDen.whSlot,
+            denCode: sDen.denCode,
+            originalDenCode: nextStage === 15 ? sDen.denCode : s.originalDenCode,
+            salesQuotePrice: autoPrice,
+          })
+          .where(eq(slabsTable.id, s.id));
+      }
+    }
+
+    await recordMemo({
+      entityType: "bundle",
+      entityId: bundle.id,
+      entityRef: bundle.qbrBundleId,
+      fromDen: bundle.denCode,
+      toDen: den.denCode,
+      fromStage: bundle.movementStage,
+      toStage: nextStage,
+      eventLabel: nextDef.warehouseEvent,
+      performedBy: body.data.performedBy,
+      notes: body.data.notes ?? null,
+    });
+
+    res.json({
+      id: updated!.id,
+      containerId: updated!.containerId,
+      bundleSeq: updated!.bundleSeq,
+      qbrBundleId: updated!.qbrBundleId,
+      qbrLeftRef: updated!.qbrLeftRef,
+      birthstoneCode: bs?.birthstoneCode ?? "",
+      supplierBundleCode: updated!.supplierBundleCode ?? null,
+      supplierBlockCode: updated!.supplierBlockCode ?? null,
+      whId: updated!.whId,
+      denCode: updated!.denCode,
+      movementStage: updated!.movementStage,
+      stageLabel: nextDef.warehouseEvent,
+      status: updated!.status,
+      slabCount: bundleSlabs.length,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// --- SLABS ---
+
+router.get("/slabs", async (req, res, next) => {
+  try {
+    const parsed = ListSlabsQueryParams.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+
+    const [slabs, birthstones, quotes] = await Promise.all([
+      db.select().from(slabsTable).where(eq(slabsTable.status, 1)),
+      db.select().from(birthstonesTable),
+      db.select().from(salesQuotesTable),
+    ]);
+
+    const bsMap = new Map(birthstones.map((b) => [b.id, b]));
+    const quoteMap = new Map(quotes.map((q) => [q.id, q]));
+
+    let result = await Promise.all(slabs.map((s) => formatSlab(s, bsMap, quoteMap)));
+
+    if (parsed.data.warehouseId !== undefined) {
+      result = result.filter((s) => s.whId === parsed.data.warehouseId);
+    }
+    if (parsed.data.bundleId !== undefined) {
+      result = result.filter((s) => s.bundleId === parsed.data.bundleId);
+    }
+    if (parsed.data.availableForQuote) {
+      result = result.filter((s) => s.movementStage === 15 && s.activeQuoteId == null);
+    }
+    if (parsed.data.search) {
+      const q = parsed.data.search.toLowerCase();
+      result = result.filter(
+        (s) =>
+          s.qbrSlabId.toLowerCase().includes(q) ||
+          s.qbrRightRef.toLowerCase().includes(q) ||
+          s.birthstoneCode.toLowerCase().includes(q) ||
+          s.speciesName.toLowerCase().includes(q) ||
+          s.denCode.toLowerCase().includes(q),
+      );
+    }
+
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/slabs/:id", async (req, res, next) => {
+  try {
+    const params = GetSlabParams.safeParse({ id: Number(req.params.id) });
+    if (!params.success) {
+      res.status(400).json({ error: "Invalid slab ID" });
+      return;
+    }
+
+    const [slab] = await db.select().from(slabsTable).where(eq(slabsTable.id, params.data.id));
+    if (!slab) {
+      res.status(404).json({ error: "Slab not found" });
+      return;
+    }
+
+    const memos = await db
+      .select()
+      .from(movementMemosTable)
+      .where(
+        and(eq(movementMemosTable.entityType, "slab"), eq(movementMemosTable.entityId, slab.id)),
+      )
+      .orderBy(desc(movementMemosTable.version), desc(movementMemosTable.id));
+
+    const formatted = await formatSlab(slab);
+    const nextStage =
+      slab.movementStage < 20 ? getStageDef(slab.movementStage + 1) : null;
+
+    res.json({
+      slab: formatted,
+      movementMemos: memos.map(mapMemoRow),
+      nextStage,
+      canRollback: slab.movementStage > -2 && slab.activeQuoteId == null,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/slabs/:id/advance", async (req, res, next) => {
+  try {
+    const params = AdvanceSlabStageParams.safeParse({ id: Number(req.params.id) });
+    const body = AdvanceSlabStageBody.safeParse(req.body);
+    if (!params.success || !body.success) {
+      res.status(400).json({ error: "Invalid slab advance payload" });
+      return;
+    }
+
+    const [slab] = await db.select().from(slabsTable).where(eq(slabsTable.id, params.data.id));
+    if (!slab) {
+      res.status(404).json({ error: "Slab not found" });
+      return;
+    }
+    if (slab.movementStage >= 15 && slab.activeQuoteId == null) {
+      res.status(400).json({
+        error: "Slab is in Showroom Den 2.(1-10).(0-9). Attach it to a Sales Quote to advance into stages 16–20.",
+      });
+      return;
+    }
+    if (slab.movementStage >= 20) {
+      res.status(400).json({ error: "Slab is already at final stage 3.0.1 (CLOSED)." });
+      return;
+    }
+
+    const nextStage = slab.movementStage + 1;
+    const nextDef = getStageDef(nextStage);
+    const [bs] = await db
+      .select()
+      .from(birthstonesTable)
+      .where(eq(birthstonesTable.id, slab.birthstoneId));
+
+    const den = resolveDenForStage(nextStage, {
+      whLocationId: body.data.whLocationId ?? slab.whLocationId ?? 1,
+      whSlot: body.data.whSlot ?? slab.whSlot ?? (slab.slabSeq - 1) % 10,
+      bundleRef: `B${slab.bundleId}`,
+    });
+
+    const nextPrice =
+      body.data.salesQuotePrice !== undefined
+        ? body.data.salesQuotePrice
+        : nextStage === 13 && slab.salesQuotePrice == null
+          ? Math.round((bs?.defaultPricePerSqFt ?? 95) * slab.sqFt)
+          : slab.salesQuotePrice;
+
+    const [updated] = await db
+      .update(slabsTable)
+      .set({
+        movementStage: nextStage,
+        whId: den.whId,
+        whLocationId: den.whLocationId,
+        whSlot: den.whSlot,
+        denCode: den.denCode,
+        originalDenCode: nextStage === 15 ? den.denCode : slab.originalDenCode,
+        salesQuotePrice: nextPrice,
+      })
+      .where(eq(slabsTable.id, slab.id))
+      .returning();
+
+    await recordMemo({
+      entityType: "slab",
+      entityId: slab.id,
+      entityRef: slab.qbrSlabId,
+      fromDen: slab.denCode,
+      toDen: den.denCode,
+      fromStage: slab.movementStage,
+      toStage: nextStage,
+      eventLabel: nextDef.warehouseEvent,
+      performedBy: body.data.performedBy,
+      notes: body.data.notes ?? null,
+    });
+
+    res.json(await formatSlab(updated!));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/slabs/:id/rollback", async (req, res, next) => {
+  try {
+    const params = RollbackSlabStageParams.safeParse({ id: Number(req.params.id) });
+    const body = RollbackSlabStageBody.safeParse(req.body);
+    if (!params.success || !body.success) {
+      res.status(400).json({ error: "Invalid rollback payload. Manager approval and reason are required." });
+      return;
+    }
+
+    const [slab] = await db.select().from(slabsTable).where(eq(slabsTable.id, params.data.id));
+    if (!slab) {
+      res.status(404).json({ error: "Slab not found" });
+      return;
+    }
+    if (slab.movementStage <= -2) {
+      res.status(400).json({ error: "Slab is already at the initial stage (0.0.0)." });
+      return;
+    }
+    if (slab.activeQuoteId != null) {
+      res.status(400).json({
+        error: "Cannot roll back a slab locked by an active Quote/Invoice. Cancel or close the quote instead.",
+      });
+      return;
+    }
+
+    const prevStage = slab.movementStage - 1;
+    const prevDef = getStageDef(prevStage);
+    const den = resolveDenForStage(prevStage, {
+      whLocationId: slab.whLocationId ?? 1,
+      whSlot: slab.whSlot ?? 0,
+      bundleRef: `B${slab.bundleId}`,
+    });
+
+    const [updated] = await db
+      .update(slabsTable)
+      .set({
+        movementStage: prevStage,
+        whId: den.whId,
+        whLocationId: den.whLocationId,
+        whSlot: den.whSlot,
+        denCode: den.denCode,
+      })
+      .where(eq(slabsTable.id, slab.id))
+      .returning();
+
+    await recordMemo({
+      entityType: "slab",
+      entityId: slab.id,
+      entityRef: slab.qbrSlabId,
+      fromDen: slab.denCode,
+      toDen: den.denCode,
+      fromStage: slab.movementStage,
+      toStage: prevStage,
+      eventLabel: `ROLLBACK → ${prevDef.warehouseEvent}`,
+      performedBy: body.data.performedBy,
+      managerApprovedBy: body.data.managerApprovedBy,
+      isRollback: true,
+      notes: body.data.reason,
+    });
+
+    res.json(await formatSlab(updated!));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// --- MOVEMENT MEMOS ---
+
+router.get("/movements", async (req, res, next) => {
+  try {
+    const parsed = ListMovementMemosQueryParams.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+
+    const limit = parsed.data.limit ?? 50;
+    const rows = parsed.data.slabId
+      ? await db
+          .select()
+          .from(movementMemosTable)
+          .where(
+            and(
+              eq(movementMemosTable.entityType, "slab"),
+              eq(movementMemosTable.entityId, parsed.data.slabId),
+            ),
+          )
+          .orderBy(desc(movementMemosTable.createdAt), desc(movementMemosTable.id))
+          .limit(limit)
+      : await db
+          .select()
+          .from(movementMemosTable)
+          .orderBy(desc(movementMemosTable.createdAt), desc(movementMemosTable.id))
+          .limit(limit);
+
+    res.json(rows.map(mapMemoRow));
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;

@@ -1,0 +1,734 @@
+import { Router, type IRouter } from "express";
+import { and, desc, eq, inArray } from "drizzle-orm";
+import {
+  db,
+  birthstonesTable,
+  slabsTable,
+  salesQuotesTable,
+  quoteLineItemsTable,
+  movementMemosTable,
+} from "@workspace/db";
+import {
+  ListQuotesQueryParams,
+  CreateQuoteBody,
+  GetQuoteParams,
+  AddQuoteLineItemParams,
+  AddQuoteLineItemBody,
+  TransitionQuoteStageParams,
+  TransitionQuoteStageBody,
+} from "@workspace/api-zod";
+import {
+  QUOTE_STAGE_LABELS,
+  buildQuoteCode,
+  buildInvoiceCode,
+  buildTransactionId,
+  extractInitialsFromUserCode,
+} from "../lib/nqt-standards";
+import { mapMemoRow } from "./dashboard";
+
+const router: IRouter = Router();
+
+async function recordSlabMemo(input: {
+  slabId: number;
+  slabRef: string;
+  fromDen: string;
+  toDen: string;
+  fromStage: number;
+  toStage: number;
+  eventLabel: string;
+  performedBy: string;
+  notes?: string | null;
+}) {
+  const existing = await db
+    .select()
+    .from(movementMemosTable)
+    .where(
+      and(
+        eq(movementMemosTable.entityType, "slab"),
+        eq(movementMemosTable.entityId, input.slabId),
+      ),
+    );
+  await db.insert(movementMemosTable).values({
+    entityType: "slab",
+    entityId: input.slabId,
+    entityRef: input.slabRef,
+    version: existing.length + 1,
+    fromDen: input.fromDen,
+    toDen: input.toDen,
+    fromStage: input.fromStage,
+    toStage: input.toStage,
+    eventLabel: input.eventLabel,
+    performedBy: input.performedBy,
+    isRollback: false,
+    qaConfirmed: true,
+    notes: input.notes ?? null,
+  });
+}
+
+async function recalculateQuoteTotals(quoteId: number) {
+  const items = await db
+    .select()
+    .from(quoteLineItemsTable)
+    .where(eq(quoteLineItemsTable.quoteId, quoteId));
+
+  let subtotal = 0;
+  let discountTotal = 0;
+  for (const item of items) {
+    if (item.lineType === "inventory") {
+      subtotal += item.amount;
+    } else {
+      if (item.amount < 0) {
+        discountTotal += Math.abs(item.amount);
+      } else {
+        subtotal += item.amount;
+      }
+    }
+  }
+  const totalAmount = Math.max(0, Math.round((subtotal - discountTotal) * 100) / 100);
+  await db
+    .update(salesQuotesTable)
+    .set({
+      subtotal: Math.round(subtotal * 100) / 100,
+      discountTotal: Math.round(discountTotal * 100) / 100,
+      totalAmount,
+    })
+    .where(eq(salesQuotesTable.id, quoteId));
+}
+
+async function buildQuoteDetail(quoteId: number) {
+  const [quote] = await db
+    .select()
+    .from(salesQuotesTable)
+    .where(eq(salesQuotesTable.id, quoteId));
+  if (!quote) return null;
+
+  const items = await db
+    .select()
+    .from(quoteLineItemsTable)
+    .where(eq(quoteLineItemsTable.quoteId, quoteId));
+
+  items.sort((a, b) => a.lineNumber - b.lineNumber);
+
+  const slabIds = items.map((i) => i.slabId).filter((id): id is number => id != null);
+  const slabs =
+    slabIds.length > 0
+      ? await db.select().from(slabsTable).where(inArray(slabsTable.id, slabIds))
+      : [];
+  const slabMap = new Map(slabs.map((s) => [s.id, s]));
+
+  const packingListMemos =
+    slabIds.length > 0
+      ? await db
+          .select()
+          .from(movementMemosTable)
+          .where(
+            and(
+              eq(movementMemosTable.entityType, "slab"),
+              inArray(movementMemosTable.entityId, slabIds),
+            ),
+          )
+          .orderBy(desc(movementMemosTable.createdAt), desc(movementMemosTable.id))
+      : [];
+
+  return {
+    quote: {
+      id: quote.id,
+      quoteCode: quote.quoteCode,
+      invoiceCode: quote.invoiceCode ?? null,
+      transactionId: quote.transactionId ?? null,
+      clientName: quote.clientName,
+      clientEmail: quote.clientEmail ?? null,
+      clientPhone: quote.clientPhone ?? null,
+      employeeInitials: quote.employeeInitials,
+      salesRepUserId: quote.salesRepUserId,
+      stage: quote.stage,
+      stageLabel: QUOTE_STAGE_LABELS[quote.stage] ?? `Stage ${quote.stage}`,
+      subtotal: quote.subtotal,
+      discountTotal: quote.discountTotal,
+      totalAmount: quote.totalAmount,
+      slabCount: slabIds.length,
+      status: quote.status,
+      paidAt: quote.paidAt ? quote.paidAt.toISOString() : null,
+      createdAt: quote.createdAt.toISOString(),
+    },
+    lineItems: items.map((i) => {
+      const s = i.slabId ? slabMap.get(i.slabId) : undefined;
+      return {
+        id: i.id,
+        quoteId: i.quoteId,
+        lineNumber: i.lineNumber,
+        lineType: i.lineType as "inventory" | "sales_metadata",
+        slabId: i.slabId ?? null,
+        qbrSlabId: s?.qbrSlabId ?? null,
+        denCode: s?.denCode ?? null,
+        description: i.description,
+        amount: i.amount,
+      };
+    }),
+    packingListMemos: packingListMemos.map(mapMemoRow),
+  };
+}
+
+router.get("/quotes", async (req, res, next) => {
+  try {
+    const parsed = ListQuotesQueryParams.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+
+    const [quotes, items] = await Promise.all([
+      db
+        .select()
+        .from(salesQuotesTable)
+        .where(eq(salesQuotesTable.status, 1))
+        .orderBy(desc(salesQuotesTable.createdAt)),
+      db.select().from(quoteLineItemsTable),
+    ]);
+
+    const slabCountByQuote = new Map<number, number>();
+    for (const item of items) {
+      if (item.lineType === "inventory" && item.slabId != null) {
+        slabCountByQuote.set(item.quoteId, (slabCountByQuote.get(item.quoteId) ?? 0) + 1);
+      }
+    }
+
+    let result = quotes.map((q) => ({
+      id: q.id,
+      quoteCode: q.quoteCode,
+      invoiceCode: q.invoiceCode ?? null,
+      transactionId: q.transactionId ?? null,
+      clientName: q.clientName,
+      clientEmail: q.clientEmail ?? null,
+      clientPhone: q.clientPhone ?? null,
+      employeeInitials: q.employeeInitials,
+      salesRepUserId: q.salesRepUserId,
+      stage: q.stage,
+      stageLabel: QUOTE_STAGE_LABELS[q.stage] ?? `Stage ${q.stage}`,
+      subtotal: q.subtotal,
+      discountTotal: q.discountTotal,
+      totalAmount: q.totalAmount,
+      slabCount: slabCountByQuote.get(q.id) ?? 0,
+      status: q.status,
+      paidAt: q.paidAt ? q.paidAt.toISOString() : null,
+      createdAt: q.createdAt.toISOString(),
+    }));
+
+    if (parsed.data.stage !== undefined) {
+      result = result.filter((q) => q.stage === parsed.data.stage);
+    }
+
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/quotes", async (req, res, next) => {
+  try {
+    const parsed = CreateQuoteBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+
+    const d = parsed.data;
+    const selectedSlabs = await db
+      .select()
+      .from(slabsTable)
+      .where(inArray(slabsTable.id, d.slabIds));
+
+    if (selectedSlabs.length !== d.slabIds.length) {
+      res.status(404).json({ error: "One or more selected slabs were not found." });
+      return;
+    }
+
+    // Verify all slabs are available in TCF Showroom Den 2.(1-10).(0-9) and not locked
+    for (const s of selectedSlabs) {
+      if (s.movementStage !== 15 || s.activeQuoteId != null || s.status !== 1) {
+        res.status(400).json({
+          error: `Slab ${s.qbrSlabId} (Den ${s.denCode}) is not available for Quote Builder reservation.`,
+        });
+        return;
+      }
+    }
+
+    const initials = extractInitialsFromUserCode(d.salesRepUserId);
+    const existingQuotes = await db.select().from(salesQuotesTable);
+    const dailySeq = existingQuotes.length + 1;
+    const quoteCode = buildQuoteCode(initials, dailySeq);
+
+    const [created] = await db
+      .insert(salesQuotesTable)
+      .values({
+        quoteCode,
+        clientName: d.clientName,
+        clientEmail: d.clientEmail ?? null,
+        clientPhone: d.clientPhone ?? null,
+        employeeInitials: initials,
+        salesRepUserId: d.salesRepUserId,
+        stage: -1, // Open Sales Draft
+        status: 1,
+      })
+      .returning();
+
+    const birthstones = await db.select().from(birthstonesTable);
+    const bsMap = new Map(birthstones.map((b) => [b.id, b]));
+
+    // Insert ODD line items for inventory slabs (1, 3, 5, ...) and lock slabs to Den 2.0.2
+    let oddLine = 1;
+    for (const s of selectedSlabs) {
+      const bs = bsMap.get(s.birthstoneId);
+      const price = s.salesQuotePrice ?? Math.round((bs?.defaultPricePerSqFt ?? 100) * s.sqFt);
+      await db.insert(quoteLineItemsTable).values({
+        quoteId: created!.id,
+        lineNumber: oddLine,
+        lineType: "inventory",
+        slabId: s.id,
+        description: `${bs?.stoneSpeciesName ?? "Stone"} ${bs?.stoneClassName ?? ""} ${bs?.stoneFinishName ?? ""} (${s.qbrSlabId}) — ${s.sqFt} sq ft`,
+        amount: price,
+      });
+      oddLine += 2;
+
+      // Reservation Lock: move from 2.(1-10).(0-9) -> 2.0.2, preserving originalDenCode
+      await db
+        .update(slabsTable)
+        .set({
+          originalDenCode: s.denCode,
+          denCode: "2.0.2",
+          movementStage: 14,
+          activeQuoteId: created!.id,
+          salesQuotePrice: price,
+        })
+        .where(eq(slabsTable.id, s.id));
+
+      await recordSlabMemo({
+        slabId: s.id,
+        slabRef: s.qbrSlabId,
+        fromDen: s.denCode,
+        toDen: "2.0.2",
+        fromStage: 15,
+        toStage: 14,
+        eventLabel: `Open Sales Draft ${quoteCode}: Slab locked for ${d.clientName}`,
+        performedBy: d.salesRepUserId,
+        notes: `Original Den ${s.denCode} saved for rollback if draft closes unsent.`,
+      });
+    }
+
+    // Optional EVEN line item for discount / sales metadata (line 2)
+    if (d.discountAmount && d.discountAmount !== 0) {
+      await db.insert(quoteLineItemsTable).values({
+        quoteId: created!.id,
+        lineNumber: 2,
+        lineType: "sales_metadata",
+        slabId: null,
+        description: d.discountDescription || "Sales Courtesy Discount",
+        amount: -Math.abs(d.discountAmount),
+      });
+    }
+
+    await recalculateQuoteTotals(created!.id);
+    const detail = await buildQuoteDetail(created!.id);
+    res.status(201).json(detail);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/quotes/:id", async (req, res, next) => {
+  try {
+    const params = GetQuoteParams.safeParse({ id: Number(req.params.id) });
+    if (!params.success) {
+      res.status(400).json({ error: "Invalid quote ID" });
+      return;
+    }
+
+    const detail = await buildQuoteDetail(params.data.id);
+    if (!detail) {
+      res.status(404).json({ error: "Quote not found" });
+      return;
+    }
+    res.json(detail);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/quotes/:id/line-items", async (req, res, next) => {
+  try {
+    const params = AddQuoteLineItemParams.safeParse({ id: Number(req.params.id) });
+    const body = AddQuoteLineItemBody.safeParse(req.body);
+    if (!params.success || !body.success) {
+      res.status(400).json({ error: "Invalid line item payload" });
+      return;
+    }
+
+    const [quote] = await db
+      .select()
+      .from(salesQuotesTable)
+      .where(eq(salesQuotesTable.id, params.data.id));
+    if (!quote) {
+      res.status(404).json({ error: "Quote not found" });
+      return;
+    }
+    if (quote.stage !== -1) {
+      res.status(400).json({ error: "Line items can only be added to an Open Sales Draft (Stage -1)." });
+      return;
+    }
+
+    const existingItems = await db
+      .select()
+      .from(quoteLineItemsTable)
+      .where(eq(quoteLineItemsTable.quoteId, quote.id));
+
+    if (body.data.lineType === "inventory") {
+      if (!body.data.slabId) {
+        res.status(400).json({ error: "slabId is required for inventory (odd) line items." });
+        return;
+      }
+      const [slab] = await db
+        .select()
+        .from(slabsTable)
+        .where(eq(slabsTable.id, body.data.slabId));
+      if (!slab || slab.movementStage !== 15 || slab.activeQuoteId != null) {
+        res.status(400).json({ error: "Selected slab is not available in a TCF Showroom Den." });
+        return;
+      }
+      const [bs] = await db
+        .select()
+        .from(birthstonesTable)
+        .where(eq(birthstonesTable.id, slab.birthstoneId));
+
+      const maxOdd = existingItems
+        .filter((i) => i.lineNumber % 2 === 1)
+        .reduce((m, i) => Math.max(m, i.lineNumber), -1);
+      const nextOdd = maxOdd < 0 ? 1 : maxOdd + 2;
+      const price =
+        body.data.amount ??
+        slab.salesQuotePrice ??
+        Math.round((bs?.defaultPricePerSqFt ?? 100) * slab.sqFt);
+
+      await db.insert(quoteLineItemsTable).values({
+        quoteId: quote.id,
+        lineNumber: nextOdd,
+        lineType: "inventory",
+        slabId: slab.id,
+        description:
+          body.data.description ||
+          `${bs?.stoneSpeciesName ?? "Stone"} ${bs?.stoneClassName ?? ""} (${slab.qbrSlabId}) — ${slab.sqFt} sq ft`,
+        amount: price,
+      });
+
+      await db
+        .update(slabsTable)
+        .set({
+          originalDenCode: slab.denCode,
+          denCode: "2.0.2",
+          movementStage: 14,
+          activeQuoteId: quote.id,
+          salesQuotePrice: price,
+        })
+        .where(eq(slabsTable.id, slab.id));
+
+      await recordSlabMemo({
+        slabId: slab.id,
+        slabRef: slab.qbrSlabId,
+        fromDen: slab.denCode,
+        toDen: "2.0.2",
+        fromStage: 15,
+        toStage: 14,
+        eventLabel: `Open Sales Draft ${quote.quoteCode}: Slab added & locked`,
+        performedBy: body.data.performedBy,
+      });
+    } else {
+      // EVEN line item for sales_metadata (discounts, delivery fees, fabrication notes)
+      const maxEven = existingItems
+        .filter((i) => i.lineNumber % 2 === 0)
+        .reduce((m, i) => Math.max(m, i.lineNumber), 0);
+      const nextEven = maxEven + 2;
+
+      await db.insert(quoteLineItemsTable).values({
+        quoteId: quote.id,
+        lineNumber: nextEven,
+        lineType: "sales_metadata",
+        slabId: null,
+        description: body.data.description || "Sales Metadata Adjustment",
+        amount: body.data.amount ?? 0,
+      });
+    }
+
+    await recalculateQuoteTotals(quote.id);
+    const detail = await buildQuoteDetail(quote.id);
+    res.status(201).json(detail);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/quotes/:id/transition", async (req, res, next) => {
+  try {
+    const params = TransitionQuoteStageParams.safeParse({ id: Number(req.params.id) });
+    const body = TransitionQuoteStageBody.safeParse(req.body);
+    if (!params.success || !body.success) {
+      res.status(400).json({ error: "Invalid quote transition payload" });
+      return;
+    }
+
+    const [quote] = await db
+      .select()
+      .from(salesQuotesTable)
+      .where(eq(salesQuotesTable.id, params.data.id));
+    if (!quote) {
+      res.status(404).json({ error: "Quote not found" });
+      return;
+    }
+
+    const heldSlabs = await db
+      .select()
+      .from(slabsTable)
+      .where(eq(slabsTable.activeQuoteId, quote.id));
+
+    const { action, performedBy, notes } = body.data;
+
+    if (action === "close_draft") {
+      if (quote.stage !== -1) {
+        res.status(400).json({ error: "Only an Open Sales Draft (-1) can be closed unsent." });
+        return;
+      }
+      // Return slabs to their originally assigned TCF Den
+      for (const s of heldSlabs) {
+        const restoreDen = s.originalDenCode ?? "2.1.0";
+        const parts = restoreDen.split(".");
+        const loc = Number(parts[1]) || 1;
+        const slot = Number(parts[2]) || 0;
+        await db
+          .update(slabsTable)
+          .set({
+            whId: 2,
+            whLocationId: loc,
+            whSlot: slot,
+            denCode: restoreDen,
+            movementStage: 15,
+            activeQuoteId: null,
+          })
+          .where(eq(slabsTable.id, s.id));
+
+        await recordSlabMemo({
+          slabId: s.id,
+          slabRef: s.qbrSlabId,
+          fromDen: s.denCode,
+          toDen: restoreDen,
+          fromStage: s.movementStage,
+          toStage: 15,
+          eventLabel: `Closed Sales Draft ${quote.quoteCode}: Returned to original Den ${restoreDen}`,
+          performedBy,
+          notes,
+        });
+      }
+      await db.update(salesQuotesTable).set({ stage: 0 }).where(eq(salesQuotesTable.id, quote.id));
+    } else if (action === "send_quote") {
+      if (quote.stage !== -1) {
+        res.status(400).json({ error: "Only an Open Sales Draft (-1) can be emailed as a Sales Quote." });
+        return;
+      }
+      const targetDen = `2.11.${quote.quoteCode}`;
+      for (const s of heldSlabs) {
+        await db
+          .update(slabsTable)
+          .set({
+            whId: 2,
+            whLocationId: 11,
+            whSlot: null,
+            denCode: targetDen,
+            movementStage: 16,
+          })
+          .where(eq(slabsTable.id, s.id));
+
+        await recordSlabMemo({
+          slabId: s.id,
+          slabRef: s.qbrSlabId,
+          fromDen: s.denCode,
+          toDen: targetDen,
+          fromStage: s.movementStage,
+          toStage: 16,
+          eventLabel: `Sales Quote ${quote.quoteCode} emailed to client — moved to ${targetDen}`,
+          performedBy,
+          notes,
+        });
+      }
+      await db.update(salesQuotesTable).set({ stage: 1 }).where(eq(salesQuotesTable.id, quote.id));
+    } else if (action === "finalize_invoice") {
+      if (quote.stage !== 1) {
+        res.status(400).json({ error: "Only an active Sales Quote (Stage 1) can be finalized into a Sales Invoice." });
+        return;
+      }
+      const invoicedQuotes = await db.select().from(salesQuotesTable);
+      const invoiceSeq = invoicedQuotes.filter((q) => q.invoiceCode != null).length + 1;
+      const invoiceCode = buildInvoiceCode(quote.employeeInitials, invoiceSeq);
+      const targetDen = `2.12.${invoiceCode}`;
+
+      for (const s of heldSlabs) {
+        await db
+          .update(slabsTable)
+          .set({
+            whId: 2,
+            whLocationId: 12,
+            whSlot: null,
+            denCode: targetDen,
+            movementStage: 17,
+          })
+          .where(eq(slabsTable.id, s.id));
+
+        await recordSlabMemo({
+          slabId: s.id,
+          slabRef: s.qbrSlabId,
+          fromDen: s.denCode,
+          toDen: targetDen,
+          fromStage: s.movementStage,
+          toStage: 17,
+          eventLabel: `Sales Invoice ${invoiceCode} finalized for Square payment`,
+          performedBy,
+          notes,
+        });
+      }
+      await db
+        .update(salesQuotesTable)
+        .set({ stage: 2, invoiceCode })
+        .where(eq(salesQuotesTable.id, quote.id));
+    } else if (action === "start_payment") {
+      if (quote.stage !== 2) {
+        res.status(400).json({ error: "Only a Sales Invoice (Stage 2) can enter payment processing." });
+        return;
+      }
+      for (const s of heldSlabs) {
+        await db
+          .update(slabsTable)
+          .set({
+            whId: 2,
+            whLocationId: 13,
+            whSlot: null,
+            denCode: "2.13",
+            movementStage: 18,
+          })
+          .where(eq(slabsTable.id, s.id));
+
+        await recordSlabMemo({
+          slabId: s.id,
+          slabRef: s.qbrSlabId,
+          fromDen: s.denCode,
+          toDen: "2.13",
+          fromStage: s.movementStage,
+          toStage: 18,
+          eventLabel: `Sales Invoice ${quote.invoiceCode ?? quote.quoteCode} In Payment — Movement Memo appended to Client Packing List`,
+          performedBy,
+          notes,
+        });
+      }
+      await db.update(salesQuotesTable).set({ stage: 3 }).where(eq(salesQuotesTable.id, quote.id));
+    } else if (action === "mark_paid") {
+      if (quote.stage !== 2 && quote.stage !== 3) {
+        res.status(400).json({ error: "Invoice must be in Stage 2 or Stage 3 to be marked Paid In Full." });
+        return;
+      }
+      const now = new Date();
+      const txId = buildTransactionId(quote.invoiceCode ?? quote.quoteCode, now);
+      for (const s of heldSlabs) {
+        await db
+          .update(slabsTable)
+          .set({
+            whId: 3,
+            whLocationId: 0,
+            whSlot: 0,
+            denCode: "3.0.0",
+            movementStage: 19,
+          })
+          .where(eq(slabsTable.id, s.id));
+
+        await recordSlabMemo({
+          slabId: s.id,
+          slabRef: s.qbrSlabId,
+          fromDen: s.denCode,
+          toDen: "3.0.0",
+          fromStage: s.movementStage,
+          toStage: 19,
+          eventLabel: `SOLD: Paid in full (${txId}) — Client Packing List issued`,
+          performedBy,
+          notes,
+        });
+      }
+      await db
+        .update(salesQuotesTable)
+        .set({ stage: 4, transactionId: txId, paidAt: now })
+        .where(eq(salesQuotesTable.id, quote.id));
+    } else if (action === "close_sale") {
+      if (quote.stage !== 4) {
+        res.status(400).json({ error: "Only a Paid In Full invoice (Stage 4) can be closed to final (3.0.1)." });
+        return;
+      }
+      for (const s of heldSlabs) {
+        await db
+          .update(slabsTable)
+          .set({
+            whId: 3,
+            whLocationId: 0,
+            whSlot: 1,
+            denCode: "3.0.1",
+            movementStage: 20,
+          })
+          .where(eq(slabsTable.id, s.id));
+
+        await recordSlabMemo({
+          slabId: s.id,
+          slabRef: s.qbrSlabId,
+          fromDen: s.denCode,
+          toDen: "3.0.1",
+          fromStage: s.movementStage,
+          toStage: 20,
+          eventLabel: `CLOSED: Sale finalized after 2-day window (AR / Finance)`,
+          performedBy,
+          notes,
+        });
+      }
+      await db.update(salesQuotesTable).set({ stage: 5 }).where(eq(salesQuotesTable.id, quote.id));
+    } else if (action === "cancel_quote") {
+      if (quote.stage < 1 || quote.stage > 3) {
+        res.status(400).json({ error: "Only sent quotes or unpaid invoices (Stages 1–3) can be cancelled back to Den 2.0.2." });
+        return;
+      }
+      // Per NQT Standard: slabs on closed/cancelled sent quotes & invoices return to 2.0.2 for re-slotting
+      for (const s of heldSlabs) {
+        await db
+          .update(slabsTable)
+          .set({
+            whId: 2,
+            whLocationId: 0,
+            whSlot: 2,
+            denCode: "2.0.2",
+            movementStage: 14,
+            activeQuoteId: null,
+          })
+          .where(eq(slabsTable.id, s.id));
+
+        await recordSlabMemo({
+          slabId: s.id,
+          slabRef: s.qbrSlabId,
+          fromDen: s.denCode,
+          toDen: "2.0.2",
+          fromStage: s.movementStage,
+          toStage: 14,
+          eventLabel: `Quote/Invoice ${quote.invoiceCode ?? quote.quoteCode} cancelled — returned to 2.0.2 (TCF-HOLD-IN) for re-slotting`,
+          performedBy,
+          notes,
+        });
+      }
+      await db.update(salesQuotesTable).set({ stage: 0 }).where(eq(salesQuotesTable.id, quote.id));
+    }
+
+    const detail = await buildQuoteDetail(quote.id);
+    res.json(detail);
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;

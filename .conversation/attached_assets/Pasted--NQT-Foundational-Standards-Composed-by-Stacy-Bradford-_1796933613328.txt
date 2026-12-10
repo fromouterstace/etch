@@ -1,0 +1,437 @@
+🪨 NQT Foundational Standards 🗿
+Composed by Stacy Bradford with limited collaboration by Ace, Stacy’s 4o.
+Shared July 17, 2025
+
+Table of Contents
+Why This Document Is Important
+
+
+NQT Standards
+
+
+Inventory Tracking Standards, Stages, and Crossfunctional Team Synchronicity
+
+
+Appendix:
+
+   • Alignment & Use Cases
+
+        • Standards + Safeguards
+	        • SQL Database Theme and Schemas
+
+
+1. Why This Document Is Important
+This document outlines the foundational standards of Texas Counter Fitters (TCF) NaturalQuoteTracker..  While originally conceived as a CRM - with features for procurement, sales, warehouse, operations, finance - once finished - will empower TCF with an Omnibus Solution, or better yet - an OS for the business.  
+
+2. NQT Standards - Birthstones, “QBR,” & Denizenry
+🌟 Purpose
+This framework establishes a unified birthstone-based standard to enable:
+Seamless tracking from container to slab.
+Compatibility across 4.7+ quintillion unique birthstone configurations.
+Modular identifiers for inventory reporting, quoting, invoicing, and internal logistics.
+Conformity between supplier-side metadata and TCF’s internal systems.
+
+📌 Birthstones 
+Birthstones are the foundational atomic unit of TCF’s NaturalQuoteTracker system. Each uniquely identifies a material and is traceable, compact, and interoperable.
+(STONE_SUPPLIER_ID) – Supplier_id (e.g., TGM, etc)
+(STONE_CLASS_ID) – Stone Class (e.g. GRA for granite, QTE for quartzite)
+(STONE_SPECIES_ID) – Stone Species (e.g. BEL for Bellagio, MAS for Maestro, TAJ for Taj Mahal)
+(STONE_FINISH_ID) – Stone Finish (e.g. LTH for Leathered, POL for Polish, RIV for River Washed)
+
+🧾 The “QBR” String
+
+Enables queryable basic reporting (QBR) tagging with a simple left/right reference methodology 
+- bundles on the left, slabs on the right.  
+
+
+Comports any vendor’s invoice number to the TCF Birthstone Standard
+
+
+Palindromic symbol rolling slabs up to containers capable of empowering TCF’s growth with 4.7+ quintillion unique combinations and legacy standards.
+
+
+
+📦 Left/Right Referential Methodology
+🧠 Bundles on the Left; Slabs on the Right
+Format
+Meaning
+Use Case
+CONTAINER_N.N.(STONE_SUPPLIER_ID)(STONE_CLASS_ID)(STONE_SPECIES_ID)(STONE_FINISH_ID)
+Bundle Tracking
+Tracks ordered bundles within a container
+(STONE_SUPPLIER_ID)(STONE_CLASS_ID)(STONE_SPECIES_ID)(STONE_FINISH_ID).N.N_CONTAINER
+Slab-Level Tracking
+Tracks individual slabs within a bundle
+N.N.(SUPPLIER)(STONE_CLASS)(STONE_ID)
+Container_ID
+Used in CRM or ERP for quoting and movement memos
+N.N.(STONE_SUPPLIER_ID)(STONE_CLASS_ID)(STONE_SPECIES_ID)(STONE_FINISH_ID).N
+Bundle_ID
+Used in CRM or ERP for quoting and movement memos
+N.N.(STONE_SUPPLIER_ID)(STONE_CLASS_ID)(STONE_SPECIES_ID)(STONE_FINISH_ID).N.N
+Slab_ID
+Full atomic reference from supplier to CRM to warehouse floor
+
+Each combination follows a modular pattern that maps cleanly to:
+CRM (Quotes, Invoices)
+Warehouse (Bundle Slotting, Movement Logs)
+Reporting/Analytics (Performance, Turnover, Profitability)
+
+🧑🏼‍🤬 On-Premise Tracking via “The Den”
+🏗️ Concept
+The QBR’s DEN enables a slab to be tracked to it’s warehouse, on-site location, and physical slot  represented by the three integer string: N.N.N.  Termed “The Den” for taxonomical panache - inspired by cubby holes for tracking warehouse denizenry.  
+Segment
+Meaning
+Notes
+N
+WH_ID
+The physical warehouse location (e.g., 1 for Houston)
+N
+WH_Location_ID 
+(aka Cubby Hole)
+Grouped storage or room (e.g., Yard A, Showroom, Slab Pit)
+N
+WH_Location_Slot (aka Cub)
+Individual slot or position within that location
+
+
+
+
+3. Inventory Tracking Standards, Stages, and Synchronicity (via the 1-3-7 Double Play)
+Inventory tracking at TCF is not just activity logging—it’s state management. This document introduces Movement Memos, which differ from monolithic logs by being versioned, reversible, and tied to user/system accountability.
+Key Concepts:
+Slabs are high-value items; every movement must be documented.
+
+
+Barcode/QR code integration enforces consistency. (Proposed Optionality)
+
+
+The proposed 21-step inventory journey across 3 phases recorded and tracked via Movement Memos (See Appendix) allows for granular state changes.
+
+
+Each phase containing 7 steps, advanced one at a time and only rolled back with manager approval
+
+
+Used by Sales and Inventory (See Appendix for Synchronicity)
+
+
+The 1-3-7 Double Play Method (3 statuses and 7 stages taken 1 step at a time) - enables flexible tracking and a more intuitive and transparent UX.
+
+🪨 Synchronicity - Warehouse to CRM Integration 
+This table outlines the aligned lifecycle from container to customer and synchronizes warehouse operations with CRM/sales events:
+
+
+Warehouse_ID
+Events -
+Movement Memo 
+Stages -
+Movement Memo
+
+
+
+
+
+
+0.0.0
+Open; Ordered
+
+
+
+
+
+
+
+
+0.0.1
+Approved Material Orders; Awaiting Export
+
+
+
+
+
+
+
+
+0.0.2
+En Route to Port of Unloading
+0
+
+
+
+
+
+
+0.0.3
+At Port of Unloading
+1
+
+
+
+
+
+
+0.0.4
+Customs Processing at the Port of Unloading
+2
+
+
+
+
+
+
+0.0.5
+Released by Customs at the Port of Unloading; Awaiting Domestic Delivery to HOU
+3
+
+
+
+
+
+
+0.0.6
+En Route to HOU
+4
+
+
+
+
+
+
+1.0.0
+HOU-IN: order_ids/container_ids are approved; moving the container/order and its nested material_orders to the 1.0.1 den
+5
+
+
+
+
+
+
+1.0.1
+HOU-DELTA: Containers are unpacked; the ordered crates are assigned bundle_ids within the NaturalQuoteTracker using bundle_codes and block_codes from the supplier packing list; bundles, and their nested slabs, with assigned bundle_code and block_code move to the 1.0.2 den  
+6
+
+
+
+
+
+
+1.0.2
+HOU-HOLD-IN: bundle_ids and their nested slabs are assigned an available HOU Den
+7
+
+
+
+
+
+
+1.(1-10).(0-9)
+HOU-LOCATION: Available HOU Dens
+8
+
+
+
+
+
+
+1.11.bundle_ID
+HOU-HOLD-OUT
+9
+
+
+
+
+
+
+1.12.bundle_ID
+HOU-OUT
+10
+
+
+
+
+
+
+1.13
+En Route to TCF
+11
+
+
+
+
+
+
+2.0.0
+TCF-IN: bundle_ids are approved; moving the bundle and their nested slabs to the 2.0.1 den
+12
+
+
+
+
+
+
+2.0.1
+TCF-DELTA: bundles are unpacked and each slab_id is assigned a sales_quote_price; slabs with assigned sales quote price moved to the 2.0.2 den 
+13
+Stage - 
+Sales Quotes
+Event - 
+Sales Quote
+Event - Natural Stone Inventory & Operations
+2.0.2
+TCF-HOLD-IN: slab_ids that have been assigned a sales_quote_price - are now assigned an available TCF Den (2.(1-10).(0-9))
+14
+-1
+Open Sales Draft
+Quote Builder appends slab_ids from the available 2.(1-10).(0-9) dens to the 2.0.2 den; unavailable to other sales reps once selected; the natural stone inventory attached as line items to closed sales quotes (with stage 2 and status 1) and closed sales invoices (with stage 3 and status 1) are returned to the 2.0.2 den to be reassigned an available den and recorded via movementment memo
+2.(1-10).(0-9)
+TCF-LOCATION: individual slab_ids are stored and available as line items in the sales quote builder; once attached to a sales quote via the sales quote builder - slabs move to the dynamic 2.11.<sales_quote_ID> den
+15
+0
+Closed Sales Draft
+If draft is closed without sending to client - the slab_ids are returned to their originally assigned den; If the sales quote draft is sent to the client - the draft and its details are saved, and the slab_ids are bundled together and moved to the 2.11. Sales_quote_id den
+2.11.sales_quote_ID
+TCF-HOLD-OUT:
+The sales quotes of this den are available to be finalized; moving the Individual slabs attached to the sales quote_id to the dynamic 2.12.<sales_invoice_id> den 
+16
+1
+Sales Quote
+Sales Quote is created once emailed to client; 
+
+the location of all slab_ids held by quote are updated to the new den;
+
+ movement to the 2.11.sales_quote_id den recorded in the individual movement memos of all slab_ids held by the sales quote 
+2.12.sales_invoice_ID
+TCF-OUT: Sales Invoices available for payments (Square)
+17
+2
+Sales Invoice
+Sales Quote Finalizer Movement recorded to each slab_ids movement memo
+2.13
+Sales Invoices In Payment
+18
+3
+Sales Invoices In Payment
+Each slab’s Movement Memo appended to Client Packing List 
+3.0.0
+ Sold:
+Paid in full, but still eligible for return/refund
+19
+4
+Sales Invoice Paid In Full
+Client Packing List issued to Client
+3.0.1
+CLOSED:
+After two days - all sales are final
+20
+5
+Sales Invoice Closed
+Accounts Receivable/Finance
+
+
+
+
+The above integration enables:
+✅ Real-time traceability from container to customer
+
+
+✅ Sales ops alignment via synced stages and events
+
+
+✅ Granular rollback or enforcement based on stage parity
+
+
+✅ Warehouse to CRM integration using shared keys: bundle_ID, slab_ID, Quote_ID, Invoice_ID
+
+
+
+🔄 Appendix: 
+# Standards & Safeguards
+
+
+Parent/Child Left/Right Reference Methodology:
+● Bundles on the Left
+● Slabs on the Right
+● Quotes on the Left
+● Invoices on the Right
+
+
+Data Deletion:
+● Objects with -1 status
+● Requires 2 Key Standard - Finance/System Admin + Owner (Preventing Nigeling of Data)
+● Parent Deletion Requires No Children Before Eligible for Deletion (Preventing Orphaned Data)
+
+
+System User_ID Standard:
+● (TEAM)_(INITIALS)_(ROLE)
+● Accounts for 7% chance of 2 employees having the same initials in companies with 50 or less employees
+
+
+Motion Memos:
+● Similar to Activity Tracking and Packing Lists, but a Quality Assurance Standard for Documenting, Moving, and Tracking Each Slab’s Product Journey from Container to Client
+● Confirms inventory remains at the TCF standard for any and all moved materials 
+
+Warehouse Location Identifiers:
+● 0 - En Route
+● 1 - Houston Warehouse
+● 2 - TCF
+
+Sales_Quote_ID + Sales_Invoice_ID Standard
+● Sales_Quote_ID	-	(EMPLOYEE_INITIALS)_MMDDYY_(NUMBER FOR DAY)
+● Sales_Invoice_ID	-	(NUMBER FOR DAY)_MMDDYY_(EMPLOYEE_INITIALS)
+
+Transaction_ID
+● Sales_Invoice_ID_DATESTAMP_TIMESTAMP
+
+
+
+# SQL Database Theme, Schemas, & Tables:
+
+
+The below standard enables line item inventory mapping of slabs and discounts in the Quote Builder. Followed by the breakdown of potential schemas, organized by functional component
+  
+
+     ● ODD = Inventory, Objects
+
+     ● EVEN = Sales, Metadata
+
+     ● Modular + Reversible Tracking
+
+
+
+
+# SQL Database Schemas
+
+---
+
+## Sales Schema: `sales`
+
+
+## Marketing Schema: `marketing`
+
+
+## Inventory Schema: `inventory`
+
+
+## TCF Schema: `tcf`
+
+
+## Finance Schema: `finance`
+
+
+## Payments Schema: `payments`
+
+
+## Community Schema: `community`
+
+
+## Operations Schema: `operations`
+
+
+## Warehouse Schema: `warehouse`
+
+
+## NaturalQuoteTracker Schema: `nqt`
+
+
+## NaturalQuoteTracker Schema: `reporting`
+

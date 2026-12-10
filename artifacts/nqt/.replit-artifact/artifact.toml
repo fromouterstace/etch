@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "NaturalQuoteTracker"
+description = "Texas Counter Fitters NaturalQuoteTracker (NQT) — an end-to-end stone inventory, warehouse Den tracking, Movement Memo state machine, and reservation-locked sales quoting & invoicing operating system."
+version = "1.0.0"
+id = "artifacts/nqt"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 25843
+
+[services.development]
+run = "pnpm --filter @workspace/nqt run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/nqt", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/nqt/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "25843"
+BASE_PATH = "/"
