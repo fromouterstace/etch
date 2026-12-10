@@ -33,6 +33,7 @@ function Router() {
           <Route path="/dens" component={Warehouse} />
           <Route path="/quotes" component={Quotes} />
           <Route path="/quotes/:id" component={QuoteDetail} />
+          <Route path="/suppliers" component={Birthstones} />
           <Route path="/birthstones" component={Birthstones} />
           <Route path="/governance" component={Governance} />
           <Route component={NotFound} />

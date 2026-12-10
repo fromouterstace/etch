@@ -5,7 +5,7 @@ import { useOperator } from "@/lib/operator";
 import { cn } from "@/lib/utils";
 
 const NAV = [
-  { href: "/birthstones", label: "Suppliers", icon: Boxes, match: ["/birthstones"] },
+  { href: "/suppliers", label: "Suppliers", icon: Boxes, match: ["/suppliers", "/birthstones"] },
   { href: "/clients", label: "Clients", icon: Users, match: ["/clients"] },
   { href: "/inventory", label: "Natural Stone Inventory", icon: Mountain, match: ["/inventory", "/slabs"], root: true },
   { href: "/warehouse", label: "Warehouse", icon: Warehouse, match: ["/warehouse", "/dens"] },
