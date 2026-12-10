@@ -4,10 +4,11 @@ import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
-import Dashboard from '@/pages/dashboard';
-import Inventory from '@/pages/inventory';
+import StoneInventory from '@/pages/stone-inventory';
+import Warehouse from '@/pages/warehouse';
+import Payments from '@/pages/payments';
+import Clients from '@/pages/clients';
 import SlabDetail from '@/pages/slab-detail';
-import Dens from '@/pages/dens';
 import Quotes from '@/pages/quotes';
 import QuoteDetail from '@/pages/quote-detail';
 import Birthstones from '@/pages/birthstones';
@@ -23,10 +24,13 @@ function Router() {
     <Shell>
       <RoutedErrorBoundary>
         <Switch>
-          <Route path="/" component={Dashboard} />
-          <Route path="/inventory" component={Inventory} />
+          <Route path="/" component={StoneInventory} />
+          <Route path="/inventory" component={StoneInventory} />
+          <Route path="/warehouse" component={Warehouse} />
+          <Route path="/payments" component={Payments} />
+          <Route path="/clients" component={Clients} />
           <Route path="/slabs/:id" component={SlabDetail} />
-          <Route path="/dens" component={Dens} />
+          <Route path="/dens" component={Warehouse} />
           <Route path="/quotes" component={Quotes} />
           <Route path="/quotes/:id" component={QuoteDetail} />
           <Route path="/birthstones" component={Birthstones} />

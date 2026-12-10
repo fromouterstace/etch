@@ -5,7 +5,7 @@ import { PageHeader, Panel, Den, ErrorState, TableSkeleton, Empty, th, td, rowCl
 import { Skeleton } from "@/components/ui/skeleton";
 import { PHASES, usd0, when, errMsg } from "@/lib/fmt";
 
-export default function Dashboard() {
+export default function Dashboard({ embedded }: { embedded?: boolean }) {
   const { data, isLoading, isError, error, refetch } = useGetDashboardSummary();
   if (isError) return <><PageHeader kicker="Command Center" title="Operations Ledger" /><ErrorState onRetry={() => refetch()} msg={errMsg(error)} /></>;
   const maxStage = Math.max(1, ...(data?.stageCounts ?? []).map((s) => s.count));
@@ -20,9 +20,9 @@ export default function Dashboard() {
   ] : [];
   return (
     <div>
-      <PageHeader kicker="Command Center · Live" title="Operations Ledger">
+      {!embedded && (<PageHeader kicker="Command Center · Live" title="Operations Ledger">
         <Link href="/quotes" data-testid="link-new-quote" className="inline-flex items-center gap-1.5 bg-accent text-accent-foreground text-sm font-medium px-3.5 py-2 rounded-sm hover:-translate-y-px transition-transform">Build quote <ArrowUpRight className="w-4 h-4" /></Link>
-      </PageHeader>
+      </PageHeader>)}
 
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 border border-foreground/15 bg-card rounded-sm mb-6 rise">
         {isLoading ? Array.from({ length: 6 }).map((_, i) => <div key={i} className="p-4 border-r border-foreground/10"><Skeleton className="h-3 w-20 mb-3" /><Skeleton className="h-7 w-24" /></div>) :

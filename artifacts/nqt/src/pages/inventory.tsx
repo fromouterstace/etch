@@ -4,7 +4,7 @@ import {
   useListContainers, useListBundles, useListSlabs, useListBirthstones, useCreateContainer, useCreateBundle,
   useAdvanceContainerStage, useAdvanceBundleStage, type ContainerInput, type BundleInput,
 } from "@workspace/api-client-react";
-import { PageHeader, Empty, ErrorState, TableSkeleton, Den, Qbr, Stage, Birth, th, td, rowCls } from "@/components/bits";
+import { Empty, ErrorState, TableSkeleton, Den, Qbr, Stage, Birth, th, td, rowCls } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -58,10 +58,10 @@ export default function Inventory() {
 
   return (
     <div>
-      <PageHeader kicker="Registry · container → bundle → slab" title="Inventory">
+      <div className="flex flex-wrap justify-end gap-2 mb-4">
         <Button data-testid="button-new-bundle" variant="outline" className="rounded-sm bg-card" onClick={() => setBOpen(true)}><Package className="w-4 h-4" />New bundle</Button>
         <Button data-testid="button-new-container" className="rounded-sm" onClick={() => setCOpen(true)}><Plus className="w-4 h-4" />New container order</Button>
-      </PageHeader>
+      </div>
       <div className="flex flex-col md:flex-row gap-3 mb-4">
         <div className="relative flex-1"><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" /><Input data-testid="input-search-inventory" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="QBR, Birthstone, container number, Den" className="pl-9 rounded-sm bg-card font-mono text-sm" /></div>
         <WhFilter v={wh} set={setWh} />

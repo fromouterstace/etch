@@ -1,80 +1,69 @@
 import { type ReactNode, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { LayoutGrid, Boxes, Map, Receipt, Gem, ShieldCheck, Menu, X, UserRound } from "lucide-react";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Boxes, Users, Mountain, Warehouse, FileText, CreditCard, Menu, X, Settings } from "lucide-react";
 import { useOperator } from "@/lib/operator";
 import { cn } from "@/lib/utils";
 
 const NAV = [
-  { href: "/", label: "Command", icon: LayoutGrid, code: "00" },
-  { href: "/inventory", label: "Inventory", icon: Boxes, code: "01" },
-  { href: "/dens", label: "Den Map", icon: Map, code: "02" },
-  { href: "/quotes", label: "Quotes", icon: Receipt, code: "03" },
-  { href: "/birthstones", label: "Birthstones", icon: Gem, code: "04" },
-  { href: "/governance", label: "Governance", icon: ShieldCheck, code: "05" },
+  { href: "/birthstones", label: "Suppliers", icon: Boxes, match: ["/birthstones"] },
+  { href: "/clients", label: "Clients", icon: Users, match: ["/clients"] },
+  { href: "/inventory", label: "Natural Stone Inventory", icon: Mountain, match: ["/inventory", "/slabs"], root: true },
+  { href: "/warehouse", label: "Warehouse", icon: Warehouse, match: ["/warehouse", "/dens"] },
+  { href: "/quotes", label: "Quote Builder", icon: FileText, match: ["/quotes"] },
+  { href: "/payments", label: "Payments", icon: CreditCard, match: ["/payments"] },
 ];
 
-export function OperatorSelect({ compact }: { compact?: boolean }) {
-  const { code, users, setCode, user } = useOperator();
+const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 3).toUpperCase();
+
+function SidebarBody({ close }: { close: () => void }) {
+  const [loc] = useLocation();
+  const { users, code, setCode, user } = useOperator();
   return (
-    <div className={cn("space-y-1.5", compact && "space-y-0")}>
-      {!compact && <div className="font-mono text-[9.5px] uppercase tracking-[0.25em] text-sidebar-foreground/50">Active operator</div>}
-      <Select value={code} onValueChange={setCode}>
-        <SelectTrigger data-testid="select-operator" className="h-auto py-2 rounded-sm bg-sidebar-accent border-sidebar-border text-sidebar-foreground font-mono text-xs">
-          <div className="flex items-center gap-2 min-w-0"><UserRound className="w-3.5 h-3.5 text-sidebar-primary shrink-0" /><SelectValue placeholder="Loading users" /></div>
-        </SelectTrigger>
-        <SelectContent>
-          {users.map((u) => (
-            <SelectItem key={u.userCode} value={u.userCode} className="font-mono text-xs">{u.userCode} <span className="text-muted-foreground font-sans ml-1">{u.fullName}</span></SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {!compact && user && <div className="text-[11px] text-sidebar-foreground/60 truncate">{user.fullName} · {user.role}{user.canApproveDeletionKey !== "none" ? " · key: " + user.canApproveDeletionKey.replace("_", " ") : ""}</div>}
+    <div className="flex flex-col h-full">
+      <div className="flex items-center gap-3 px-4 py-4 border-b border-border">
+        <div className="w-11 h-11 rounded-lg bg-[#111827] text-white grid place-items-center font-extrabold text-[13px] tracking-tight">TCF</div>
+        <div><div className="font-bold text-[15px] leading-tight">Texas Counter Fitters</div><div className="text-xs text-muted-foreground">CRM System</div></div>
+      </div>
+      <nav className="px-3 py-4 space-y-1">
+        {NAV.map((n) => {
+          const active = n.match.some((m) => loc.startsWith(m)) || (n.root && loc === "/");
+          return (
+            <Link key={n.href} href={n.href} onClick={close} data-testid={"link-nav-" + n.href.slice(1)}
+              className={cn("flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors", active ? "bg-secondary font-medium text-foreground" : "text-foreground/75 hover:bg-secondary/70 hover:text-foreground")}>
+              <n.icon className="w-4 h-4 shrink-0" strokeWidth={1.75} />{n.label}
+            </Link>);
+        })}
+      </nav>
+      <div className="px-6 pt-2 pb-2 text-[11px] font-semibold tracking-wider text-muted-foreground">SALES</div>
+      <div className="flex-1 overflow-y-auto px-3 space-y-0.5">
+        {users.map((u) => (
+          <button key={u.userCode} data-testid={"button-operator-" + u.userCode} onClick={() => { setCode(u.userCode); close(); }}
+            className={cn("w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left transition-colors", u.userCode === code ? "bg-sky-50 ring-1 ring-sky-100" : "hover:bg-secondary/70")}>
+            <span className="w-8 h-8 rounded-full bg-sky-100 text-sky-700 grid place-items-center text-[10.5px] font-semibold shrink-0">{u.initials || initials(u.fullName)}</span>
+            <span className="min-w-0"><span className="block text-[13px] truncate">{u.fullName}</span><span className="block text-[11px] text-muted-foreground truncate">{u.role}</span></span>
+          </button>))}
+      </div>
+      <div className="border-t border-border px-4 py-3 flex items-center gap-3">
+        <span className="w-9 h-9 rounded-full bg-accent text-white grid place-items-center text-xs font-semibold">{user?.initials ?? "--"}</span>
+        <div className="flex-1 min-w-0"><div className="text-sm font-medium truncate" data-testid="text-operator-name">{user?.fullName ?? "Loading"}</div><div className="text-[11px] text-muted-foreground truncate font-mono">{user?.userCode ?? ""}</div></div>
+        <Link href="/governance" onClick={close} data-testid="link-governance" className="p-1.5 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground" title="Governance"><Settings className="w-4 h-4" /></Link>
+      </div>
     </div>
   );
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  const [loc] = useLocation();
   const [open, setOpen] = useState(false);
-  const active = (h: string) => (h === "/" ? loc === "/" : loc.startsWith(h) || (h === "/inventory" && loc.startsWith("/slabs")));
-  const nav = (
-    <nav className="space-y-0.5">
-      {NAV.map((n) => (
-        <Link key={n.href} href={n.href} onClick={() => setOpen(false)} data-testid={"link-nav-" + n.label.toLowerCase().replace(" ", "-")}
-          className={cn("group flex items-center gap-3 px-3 py-2 rounded-sm text-sm transition-all",
-            active(n.href) ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground/75 hover:text-sidebar-foreground hover:bg-sidebar-accent")}>
-          <span className="font-mono text-[10px] opacity-60 w-4">{n.code}</span>
-          <n.icon className="w-4 h-4" />
-          <span className="flex-1">{n.label}</span>
-          <span className={cn("w-1 h-1 rounded-full bg-current transition-opacity", active(n.href) ? "opacity-100" : "opacity-0 group-hover:opacity-40")} />
-        </Link>
-      ))}
-    </nav>
-  );
-  const brand = (
-    <div className="flex items-center gap-3">
-      <div className="w-9 h-9 bg-sidebar-primary grid place-items-center rounded-sm font-display font-extrabold text-sidebar-primary-foreground text-sm">NQT</div>
-      <div><div className="font-display text-sidebar-foreground text-[15px] leading-tight font-semibold">NaturalQuoteTracker</div><div className="font-mono text-[9.5px] tracking-[0.2em] uppercase text-sidebar-foreground/50">Texas Counter Fitters</div></div>
-    </div>
-  );
   return (
-    <div className="min-h-[100dvh] flex">
-      <aside className="hidden lg:flex w-64 shrink-0 bg-sidebar flex-col p-4 gap-8 sticky top-0 h-[100dvh] border-r border-sidebar-border">
-        {brand}
-        {nav}
-        <div className="mt-auto space-y-4">
-          <div className="font-mono text-[9.5px] leading-relaxed text-sidebar-foreground/40 border-t border-sidebar-border pt-3">1·3·7 DOUBLE PLAY<br />DEN N.N.N · QBR PALINDROME</div>
-          <OperatorSelect />
-        </div>
-      </aside>
+    <div className="min-h-[100dvh] flex bg-background">
+      <aside className="hidden lg:block w-[232px] shrink-0 bg-sidebar border-r border-border sticky top-0 h-[100dvh]"><SidebarBody close={() => {}} /></aside>
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="lg:hidden bg-sidebar flex items-center justify-between px-4 py-3 sticky top-0 z-40">
-          {brand}
-          <button data-testid="button-menu" onClick={() => setOpen(!open)} className="text-sidebar-foreground p-1">{open ? <X /> : <Menu />}</button>
+        <header className="lg:hidden bg-card border-b border-border flex items-center justify-between px-4 py-3 sticky top-0 z-40">
+          <div className="flex items-center gap-2"><div className="w-8 h-8 rounded-md bg-[#111827] text-white grid place-items-center font-bold text-[10px]">TCF</div><span className="font-bold text-sm">Texas Counter Fitters</span></div>
+          <button data-testid="button-menu" onClick={() => setOpen(!open)} className="p-1">{open ? <X /> : <Menu />}</button>
         </header>
-        {open && <div className="lg:hidden bg-sidebar p-4 space-y-4 border-t border-sidebar-border sticky top-[60px] z-40">{nav}<OperatorSelect /></div>}
-        <main className="flex-1 vein px-4 md:px-8 py-6 md:py-8 max-w-[1500px] w-full mx-auto">{children}</main>
+        {open && <div className="lg:hidden fixed inset-0 z-50 flex"><div className="w-[260px] bg-card h-full shadow-xl"><SidebarBody close={() => setOpen(false)} /></div><div className="flex-1 bg-black/20" onClick={() => setOpen(false)} /></div>}
+        <main className="flex-1 px-4 md:px-7 py-6 max-w-[1400px] w-full mx-auto">{children}</main>
       </div>
     </div>
   );

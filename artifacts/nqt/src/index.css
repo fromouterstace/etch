@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,800&family=JetBrains+Mono:wght@400;500;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Archivo:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,800&family=JetBrains+Mono:wght@400;500;700&display=swap');
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @plugin "@tailwindcss/typography";
@@ -79,72 +79,72 @@
   --elevate-1: rgba(0, 0, 0, 0.03);
   --elevate-2: rgba(0, 0, 0, 0.08);
 
-  --background: 38 28% 92%;
+  --background: 210 17% 98%;
 
-  --foreground: 200 22% 13%;
+  --foreground: 221 39% 11%;
 
-  --border: 36 16% 78%;
+  --border: 220 13% 91%;
 
-  --card: 40 33% 96%;
+  --card: 0 0% 100%;
 
-  --card-foreground: 200 22% 13%;
+  --card-foreground: 221 39% 11%;
 
-  --card-border: 36 16% 80%;
+  --card-border: 220 13% 91%;
 
-  --sidebar: 198 24% 14%;
+  --sidebar: 0 0% 100%;
 
-  --sidebar-foreground: 38 22% 86%;
+  --sidebar-foreground: 221 39% 11%;
 
-  --sidebar-border: 198 18% 22%;
+  --sidebar-border: 220 13% 91%;
 
-  --sidebar-primary: 14 62% 52%;
+  --sidebar-primary: 221 39% 11%;
 
-  --sidebar-primary-foreground: 40 33% 96%;
+  --sidebar-primary-foreground: 0 0% 100%;
 
-  --sidebar-accent: 198 20% 20%;
+  --sidebar-accent: 220 14% 94%;
 
-  --sidebar-accent-foreground: 38 28% 94%;
+  --sidebar-accent-foreground: 221 39% 11%;
 
-  --sidebar-ring: 14 62% 52%;
+  --sidebar-ring: 217 91% 60%;
 
-  --popover: 40 33% 97%;
+  --popover: 0 0% 100%;
 
-  --popover-foreground: 200 22% 13%;
+  --popover-foreground: 221 39% 11%;
 
-  --popover-border: 36 16% 78%;
+  --popover-border: 220 13% 91%;
 
-  --primary: 174 42% 27%;
+  --primary: 221 39% 11%;
 
-  --primary-foreground: 40 33% 96%;
+  --primary-foreground: 0 0% 100%;
 
-  --secondary: 36 22% 86%;
+  --secondary: 220 14% 96%;
 
-  --secondary-foreground: 200 22% 16%;
+  --secondary-foreground: 221 39% 11%;
 
-  --muted: 36 20% 88%;
+  --muted: 220 14% 96%;
 
-  --muted-foreground: 200 10% 38%;
+  --muted-foreground: 220 9% 46%;
 
-  --accent: 14 62% 50%;
+  --accent: 217 91% 60%;
 
-  --accent-foreground: 40 33% 97%;
+  --accent-foreground: 0 0% 100%;
 
-  --destructive: 356 58% 42%;
+  --destructive: 0 72% 51%;
 
   --destructive-foreground: 40 33% 96%;
 
-  --input: 36 14% 72%;
-  --ring: 174 42% 32%;
+  --input: 220 13% 88%;
+  --ring: 217 91% 60%;
   --chart-1: 174 42% 30%;
   --chart-2: 14 62% 52%;
   --chart-3: 42 58% 48%;
   --chart-4: 200 22% 30%;
   --chart-5: 356 40% 50%;
 
-  --app-font-sans: 'Archivo', sans-serif;
+  --app-font-sans: 'Inter', 'Archivo', sans-serif;
   --app-font-serif: 'Fraunces', Georgia, serif;
   --app-font-mono: 'JetBrains Mono', Menlo, monospace;
-  --radius: 0.25rem; /* 8px */
+  --radius: 0.75rem; /* 8px */
   --shadow-2xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0); /*replace with H S L */
   --shadow-xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0); /*replace with H S L */
   --shadow-sm:
@@ -433,9 +433,9 @@
   }
 }
 
-body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:100;opacity:.05;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");}
-.font-display{font-family:var(--app-font-serif);font-optical-sizing:auto;}
+.font-display{font-family:var(--app-font-sans);letter-spacing:-0.01em;}
 .ledger-rule{background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 31px,hsl(var(--border)/.6) 31px,hsl(var(--border)/.6) 32px);}
-.vein{background:radial-gradient(120% 80% at 10% 0%,hsl(174 42% 27%/.10),transparent 60%),radial-gradient(90% 70% at 100% 100%,hsl(14 62% 52%/.10),transparent 60%);}
+.vein{}
 @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .rise{animation:rise .45s cubic-bezier(.2,.7,.2,1) both}
+.tnum{font-variant-numeric:tabular-nums}
