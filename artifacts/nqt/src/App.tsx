@@ -12,6 +12,7 @@ import SlabDetail from '@/pages/slab-detail';
 import Quotes from '@/pages/quotes';
 import QuoteDetail from '@/pages/quote-detail';
 import Birthstones from '@/pages/birthstones';
+import SupplierDetail from '@/pages/supplier-detail';
 import Governance from '@/pages/governance';
 import { Shell } from '@/components/shell';
 import { OperatorProvider } from '@/lib/operator';
@@ -34,6 +35,7 @@ function Router() {
           <Route path="/quotes" component={Quotes} />
           <Route path="/quotes/:id" component={QuoteDetail} />
           <Route path="/suppliers" component={Birthstones} />
+          <Route path="/suppliers/:supplierName" component={SupplierDetail} />
           <Route path="/birthstones" component={Birthstones} />
           <Route path="/governance" component={Governance} />
           <Route component={NotFound} />

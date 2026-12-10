@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
-import { Plus, Search, Building2, Globe, Mail, Phone, User, FileUp } from "lucide-react";
+import { useLocation } from "wouter";
+import { Plus, Search, Building2, Globe, Mail, Phone, User, FileUp, ArrowUpRight } from "lucide-react";
 import {
   useListSuppliers,
   useCreateSupplier,
@@ -43,6 +44,7 @@ const blankSupplier: SupplierInput = {
 };
 
 export default function Birthstones() {
+  const [, navigate] = useLocation();
   const [search, setSearch] = useState("");
   const [cls, setCls] = useState<string>("");
   const [selectedSupplier, setSelectedSupplier] = useState<string>("");
@@ -216,18 +218,12 @@ export default function Birthstones() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {suppliers.map((s) => {
-              const active = selectedSupplier === s.supplierCode;
               return (
                 <div
                   key={s.id}
                   data-testid={"card-supplier-" + s.supplierCode}
-                  onClick={() =>
-                    setSelectedSupplier((prev) => (prev === s.supplierCode ? "" : s.supplierCode))
-                  }
-                  className={cn(
-                    "bg-card border rounded-xl p-4 cursor-pointer transition-all hover:shadow-sm",
-                    active ? "border-foreground ring-1 ring-foreground/20" : "border-card-border",
-                  )}
+                  onClick={() => navigate(`/suppliers/${encodeURIComponent(s.name)}`)}
+                  className="group bg-card border border-card-border rounded-xl p-4 cursor-pointer transition-all hover:shadow-md hover:border-foreground/40"
                 >
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div className="min-w-0">
@@ -282,11 +278,13 @@ export default function Birthstones() {
                   <div className="flex items-center justify-between mt-3 pt-3 border-t border-border/60 text-xs">
                     <span className="text-muted-foreground">
                       <strong className="font-mono text-foreground">{s.birthstoneCount}</strong>{" "}
-                      {s.birthstoneCount === 1 ? "Birthstone" : "Birthstones"}
-                    </span>
-                    <span className="text-muted-foreground">
+                      {s.birthstoneCount === 1 ? "Birthstone" : "Birthstones"} ·{" "}
                       <strong className="font-mono text-foreground">{s.slabCount}</strong>{" "}
-                      {s.slabCount === 1 ? "Slab" : "Slabs"} in stock
+                      {s.slabCount === 1 ? "Slab" : "Slabs"}
+                    </span>
+                    <span className="inline-flex items-center gap-1 font-medium text-blue-600 group-hover:translate-x-0.5 transition-transform">
+                      Performance
+                      <ArrowUpRight className="w-3.5 h-3.5" />
                     </span>
                   </div>
                 </div>

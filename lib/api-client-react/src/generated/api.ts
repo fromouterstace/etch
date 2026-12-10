@@ -61,6 +61,7 @@ import type {
   StageTransitionInput,
   Supplier,
   SupplierInput,
+  SupplierPerformance,
   SystemUser
 } from './api.schemas';
 
@@ -694,6 +695,107 @@ export const useCreateSupplier = <TError = ErrorType<unknown>,
       > => {
       return useMutation(getCreateSupplierMutationOptions(options), queryClient);
     }
+
+export const getGetSupplierPerformanceUrl = (supplierName: string,) => {
+
+
+
+
+  return `/api/suppliers/${supplierName}/performance`
+}
+
+/**
+ * @summary Get detailed performance metrics, containers, invoices, birthstones, and slabs for a supplier
+ */
+export const getSupplierPerformance = async (supplierName: string, options?: Parameters<typeof customFetch>[1]): Promise<SupplierPerformance> => {
+
+  return customFetch<SupplierPerformance>(getGetSupplierPerformanceUrl(supplierName),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSupplierPerformanceQueryKey = (supplierName: string,) => {
+    return [
+    `/api/suppliers/${supplierName}/performance`
+    ] as const;
+    }
+
+
+export const getGetSupplierPerformanceQueryOptions = <TData = Awaited<ReturnType<typeof getSupplierPerformance>>, TError = ErrorType<unknown>>(supplierName: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSupplierPerformance>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSupplierPerformanceQueryKey(supplierName);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSupplierPerformance>>> = ({ signal }) => getSupplierPerformance(supplierName, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: supplierName !== null && supplierName !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSupplierPerformance>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetSupplierPerformanceQueryResult = NonNullable<Awaited<ReturnType<typeof getSupplierPerformance>>>
+export type GetSupplierPerformanceQueryError = ErrorType<unknown>
+
+
+/** @summary Get detailed performance metrics, containers, invoices, birthstones, and slabs for a supplier */
+export function useGetSupplierPerformance<TData = Awaited<ReturnType<typeof getSupplierPerformance>>, TError = ErrorType<unknown>>(
+ supplierName: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSupplierPerformance>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSupplierPerformance>>,
+          TError,
+          Awaited<ReturnType<typeof getSupplierPerformance>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get detailed performance metrics, containers, invoices, birthstones, and slabs for a supplier */
+export function useGetSupplierPerformance<TData = Awaited<ReturnType<typeof getSupplierPerformance>>, TError = ErrorType<unknown>>(
+ supplierName: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSupplierPerformance>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSupplierPerformance>>,
+          TError,
+          Awaited<ReturnType<typeof getSupplierPerformance>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get detailed performance metrics, containers, invoices, birthstones, and slabs for a supplier */
+export function useGetSupplierPerformance<TData = Awaited<ReturnType<typeof getSupplierPerformance>>, TError = ErrorType<unknown>>(
+ supplierName: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSupplierPerformance>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get detailed performance metrics, containers, invoices, birthstones, and slabs for a supplier */
+export function useGetSupplierPerformance<TData = Awaited<ReturnType<typeof getSupplierPerformance>>, TError = ErrorType<unknown>>(
+ supplierName: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSupplierPerformance>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetSupplierPerformanceQueryOptions(supplierName,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getIngestSupplierInvoiceUrl = () => {
 

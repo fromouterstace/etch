@@ -183,6 +183,116 @@ export const CreateSupplierResponse = zod.object({
 
 
 /**
+ * @summary Get detailed performance metrics, containers, invoices, birthstones, and slabs for a supplier
+ */
+export const GetSupplierPerformanceParams = zod.object({
+  "supplierName": zod.coerce.string()
+})
+
+export const GetSupplierPerformanceResponse = zod.object({
+  "supplier": zod.object({
+  "id": zod.int(),
+  "supplierCode": zod.string(),
+  "name": zod.string(),
+  "country": zod.string().nullish(),
+  "contactName": zod.string().nullish(),
+  "contactEmail": zod.string().nullish(),
+  "contactPhone": zod.string().nullish(),
+  "notes": zod.string().nullish(),
+  "birthstoneCount": zod.int(),
+  "slabCount": zod.int(),
+  "createdAt": zod.string()
+}),
+  "metrics": zod.object({
+  "totalContainers": zod.int(),
+  "totalBundles": zod.int(),
+  "totalSlabs": zod.int(),
+  "totalSqFt": zod.number(),
+  "availableShowroomSlabs": zod.int(),
+  "lockedInQuotesSlabs": zod.int(),
+  "soldSlabs": zod.int(),
+  "inTransitSlabs": zod.int(),
+  "houstonSlabs": zod.int(),
+  "sellThroughRate": zod.number(),
+  "inventoryValue": zod.number(),
+  "quotedPipelineValue": zod.number(),
+  "realizedRevenue": zod.number(),
+  "avgPricePerSqFt": zod.number(),
+  "invoiceCount": zod.int()
+}),
+  "birthstones": zod.array(zod.object({
+  "id": zod.int(),
+  "supplierId": zod.string(),
+  "supplierName": zod.string(),
+  "stoneClassId": zod.string(),
+  "stoneClassName": zod.string(),
+  "stoneSpeciesId": zod.string(),
+  "stoneSpeciesName": zod.string(),
+  "stoneFinishId": zod.string(),
+  "stoneFinishName": zod.string(),
+  "birthstoneCode": zod.string(),
+  "defaultPricePerSqFt": zod.number(),
+  "slabCount": zod.int()
+})),
+  "containers": zod.array(zod.object({
+  "id": zod.int(),
+  "containerNumber": zod.string(),
+  "vendorInvoiceNumber": zod.string(),
+  "birthstoneId": zod.int(),
+  "birthstoneCode": zod.string(),
+  "qbrContainerId": zod.string(),
+  "whId": zod.int(),
+  "denCode": zod.string(),
+  "movementStage": zod.int(),
+  "stageLabel": zod.string(),
+  "status": zod.int(),
+  "bundleCount": zod.int(),
+  "slabCount": zod.int(),
+  "etaDate": zod.string().nullish(),
+  "createdAt": zod.string()
+})),
+  "invoices": zod.array(zod.object({
+  "id": zod.int(),
+  "vendorInvoiceNumber": zod.string(),
+  "containerNumber": zod.string(),
+  "invoiceDate": zod.string().nullish(),
+  "etaDate": zod.string().nullish(),
+  "currency": zod.string(),
+  "totalAmount": zod.number().nullish(),
+  "ingestedBy": zod.string(),
+  "createdAt": zod.string()
+})),
+  "slabs": zod.array(zod.object({
+  "id": zod.int(),
+  "bundleId": zod.int(),
+  "containerId": zod.int(),
+  "slabSeq": zod.int(),
+  "qbrSlabId": zod.string(),
+  "qbrRightRef": zod.string(),
+  "birthstoneCode": zod.string(),
+  "speciesName": zod.string(),
+  "stoneClassName": zod.string(),
+  "finishName": zod.string(),
+  "supplierName": zod.string(),
+  "lengthIn": zod.number(),
+  "widthIn": zod.number(),
+  "sqFt": zod.number(),
+  "salesQuotePrice": zod.number().nullish(),
+  "whId": zod.int(),
+  "whLocationId": zod.int().nullish(),
+  "whSlot": zod.int().nullish(),
+  "denCode": zod.string(),
+  "originalDenCode": zod.string().nullish(),
+  "movementStage": zod.int(),
+  "stageLabel": zod.string(),
+  "activeQuoteId": zod.int().nullish(),
+  "activeQuoteCode": zod.string().nullish(),
+  "status": zod.int()
+}))
+})
+
+
+/**
  * @summary Parse a supplier invoice (text, image, or PDF) using Claude and return structured mapping + data integrity prompts
  */
 export const IngestSupplierInvoiceBody = zod.object({

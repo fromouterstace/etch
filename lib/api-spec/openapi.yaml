@@ -116,6 +116,25 @@ paths:
               schema:
                 $ref: "#/components/schemas/Supplier"
 
+  /suppliers/{supplierName}/performance:
+    get:
+      operationId: getSupplierPerformance
+      tags: [birthstones]
+      summary: Get detailed performance metrics, containers, invoices, birthstones, and slabs for a supplier
+      parameters:
+        - name: supplierName
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Supplier performance detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierPerformance"
+
   /suppliers/ingest-invoice:
     post:
       operationId: ingestSupplierInvoice
@@ -682,6 +701,92 @@ components:
         contactEmail: { type: string }
         contactPhone: { type: string }
         notes: { type: string }
+
+    SupplierInvoiceSummary:
+      type: object
+      required:
+        - id
+        - vendorInvoiceNumber
+        - containerNumber
+        - currency
+        - ingestedBy
+        - createdAt
+      properties:
+        id: { type: integer }
+        vendorInvoiceNumber: { type: string }
+        containerNumber: { type: string }
+        invoiceDate: { type: ["string", "null"] }
+        etaDate: { type: ["string", "null"] }
+        currency: { type: string }
+        totalAmount: { type: ["number", "null"] }
+        ingestedBy: { type: string }
+        createdAt: { type: string }
+
+    SupplierPerformanceMetrics:
+      type: object
+      required:
+        - totalContainers
+        - totalBundles
+        - totalSlabs
+        - totalSqFt
+        - availableShowroomSlabs
+        - lockedInQuotesSlabs
+        - soldSlabs
+        - inTransitSlabs
+        - houstonSlabs
+        - sellThroughRate
+        - inventoryValue
+        - quotedPipelineValue
+        - realizedRevenue
+        - avgPricePerSqFt
+        - invoiceCount
+      properties:
+        totalContainers: { type: integer }
+        totalBundles: { type: integer }
+        totalSlabs: { type: integer }
+        totalSqFt: { type: number }
+        availableShowroomSlabs: { type: integer }
+        lockedInQuotesSlabs: { type: integer }
+        soldSlabs: { type: integer }
+        inTransitSlabs: { type: integer }
+        houstonSlabs: { type: integer }
+        sellThroughRate: { type: number }
+        inventoryValue: { type: number }
+        quotedPipelineValue: { type: number }
+        realizedRevenue: { type: number }
+        avgPricePerSqFt: { type: number }
+        invoiceCount: { type: integer }
+
+    SupplierPerformance:
+      type: object
+      required:
+        - supplier
+        - metrics
+        - birthstones
+        - containers
+        - invoices
+        - slabs
+      properties:
+        supplier:
+          $ref: "#/components/schemas/Supplier"
+        metrics:
+          $ref: "#/components/schemas/SupplierPerformanceMetrics"
+        birthstones:
+          type: array
+          items:
+            $ref: "#/components/schemas/Birthstone"
+        containers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Container"
+        invoices:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupplierInvoiceSummary"
+        slabs:
+          type: array
+          items:
+            $ref: "#/components/schemas/Slab"
 
     InvoiceIngestInput:
       type: object

@@ -61,5 +61,8 @@ export * from './stageRollbackInput';
 export * from './stageTransitionInput';
 export * from './supplier';
 export * from './supplierInput';
+export * from './supplierInvoiceSummary';
+export * from './supplierPerformance';
+export * from './supplierPerformanceMetrics';
 export * from './systemUser';
 export * from './systemUserCanApproveDeletionKey';

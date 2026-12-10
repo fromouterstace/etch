@@ -43,6 +43,116 @@ export interface SupplierInput {
   notes?: string;
 }
 
+export interface SupplierInvoiceSummary {
+  id: number;
+  vendorInvoiceNumber: string;
+  containerNumber: string;
+  /** @nullable */
+  invoiceDate?: string | null;
+  /** @nullable */
+  etaDate?: string | null;
+  currency: string;
+  /** @nullable */
+  totalAmount?: number | null;
+  ingestedBy: string;
+  createdAt: string;
+}
+
+export interface SupplierPerformanceMetrics {
+  totalContainers: number;
+  totalBundles: number;
+  totalSlabs: number;
+  totalSqFt: number;
+  availableShowroomSlabs: number;
+  lockedInQuotesSlabs: number;
+  soldSlabs: number;
+  inTransitSlabs: number;
+  houstonSlabs: number;
+  sellThroughRate: number;
+  inventoryValue: number;
+  quotedPipelineValue: number;
+  realizedRevenue: number;
+  avgPricePerSqFt: number;
+  invoiceCount: number;
+}
+
+export interface Birthstone {
+  id: number;
+  supplierId: string;
+  supplierName: string;
+  stoneClassId: string;
+  stoneClassName: string;
+  stoneSpeciesId: string;
+  stoneSpeciesName: string;
+  stoneFinishId: string;
+  stoneFinishName: string;
+  birthstoneCode: string;
+  defaultPricePerSqFt: number;
+  slabCount: number;
+}
+
+export interface Container {
+  id: number;
+  containerNumber: string;
+  vendorInvoiceNumber: string;
+  birthstoneId: number;
+  birthstoneCode: string;
+  qbrContainerId: string;
+  whId: number;
+  denCode: string;
+  movementStage: number;
+  stageLabel: string;
+  status: number;
+  bundleCount: number;
+  slabCount: number;
+  /** @nullable */
+  etaDate?: string | null;
+  createdAt: string;
+}
+
+export interface Slab {
+  id: number;
+  bundleId: number;
+  containerId: number;
+  slabSeq: number;
+  qbrSlabId: string;
+  qbrRightRef: string;
+  birthstoneCode: string;
+  speciesName: string;
+  stoneClassName: string;
+  finishName: string;
+  supplierName: string;
+  lengthIn: number;
+  widthIn: number;
+  sqFt: number;
+  /** @nullable */
+  salesQuotePrice?: number | null;
+  whId: number;
+  /** @nullable */
+  whLocationId?: number | null;
+  /** @nullable */
+  whSlot?: number | null;
+  denCode: string;
+  /** @nullable */
+  originalDenCode?: string | null;
+  movementStage: number;
+  stageLabel: string;
+  /** @nullable */
+  activeQuoteId?: number | null;
+  /** @nullable */
+  activeQuoteCode?: string | null;
+  status: number;
+}
+
+export interface SupplierPerformance {
+  supplier: Supplier;
+  metrics: SupplierPerformanceMetrics;
+  birthstones: Birthstone[];
+  containers: Container[];
+  invoices: SupplierInvoiceSummary[];
+  slabs: Slab[];
+}
+
 export interface InvoiceIngestInput {
   fileName?: string;
   mimeType?: string;
@@ -150,21 +260,6 @@ export interface InvoiceCommitResult {
   slabsCreated: number;
 }
 
-export interface Birthstone {
-  id: number;
-  supplierId: string;
-  supplierName: string;
-  stoneClassId: string;
-  stoneClassName: string;
-  stoneSpeciesId: string;
-  stoneSpeciesName: string;
-  stoneFinishId: string;
-  stoneFinishName: string;
-  birthstoneCode: string;
-  defaultPricePerSqFt: number;
-  slabCount: number;
-}
-
 export interface BirthstoneInput {
   /**
      * @minLength 2
@@ -196,25 +291,6 @@ export interface BirthstoneInput {
   stoneFinishName: string;
   /** @minimum 0 */
   defaultPricePerSqFt: number;
-}
-
-export interface Container {
-  id: number;
-  containerNumber: string;
-  vendorInvoiceNumber: string;
-  birthstoneId: number;
-  birthstoneCode: string;
-  qbrContainerId: string;
-  whId: number;
-  denCode: string;
-  movementStage: number;
-  stageLabel: string;
-  status: number;
-  bundleCount: number;
-  slabCount: number;
-  /** @nullable */
-  etaDate?: string | null;
-  createdAt: string;
 }
 
 export interface ContainerInput {
@@ -266,40 +342,6 @@ export interface BundleInput {
      */
   slabCount: number;
   performedBy?: string;
-}
-
-export interface Slab {
-  id: number;
-  bundleId: number;
-  containerId: number;
-  slabSeq: number;
-  qbrSlabId: string;
-  qbrRightRef: string;
-  birthstoneCode: string;
-  speciesName: string;
-  stoneClassName: string;
-  finishName: string;
-  supplierName: string;
-  lengthIn: number;
-  widthIn: number;
-  sqFt: number;
-  /** @nullable */
-  salesQuotePrice?: number | null;
-  whId: number;
-  /** @nullable */
-  whLocationId?: number | null;
-  /** @nullable */
-  whSlot?: number | null;
-  denCode: string;
-  /** @nullable */
-  originalDenCode?: string | null;
-  movementStage: number;
-  stageLabel: string;
-  /** @nullable */
-  activeQuoteId?: number | null;
-  /** @nullable */
-  activeQuoteCode?: string | null;
-  status: number;
 }
 
 export type MovementMemoEntityType = typeof MovementMemoEntityType[keyof typeof MovementMemoEntityType];
