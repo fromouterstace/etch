@@ -1,8 +1,9 @@
 import { Router, type IRouter } from "express";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import {
   db,
   suppliersTable,
+  supplierContactsTable,
   supplierInvoicesTable,
   birthstonesTable,
   containersTable,
@@ -14,6 +15,10 @@ import {
   ListBirthstonesQueryParams,
   CreateBirthstoneBody,
   CreateSupplierBody,
+  AddSupplierPocBody,
+  AddSupplierPocParams,
+  RemoveSupplierPocParams,
+  AddSupplierPocResponse,
 } from "@workspace/api-zod";
 import { buildBirthstoneCode, getStageDef } from "../lib/nqt-standards";
 
@@ -69,7 +74,22 @@ async function ensureSuppliersBackfilled() {
     };
   });
 
-  return db.insert(suppliersTable).values(rows).onConflictDoNothing().returning();
+  const inserted = await db.insert(suppliersTable).values(rows).onConflictDoNothing().returning();
+  const contacts = inserted.flatMap((supplier) => {
+    const meta = DEFAULT_SUPPLIER_META[supplier.supplierCode];
+    if (!meta?.contactName) return [];
+    return [{
+      supplierId: supplier.id,
+      name: meta.contactName,
+      email: meta.contactEmail || null,
+      phone: meta.contactPhone || null,
+      isPrimary: true,
+    }];
+  });
+  if (contacts.length > 0) {
+    await db.insert(supplierContactsTable).values(contacts);
+  }
+  return inserted;
 }
 
 router.get("/suppliers", async (_req, res, next) => {
@@ -151,6 +171,16 @@ router.post("/suppliers", async (req, res, next) => {
       })
       .returning();
 
+    if (d.contactName?.trim()) {
+      await db.insert(supplierContactsTable).values({
+        supplierId: created!.id,
+        name: d.contactName.trim(),
+        email: d.contactEmail?.trim() || null,
+        phone: d.contactPhone?.trim() || null,
+        isPrimary: true,
+      });
+    }
+
     res.status(201).json({
       id: created!.id,
       supplierCode: created!.supplierCode,
@@ -177,28 +207,181 @@ function slugifySupplier(value: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+async function findSupplierByParam(rawParam: string) {
+  await ensureSuppliersBackfilled();
+  const paramLower = rawParam.toLowerCase();
+  const paramSlug = slugifySupplier(rawParam);
+  const allSuppliers = await db.select().from(suppliersTable);
+  return allSuppliers.find(
+    (supplier) =>
+      supplier.supplierCode.toLowerCase() === paramLower ||
+      supplier.name.toLowerCase() === paramLower ||
+      slugifySupplier(supplier.name) === paramSlug,
+  );
+}
+
+async function ensureLegacySupplierPoc(supplier: typeof suppliersTable.$inferSelect): Promise<void> {
+  const existingContacts = await db
+    .select({ id: supplierContactsTable.id })
+    .from(supplierContactsTable)
+    .where(eq(supplierContactsTable.supplierId, supplier.id))
+    .limit(1);
+  if (existingContacts.length > 0) return;
+
+  const name = supplier.contactName?.trim() || supplier.contactEmail?.trim();
+  if (!name) return;
+
+  await db.insert(supplierContactsTable).values({
+    supplierId: supplier.id,
+    name,
+    email: supplier.contactEmail?.trim() || null,
+    phone: supplier.contactPhone?.trim() || null,
+    isPrimary: true,
+  });
+}
+
+router.post("/suppliers/:supplierName/pocs", async (req, res, next) => {
+  try {
+    const params = AddSupplierPocParams.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+    const body = AddSupplierPocBody.safeParse(req.body);
+    if (!body.success) {
+      res.status(400).json({ error: body.error.message });
+      return;
+    }
+
+    const rawParam = decodeURIComponent(params.data.supplierName).trim();
+    const supplier = await findSupplierByParam(rawParam);
+    if (!supplier) {
+      res.status(404).json({ error: `Supplier "${rawParam}" not found.` });
+      return;
+    }
+
+    const activeContacts = await db
+      .select()
+      .from(supplierContactsTable)
+      .where(and(
+        eq(supplierContactsTable.supplierId, supplier.id),
+        eq(supplierContactsTable.status, 1),
+      ));
+    const isPrimary = activeContacts.length === 0;
+    const [created] = await db
+      .insert(supplierContactsTable)
+      .values({
+        supplierId: supplier.id,
+        name: body.data.name.trim(),
+        title: body.data.title?.trim() || null,
+        email: body.data.email?.trim() || null,
+        phone: body.data.phone?.trim() || null,
+        isPrimary,
+      })
+      .returning();
+
+    if (isPrimary) {
+      await db
+        .update(suppliersTable)
+        .set({
+          contactName: created!.name,
+          contactEmail: created!.email,
+          contactPhone: created!.phone,
+        })
+        .where(eq(suppliersTable.id, supplier.id));
+    }
+
+    res.status(201).json(AddSupplierPocResponse.parse({
+      ...created,
+      title: created!.title ?? null,
+      email: created!.email ?? null,
+      phone: created!.phone ?? null,
+      createdAt: created!.createdAt.toISOString(),
+    }));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/suppliers/:supplierName/pocs/:pocId", async (req, res, next) => {
+  try {
+    const params = RemoveSupplierPocParams.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+
+    const rawParam = decodeURIComponent(params.data.supplierName).trim();
+    const supplier = await findSupplierByParam(rawParam);
+    if (!supplier) {
+      res.status(404).json({ error: `Supplier "${rawParam}" not found.` });
+      return;
+    }
+
+    const [contact] = await db
+      .select()
+      .from(supplierContactsTable)
+      .where(and(
+        eq(supplierContactsTable.id, params.data.pocId),
+        eq(supplierContactsTable.supplierId, supplier.id),
+        eq(supplierContactsTable.status, 1),
+      ));
+    if (!contact) {
+      res.status(404).json({ error: "Supplier point of contact not found." });
+      return;
+    }
+
+    await db
+      .update(supplierContactsTable)
+      .set({ status: 0, isPrimary: false })
+      .where(eq(supplierContactsTable.id, contact.id));
+
+    if (contact.isPrimary) {
+      const [nextPrimary] = await db
+        .select()
+        .from(supplierContactsTable)
+        .where(and(
+          eq(supplierContactsTable.supplierId, supplier.id),
+          eq(supplierContactsTable.status, 1),
+        ))
+        .orderBy(asc(supplierContactsTable.createdAt), asc(supplierContactsTable.id))
+        .limit(1);
+      if (nextPrimary) {
+        await db
+          .update(supplierContactsTable)
+          .set({ isPrimary: true })
+          .where(eq(supplierContactsTable.id, nextPrimary.id));
+      }
+      await db
+        .update(suppliersTable)
+        .set({
+          contactName: nextPrimary?.name ?? null,
+          contactEmail: nextPrimary?.email ?? null,
+          contactPhone: nextPrimary?.phone ?? null,
+        })
+        .where(eq(suppliersTable.id, supplier.id));
+    }
+
+    res.sendStatus(204);
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
   try {
     await ensureSuppliersBackfilled();
 
     const rawParam = decodeURIComponent(req.params.supplierName ?? "").trim();
-    const paramLower = rawParam.toLowerCase();
-    const paramSlug = slugifySupplier(rawParam);
-
-    const allSuppliers = await db.select().from(suppliersTable);
-    const sup = allSuppliers.find(
-      (s) =>
-        s.supplierCode.toLowerCase() === paramLower ||
-        s.name.toLowerCase() === paramLower ||
-        slugifySupplier(s.name) === paramSlug,
-    );
+    const sup = await findSupplierByParam(rawParam);
 
     if (!sup) {
       res.status(404).json({ error: `Supplier "${rawParam}" not found.` });
       return;
     }
+    await ensureLegacySupplierPoc(sup);
 
-    const [birthstones, allContainers, allBundles, allSlabs, allQuotes, ingestedInvoices] =
+    const [birthstones, allContainers, allBundles, allSlabs, allQuotes, ingestedInvoices, pocs] =
       await Promise.all([
         db
           .select()
@@ -213,6 +396,14 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
           .from(supplierInvoicesTable)
           .where(eq(supplierInvoicesTable.supplierCode, sup.supplierCode))
           .orderBy(desc(supplierInvoicesTable.createdAt)),
+        db
+          .select()
+          .from(supplierContactsTable)
+          .where(and(
+            eq(supplierContactsTable.supplierId, sup.id),
+            eq(supplierContactsTable.status, 1),
+          ))
+          .orderBy(desc(supplierContactsTable.isPrimary), asc(supplierContactsTable.createdAt)),
       ]);
 
     const bsIds = new Set(birthstones.map((b) => b.id));
@@ -332,6 +523,15 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
         slabCount: totalSlabs,
         createdAt: sup.createdAt.toISOString(),
       },
+      pocs: pocs.map((poc) => ({
+        id: poc.id,
+        name: poc.name,
+        title: poc.title ?? null,
+        email: poc.email ?? null,
+        phone: poc.phone ?? null,
+        isPrimary: poc.isPrimary,
+        createdAt: poc.createdAt.toISOString(),
+      })),
       metrics: {
         totalContainers: supContainers.length,
         totalBundles: supBundles.length,

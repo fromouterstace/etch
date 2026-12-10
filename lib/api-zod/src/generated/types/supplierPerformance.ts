@@ -11,6 +11,7 @@ import type { Slab } from './slab';
 import type { Supplier } from './supplier';
 import type { SupplierInvoiceSummary } from './supplierInvoiceSummary';
 import type { SupplierPerformanceMetrics } from './supplierPerformanceMetrics';
+import type { SupplierPoc } from './supplierPoc';
 
 export interface SupplierPerformance {
   supplier: Supplier;
@@ -18,5 +19,6 @@ export interface SupplierPerformance {
   birthstones: Birthstone[];
   containers: Container[];
   invoices: SupplierInvoiceSummary[];
+  pocs: SupplierPoc[];
   slabs: Slab[];
 }

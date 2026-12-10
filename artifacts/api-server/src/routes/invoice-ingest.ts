@@ -4,6 +4,7 @@ import { anthropic } from "@workspace/integrations-anthropic-ai";
 import {
   db,
   suppliersTable,
+  supplierContactsTable,
   supplierInvoicesTable,
   birthstonesTable,
   containersTable,
@@ -453,15 +454,24 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
       .where(eq(suppliersTable.supplierCode, supplierCode));
 
     if (existingSup.length === 0) {
-      await db.insert(suppliersTable).values({
-        supplierCode,
-        name: supplierName,
-        country: supplier.country?.trim() || null,
-        contactName: supplier.contactName?.trim() || null,
-        contactEmail: supplier.contactEmail?.trim() || null,
-        contactPhone: supplier.contactPhone?.trim() || null,
-        notes: supplier.notes?.trim() || null,
-      });
+      const [newSupplier] = await db.insert(suppliersTable).values({
+          supplierCode,
+          name: supplierName,
+          country: supplier.country?.trim() || null,
+          contactName: supplier.contactName?.trim() || null,
+          contactEmail: supplier.contactEmail?.trim() || null,
+          contactPhone: supplier.contactPhone?.trim() || null,
+          notes: supplier.notes?.trim() || null,
+        }).returning();
+      if (supplier.contactName?.trim()) {
+        await db.insert(supplierContactsTable).values({
+          supplierId: newSupplier!.id,
+          name: supplier.contactName.trim(),
+          email: supplier.contactEmail?.trim() || null,
+          phone: supplier.contactPhone?.trim() || null,
+          isPrimary: true,
+        });
+      }
       supplierCreated = true;
     } else if (createNewSupplier) {
       // Already exists — keep existing record without duplicating

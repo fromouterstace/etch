@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, useRoute, useLocation } from "wouter";
 import {
   ArrowLeft,
@@ -13,11 +13,16 @@ import {
   Package,
   BarChart3,
   FileText,
+  Plus,
+  Trash2,
 } from "lucide-react";
 import {
   useGetSupplierPerformance,
   getGetSupplierPerformanceQueryKey,
   useListSuppliers,
+  useAddSupplierPoc,
+  useRemoveSupplierPoc,
+  type SupplierPocInput,
 } from "@workspace/api-client-react";
 import {
   Den,
@@ -33,10 +38,25 @@ import {
 } from "@/components/bits";
 import { SupplierInvoiceIngestDialog } from "@/components/supplier-invoice-ingest-dialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { useToast } from "@/hooks/use-toast";
+import { useInvalidateAll } from "@/lib/invalidate";
 import { usd, errMsg } from "@/lib/fmt";
 import { cn } from "@/lib/utils";
 
 type Tab = "birthstones" | "containers" | "invoices" | "slabs";
+const blankPoc: SupplierPocInput = { name: "", title: "", email: "", phone: "" };
 
 export default function SupplierDetail() {
   const [, params] = useRoute("/suppliers/:supplierName");
@@ -45,14 +65,71 @@ export default function SupplierDetail() {
 
   const [tab, setTab] = useState<Tab>("birthstones");
   const [invoiceOpen, setInvoiceOpen] = useState(false);
+  const [pocFormOpen, setPocFormOpen] = useState(false);
+  const [pocForm, setPocForm] = useState<SupplierPocInput>(blankPoc);
+  const [removeTarget, setRemoveTarget] = useState<{ id: number; name: string } | null>(null);
 
   const { data: allSuppliers = [] } = useListSuppliers();
+  const addPoc = useAddSupplierPoc();
+  const removePoc = useRemoveSupplierPoc();
+  const invalidate = useInvalidateAll();
+  const { toast } = useToast();
   const { data, isLoading, isError, error, refetch } = useGetSupplierPerformance(supplierParam, {
     query: {
       enabled: Boolean(supplierParam),
       queryKey: getGetSupplierPerformanceQueryKey(supplierParam),
     },
   });
+  const setPocField = (field: keyof SupplierPocInput, value: string) =>
+    setPocForm((form) => ({ ...form, [field]: value }));
+  const submitPoc = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!pocForm.name.trim()) return;
+    addPoc.mutate(
+      {
+        supplierName: supplierParam,
+        data: {
+          name: pocForm.name.trim(),
+          title: pocForm.title?.trim() || undefined,
+          email: pocForm.email?.trim() || undefined,
+          phone: pocForm.phone?.trim() || undefined,
+        },
+      },
+      {
+        onSuccess: (created) => {
+          invalidate();
+          setPocForm(blankPoc);
+          setPocFormOpen(false);
+          toast({ title: "Point of contact added", description: created.name });
+        },
+        onError: (mutationError) =>
+          toast({
+            title: "Could not add point of contact",
+            description: errMsg(mutationError),
+            variant: "destructive",
+          }),
+      },
+    );
+  };
+  const confirmRemovePoc = () => {
+    if (!removeTarget) return;
+    removePoc.mutate(
+      { supplierName: supplierParam, pocId: removeTarget.id },
+      {
+        onSuccess: () => {
+          invalidate();
+          toast({ title: "Point of contact removed", description: removeTarget.name });
+          setRemoveTarget(null);
+        },
+        onError: (mutationError) =>
+          toast({
+            title: "Could not remove point of contact",
+            description: errMsg(mutationError),
+            variant: "destructive",
+          }),
+      },
+    );
+  };
 
   if (isLoading) {
     return (
@@ -78,7 +155,7 @@ export default function SupplierDetail() {
     );
   }
 
-  const { supplier, metrics, birthstones, containers, invoices, slabs } = data;
+  const { supplier, metrics, birthstones, containers, invoices, pocs, slabs } = data;
   const totalSqM = (metrics.totalSqFt * 0.092903).toFixed(2);
 
   const phaseCards = [
@@ -138,24 +215,6 @@ export default function SupplierDetail() {
                   {supplier.country}
                 </span>
               )}
-              {supplier.contactName && (
-                <span className="inline-flex items-center gap-1.5">
-                  <User className="w-3.5 h-3.5" />
-                  {supplier.contactName}
-                </span>
-              )}
-              {supplier.contactEmail && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Mail className="w-3.5 h-3.5" />
-                  {supplier.contactEmail}
-                </span>
-              )}
-              {supplier.contactPhone && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Phone className="w-3.5 h-3.5" />
-                  {supplier.contactPhone}
-                </span>
-              )}
             </div>
             {supplier.notes && (
               <p className="text-xs text-muted-foreground pt-1">{supplier.notes}</p>
@@ -173,6 +232,146 @@ export default function SupplierDetail() {
           </div>
         </div>
       </div>
+
+      <section className="bg-card border border-card-border rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold">Points of contact</h2>
+            <p className="text-xs text-muted-foreground mt-1">
+              Supplier contacts who can help with orders, shipping, or invoices.
+            </p>
+          </div>
+          <Button
+            type="button"
+            data-testid="button-add-supplier-poc"
+            onClick={() => setPocFormOpen((open) => !open)}
+            className="rounded-lg"
+            variant={pocFormOpen ? "outline" : "default"}
+          >
+            <Plus className="w-4 h-4" />
+            {pocFormOpen ? "Close form" : "Add POC"}
+          </Button>
+        </div>
+
+        {pocFormOpen && (
+          <form
+            onSubmit={submitPoc}
+            className="rounded-lg border border-border bg-secondary/30 p-4 space-y-3"
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="supplier-poc-name">Name *</Label>
+                <Input
+                  id="supplier-poc-name"
+                  data-testid="input-supplier-poc-name"
+                  required
+                  value={pocForm.name}
+                  onChange={(event) => setPocField("name", event.target.value)}
+                  placeholder="Contact name"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="supplier-poc-title">Role or title</Label>
+                <Input
+                  id="supplier-poc-title"
+                  value={pocForm.title ?? ""}
+                  onChange={(event) => setPocField("title", event.target.value)}
+                  placeholder="Export coordinator"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="supplier-poc-email">Email</Label>
+                <Input
+                  id="supplier-poc-email"
+                  type="email"
+                  value={pocForm.email ?? ""}
+                  onChange={(event) => setPocField("email", event.target.value)}
+                  placeholder="name@example.com"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="supplier-poc-phone">Phone</Label>
+                <Input
+                  id="supplier-poc-phone"
+                  type="tel"
+                  value={pocForm.phone ?? ""}
+                  onChange={(event) => setPocField("phone", event.target.value)}
+                  placeholder="+1 555 010 1234"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setPocForm(blankPoc);
+                  setPocFormOpen(false);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={addPoc.isPending || !pocForm.name.trim()}>
+                {addPoc.isPending ? "Adding…" : "Add contact"}
+              </Button>
+            </div>
+          </form>
+        )}
+
+        {pocs.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
+            No points of contact have been added for this supplier yet.
+          </div>
+        ) : (
+          <div className="grid gap-3 md:grid-cols-2">
+            {pocs.map((poc) => (
+              <article
+                key={poc.id}
+                data-testid={`supplier-poc-${poc.id}`}
+                className="rounded-lg border border-border p-4 flex items-start justify-between gap-3"
+              >
+                <div className="min-w-0 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <User className="w-4 h-4 text-muted-foreground" />
+                    <span className="font-medium">{poc.name}</span>
+                    {poc.isPrimary && (
+                      <span className="rounded-full bg-blue-50 text-blue-700 px-2 py-0.5 text-[10px] font-medium">
+                        Primary
+                      </span>
+                    )}
+                  </div>
+                  {poc.title && <p className="text-xs text-muted-foreground pl-6">{poc.title}</p>}
+                  <div className="pl-6 space-y-1 text-xs">
+                    {poc.email && (
+                      <a className="flex items-center gap-1.5 text-muted-foreground hover:text-foreground" href={`mailto:${poc.email}`}>
+                        <Mail className="w-3.5 h-3.5" />{poc.email}
+                      </a>
+                    )}
+                    {poc.phone && (
+                      <a className="flex items-center gap-1.5 text-muted-foreground hover:text-foreground" href={`tel:${poc.phone}`}>
+                        <Phone className="w-3.5 h-3.5" />{poc.phone}
+                      </a>
+                    )}
+                    {!poc.email && !poc.phone && <span className="text-muted-foreground">No email or phone listed</span>}
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Remove ${poc.name}`}
+                  title={`Remove ${poc.name}`}
+                  data-testid={`button-remove-supplier-poc-${poc.id}`}
+                  onClick={() => setRemoveTarget({ id: poc.id, name: poc.name })}
+                  className="text-muted-foreground hover:text-destructive shrink-0"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </Button>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* Pastel Performance KPI Tiles (matching Payments / CRM aesthetic) */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -454,6 +653,29 @@ export default function SupplierDetail() {
         onOpenChange={setInvoiceOpen}
         existingSuppliers={allSuppliers}
       />
+
+      <AlertDialog open={!!removeTarget} onOpenChange={(open) => !open && setRemoveTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove this point of contact?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {removeTarget?.name} will no longer appear on this supplier page. Supplier history will remain intact.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={removePoc.isPending}>Keep contact</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={removePoc.isPending}
+              onClick={(event) => {
+                event.preventDefault();
+                confirmRemovePoc();
+              }}
+            >
+              {removePoc.isPending ? "Removing…" : "Remove contact"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

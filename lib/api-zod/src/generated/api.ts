@@ -286,6 +286,15 @@ export const GetSupplierPerformanceResponse = zod.object({
   "ingestedBy": zod.string(),
   "createdAt": zod.string()
 })),
+  "pocs": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "title": zod.string().nullish(),
+  "email": zod.string().nullish(),
+  "phone": zod.string().nullish(),
+  "isPrimary": zod.boolean(),
+  "createdAt": zod.string()
+})),
   "slabs": zod.array(zod.object({
   "id": zod.int(),
   "bundleId": zod.int(),
@@ -314,6 +323,46 @@ export const GetSupplierPerformanceResponse = zod.object({
   "status": zod.int()
 }))
 })
+
+
+/**
+ * @summary Add a point of contact to a supplier
+ */
+export const AddSupplierPocParams = zod.object({
+  "supplierName": zod.coerce.string()
+})
+
+export const addSupplierPocBodyNameMin = 1;
+
+
+
+export const AddSupplierPocBody = zod.object({
+  "name": zod.string().min(addSupplierPocBodyNameMin),
+  "title": zod.string().optional(),
+  "email": zod.string().optional(),
+  "phone": zod.string().optional()
+})
+
+export const AddSupplierPocResponse = zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "title": zod.string().nullish(),
+  "email": zod.string().nullish(),
+  "phone": zod.string().nullish(),
+  "isPrimary": zod.boolean(),
+  "createdAt": zod.string()
+})
+
+
+/**
+ * @summary Remove a point of contact from a supplier
+ */
+export const RemoveSupplierPocParams = zod.object({
+  "supplierName": zod.coerce.string(),
+  "pocId": zod.coerce.number().int()
+})
+
+export const RemoveSupplierPocResponse = zod.void()
 
 
 /**

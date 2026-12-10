@@ -62,6 +62,8 @@ import type {
   Supplier,
   SupplierInput,
   SupplierPerformance,
+  SupplierPoc,
+  SupplierPocInput,
   SystemUser
 } from './api.schemas';
 
@@ -796,6 +798,153 @@ export function useGetSupplierPerformance<TData = Awaited<ReturnType<typeof getS
 
 
 
+
+export const getAddSupplierPocUrl = (supplierName: string,) => {
+
+
+
+
+  return `/api/suppliers/${supplierName}/pocs`
+}
+
+/**
+ * @summary Add a point of contact to a supplier
+ */
+export const addSupplierPoc = async (supplierName: string,
+    supplierPocInput: SupplierPocInput, options?: Parameters<typeof customFetch>[1]): Promise<SupplierPoc> => {
+
+  return customFetch<SupplierPoc>(getAddSupplierPocUrl(supplierName),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(supplierPocInput)
+  }
+);}
+
+
+
+
+
+export const getAddSupplierPocMutationKey = () => ['addSupplierPoc'] as const;
+
+export const getAddSupplierPocMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addSupplierPoc>>, TError,AddSupplierPocMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof addSupplierPoc>>, TError,AddSupplierPocMutationVariables, TContext> => {
+
+const mutationKey = getAddSupplierPocMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof addSupplierPoc>>, AddSupplierPocMutationVariables> = (props) => {
+          const {supplierName,data} = props ?? {};
+
+          return  addSupplierPoc(supplierName,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AddSupplierPocMutationResult = NonNullable<Awaited<ReturnType<typeof addSupplierPoc>>>
+    export type AddSupplierPocMutationBody = BodyType<SupplierPocInput>
+    export type AddSupplierPocMutationError = ErrorType<unknown>
+    export type AddSupplierPocMutationVariables = {supplierName: string;data: BodyType<SupplierPocInput>}
+
+    /** @summary Add a point of contact to a supplier */
+export const useAddSupplierPoc = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addSupplierPoc>>, TError,AddSupplierPocMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof addSupplierPoc>>,
+        TError,
+        AddSupplierPocMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAddSupplierPocMutationOptions(options), queryClient);
+    }
+
+export const getRemoveSupplierPocUrl = (supplierName: string,
+    pocId: number,) => {
+
+
+
+
+  return `/api/suppliers/${supplierName}/pocs/${pocId}`
+}
+
+/**
+ * @summary Remove a point of contact from a supplier
+ */
+export const removeSupplierPoc = async (supplierName: string,
+    pocId: number, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getRemoveSupplierPocUrl(supplierName,pocId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getRemoveSupplierPocMutationKey = () => ['removeSupplierPoc'] as const;
+
+export const getRemoveSupplierPocMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removeSupplierPoc>>, TError,RemoveSupplierPocMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof removeSupplierPoc>>, TError,RemoveSupplierPocMutationVariables, TContext> => {
+
+const mutationKey = getRemoveSupplierPocMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof removeSupplierPoc>>, RemoveSupplierPocMutationVariables> = (props) => {
+          const {supplierName,pocId} = props ?? {};
+
+          return  removeSupplierPoc(supplierName,pocId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RemoveSupplierPocMutationResult = NonNullable<Awaited<ReturnType<typeof removeSupplierPoc>>>
+
+    export type RemoveSupplierPocMutationError = ErrorType<unknown>
+    export type RemoveSupplierPocMutationVariables = {supplierName: string;pocId: number}
+
+    /** @summary Remove a point of contact from a supplier */
+export const useRemoveSupplierPoc = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removeSupplierPoc>>, TError,RemoveSupplierPocMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof removeSupplierPoc>>,
+        TError,
+        RemoveSupplierPocMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRemoveSupplierPocMutationOptions(options), queryClient);
+    }
 
 export const getIngestSupplierInvoiceUrl = () => {
 

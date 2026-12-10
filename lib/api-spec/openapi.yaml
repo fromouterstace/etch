@@ -135,6 +135,51 @@ paths:
               schema:
                 $ref: "#/components/schemas/SupplierPerformance"
 
+  /suppliers/{supplierName}/pocs:
+    post:
+      operationId: addSupplierPoc
+      tags: [birthstones]
+      summary: Add a point of contact to a supplier
+      parameters:
+        - name: supplierName
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SupplierPocInput"
+      responses:
+        "201":
+          description: Supplier point of contact added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierPoc"
+
+  /suppliers/{supplierName}/pocs/{pocId}:
+    delete:
+      operationId: removeSupplierPoc
+      tags: [birthstones]
+      summary: Remove a point of contact from a supplier
+      parameters:
+        - name: supplierName
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: pocId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Supplier point of contact removed
+
   /suppliers/ingest-invoice:
     post:
       operationId: ingestSupplierInvoice
@@ -688,6 +733,27 @@ components:
         slabCount: { type: integer }
         createdAt: { type: string }
 
+    SupplierPoc:
+      type: object
+      required: [id, name, isPrimary, createdAt]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        title: { type: ["string", "null"] }
+        email: { type: ["string", "null"] }
+        phone: { type: ["string", "null"] }
+        isPrimary: { type: boolean }
+        createdAt: { type: string }
+
+    SupplierPocInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1 }
+        title: { type: string }
+        email: { type: string }
+        phone: { type: string }
+
     SupplierInput:
       type: object
       required:
@@ -765,6 +831,7 @@ components:
         - birthstones
         - containers
         - invoices
+        - pocs
         - slabs
       properties:
         supplier:
@@ -783,6 +850,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/SupplierInvoiceSummary"
+        pocs:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupplierPoc"
         slabs:
           type: array
           items:

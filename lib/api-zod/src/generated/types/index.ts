@@ -66,5 +66,7 @@ export * from './supplierOrderMaterial';
 export * from './supplierOrderSummary';
 export * from './supplierPerformance';
 export * from './supplierPerformanceMetrics';
+export * from './supplierPoc';
+export * from './supplierPocInput';
 export * from './systemUser';
 export * from './systemUserCanApproveDeletionKey';

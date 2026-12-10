@@ -28,6 +28,27 @@ export interface Supplier {
   createdAt: string;
 }
 
+export interface SupplierPoc {
+  id: number;
+  name: string;
+  /** @nullable */
+  title?: string | null;
+  /** @nullable */
+  email?: string | null;
+  /** @nullable */
+  phone?: string | null;
+  isPrimary: boolean;
+  createdAt: string;
+}
+
+export interface SupplierPocInput {
+  /** @minLength 1 */
+  name: string;
+  title?: string;
+  email?: string;
+  phone?: string;
+}
+
 export interface SupplierInput {
   /**
      * @minLength 2
@@ -150,6 +171,7 @@ export interface SupplierPerformance {
   birthstones: Birthstone[];
   containers: Container[];
   invoices: SupplierInvoiceSummary[];
+  pocs: SupplierPoc[];
   slabs: Slab[];
 }
 
