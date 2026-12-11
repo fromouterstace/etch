@@ -588,7 +588,12 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
 
     const birthstonesCreated: string[] = [];
     const containersCreated: string[] = [];
-    const createdBundles: Array<{ bundleId: number; bundleQbrId: string }> = [];
+    const createdBundles: Array<{
+      bundleId: number;
+      bundleQbrId: string;
+      lineItemIndex: number;
+      bundleSeq: number;
+    }> = [];
     let bundlesCreated = 0;
     let slabsCreated = 0;
 
@@ -683,7 +688,12 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
           })
           .returning();
         bundlesCreated += 1;
-        createdBundles.push({ bundleId: bundle!.id, bundleQbrId: bundle!.qbrBundleId });
+        createdBundles.push({
+          bundleId: bundle!.id,
+          bundleQbrId: bundle!.qbrBundleId,
+          lineItemIndex: idx,
+          bundleSeq: bSeq,
+        });
 
         const slabRows = [];
         const slabsInCrate = slabsPerCrate + (bSeq <= extraSlabs ? 1 : 0);

@@ -403,6 +403,10 @@ export interface InvoiceCommitInput {
 export interface InvoiceCreatedBundle {
   bundleId: number;
   bundleQbrId: string;
+  /** @minimum 0 */
+  lineItemIndex: number;
+  /** @minimum 1 */
+  bundleSeq: number;
 }
 
 export interface InvoiceCommitResult {

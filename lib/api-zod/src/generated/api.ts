@@ -706,6 +706,12 @@ export const CommitSupplierInvoiceBody = zod.object({
 }).optional()
 })
 
+export const commitSupplierInvoiceResponseCreatedBundlesItemLineItemIndexMin = 0;
+
+export const commitSupplierInvoiceResponseCreatedBundlesItemBundleSeqMin = 1;
+
+
+
 export const CommitSupplierInvoiceResponse = zod.object({
   "invoiceId": zod.int(),
   "orderCode": zod.string(),
@@ -718,7 +724,9 @@ export const CommitSupplierInvoiceResponse = zod.object({
   "bundlesCreated": zod.int(),
   "createdBundles": zod.array(zod.object({
   "bundleId": zod.int(),
-  "bundleQbrId": zod.string()
+  "bundleQbrId": zod.string(),
+  "lineItemIndex": zod.int().min(commitSupplierInvoiceResponseCreatedBundlesItemLineItemIndexMin),
+  "bundleSeq": zod.int().min(commitSupplierInvoiceResponseCreatedBundlesItemBundleSeqMin)
 })),
   "slabsCreated": zod.int()
 })

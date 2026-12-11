@@ -1,4 +1,4 @@
-import { useState, useRef, type ChangeEvent } from "react";
+import { useMemo, useState, useRef, type ChangeEvent } from "react";
 import { useLocation } from "wouter";
 import {
   Sparkles,
@@ -17,6 +17,7 @@ import {
 import {
   useIngestSupplierInvoice,
   useCommitSupplierInvoice,
+  useAddBundlePhoto,
   useRequestUploadUrl,
   type Supplier,
   type InvoiceIngestResult,
@@ -38,6 +39,7 @@ import { errMsg } from "@/lib/fmt";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@workspace/replit-auth-web";
 import { BundlePhotoAssignment } from "@/components/bundle-photo-assignment";
+import { StagedBundlePhotoAssignment } from "@/components/staged-bundle-photo-assignment";
 
 const SAMPLE_NEW_SUPPLIER_INVOICE = `COMMERCIAL INVOICE & PACKING LIST
 Supplier: Brasigran Stone Exports Ltda.
@@ -130,6 +132,10 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
     totalAmount: null,
   });
   const [lineItems, setLineItems] = useState<IngestedLineItem[]>([]);
+  const [stagedBundlePhotos, setStagedBundlePhotos] = useState<Record<string, File[]>>({});
+  const [isSavingStagedPhotos, setIsSavingStagedPhotos] = useState(false);
+  const [stagedPhotoProgress, setStagedPhotoProgress] = useState("");
+  const [stagedPhotoError, setStagedPhotoError] = useState("");
 
   // Explicit Data Integrity confirmation gates
   const [supplierConfirmed, setSupplierConfirmed] = useState(false);
@@ -142,7 +148,26 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
 
   const ingestMutation = useIngestSupplierInvoice();
   const commitMutation = useCommitSupplierInvoice();
+  const addBundlePhotoMutation = useAddBundlePhoto();
   const uploadUrlMutation = useRequestUploadUrl();
+
+  const stagedPhotoTargets = useMemo(
+    () => lineItems.flatMap((item, lineIndex) =>
+      Array.from({ length: item.bundleCount }, (_, index) => {
+        const bundleSeq = index + 1;
+        const key = `${lineIndex}:${bundleSeq}`;
+        return {
+          key,
+          material: `${item.stoneClassName} · ${item.stoneSpeciesName} · ${item.stoneFinishName}`,
+          bundleSeq,
+          bundleCount: item.bundleCount,
+          files: stagedBundlePhotos[key] ?? [],
+        };
+      }),
+    ),
+    [lineItems, stagedBundlePhotos],
+  );
+  const stagedPhotoCount = Object.values(stagedBundlePhotos).reduce((sum, files) => sum + files.length, 0);
 
   const resetAll = () => {
     setStep("upload");
@@ -160,6 +185,10 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
     setItemsConfirmed(false);
     setResolvedPrompts({});
     setCommitResult(null);
+    setStagedBundlePhotos({});
+    setIsSavingStagedPhotos(false);
+    setStagedPhotoProgress("");
+    setStagedPhotoError("");
   };
 
   const handleClose = (nextOpen: boolean) => {
@@ -262,6 +291,8 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
           setMetaConfirmed(false);
           setItemsConfirmed(false);
           setResolvedPrompts({});
+          setStagedBundlePhotos({});
+          setStagedPhotoError("");
           setStep("verify");
         },
         onError: (err) => {

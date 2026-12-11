@@ -2096,10 +2096,12 @@ components:
 
     InvoiceCreatedBundle:
       type: object
-      required: [bundleId, bundleQbrId]
+      required: [bundleId, bundleQbrId, lineItemIndex, bundleSeq]
       properties:
         bundleId: { type: integer }
         bundleQbrId: { type: string }
+        lineItemIndex: { type: integer, minimum: 0 }
+        bundleSeq: { type: integer, minimum: 1 }
 
     BundlePhotoInput:
       type: object
