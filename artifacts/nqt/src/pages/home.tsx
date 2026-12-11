@@ -30,61 +30,6 @@ export type EtchLandingMode = "home" | "login" | "trial";
 
 const DISPLAY_FONT = { fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif" };
 
-function HeroPattern() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 1440 740"
-      preserveAspectRatio="xMidYMid slice"
-      className="pointer-events-none absolute inset-0 h-full w-full"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-    >
-      <rect width="1440" height="740" fill="#FBFAF6" />
-      <g
-        stroke="#161616"
-        strokeWidth="15"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        {/* Top band */}
-        <path d="M 98 62 C 138 28, 206 28, 248 60" />
-        <path d="M 366 14 C 384 54, 386 84, 382 114" />
-        <path d="M 616 74 L 780 18" />
-        <path d="M 884 10 C 864 58, 868 100, 892 134" />
-        <path d="M 1038 44 C 1094 34, 1138 62, 1160 112" />
-        <path d="M 1278 46 L 1430 90" />
-
-        {/* Left edge */}
-        <path d="M 46 276 C 84 236, 134 228, 178 262" />
-        <path d="M 64 334 L 100 508" />
-        <path d="M 24 612 C 62 564, 102 558, 128 622" />
-
-        {/* Right edge */}
-        <path d="M 1260 198 C 1344 172, 1384 268, 1348 318 C 1336 334, 1318 338, 1304 336" />
-        <path d="M 1456 218 L 1368 312" />
-        <path d="M 1452 280 L 1288 442" />
-        <path d="M 1188 358 C 1228 380, 1226 446, 1188 468" />
-        <path d="M 1364 416 L 1458 476" />
-
-        {/* Bottom band */}
-        <path d="M 278 688 L 368 594" />
-        <path d="M 818 692 L 938 644" />
-        <path d="M 1228 666 C 1278 614, 1346 616, 1396 664" />
-      </g>
-
-      {/* Signature vermilion wave on the right */}
-      <path
-        d="M 1184 504 C 1252 504, 1296 492, 1326 456 C 1358 418, 1392 362, 1446 376"
-        stroke="#E13D2A"
-        strokeWidth="15"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 function FooterCtaPattern() {
   return (
     <svg
@@ -496,7 +441,7 @@ const COMING_SOON_INTEGRATIONS = [
 
 export default function Home() {
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-[#F5F4EF] text-[#161616] overflow-x-hidden scroll-smooth">
+    <div className="min-h-[100dvh] flex flex-col bg-white text-[#161616] overflow-x-hidden scroll-smooth">
       {/* Top Navigation */}
       <header className="sticky top-0 z-40 bg-[#161616] border-b border-white/10">
         <div className="mx-auto flex h-16 max-w-[1060px] items-center justify-between px-5 sm:px-8">
@@ -553,10 +498,10 @@ export default function Home() {
       </header>
       <main id="top" className="flex-1">
         {/* Hero */}
-        <section className="relative overflow-hidden bg-[#FBFAF6] py-16 sm:py-24">
-          <HeroPattern />
+        <section className="relative overflow-hidden bg-white py-20 sm:py-28">
+          <EtchPattern className="pointer-events-none absolute inset-0 h-full w-full" />
           <div className="relative z-10 mx-auto max-w-[1060px] px-5 sm:px-8">
-            <div className="max-w-[800px] rounded-2xl bg-[#F5F4EF] px-7 py-9 sm:px-12 sm:py-12">
+            <div className="max-w-[800px] rounded-2xl bg-[#F4F3EE] px-7 py-9 sm:px-12 sm:py-12 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
                 SOLUTIONS LIFECYCLE MANAGER
               </p>
@@ -597,38 +542,41 @@ export default function Home() {
         </section>
 
         {/* Why etch */}
-        <section id="platform" className="bg-[#F5F4EF] py-20 sm:py-24">
-          <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
-              BUILT FOR STONE OPERATORS
-            </p>
-            <h2
-              className="mt-3 max-w-[700px] text-[32px] sm:text-[44px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
-              style={DISPLAY_FONT}
-            >
-              Granular inventory tracking, AI automation, and fraud-proof governance in one OS.
-            </h2>
+        <section id="platform" className="relative overflow-hidden bg-white py-16 sm:py-24">
+          <EtchPattern className="pointer-events-none absolute inset-0 h-full w-full" />
+          <div className="relative z-10 mx-auto max-w-[1060px] px-5 sm:px-8">
+            <div className="rounded-2xl bg-[#F4F3EE] p-7 sm:p-10 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
+                BUILT FOR STONE OPERATORS
+              </p>
+              <h2
+                className="mt-3 max-w-[700px] text-[32px] sm:text-[44px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
+                style={DISPLAY_FONT}
+              >
+                Granular inventory tracking, AI automation, and fraud-proof governance in one OS.
+              </h2>
 
-            <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {WHY_ETCH_CARDS.map((card) => (
-                <div
-                  key={card.num}
-                  className="rounded-xl border border-[#161616] bg-white p-6"
-                >
+              <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {WHY_ETCH_CARDS.map((card) => (
                   <div
-                    className="text-[26px] font-bold leading-none text-[#E13D2A]"
-                    style={DISPLAY_FONT}
+                    key={card.num}
+                    className="rounded-xl border border-[#161616] bg-white p-6"
                   >
-                    {card.num}
+                    <div
+                      className="text-[26px] font-bold leading-none text-[#E13D2A]"
+                      style={DISPLAY_FONT}
+                    >
+                      {card.num}
+                    </div>
+                    <h3 className="mt-4 text-[15px] font-bold text-[#161616]">
+                      {card.title}
+                    </h3>
+                    <p className="mt-2.5 text-[13px] leading-[1.58] text-[#4A4945]">
+                      {card.body}
+                    </p>
                   </div>
-                  <h3 className="mt-4 text-[15px] font-bold text-[#161616]">
-                    {card.title}
-                  </h3>
-                  <p className="mt-2.5 text-[13px] leading-[1.58] text-[#4A4945]">
-                    {card.body}
-                  </p>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           </div>
         </section>
@@ -692,154 +640,160 @@ export default function Home() {
         </section>
 
         {/* Granular Inventory & Multi-Location Grid */}
-        <section id="warehouse" className="bg-[#F5F4EF] py-20 sm:py-24">
-          <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
-            <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-center">
-              <div className="lg:col-span-6">
-                <div className="rounded-2xl bg-[#161616] p-6 text-white">
-                  <div className="flex items-center justify-between gap-3">
-                    <span
-                      className="text-[15px] font-bold tracking-[-0.01em] text-white"
-                      style={DISPLAY_FONT}
-                    >
-                      Live Den Grid
-                    </span>
-                    <span className="rounded-full bg-[#2A2927] px-3 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-white/75">
-                      REAL-TIME MULTI-SITE
-                    </span>
-                  </div>
-
-                  <div className="mt-5 grid grid-cols-5 gap-2.5">
-                    {GRID_CELLS.map((cell) => (
-                      <div
-                        key={cell.code}
-                        className={
-                          cell.state === "locked"
-                            ? "rounded-lg bg-[#E13D2A] px-2.5 py-2.5 font-mono text-[12px] font-semibold text-white"
-                            : cell.state === "available"
-                              ? "rounded-lg bg-[#F5F4EF] px-2.5 py-2.5 font-mono text-[12px] font-semibold text-[#161616]"
-                              : "rounded-lg bg-[#2A2927] px-2.5 py-2.5 font-mono text-[12px] font-medium text-white/60"
-                        }
+        <section id="warehouse" className="relative overflow-hidden bg-white py-16 sm:py-24">
+          <EtchPattern className="pointer-events-none absolute inset-0 h-full w-full" />
+          <div className="relative z-10 mx-auto max-w-[1060px] px-5 sm:px-8">
+            <div className="rounded-2xl bg-[#F4F3EE] p-7 sm:p-10 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+              <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-center">
+                <div className="lg:col-span-6">
+                  <div className="rounded-2xl bg-[#161616] p-6 text-white">
+                    <div className="flex items-center justify-between gap-3">
+                      <span
+                        className="text-[15px] font-bold tracking-[-0.01em] text-white"
+                        style={DISPLAY_FONT}
                       >
-                        {cell.code}
-                      </div>
-                    ))}
-                  </div>
+                        Live Den Grid
+                      </span>
+                      <span className="rounded-full bg-[#2A2927] px-3 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-white/75">
+                        REAL-TIME MULTI-SITE
+                      </span>
+                    </div>
 
-                  <div className="mt-4 flex flex-wrap items-center gap-4 text-[11px] text-white/70">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-2.5 w-2.5 rounded-[2px] bg-[#F5F4EF]" />
-                      Available
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-2.5 w-2.5 rounded-[2px] bg-[#E13D2A]" />
-                      Locked to a quote
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-2.5 w-2.5 rounded-[2px] bg-[#2A2927] ring-1 ring-white/15" />
-                      Empty bay
-                    </span>
+                    <div className="mt-5 grid grid-cols-5 gap-2.5">
+                      {GRID_CELLS.map((cell) => (
+                        <div
+                          key={cell.code}
+                          className={
+                            cell.state === "locked"
+                              ? "rounded-lg bg-[#E13D2A] px-2.5 py-2.5 font-mono text-[12px] font-semibold text-white"
+                              : cell.state === "available"
+                                ? "rounded-lg bg-[#F5F4EF] px-2.5 py-2.5 font-mono text-[12px] font-semibold text-[#161616]"
+                                : "rounded-lg bg-[#2A2927] px-2.5 py-2.5 font-mono text-[12px] font-medium text-white/60"
+                          }
+                        >
+                          {cell.code}
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="mt-4 flex flex-wrap items-center gap-4 text-[11px] text-white/70">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-[2px] bg-[#F5F4EF]" />
+                        Available
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-[2px] bg-[#E13D2A]" />
+                        Locked to a quote
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-[2px] bg-[#2A2927] ring-1 ring-white/15" />
+                        Empty bay
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="lg:col-span-6">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
-                  GRANULAR INVENTORY TRACKING
-                </p>
-                <h2
-                  className="mt-3 text-[32px] sm:text-[42px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
-                  style={DISPLAY_FONT}
-                >
-                  See every slab, in every location, right now.
-                </h2>
-                <p className="mt-4 text-[14.5px] leading-[1.6] text-[#45443F]">
-                  Scale naturally with repeatable processes that empower real-time insights across
-                  all of your warehouse and retail locations:
-                </p>
-                <ul className="mt-4 space-y-2.5 text-[13.5px] leading-[1.55] text-[#45443F]">
-                  <li className="flex gap-2.5">
-                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
-                    <span>
-                      Exact per-slab width, height, thickness, sq ft, sq m, net/gross kg, bundle
-                      code, block code, and cost basis straight from supplier packing lists
-                    </span>
-                  </li>
-                  <li className="flex gap-2.5">
-                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
-                    <span>
-                      Automated Claude verification at receiving and showroom intake — zero manual
-                      spreadsheet re-entry
-                    </span>
-                  </li>
-                  <li className="flex gap-2.5">
-                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
-                    <span>
-                      Guided transfers between nonpublic warehouses and public retail showrooms
-                    </span>
-                  </li>
-                  <li className="flex gap-2.5">
-                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
-                    <span>
-                      Full Movement Memo chain of custody on every slab detail page
-                    </span>
-                  </li>
-                </ul>
+                <div className="lg:col-span-6">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
+                    GRANULAR INVENTORY TRACKING
+                  </p>
+                  <h2
+                    className="mt-3 text-[32px] sm:text-[42px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
+                    style={DISPLAY_FONT}
+                  >
+                    See every slab, in every location, right now.
+                  </h2>
+                  <p className="mt-4 text-[14.5px] leading-[1.6] text-[#45443F]">
+                    Scale naturally with repeatable processes that empower real-time insights across
+                    all of your warehouse and retail locations:
+                  </p>
+                  <ul className="mt-4 space-y-2.5 text-[13.5px] leading-[1.55] text-[#45443F]">
+                    <li className="flex gap-2.5">
+                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
+                      <span>
+                        Exact per-slab width, height, thickness, sq ft, sq m, net/gross kg, bundle
+                        code, block code, and cost basis straight from supplier packing lists
+                      </span>
+                    </li>
+                    <li className="flex gap-2.5">
+                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
+                      <span>
+                        Automated Claude verification at receiving and showroom intake — zero manual
+                        spreadsheet re-entry
+                      </span>
+                    </li>
+                    <li className="flex gap-2.5">
+                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
+                      <span>
+                        Guided transfers between nonpublic warehouses and public retail showrooms
+                      </span>
+                    </li>
+                    <li className="flex gap-2.5">
+                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
+                      <span>
+                        Full Movement Memo chain of custody on every slab detail page
+                      </span>
+                    </li>
+                  </ul>
+                </div>
               </div>
             </div>
           </div>
         </section>
 
         {/* THEATRE Public Showroom & AEO/GEO */}
-        <section id="theatre" className="bg-[#F5F4EF] py-16 sm:py-24 border-t border-black/10">
-          <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
-            <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-center">
-              <div className="lg:col-span-5">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
-                  THEATRE · PUBLIC SHOWROOM &amp; AEO / GEO
-                </p>
-                <h2
-                  className="mt-3 text-[32px] sm:text-[42px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
-                  style={DISPLAY_FONT}
-                >
-                  Showcase your inventory to the public — and let AI recommend it.
-                </h2>
-                <p className="mt-4 text-[14.5px] leading-[1.62] text-[#45443F]">
-                  Publish live, unheld showroom slabs to buyers, designers, and fabricators with{" "}
-                  <strong className="font-semibold text-[#161616]">THEATRE</strong>. Unlike our
-                  competitors, AI can crawl your THEATRE for stronger AEO and GEO — turning live
-                  slab availability into organic discovery while keeping supplier costs and client
-                  records strictly private.
-                </p>
-              </div>
+        <section id="theatre" className="relative overflow-hidden bg-white py-16 sm:py-24">
+          <EtchPattern className="pointer-events-none absolute inset-0 h-full w-full" />
+          <div className="relative z-10 mx-auto max-w-[1060px] px-5 sm:px-8">
+            <div className="rounded-2xl bg-[#F4F3EE] p-7 sm:p-10 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+              <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-center">
+                <div className="lg:col-span-5">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
+                    THEATRE · PUBLIC SHOWROOM &amp; AEO / GEO
+                  </p>
+                  <h2
+                    className="mt-3 text-[32px] sm:text-[42px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
+                    style={DISPLAY_FONT}
+                  >
+                    Showcase your inventory to the public — and let AI recommend it.
+                  </h2>
+                  <p className="mt-4 text-[14.5px] leading-[1.62] text-[#45443F]">
+                    Publish live, unheld showroom slabs to buyers, designers, and fabricators with{" "}
+                    <strong className="font-semibold text-[#161616]">THEATRE</strong>. Unlike our
+                    competitors, AI can crawl your THEATRE for stronger AEO and GEO — turning live
+                    slab availability into organic discovery while keeping supplier costs and client
+                    records strictly private.
+                  </p>
+                </div>
 
-              <div className="lg:col-span-7">
-                <div className="rounded-2xl border border-[#161616] bg-white p-5 sm:p-6">
-                  <div className="flex flex-wrap items-center justify-between gap-2.5">
-                    <div className="flex-1 min-w-[180px] rounded-full border border-[#D4D2CA] px-4 py-2 text-[12px] text-[#7D7B75]">
-                      Search species, finish, slab ID...
-                    </div>
-                    <span className="rounded-full bg-[#E13D2A] px-3.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-white">
-                      AI-CRAWLABLE · AEO / GEO
-                    </span>
-                    <span className="rounded-full bg-[#161616] px-3.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-white">
-                      LIVE THEATRE
-                    </span>
-                  </div>
-
-                  <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-                    {THEATRE_SAMPLES.map((sample) => (
-                      <div key={sample.species}>
-                        <div
-                          className="aspect-[1.28/1] w-full rounded-lg border border-black/5"
-                          style={{ background: sample.bg }}
-                        />
-                        <div className="mt-2.5 text-[12.5px] font-bold text-[#161616]">
-                          {sample.species}
-                        </div>
-                        <div className="text-[11px] text-[#6E6C66]">{sample.meta}</div>
+                <div className="lg:col-span-7">
+                  <div className="rounded-2xl border border-[#161616] bg-white p-5 sm:p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="flex-1 min-w-[180px] rounded-full border border-[#D4D2CA] px-4 py-2 text-[12px] text-[#7D7B75]">
+                        Search species, finish, slab ID...
                       </div>
-                    ))}
+                      <span className="rounded-full bg-[#E13D2A] px-3.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-white">
+                        AI-CRAWLABLE · AEO / GEO
+                      </span>
+                      <span className="rounded-full bg-[#161616] px-3.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-white">
+                        LIVE THEATRE
+                      </span>
+                    </div>
+
+                    <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+                      {THEATRE_SAMPLES.map((sample) => (
+                        <div key={sample.species}>
+                          <div
+                            className="aspect-[1.28/1] w-full rounded-lg border border-black/5"
+                            style={{ background: sample.bg }}
+                          />
+                          <div className="mt-2.5 text-[12.5px] font-bold text-[#161616]">
+                            {sample.species}
+                          </div>
+                          <div className="text-[11px] text-[#6E6C66]">{sample.meta}</div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -848,40 +802,43 @@ export default function Home() {
         </section>
 
         {/* Sales, Mobile Quoting & Financial Reporting */}
-        <section id="sales" className="bg-[#F5F4EF] py-20 sm:py-24 border-t border-black/10">
-          <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
-              SALES, MOBILE QUOTING &amp; FINANCIAL REPORTING
-            </p>
-            <h2
-              className="mt-3 max-w-[700px] text-[32px] sm:text-[44px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
-              style={DISPLAY_FONT}
-            >
-              Quote from iOS or Android, get paid natively, and know your numbers.
-            </h2>
+        <section id="sales" className="relative overflow-hidden bg-white py-16 sm:py-24">
+          <EtchPattern className="pointer-events-none absolute inset-0 h-full w-full" />
+          <div className="relative z-10 mx-auto max-w-[1060px] px-5 sm:px-8">
+            <div className="rounded-2xl bg-[#F4F3EE] p-7 sm:p-10 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
+                SALES, MOBILE QUOTING &amp; FINANCIAL REPORTING
+              </p>
+              <h2
+                className="mt-3 max-w-[700px] text-[32px] sm:text-[44px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
+                style={DISPLAY_FONT}
+              >
+                Quote from iOS or Android, get paid natively, and know your numbers.
+              </h2>
 
-            <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {SALES_CARDS.map((card) => (
-                <div
-                  key={card.title}
-                  className="rounded-xl border border-[#161616] bg-white p-6 flex flex-col"
-                >
-                  <h3 className="text-[15.5px] font-bold text-[#161616]">
-                    {card.title}
-                  </h3>
-                  <p className="mt-3 text-[13px] leading-[1.58] text-[#4A4945]">
-                    {card.body}
-                  </p>
-                  <ul className="mt-4 space-y-2 text-[12.5px] leading-[1.5] text-[#4A4945]">
-                    {card.bullets.map((bullet) => (
-                      <li key={bullet} className="flex gap-2">
-                        <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#161616]" />
-                        <span>{bullet}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
+              <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {SALES_CARDS.map((card) => (
+                  <div
+                    key={card.title}
+                    className="rounded-xl border border-[#161616] bg-white p-6 flex flex-col"
+                  >
+                    <h3 className="text-[15.5px] font-bold text-[#161616]">
+                      {card.title}
+                    </h3>
+                    <p className="mt-3 text-[13px] leading-[1.58] text-[#4A4945]">
+                      {card.body}
+                    </p>
+                    <ul className="mt-4 space-y-2 text-[12.5px] leading-[1.5] text-[#4A4945]">
+                      {card.bullets.map((bullet) => (
+                        <li key={bullet} className="flex gap-2">
+                          <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#161616]" />
+                          <span>{bullet}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </section>
@@ -935,60 +892,63 @@ export default function Home() {
         </section>
 
         {/* BYOPP & Integrations */}
-        <section id="integrations" className="bg-[#F5F4EF] py-20 sm:py-24">
-          <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
-              BYOPP &amp; INTEGRATIONS
-            </p>
-            <h2
-              className="mt-3 max-w-[700px] text-[32px] sm:text-[44px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
-              style={DISPLAY_FONT}
-            >
-              Bring your own payment processor. Unlock native checkouts.
-            </h2>
-            <p className="mt-4 max-w-[620px] text-[14.5px] leading-[1.6] text-[#45443F]">
-              With <strong className="font-semibold text-[#161616]">BYOPP</strong>, companies
-              continue using their partnered payment processor while adding a native checkout
-              channel powered by etch. Credentials are encrypted at rest with AES-256-GCM, and
-              cash, check, or wire work with no credentials at all.
-            </p>
+        <section id="integrations" className="relative overflow-hidden bg-white py-16 sm:py-24">
+          <EtchPattern className="pointer-events-none absolute inset-0 h-full w-full" />
+          <div className="relative z-10 mx-auto max-w-[1060px] px-5 sm:px-8">
+            <div className="rounded-2xl bg-[#F4F3EE] p-7 sm:p-10 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
+                BYOPP &amp; INTEGRATIONS
+              </p>
+              <h2
+                className="mt-3 max-w-[700px] text-[32px] sm:text-[44px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
+                style={DISPLAY_FONT}
+              >
+                Bring your own payment processor. Unlock native checkouts.
+              </h2>
+              <p className="mt-4 max-w-[620px] text-[14.5px] leading-[1.6] text-[#45443F]">
+                With <strong className="font-semibold text-[#161616]">BYOPP</strong>, companies
+                continue using their partnered payment processor while adding a native checkout
+                channel powered by etch. Credentials are encrypted at rest with AES-256-GCM, and
+                cash, check, or wire work with no credentials at all.
+              </p>
 
-            <div className="mt-9 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {LIVE_INTEGRATIONS.map((item) => (
-                <div
-                  key={item.name}
-                  className="rounded-xl border border-[#161616] bg-white p-5 sm:p-6"
-                >
-                  <span className="inline-block rounded-full bg-[#161616] px-2.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-[0.12em] text-white">
-                    LIVE
-                  </span>
-                  <h3 className="mt-3.5 text-[15.5px] font-bold text-[#161616]">
-                    {item.name}
-                  </h3>
-                  <p className="mt-2 text-[13px] leading-[1.55] text-[#4A4945]">
-                    {item.body}
-                  </p>
-                </div>
-              ))}
-            </div>
+              <div className="mt-9 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {LIVE_INTEGRATIONS.map((item) => (
+                  <div
+                    key={item.name}
+                    className="rounded-xl border border-[#161616] bg-white p-5 sm:p-6"
+                  >
+                    <span className="inline-block rounded-full bg-[#161616] px-2.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-[0.12em] text-white">
+                      LIVE
+                    </span>
+                    <h3 className="mt-3.5 text-[15.5px] font-bold text-[#161616]">
+                      {item.name}
+                    </h3>
+                    <p className="mt-2 text-[13px] leading-[1.55] text-[#4A4945]">
+                      {item.body}
+                    </p>
+                  </div>
+                ))}
+              </div>
 
-            <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-              {COMING_SOON_INTEGRATIONS.map((item) => (
-                <div
-                  key={item.name}
-                  className="rounded-xl border border-dashed border-[#161616] bg-transparent p-5 sm:p-6"
-                >
-                  <span className="inline-block rounded-full bg-[#E3DFD6] px-2.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[#5C5A54]">
-                    COMING SOON
-                  </span>
-                  <h3 className="mt-3.5 text-[15.5px] font-bold text-[#161616]">
-                    {item.name}
-                  </h3>
-                  <p className="mt-2 text-[13px] leading-[1.55] text-[#4A4945]">
-                    {item.body}
-                  </p>
-                </div>
-              ))}
+              <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+                {COMING_SOON_INTEGRATIONS.map((item) => (
+                  <div
+                    key={item.name}
+                    className="rounded-xl border border-dashed border-[#161616] bg-white/75 p-5 sm:p-6"
+                  >
+                    <span className="inline-block rounded-full bg-[#E3DFD6] px-2.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[#5C5A54]">
+                      COMING SOON
+                    </span>
+                    <h3 className="mt-3.5 text-[15.5px] font-bold text-[#161616]">
+                      {item.name}
+                    </h3>
+                    <p className="mt-2 text-[13px] leading-[1.55] text-[#4A4945]">
+                      {item.body}
+                    </p>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </section>
