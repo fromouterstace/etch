@@ -102,3 +102,9 @@ timeoutMs = 20000
 [nix]
 channel = "stable-25_05"
 packages = ["freetype", "gumbo", "harfbuzz", "jbig2dec", "libjpeg_turbo", "mupdf", "openjpeg", "swig", "xcbuild"]
+
+[userenv]
+
+[userenv.shared]
+VITE_POSTHOG_KEY = "phc_wYpprEiVSpGZeshQU4ERnmLxrAKzMTDFPrqUAfujxxf8"
+VITE_POSTHOG_HOST = "https://us.i.posthog.com"

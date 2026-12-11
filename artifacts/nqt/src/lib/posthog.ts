@@ -7,8 +7,10 @@ export function initPostHog(): boolean {
   const key = import.meta.env.VITE_POSTHOG_KEY?.trim();
   if (!key) return false;
 
-  const host =
-    import.meta.env.VITE_POSTHOG_HOST?.trim() || "https://us.i.posthog.com";
+  const rawHost = import.meta.env.VITE_POSTHOG_HOST?.trim() || "";
+  const host = /^https?:\/\//i.test(rawHost)
+    ? rawHost
+    : "https://us.i.posthog.com";
 
   posthog.init(key, {
     api_host: host,
