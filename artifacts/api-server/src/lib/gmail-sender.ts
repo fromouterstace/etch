@@ -154,6 +154,8 @@ export function buildQuoteEmailRaw(input: QuoteEmailPayload): string {
 export type InvoiceEmailPayload = Omit<QuoteEmailPayload, "quoteCode"> & {
   invoiceCode: string;
   quoteCode: string;
+  paymentUrl?: string | null;
+  paymentProviderName?: string | null;
 };
 
 export function buildInvoiceEmailRaw(input: InvoiceEmailPayload): string {
@@ -206,6 +208,14 @@ export function buildInvoiceEmailRaw(input: InvoiceEmailPayload): string {
         </tr>`
       : "";
 
+  const paymentButtonHtml = input.paymentUrl
+    ? `<div style="margin:20px 0 0;text-align:center;">
+        <a href="${escapeHtml(input.paymentUrl)}" style="display:inline-block;background:#171614;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;font-size:14px;font-weight:600;">
+          Pay Invoice Online${input.paymentProviderName ? ` via ${escapeHtml(input.paymentProviderName)}` : ""}
+        </a>
+      </div>`
+    : "";
+
   const html = `<!doctype html>
 <html>
   <body style="margin:0;padding:24px;background:#f7f5f0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#171614;">
@@ -246,6 +256,7 @@ export function buildInvoiceEmailRaw(input: InvoiceEmailPayload): string {
           </tr>
           ${cashHighlightRow}
         </table>
+        ${paymentButtonHtml}
         <p style="margin:20px 0 0;font-size:13px;color:#666057;">
           Prepared by <strong>${escapeHtml(input.salesRepName)}</strong> (${escapeHtml(input.salesRepInitials)}) · Texas Counter Fitters
         </p>

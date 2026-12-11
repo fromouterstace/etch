@@ -1,6 +1,17 @@
 import { Router, type IRouter } from "express";
 import { eq } from "drizzle-orm";
-import { db, appSettingsTable } from "@workspace/db";
+import { db, appSettingsTable, paymentProviderConfigsTable } from "@workspace/db";
+import {
+  PAYMENT_PROVIDER_REGISTRY,
+  decryptCredentials,
+  encryptCredentials,
+  isValidPaymentProviderId,
+  listPaymentProviderCatalog,
+  maskSecret,
+  type DecryptedProviderConfig,
+  type PaymentProviderId,
+  type ProviderMode,
+} from "../lib/payment-providers";
 
 const router: IRouter = Router();
 
@@ -93,6 +104,184 @@ router.patch("/settings", async (req, res, next) => {
       paymentProcessingFeePercent: updated!.paymentProcessingFeePercent,
       updatedBy: updated!.updatedBy ?? null,
       updatedAt: updated!.updatedAt.toISOString(),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+export async function getOrCreatePaymentProviderConfig(organizationKey = "default") {
+  const [existing] = await db
+    .select()
+    .from(paymentProviderConfigsTable)
+    .where(eq(paymentProviderConfigsTable.organizationKey, organizationKey));
+  if (existing) return existing;
+
+  const [created] = await db
+    .insert(paymentProviderConfigsTable)
+    .values({
+      organizationKey,
+      provider: "manual_cash",
+      mode: "sandbox",
+      displayName: "Cash / Check / Wire",
+      enabled: true,
+      updatedBy: "SYSTEM",
+    })
+    .onConflictDoNothing()
+    .returning();
+
+  if (created) return created;
+  const [reloaded] = await db
+    .select()
+    .from(paymentProviderConfigsTable)
+    .where(eq(paymentProviderConfigsTable.organizationKey, organizationKey));
+  return reloaded!;
+}
+
+export async function loadDecryptedPaymentProvider(
+  organizationKey = "default",
+): Promise<DecryptedProviderConfig> {
+  const row = await getOrCreatePaymentProviderConfig(organizationKey);
+  const provider: PaymentProviderId = isValidPaymentProviderId(row.provider)
+    ? row.provider
+    : "manual_cash";
+  const mode: ProviderMode = row.mode === "live" ? "live" : "sandbox";
+  let credentials: Record<string, string> = {};
+  if (row.encryptedCredentials) {
+    try {
+      credentials = decryptCredentials(row.encryptedCredentials);
+    } catch {
+      credentials = {};
+    }
+  }
+  return {
+    provider,
+    mode,
+    displayName: row.displayName ?? null,
+    accountId: row.accountId ?? null,
+    credentials,
+    enabled: row.enabled,
+  };
+}
+
+function serializeProviderConfig(row: typeof paymentProviderConfigsTable.$inferSelect) {
+  return {
+    organizationKey: row.organizationKey,
+    provider: row.provider,
+    mode: row.mode,
+    displayName: row.displayName ?? null,
+    accountId: row.accountId ?? null,
+    hasCredentials: Boolean(row.encryptedCredentials),
+    credentialHint: row.credentialHint ?? null,
+    enabled: row.enabled,
+    webhookPath: `/api/webhooks/payments/${row.provider}/${row.organizationKey}`,
+    updatedBy: row.updatedBy ?? null,
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+router.get("/settings/payment-provider", async (_req, res, next) => {
+  try {
+    const row = await getOrCreatePaymentProviderConfig();
+    res.json({
+      config: serializeProviderConfig(row),
+      catalog: listPaymentProviderCatalog(),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put("/settings/payment-provider", async (req, res, next) => {
+  try {
+    const body = req.body as {
+      provider?: unknown;
+      mode?: unknown;
+      displayName?: unknown;
+      accountId?: unknown;
+      credentials?: unknown;
+      enabled?: unknown;
+      updatedBy?: unknown;
+    };
+
+    const providerRaw = typeof body.provider === "string" ? body.provider.trim() : "";
+    if (!isValidPaymentProviderId(providerRaw)) {
+      res.status(400).json({ error: "Unsupported payment provider." });
+      return;
+    }
+
+    const mode: ProviderMode = body.mode === "live" ? "live" : "sandbox";
+    const current = await getOrCreatePaymentProviderConfig();
+
+    let existingCreds: Record<string, string> = {};
+    if (current.provider === providerRaw && current.encryptedCredentials) {
+      try {
+        existingCreds = decryptCredentials(current.encryptedCredentials);
+      } catch {
+        existingCreds = {};
+      }
+    }
+
+    const mergedCreds: Record<string, string> = { ...existingCreds };
+    if (body.credentials && typeof body.credentials === "object") {
+      for (const [k, v] of Object.entries(body.credentials as Record<string, unknown>)) {
+        if (typeof v === "string" && v.trim()) {
+          mergedCreds[k] = v.trim();
+        }
+      }
+    }
+
+    const hasAnyCreds = Object.keys(mergedCreds).length > 0;
+    const encryptedCredentials =
+      providerRaw === "manual_cash" || !hasAnyCreds ? null : encryptCredentials(mergedCreds);
+    const firstSecret = Object.values(mergedCreds)[0] ?? null;
+    const credentialHint =
+      providerRaw === "manual_cash" || !firstSecret ? null : maskSecret(firstSecret);
+
+    const displayName =
+      typeof body.displayName === "string" && body.displayName.trim()
+        ? body.displayName.trim()
+        : PAYMENT_PROVIDER_REGISTRY[providerRaw].name;
+    const accountId =
+      typeof body.accountId === "string" && body.accountId.trim() ? body.accountId.trim() : null;
+    const enabled = body.enabled !== false;
+    const updatedBy =
+      typeof body.updatedBy === "string" && body.updatedBy.trim() ? body.updatedBy.trim() : null;
+
+    const [updated] = await db
+      .update(paymentProviderConfigsTable)
+      .set({
+        provider: providerRaw,
+        mode,
+        displayName,
+        accountId,
+        encryptedCredentials,
+        credentialHint,
+        enabled,
+        updatedBy,
+        updatedAt: new Date(),
+      })
+      .where(eq(paymentProviderConfigsTable.organizationKey, "default"))
+      .returning();
+
+    res.json({
+      config: serializeProviderConfig(updated!),
+      catalog: listPaymentProviderCatalog(),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/settings/payment-provider/test", async (_req, res, next) => {
+  try {
+    const decrypted = await loadDecryptedPaymentProvider();
+    const adapter = PAYMENT_PROVIDER_REGISTRY[decrypted.provider];
+    const result = await adapter.testConnection(decrypted);
+    res.json({
+      provider: decrypted.provider,
+      providerName: adapter.name,
+      ...result,
     });
   } catch (err) {
     next(err);

@@ -1,6 +1,16 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Save, Percent, CreditCard, Calculator, Loader2 } from "lucide-react";
+import {
+  Save,
+  Percent,
+  CreditCard,
+  Calculator,
+  Loader2,
+  Plug,
+  CheckCircle2,
+  AlertTriangle,
+  ShieldCheck,
+} from "lucide-react";
 import { PageHeader, ErrorState, TableSkeleton } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { useOperator } from "@/lib/operator";
 import { useToast } from "@/hooks/use-toast";
 import { usd, errMsg } from "@/lib/fmt";
+import { cn } from "@/lib/utils";
 
 const apiUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
 
@@ -182,8 +193,315 @@ export default function SettingsPage() {
               </div>
             </div>
           </div>
+
+          <PaymentProviderSection />
         </>
       )}
+    </div>
+  );
+}
+
+type ProviderCatalogItem = {
+  id: string;
+  name: string;
+  tagline: string;
+  supportsHostedLinks: boolean;
+  credentialFields: Array<{
+    key: string;
+    label: string;
+    placeholder: string;
+    secret: boolean;
+    required: boolean;
+    helpText?: string;
+  }>;
+};
+
+type PaymentProviderResponse = {
+  config: {
+    organizationKey: string;
+    provider: string;
+    mode: "sandbox" | "live";
+    displayName: string | null;
+    accountId: string | null;
+    hasCredentials: boolean;
+    credentialHint: string | null;
+    enabled: boolean;
+    webhookPath: string;
+    updatedBy: string | null;
+    updatedAt: string;
+  };
+  catalog: ProviderCatalogItem[];
+};
+
+const ACCOUNT_ID_LABELS: Record<string, { label: string; placeholder: string }> = {
+  square: { label: "Square Location ID", placeholder: "LXXXXXXXXXXXX" },
+  stripe_connect: { label: "Stripe Connected Account ID (optional)", placeholder: "acct_1..." },
+  quickbooks: { label: "QuickBooks Realm / Company ID", placeholder: "1234567890" },
+  authorize_net: { label: "Authorize.Net API Login ID", placeholder: "API Login ID" },
+};
+
+function PaymentProviderSection() {
+  const { code } = useOperator();
+  const { toast } = useToast();
+  const qc = useQueryClient();
+
+  const { data, isLoading } = useQuery<PaymentProviderResponse>({
+    queryKey: ["payment-provider-settings"],
+    queryFn: async () => {
+      const res = await fetch(apiUrl("/api/settings/payment-provider"), { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load payment processor settings");
+      return (await res.json()) as PaymentProviderResponse;
+    },
+  });
+
+  const [provider, setProvider] = useState("manual_cash");
+  const [mode, setMode] = useState<"sandbox" | "live">("sandbox");
+  const [accountId, setAccountId] = useState("");
+  const [creds, setCreds] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{
+    ok: boolean;
+    message: string;
+    accountLabel?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (data?.config) {
+      setProvider(data.config.provider);
+      setMode(data.config.mode === "live" ? "live" : "sandbox");
+      setAccountId(data.config.accountId ?? "");
+      setCreds({});
+    }
+  }, [data?.config?.provider, data?.config?.mode, data?.config?.accountId]);
+
+  const catalog = data?.catalog ?? [];
+  const activeMeta = catalog.find((c) => c.id === provider);
+  const accountField = ACCOUNT_ID_LABELS[provider];
+
+  const saveProvider = async () => {
+    setSaving(true);
+    setTestResult(null);
+    try {
+      const res = await fetch(apiUrl("/api/settings/payment-provider"), {
+        method: "PUT",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          provider,
+          mode,
+          accountId: accountId.trim() || undefined,
+          credentials: creds,
+          enabled: true,
+          updatedBy: code,
+        }),
+      });
+      const json = (await res.json()) as PaymentProviderResponse & { error?: string };
+      if (!res.ok) throw new Error(json.error || `Failed to save provider (HTTP ${res.status})`);
+      qc.setQueryData(["payment-provider-settings"], json);
+      setCreds({});
+      toast({
+        title: "Payment processor saved",
+        description: `${activeMeta?.name ?? provider} (${mode}) is now active for Sales Invoices.`,
+      });
+    } catch (e) {
+      toast({ title: "Could not save payment processor", description: errMsg(e), variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const testConnection = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await fetch(apiUrl("/api/settings/payment-provider/test"), {
+        method: "POST",
+        credentials: "include",
+      });
+      const json = (await res.json()) as {
+        ok: boolean;
+        message: string;
+        accountLabel?: string;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(json.error || `Connection test failed (HTTP ${res.status})`);
+      setTestResult(json);
+    } catch (e) {
+      setTestResult({ ok: false, message: errMsg(e) });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  if (isLoading) return <TableSkeleton rows={3} />;
+
+  return (
+    <div className="rounded-lg border border-card-border bg-card p-6 space-y-5">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold flex items-center gap-2">
+            <Plug className="h-4 w-4 text-primary" />
+            Distributor Payment Processor (Bring Your Own Processor)
+          </h2>
+          <p className="text-xs text-muted-foreground mt-1">
+            Plug in your merchant account (Square, Stripe, QuickBooks, or Authorize.Net) to embed hosted online payment links directly into finalized Sales Invoices.
+          </p>
+        </div>
+        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[10px] font-mono text-emerald-800 shrink-0">
+          <ShieldCheck className="h-3 w-3" />
+          AES-256 Encrypted
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+        {catalog.map((item) => {
+          const active = provider === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              data-testid={`select-provider-${item.id}`}
+              onClick={() => {
+                setProvider(item.id);
+                setTestResult(null);
+              }}
+              className={cn(
+                "text-left rounded-lg border p-3 transition-all",
+                active
+                  ? "border-primary bg-primary/[0.06] ring-1 ring-primary"
+                  : "border-card-border bg-background hover:border-foreground/40",
+              )}
+            >
+              <div className="font-semibold text-xs">{item.name}</div>
+              <div className="text-[11px] text-muted-foreground mt-1 leading-snug">
+                {item.tagline}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {provider !== "manual_cash" && (
+        <div className="rounded-lg border border-border bg-secondary/30 p-4 space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <Label className="text-xs font-medium">Environment</Label>
+            <div className="inline-flex rounded border border-border bg-white p-0.5 text-xs font-mono">
+              <button
+                type="button"
+                onClick={() => setMode("sandbox")}
+                className={cn(
+                  "px-2.5 py-1 rounded-sm",
+                  mode === "sandbox" ? "bg-foreground text-background" : "text-muted-foreground",
+                )}
+              >
+                Sandbox
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode("live")}
+                className={cn(
+                  "px-2.5 py-1 rounded-sm",
+                  mode === "live" ? "bg-foreground text-background" : "text-muted-foreground",
+                )}
+              >
+                Live
+              </button>
+            </div>
+          </div>
+
+          {accountField && (
+            <div className="space-y-1">
+              <Label className="text-xs font-medium">{accountField.label}</Label>
+              <Input
+                data-testid="input-provider-account-id"
+                value={accountId}
+                onChange={(e) => setAccountId(e.target.value)}
+                placeholder={accountField.placeholder}
+                className="font-mono text-xs bg-white rounded-sm"
+              />
+            </div>
+          )}
+
+          {activeMeta?.credentialFields.map((field) => (
+            <div key={field.key} className="space-y-1">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-medium">{field.label}</Label>
+                {data?.config.provider === provider && data.config.credentialHint && (
+                  <span className="font-mono text-[11px] text-emerald-700">
+                    Saved: {data.config.credentialHint}
+                  </span>
+                )}
+              </div>
+              <Input
+                data-testid={`input-provider-${field.key}`}
+                type={field.secret ? "password" : "text"}
+                value={creds[field.key] ?? ""}
+                onChange={(e) => setCreds((cur) => ({ ...cur, [field.key]: e.target.value }))}
+                placeholder={
+                  data?.config.provider === provider && data.config.hasCredentials
+                    ? "Leave blank to keep saved encrypted credential"
+                    : field.placeholder
+                }
+                className="font-mono text-xs bg-white rounded-sm"
+              />
+              {field.helpText && (
+                <p className="text-[11px] text-muted-foreground">{field.helpText}</p>
+              )}
+            </div>
+          ))}
+
+          {data?.config.webhookPath && (
+            <div className="text-[11px] text-muted-foreground font-mono pt-1">
+              Webhook endpoint: <span className="text-foreground">{data.config.webhookPath}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {testResult && (
+        <div
+          data-testid="payment-provider-test-result"
+          className={cn(
+            "rounded-lg border p-3 text-xs flex items-start gap-2",
+            testResult.ok
+              ? "border-emerald-200 bg-emerald-50 text-emerald-950"
+              : "border-destructive/30 bg-destructive/10 text-destructive",
+          )}
+        >
+          {testResult.ok ? (
+            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+          ) : (
+            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+          )}
+          <div>
+            <div className="font-semibold">{testResult.message}</div>
+            {testResult.accountLabel && (
+              <div className="font-mono text-[11px] opacity-80 mt-0.5">{testResult.accountLabel}</div>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+        <Button
+          data-testid="button-test-provider"
+          variant="outline"
+          disabled={testing || saving}
+          onClick={() => void testConnection()}
+        >
+          {testing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plug className="w-4 h-4" />}
+          {testing ? "Testing…" : "Test Connection"}
+        </Button>
+        <Button
+          data-testid="button-save-provider"
+          disabled={saving}
+          onClick={() => void saveProvider()}
+        >
+          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+          {saving ? "Saving…" : "Save Payment Processor"}
+        </Button>
+      </div>
     </div>
   );
 }

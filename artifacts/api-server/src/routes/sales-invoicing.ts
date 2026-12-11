@@ -18,7 +18,8 @@ import {
 } from "../lib/nqt-standards";
 import { sendSalesInvoiceEmail, type QuoteEmailResult } from "../lib/gmail-sender";
 import { computeQuotePricing, parseShowroomDen } from "./sales-quote-builder";
-import { getOrCreateAppSettings } from "./settings";
+import { getOrCreateAppSettings, loadDecryptedPaymentProvider } from "./settings";
+import { PAYMENT_PROVIDER_REGISTRY } from "../lib/payment-providers";
 
 const router: IRouter = Router();
 
@@ -467,6 +468,20 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
 
     const detail = (await buildInvoiceQuoteDetail(quote.id))!;
 
+    const providerConfig = await loadDecryptedPaymentProvider();
+    const adapter = PAYMENT_PROVIDER_REGISTRY[providerConfig.provider];
+    const paymentLink = providerConfig.enabled
+      ? await adapter.createInvoicePaymentLink(providerConfig, {
+          invoiceCode,
+          quoteCode: quote.quoteCode,
+          clientName: quote.clientName,
+          clientEmail: quote.clientEmail ?? null,
+          totalAmountUsd: pricing.totalAmount,
+          cashTotalUsd: pricing.cashTotal,
+          description: `${attachedSlabs.length} natural stone slab(s) · Den 2.12.${invoiceCode}`,
+        })
+      : null;
+
     let emailResult: QuoteEmailResult = {
       sent: false,
       messageId: null,
@@ -491,6 +506,8 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
         paymentProcessingFeePercent: pricing.paymentProcessingFeePercent,
         processingFeeAmount: pricing.processingFeeAmount,
         totalAmount: pricing.totalAmount,
+        paymentUrl: paymentLink?.paymentUrl ?? null,
+        paymentProviderName: paymentLink?.providerName ?? null,
         lineItems: detail.lineItems.map((i) => ({
           qbrSlabId: i.qbrSlabId,
           description: i.description,
@@ -503,6 +520,7 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
     res.json({
       ...detail,
       pricing,
+      paymentLink,
       emailResult,
     });
   } catch (err) {
