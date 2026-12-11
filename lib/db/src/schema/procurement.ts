@@ -19,6 +19,7 @@ export const procurementPlansTable = pgTable(
       .notNull()
       .default(1)
       .references(() => organizationsTable.id),
+    orderOrdinal: integer("order_ordinal"),
     supplierCode: text("supplier_code").notNull(),
     supplierName: text("supplier_name").notNull(),
     plannedContainerNumber: text("planned_container_number"),

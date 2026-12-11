@@ -13,6 +13,7 @@ import {
   bundlesTable,
   slabsTable,
   movementMemosTable,
+  procurementPlansTable,
 } from "@workspace/db";
 import { ObjectStorageService } from "../lib/objectStorage";
 import {
@@ -22,6 +23,7 @@ import {
 import {
   buildBirthstoneCode,
 } from "../lib/nqt-standards";
+import { nextOrderOrdinalForYear } from "../lib/procurement";
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
@@ -545,17 +547,20 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
     }
 
     // 2. Create one supplier order parent and keep material lines beneath it.
-    const previousInvoices = await db
-      .select({ orderCode: supplierInvoicesTable.orderCode })
-      .from(supplierInvoicesTable)
-      .where(eq(supplierInvoicesTable.organizationId, orgId));
-    const nextOrderOrdinal =
-      Math.max(
-        125,
-        ...previousInvoices
-          .map((row) => Number(row.orderCode?.match(/^(\d+)\./)?.[1] ?? 0))
-          .filter(Number.isFinite),
-      ) + 1;
+    const [previousInvoices, previousPlans] = await Promise.all([
+      db
+        .select({ orderCode: supplierInvoicesTable.orderCode })
+        .from(supplierInvoicesTable)
+        .where(eq(supplierInvoicesTable.organizationId, orgId)),
+      db
+        .select({ orderOrdinal: procurementPlansTable.orderOrdinal })
+        .from(procurementPlansTable)
+        .where(eq(procurementPlansTable.organizationId, orgId)),
+    ]);
+    const nextOrderOrdinal = nextOrderOrdinalForYear([
+      ...previousInvoices.map((row) => row.orderCode),
+      ...previousPlans.map((row) => row.orderOrdinal),
+    ]);
     const totalCrates = lineItems.reduce((sum, item) => sum + item.bundleCount, 0);
     const orderCode = `${nextOrderOrdinal}.${totalCrates}.${supplierCode}`;
     const [invoiceRow] = await db

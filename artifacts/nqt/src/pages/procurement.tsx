@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useFieldArray, useForm } from "react-hook-form";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  getGetDenMapQueryKey,
   getListProcurementPlansQueryKey,
   useApproveProcurementPlan,
   useCreateProcurementPlan,
@@ -181,7 +182,10 @@ export default function Procurement() {
   const drafts = plans.filter((plan) => plan.status === "draft").length;
   const approved = plans.filter((plan) => plan.status === "approved").length;
   const busy = createPlan.isPending || updatePlan.isPending;
-  const invalidatePlans = () => queryClient.invalidateQueries({ queryKey: getListProcurementPlansQueryKey() });
+  const invalidatePlans = () => {
+    void queryClient.invalidateQueries({ queryKey: getListProcurementPlansQueryKey() });
+    void queryClient.invalidateQueries({ queryKey: getGetDenMapQueryKey() });
+  };
   const showError = (error: unknown) => toast({ title: "Could not save plan", description: errMsg(error), variant: "destructive" });
 
   const startNew = () => { setEditing(null); setEditorOpen(true); };
@@ -284,7 +288,13 @@ export default function Procurement() {
                 <summary data-testid={`button-expand-plan-${plan.id}`} className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-xs text-muted-foreground"><span className="inline-flex items-center gap-1.5"><Rows3 className="h-3.5 w-3.5" />View material lines ({plan.lines.length})</span><ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" /></summary>
                 <div className="divide-y divide-border border-t border-border/70">
                   {plan.lines.map((line) => <div key={line.id} data-testid={`line-plan-${plan.id}-${line.id}`} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
-                    <div className="min-w-0"><div className="truncate font-medium">{line.materialName}</div><div className="font-mono text-[10px] text-muted-foreground">{line.birthstoneCode} · {line.bundleCount} bdl × {line.slabsPerBundle} slabs</div></div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-[11px] font-semibold text-foreground">{line.materialOrderCode}</span>
+                        <span className="truncate font-medium">{line.materialName}</span>
+                      </div>
+                      <div className="font-mono text-[10px] text-muted-foreground">{line.birthstoneCode} · {line.bundleCount} bdl × {line.slabsPerBundle} slabs</div>
+                    </div>
                     <div className="shrink-0 text-right"><div className="font-mono">{line.slabCount} slabs</div><div className="font-mono text-[10px] text-muted-foreground">{money(line.estimatedTotal)}</div></div>
                   </div>)}
                 </div>

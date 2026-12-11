@@ -2895,6 +2895,7 @@ components:
       type: object
       required:
         - id
+        - materialOrderCode
         - birthstoneId
         - birthstoneCode
         - materialName
@@ -2906,6 +2907,7 @@ components:
         - estimatedTotal
       properties:
         id: { type: integer }
+        materialOrderCode: { type: string }
         birthstoneId: { type: integer }
         birthstoneCode: { type: string }
         materialName: { type: string }

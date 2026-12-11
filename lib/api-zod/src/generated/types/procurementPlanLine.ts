@@ -8,6 +8,7 @@
 
 export interface ProcurementPlanLine {
   id: number;
+  materialOrderCode: string;
   birthstoneId: number;
   birthstoneCode: string;
   materialName: string;

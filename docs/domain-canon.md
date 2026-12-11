@@ -8,14 +8,15 @@ Authoritative engineering reference translating the **NQT Foundational Standards
 
 | Entity | Format | Example | Source of Truth |
 | --- | --- | --- | --- |
-| Birthstone Code | `<SUP><CLASS><SPECIES><FINISH>` (12 uppercase chars) | `THRQTETAJPOL` | `buildBirthstoneCode` in `nqt-standards.ts` |
-| Physical Container | Normalized alphanumeric (no spaces/hyphens) | `FCIU6384095` | Normalized from `container_number` |
-| Supplier Order Code | `<orderOrdinal>.<totalCrates>.<SUP>` | `126.7.THR` | `invoice-ingest.ts` |
-| Supplier Invoice ID (`supplierInvoiceRef`) | `<CONTAINER>_<orderCode>` | `FCIU6384095_126.7.THR` | `birthstones.ts` |
-| Supplier Packing List ID (`supplierPackingListRef`) | `<CONTAINER>_<orderOrdinal>.<totalCrates+1>.<SUP>` | `FCIU6384095_126.8.THR` | `birthstones.ts` |
-| Material Order (`qbrContainerId`) | `<orderOrdinal>.<materialCrates>.<BIRTHSTONE>` | `126.3.THRQTETAJPOL` | `invoice-ingest.ts` |
-| Bundle ID (`qbrBundleId`) | `<materialOrderCode>.<bundleSeq>` | `126.3.THRQTETAJPOL.2` | `invoice-ingest.ts` / `buildBundleQbr` |
-| Slab ID (`qbrSlabId`) | `<qbrBundleId>.<slabSeq>` | `126.3.THRQTETAJPOL.2.1` | `invoice-ingest.ts` / `buildSlabQbr` |
+| Material Code (`material_code`) | `<CLS><SPE><FIN>` (9 uppercase chars; `class_id` aligns with scientific class of `species_id`) | `QTEBELPOL` | `buildBirthstoneCode` in `nqt-standards.ts` |
+| Birthstone Code | `<SUP><material_code>` (12 uppercase chars) | `THRQTEBELPOL` | `buildBirthstoneCode` in `nqt-standards.ts` |
+| Physical Container (`container_id`) | Normalized alphanumeric (4 letters + 7 digits) | `FCIU6384095` | Normalized from `container_number` |
+| Order ID (`order_id`) | `<N-one>.<N-two>.<SUP>` (`N-one` = `<orderSeqInYear><YY>` up to 4 digits; `N-two` = total bundles/crates) | `126.7.THR`, `226.7.THR` | `nextOrderOrdinalForYear` in `procurement.ts` / `invoice-ingest.ts` |
+| Supplier Invoice ID (`supplier_invoice_id`) | `<container_id>_<N-one>.<N-two>.<SUP>` | `FCIU6384095_126.7.THR` | `birthstones.ts` |
+| Supplier Packing List ID (`supplier_packing_list_id`) | `<container_id>_<N-one>.<N-two+1>.<SUP>` | `FCIU6384095_126.8.THR` | `birthstones.ts` |
+| Material Order ID (`material_order_id`) | `<N-one>.<N-two>.<SUP><material_code>` (`N-two` = bundles of that material) | `226.1.THRQTEBELPOL` | `buildMaterialOrderCode` in `procurement.ts` / `invoice-ingest.ts` |
+| Bundle ID (`bundle_id`) | `<material_order_id>.<N-three>` (`N-three` = bundle number) | `226.1.THRQTEBELPOL.1` | `invoice-ingest.ts` / `buildBundleQbr` |
+| Slab ID (`slab_id`) | `<bundle_id>.<N-four>` (`N-four` = slab number within bundle) | `226.1.THRQTEBELPOL.1.1` | `invoice-ingest.ts` / `buildSlabQbr` |
 | Sales Quote ID | `<INITIALS>_MMDDYY_<dailySeq>` | `SB_040126_1` | `buildQuoteCode` |
 | Sales Invoice ID | `<dailySeq>_MMDDYY_<INITIALS>` | `1_040126_SB` | `buildInvoiceCode` |
 | Transaction ID | `<Sales_Invoice_ID>_MMDDYY_HHMMSS` | `1_040126_SB_040126_153045` | `buildTransactionId` |

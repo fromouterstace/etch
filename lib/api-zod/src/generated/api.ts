@@ -1009,6 +1009,7 @@ export const ListProcurementPlansResponseItem = zod.object({
   "updatedAt": zod.coerce.date(),
   "lines": zod.array(zod.object({
   "id": zod.int(),
+  "materialOrderCode": zod.string(),
   "birthstoneId": zod.int(),
   "birthstoneCode": zod.string(),
   "materialName": zod.string(),
@@ -1090,6 +1091,7 @@ export const CreateProcurementPlanResponse = zod.object({
   "updatedAt": zod.coerce.date(),
   "lines": zod.array(zod.object({
   "id": zod.int(),
+  "materialOrderCode": zod.string(),
   "birthstoneId": zod.int(),
   "birthstoneCode": zod.string(),
   "materialName": zod.string(),
@@ -1178,6 +1180,7 @@ export const UpdateProcurementPlanResponse = zod.object({
   "updatedAt": zod.coerce.date(),
   "lines": zod.array(zod.object({
   "id": zod.int(),
+  "materialOrderCode": zod.string(),
   "birthstoneId": zod.int(),
   "birthstoneCode": zod.string(),
   "materialName": zod.string(),
@@ -1234,6 +1237,7 @@ export const ApproveProcurementPlanResponse = zod.object({
   "updatedAt": zod.coerce.date(),
   "lines": zod.array(zod.object({
   "id": zod.int(),
+  "materialOrderCode": zod.string(),
   "birthstoneId": zod.int(),
   "birthstoneCode": zod.string(),
   "materialName": zod.string(),

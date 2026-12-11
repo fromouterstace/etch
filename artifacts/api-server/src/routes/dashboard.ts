@@ -12,6 +12,8 @@ import {
   movementMemosTable,
   salesQuotesTable,
   deletionRequestsTable,
+  procurementPlansTable,
+  procurementPlanLinesTable,
 } from "@workspace/db";
 import { GetDenMapQueryParams } from "@workspace/api-zod";
 import {
@@ -19,6 +21,11 @@ import {
   WAREHOUSE_NAMES,
   getStageDef,
 } from "../lib/nqt-standards";
+import {
+  buildMaterialOrderCode,
+  buildOrderOrdinal,
+  buildProcurementPlanCode,
+} from "../lib/procurement";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 import { getOrCreateOrganizationFacilities } from "../lib/facilities";
 
@@ -134,7 +141,19 @@ router.get("/dens/map", async (req, res, next) => {
     }
 
     const orgId = getTenantOrgId(req);
-    const [allSlabs, birthstones, quotes, invoices, containers, bundles, packingLists, packingListItems, facilities] = await Promise.all([
+    const [
+      allSlabs,
+      birthstones,
+      quotes,
+      invoices,
+      containers,
+      bundles,
+      packingLists,
+      packingListItems,
+      facilities,
+      procurementPlans,
+      procurementPlanLines,
+    ] = await Promise.all([
       db.select().from(slabsTable).where(and(eq(slabsTable.organizationId, orgId), eq(slabsTable.status, 1))),
       db.select().from(birthstonesTable).where(eq(birthstonesTable.organizationId, orgId)),
       db.select().from(salesQuotesTable).where(eq(salesQuotesTable.organizationId, orgId)),
@@ -144,6 +163,8 @@ router.get("/dens/map", async (req, res, next) => {
       db.select().from(supplierPackingListsTable),
       db.select().from(supplierPackingListItemsTable),
       getOrCreateOrganizationFacilities(orgId, req.tenant?.organizationName),
+      db.select().from(procurementPlansTable).where(eq(procurementPlansTable.organizationId, orgId)),
+      db.select().from(procurementPlanLinesTable),
     ]);
     const facilityByWhId = new Map(facilities.map((f) => [f.whId, f]));
 
@@ -283,6 +304,57 @@ router.get("/dens/map", async (req, res, next) => {
           crateCount,
           slabCount,
         }],
+      });
+    }
+
+    const linesByPlanId = new Map<number, typeof procurementPlanLines>();
+    for (const line of procurementPlanLines) {
+      const list = linesByPlanId.get(line.planId) ?? [];
+      list.push(line);
+      linesByPlanId.set(line.planId, list);
+    }
+
+    for (const plan of procurementPlans) {
+      const planLines = linesByPlanId.get(plan.id) ?? [];
+      const orderOrdinal = plan.orderOrdinal ?? buildOrderOrdinal(plan.id, plan.createdAt);
+      const materials = planLines.map((line) => {
+        const bs = bsMap.get(line.birthstoneId);
+        const birthstoneCode = bs?.birthstoneCode ?? "";
+        return {
+          id: -1_000_000 - line.id,
+          materialOrderCode: buildMaterialOrderCode(orderOrdinal, line.bundleCount, birthstoneCode),
+          birthstoneCode,
+          speciesName: bs?.stoneSpeciesName ?? "",
+          finishName: bs?.stoneFinishName ?? "",
+          crateCount: line.bundleCount,
+          slabCount: line.bundleCount * line.slabsPerBundle,
+        };
+      });
+      const planCode = buildProcurementPlanCode({
+        orderOrdinal,
+        supplierCode: plan.supplierCode,
+        lines: materials.map((m) => ({
+          bundleCount: m.crateCount,
+          birthstoneCode: m.birthstoneCode,
+        })),
+      });
+      const stageDef = getStageDef(plan.movementStage);
+      orderRows.push({
+        id: -1_000_000 - plan.id,
+        orderCode: planCode,
+        vendorInvoiceNumber: plan.status === "draft" ? "Procurement Draft" : "Approved Plan",
+        containerNumber: plan.plannedContainerNumber ?? "TBD",
+        supplierCode: plan.supplierCode,
+        supplierName: plan.supplierName,
+        denCode: plan.denCode,
+        stage: plan.movementStage,
+        stageLabel: stageDef.warehouseEvent,
+        totalCrates: materials.reduce((sum, m) => sum + m.crateCount, 0),
+        totalSlabs: materials.reduce((sum, m) => sum + m.slabCount, 0),
+        invoiceDocumentUrl: null,
+        packingListId: null,
+        packingListMapped: false,
+        materials,
       });
     }
 

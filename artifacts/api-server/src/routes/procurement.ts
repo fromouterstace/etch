@@ -6,6 +6,7 @@ import {
   movementMemosTable,
   procurementPlanLinesTable,
   procurementPlansTable,
+  supplierInvoicesTable,
   suppliersTable,
 } from "@workspace/db";
 import {
@@ -18,9 +19,12 @@ import {
   UpdateProcurementPlanParams,
 } from "@workspace/api-zod";
 import {
+  buildMaterialOrderCode,
+  buildOrderOrdinal,
   buildProcurementPlanCode,
   calculateProcurementLineTotal,
   getProcurementStage,
+  nextOrderOrdinalForYear,
 } from "../lib/procurement";
 
 const router: IRouter = Router();
@@ -51,8 +55,10 @@ async function getPlanResponse(id: number) {
     .where(eq(procurementPlanLinesTable.planId, id))
     .orderBy(asc(procurementPlanLinesTable.lineNumber));
 
+  const orderOrdinal = plan.orderOrdinal ?? buildOrderOrdinal(plan.id, plan.createdAt);
   const lines = rows.map(({ line, stone }) => ({
     id: line.id,
+    materialOrderCode: buildMaterialOrderCode(orderOrdinal, line.bundleCount, stone.birthstoneCode),
     birthstoneId: stone.id,
     birthstoneCode: stone.birthstoneCode,
     materialName: `${stone.stoneClassName} · ${stone.stoneSpeciesName} · ${stone.stoneFinishName}`,
@@ -66,7 +72,11 @@ async function getPlanResponse(id: number) {
 
   return ListProcurementPlansResponseItem.parse({
     id: plan.id,
-    planCode: buildProcurementPlanCode(plan.id),
+    planCode: buildProcurementPlanCode({
+      orderOrdinal,
+      supplierCode: plan.supplierCode,
+      lines,
+    }),
     supplierCode: plan.supplierCode,
     supplierName: plan.supplierName,
     plannedContainerNumber: plan.plannedContainerNumber ?? null,
@@ -118,6 +128,7 @@ async function resolveSupplierLines(
     return {
       lineNumber: 0,
       birthstoneId: stone.id,
+      birthstoneCode: stone.birthstoneCode,
       bundleCount: line.bundleCount,
       slabsPerBundle: line.slabsPerBundle,
       sqFtPerSlab: line.sqFtPerSlab,
@@ -203,10 +214,32 @@ router.post("/procurement/plans", async (req, res, next): Promise<void> => {
       return;
     }
     const stage = getProcurementStage("draft");
+    const orgId = req.tenant!.organizationId;
+    const [existingInvoices, existingPlans] = await Promise.all([
+      db
+        .select({ orderCode: supplierInvoicesTable.orderCode })
+        .from(supplierInvoicesTable)
+        .where(eq(supplierInvoicesTable.organizationId, orgId)),
+      db
+        .select({ orderOrdinal: procurementPlansTable.orderOrdinal })
+        .from(procurementPlansTable)
+        .where(eq(procurementPlansTable.organizationId, orgId)),
+    ]);
+    const orderOrdinal = nextOrderOrdinalForYear([
+      ...existingInvoices.map((r) => r.orderCode),
+      ...existingPlans.map((r) => r.orderOrdinal),
+    ]);
+    const planCode = buildProcurementPlanCode({
+      orderOrdinal,
+      supplierCode,
+      lines: resolved.lines,
+    });
     const [created] = await db.transaction(async (tx) => {
       const [plan] = await tx
         .insert(procurementPlansTable)
         .values({
+          organizationId: orgId,
+          orderOrdinal,
           supplierCode,
           supplierName: resolved.supplier.name,
           plannedContainerNumber: input.plannedContainerNumber?.trim() || null,
@@ -220,12 +253,12 @@ router.post("/procurement/plans", async (req, res, next): Promise<void> => {
         })
         .returning();
       await tx.insert(procurementPlanLinesTable).values(
-        resolved.lines.map((line) => ({ ...line, planId: plan!.id })),
+        resolved.lines.map(({ birthstoneCode: _code, ...line }) => ({ ...line, planId: plan!.id })),
       );
       await appendPlanMemo({
         tx,
         planId: plan!.id,
-        planCode: buildProcurementPlanCode(plan!.id),
+        planCode,
         fromDen: stage.denCode,
         toDen: stage.denCode,
         fromStage: stage.movementStage,
@@ -305,12 +338,17 @@ router.patch(
           .delete(procurementPlanLinesTable)
           .where(eq(procurementPlanLinesTable.planId, plan.id));
         await tx.insert(procurementPlanLinesTable).values(
-          resolved.lines.map((line) => ({ ...line, planId: plan.id })),
+          resolved.lines.map(({ birthstoneCode: _code, ...line }) => ({ ...line, planId: plan.id })),
         );
+        const orderOrdinal = plan.orderOrdinal ?? buildOrderOrdinal(plan.id, plan.createdAt);
         await appendPlanMemo({
           tx,
           planId: plan.id,
-          planCode: buildProcurementPlanCode(plan.id),
+          planCode: buildProcurementPlanCode({
+            orderOrdinal,
+            supplierCode: plan.supplierCode,
+            lines: resolved.lines,
+          }),
           fromDen: stage.denCode,
           toDen: stage.denCode,
           fromStage: stage.movementStage,
@@ -381,10 +419,23 @@ router.post(
           )
           .returning();
         if (!plan) return null;
+        const planLineRows = await tx
+          .select({ line: procurementPlanLinesTable, stone: birthstonesTable })
+          .from(procurementPlanLinesTable)
+          .innerJoin(birthstonesTable, eq(procurementPlanLinesTable.birthstoneId, birthstonesTable.id))
+          .where(eq(procurementPlanLinesTable.planId, plan.id));
+        const orderOrdinal = plan.orderOrdinal ?? buildOrderOrdinal(plan.id, plan.createdAt);
         await appendPlanMemo({
           tx,
           planId: plan.id,
-          planCode: buildProcurementPlanCode(plan.id),
+          planCode: buildProcurementPlanCode({
+            orderOrdinal,
+            supplierCode: plan.supplierCode,
+            lines: planLineRows.map(({ line, stone }) => ({
+              bundleCount: line.bundleCount,
+              birthstoneCode: stone.birthstoneCode,
+            })),
+          }),
           fromDen: from.denCode,
           toDen: to.denCode,
           fromStage: from.movementStage,
