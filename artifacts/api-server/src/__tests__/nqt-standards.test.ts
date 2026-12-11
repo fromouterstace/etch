@@ -70,22 +70,22 @@ describe("NQT Standards — 21-Stage Lifecycle & Den Resolution", () => {
   });
 
   it("resolves dynamic TCF Quote and Invoice Dens at stages 16 and 17", () => {
-    const quoteDen = resolveDenForStage(16, { quoteCode: "SB_040126_1" });
-    const invoiceDen = resolveDenForStage(17, { invoiceCode: "1_040126_SB" });
+    const quoteDen = resolveDenForStage(16, { quoteCode: "SBR040120261" });
+    const invoiceDen = resolveDenForStage(17, { invoiceCode: "104012026SBR" });
 
-    assert.equal(quoteDen.denCode, "2.11.SB_040126_1");
-    assert.equal(invoiceDen.denCode, "2.12.1_040126_SB");
+    assert.equal(quoteDen.denCode, "2.11.SBR040120261");
+    assert.equal(invoiceDen.denCode, "2.12.104012026SBR");
   });
 });
 
 describe("NQT Standards — Deterministic Sales Document IDs", () => {
-  it("formats quote, invoice, and transaction IDs deterministically from a seeded clock", () => {
-    const quoteCode = buildQuoteCode("sb", 1, SEEDED_DATE);
-    const invoiceCode = buildInvoiceCode("sb", 1, SEEDED_DATE);
+  it("formats quote (ABCMMDDYYYYN), invoice (NMMDDYYYYABC), and transaction IDs from a seeded clock", () => {
+    const quoteCode = buildQuoteCode("sbr", 1, SEEDED_DATE);
+    const invoiceCode = buildInvoiceCode("sbr", 1, SEEDED_DATE);
     const txId = buildTransactionId(invoiceCode, SEEDED_DATE);
 
-    assert.equal(quoteCode, "SB_040126_1");
-    assert.equal(invoiceCode, "1_040126_SB");
-    assert.match(txId, /^1_040126_SB_040126_\d{6}$/, "Transaction ID must embed invoice code, date, and HHMMSS");
+    assert.equal(quoteCode, "SBR040120261");
+    assert.equal(invoiceCode, "104012026SBR");
+    assert.match(txId, /^104012026SBR_040126_\d{6}$/, "Transaction ID must embed invoice code, date, and HHMMSS");
   });
 });

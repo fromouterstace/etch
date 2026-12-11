@@ -10,7 +10,7 @@ const NAV = [
   { href: "/inventory", label: "Natural Stone Inventory", icon: Mountain, match: ["/inventory", "/slabs"] },
   { href: "/warehouse", label: "Warehouse", icon: Warehouse, match: ["/warehouse", "/dens"] },
   { href: "/onsite-inventory", label: "On-Site Inventory", icon: Globe, match: ["/onsite-inventory"] },
-  { href: "/quotes", label: "Quote Builder", icon: FileText, match: ["/quotes"] },
+  { href: "/sales-quote-builder", label: "Sales Quote Builder", icon: FileText, match: ["/sales-quote-builder", "/quotes"] },
   { href: "/payments", label: "Payments", icon: CreditCard, match: ["/payments"] },
 ];
 

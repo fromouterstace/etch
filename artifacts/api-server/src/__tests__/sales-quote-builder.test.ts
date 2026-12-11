@@ -1,0 +1,63 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildInvoiceCode,
+  buildQuoteCode,
+  deriveThreeLetterInitials,
+} from "../lib/nqt-standards.js";
+import {
+  nextQuoteSequenceForRepDate,
+  parseShowroomDen,
+} from "../routes/sales-quote-builder.js";
+import { buildQuoteEmailRaw } from "../lib/gmail-sender.js";
+
+const SEEDED_DATE = new Date("2026-12-10T16:00:00.000Z");
+
+describe("Sales Quote Builder — Canonical IDs, Hold Rollback & Gmail Payload", () => {
+  it("derives 3-letter sales rep initials and formats ABCMMDDYYYYN and NMMDDYYYYABC", () => {
+    const abc = deriveThreeLetterInitials("SB", "Stacy Bradford");
+
+    assert.equal(abc, "SBR");
+    assert.equal(buildQuoteCode(abc, 2, SEEDED_DATE), "SBR121020262");
+    assert.equal(buildInvoiceCode(abc, 2, SEEDED_DATE), "212102026SBR");
+  });
+
+  it("increments daily sequence N per rep and date without collisions", () => {
+    const next = nextQuoteSequenceForRepDate(
+      ["SBR121020261", "SBR121020262", "JMO121020261"],
+      "SBR",
+      SEEDED_DATE,
+    );
+
+    assert.equal(next, 3);
+  });
+
+  it("parses saved originalDenCode for clean rollback from 2.0.2 to 2.(1-10).(0-9)", () => {
+    const restored = parseShowroomDen("2.1.5");
+
+    assert.equal(restored.denCode, "2.1.5");
+    assert.equal(restored.whLocationId, 1);
+    assert.equal(restored.whSlot, 5);
+  });
+
+  it("builds a base64url RFC 2822 Gmail payload referencing Quote Den 2.11.<quote_id>", () => {
+    const raw = buildQuoteEmailRaw({
+      toEmail: "client@example.com",
+      clientName: "Highland Park Homes",
+      quoteCode: "SBR121020261",
+      salesRepName: "Stacy Bradford",
+      salesRepInitials: "SBR",
+      subtotal: 3228.64,
+      discountTotal: 200,
+      totalAmount: 3028.64,
+      lineItems: [
+        { qbrSlabId: "126.3.THRQTETAJPOL.3.2", description: "Taj Mahal Polished", amount: 3228.64, lineType: "inventory" },
+      ],
+    });
+    const decoded = Buffer.from(raw, "base64url").toString("utf8");
+
+    assert.match(decoded, /To: client@example\.com/);
+    assert.match(decoded, /Subject: Texas Counter Fitters — Sales Quote SBR121020261/);
+    assert.match(decoded, /2\.11\.SBR121020261/);
+  });
+});

@@ -4,6 +4,7 @@ import dashboardRouter from "./dashboard";
 import birthstonesRouter from "./birthstones";
 import inventoryRouter from "./inventory";
 import quotesRouter from "./quotes";
+import salesQuoteBuilderRouter from "./sales-quote-builder";
 import governanceRouter from "./governance";
 import invoiceIngestRouter from "./invoice-ingest";
 import packingListIngestRouter from "./packing-list-ingest";
@@ -26,6 +27,7 @@ router.use(invoiceIngestRouter);
 router.use(packingListIngestRouter);
 router.use(bundleConfirmRouter);
 router.use(inventoryRouter);
+router.use(salesQuoteBuilderRouter);
 router.use(quotesRouter);
 router.use(governanceRouter);
 

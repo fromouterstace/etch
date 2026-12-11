@@ -330,12 +330,47 @@ export function formatMmDdYy(date = new Date()): string {
   return `${mm}${dd}${yy}`;
 }
 
+export function formatMmDdYyyy(date = new Date()): string {
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  const yyyy = String(date.getFullYear());
+  return `${mm}${dd}${yyyy}`;
+}
+
+export function deriveThreeLetterInitials(initialsOrCode: string, fullName?: string | null): string {
+  const cleanInitials = initialsOrCode.replace(/[^A-Za-z]/g, "").toUpperCase();
+  if (cleanInitials.length >= 3) {
+    return cleanInitials.slice(0, 3);
+  }
+  if (fullName) {
+    const words = fullName
+      .trim()
+      .split(/\s+/)
+      .map((w) => w.replace(/[^A-Za-z]/g, "").toUpperCase())
+      .filter(Boolean);
+    if (words.length >= 3) {
+      return `${words[0]![0]}${words[1]![0]}${words[2]![0]}`;
+    }
+    if (words.length === 2) {
+      const first = words[0]![0] ?? "X";
+      const last = words[1]!.slice(0, 2).padEnd(2, "X");
+      return `${first}${last}`;
+    }
+    if (words.length === 1 && words[0]!.length > 0) {
+      return words[0]!.slice(0, 3).padEnd(3, "X");
+    }
+  }
+  return cleanInitials.padEnd(3, "X").slice(0, 3);
+}
+
 export function buildQuoteCode(initials: string, dailySeq: number, date = new Date()): string {
-  return `${initials.toUpperCase()}_${formatMmDdYy(date)}_${dailySeq}`;
+  const abc = deriveThreeLetterInitials(initials);
+  return `${abc}${formatMmDdYyyy(date)}${dailySeq}`;
 }
 
 export function buildInvoiceCode(initials: string, dailySeq: number, date = new Date()): string {
-  return `${dailySeq}_${formatMmDdYy(date)}_${initials.toUpperCase()}`;
+  const abc = deriveThreeLetterInitials(initials);
+  return `${dailySeq}${formatMmDdYyyy(date)}${abc}`;
 }
 
 export function buildTransactionId(invoiceCode: string, date = new Date()): string {
@@ -346,10 +381,8 @@ export function buildTransactionId(invoiceCode: string, date = new Date()): stri
   return `${invoiceCode}_${datestamp}_${hh}${mm}${ss}`;
 }
 
-export function extractInitialsFromUserCode(userCode: string): string {
+export function extractInitialsFromUserCode(userCode: string, fullName?: string | null): string {
   const parts = userCode.split("_");
-  if (parts.length >= 2 && parts[1]) {
-    return parts[1].toUpperCase();
-  }
-  return userCode.slice(0, 2).toUpperCase();
+  const raw = parts.length >= 2 && parts[1] ? parts[1] : userCode;
+  return deriveThreeLetterInitials(raw, fullName);
 }
