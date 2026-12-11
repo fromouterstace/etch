@@ -14,6 +14,8 @@ import bundleConfirmRouter from "./bundle-confirm";
 import publicInventoryRouter from "./public-inventory";
 import settingsRouter from "./settings";
 import billingRouter from "./billing";
+import onboardingRouter from "./onboarding";
+import invitationsRouter from "./invitations";
 import squareOAuthRouter from "./square-oauth";
 import authRouter from "./auth";
 import storageRouter from "./storage";
@@ -23,10 +25,11 @@ import { requireAuth, requireTenant } from "../middlewares/tenantMiddleware";
 
 const router: IRouter = Router();
 
-// Public routes (health, public showroom, OIDC auth handshake, Square OAuth callback)
+// Public & pre-tenant routes (health, public showroom, OIDC auth handshake, onboarding/invites, Square OAuth callback)
 router.use(healthRouter);
 router.use(publicInventoryRouter);
 router.use(authRouter);
+router.use(onboardingRouter);
 router.use((req, res, next) => {
   if (req.method === "GET" && req.path === "/oauth/square/callback") {
     squareOAuthRouter(req, res, next);
@@ -52,6 +55,7 @@ router.use(salesInvoicingRouter);
 router.use(quotesRouter);
 router.use(settingsRouter);
 router.use(billingRouter);
+router.use(invitationsRouter);
 router.use(squareOAuthRouter);
 router.use(governanceRouter);
 router.use(salesDashboardRouter);

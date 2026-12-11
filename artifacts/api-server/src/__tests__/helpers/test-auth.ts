@@ -27,6 +27,7 @@ export async function createTestSession(options?: {
   role?: OrganizationRole;
   systemUserId?: number | null;
   email?: string;
+  skipMembership?: boolean;
 }): Promise<TestSessionHandle> {
   const suffix = randomBytes(6).toString("hex");
   const userId = `test-user-${suffix}`;
@@ -43,16 +44,20 @@ export async function createTestSession(options?: {
     profileImageUrl: null,
   });
 
-  const [membership] = await db
-    .insert(organizationMembershipsTable)
-    .values({
-      organizationId,
-      userId,
-      systemUserId: options?.systemUserId ?? null,
-      role,
-      isActive: true,
-    })
-    .returning();
+  let membership: { id: number } | undefined;
+  if (!options?.skipMembership) {
+    const [inserted] = await db
+      .insert(organizationMembershipsTable)
+      .values({
+        organizationId,
+        userId,
+        systemUserId: options?.systemUserId ?? null,
+        role,
+        isActive: true,
+      })
+      .returning();
+    membership = inserted;
+  }
 
   const expire = new Date(Date.now() + SESSION_TTL);
   await db.insert(sessionsTable).values({

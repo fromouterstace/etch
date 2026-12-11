@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import { after, before, describe, it } from "node:test";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { eq } from "drizzle-orm";
+import {
+  appSettingsTable,
+  db,
+  emailProviderConfigsTable,
+  organizationFacilitiesTable,
+  organizationInvitationsTable,
+  organizationMembershipsTable,
+  organizationsTable,
+  sessionsTable,
+  systemUsersTable,
+  usersTable,
+} from "@workspace/db";
+import app from "../app.js";
+import { validateFacilityInput } from "../lib/facilities.js";
+import { hashInviteToken, slugifyOrganizationName } from "../lib/invitations.js";
+import {
+  createTestOrganization,
+  createTestSession,
+} from "./helpers/test-auth.js";
+
+let server: Server;
+let baseUrl = "";
+
+before(async () => {
+  server = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, "127.0.0.1", () => resolve(s));
+  });
+  const addr = server.address() as AddressInfo;
+  baseUrl = `http://127.0.0.1:${addr.port}`;
+});
+
+after(async () => {
+  await new Promise<void>((resolve, reject) => {
+    server.close((err) => (err ? reject(err) : resolve()));
+  });
+});
+
+describe("Facilities & Invitations — Pure Unit Rules", () => {
+  it("validates facility code, name, and zoneCount bounds cleanly", () => {
+    const valid = validateFacilityInput({
+      whId: 2,
+      code: "atx",
+      name: "Austin Showroom",
+      zoneCount: 8,
+      baysPerZone: 10,
+    });
+    assert.equal(valid.ok, true);
+    if (valid.ok) assert.equal(valid.value.code, "ATX");
+
+    assert.equal(
+      validateFacilityInput({ whId: 3, code: "WH3", name: "Bad", zoneCount: 5 }).ok,
+      false,
+    );
+    assert.equal(
+      validateFacilityInput({ whId: 1, code: "WH1", name: "Bad", zoneCount: 25 }).ok,
+      false,
+    );
+  });
+
+  it("slugifies company names deterministically and hashes invite tokens with SHA-256", () => {
+    assert.equal(slugifyOrganizationName("Hill Country Stone & Quartz!"), "hill-country-stone-quartz");
+    const h1 = hashInviteToken("abc-token");
+    const h2 = hashInviteToken("abc-token");
+    assert.equal(h1, h2);
+    assert.equal(h1.length, 64);
+    assert.notEqual(h1, "abc-token");
+  });
+});
+
+describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff Invitations", () => {
+  it("reads and updates organization-specific facility names and zone counts", async () => {
+    const { org, cleanup: cleanupOrg } = await createTestOrganization("Denver Slab Co");
+    const session = await createTestSession({ organizationId: org.id, role: "owner" });
+
+    try {
+      const getRes = await fetch(`${baseUrl}/api/settings/facilities`, { headers: session.headers });
+      assert.equal(getRes.status, 200);
+      const initial = (await getRes.json()) as { facilities: Array<{ whId: number; zoneCount: number }> };
+      assert.equal(initial.facilities.length, 2);
+
+      const putRes = await fetch(`${baseUrl}/api/settings/facilities`, {
+        method: "PUT",
+        headers: { ...session.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          facilities: [
+            { whId: 1, code: "DEN", name: "Denver Port Yard", zoneCount: 6, baysPerZone: 8 },
+            { whId: 2, code: "DSW", name: "Denver Showroom", zoneCount: 12, baysPerZone: 10 },
+          ],
+        }),
+      });
+      assert.equal(putRes.status, 200);
+      const updated = (await putRes.json()) as { facilities: Array<{ code: string; zoneCount: number }> };
+      assert.equal(updated.facilities[0]?.code, "DEN");
+      assert.equal(updated.facilities[0]?.zoneCount, 6);
+      assert.equal(updated.facilities[1]?.zoneCount, 12);
+    } finally {
+      await db.delete(organizationFacilitiesTable).where(eq(organizationFacilitiesTable.organizationId, org.id));
+      await session.cleanup();
+      await cleanupOrg();
+    }
+  });
+
+  it("allows an authenticated user without an org to self-serve create an organization, invite staff, and accept the invite", async () => {
+    const ownerSession = await createTestSession({ organizationId: 1, role: "owner", skipMembership: true });
+    const staffSession = await createTestSession({ organizationId: 1, role: "member", skipMembership: true });
+    let createdOrgId: number | null = null;
+
+    try {
+      const createRes = await fetch(`${baseUrl}/api/onboarding/organization`, {
+        method: "POST",
+        headers: { ...ownerSession.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          companyName: "Phoenix Marble House",
+          warehouseName: "Phoenix Yard",
+          warehouseCode: "PHX",
+          warehouseZones: 5,
+          showroomName: "Scottsdale Showroom",
+          showroomCode: "SCT",
+          showroomZones: 7,
+        }),
+      });
+      assert.equal(createRes.status, 201);
+      const created = (await createRes.json()) as { organization: { id: number; slug: string } };
+      createdOrgId = created.organization.id;
+
+      const inviteRes = await fetch(`${baseUrl}/api/invitations`, {
+        method: "POST",
+        headers: { ...ownerSession.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "newrep@phoenixmarble.example", role: "member", team: "SALES" }),
+      });
+      assert.equal(inviteRes.status, 201);
+      const inviteBody = (await inviteRes.json()) as { acceptUrl: string };
+      const token = inviteBody.acceptUrl.split("/invite/")[1]!;
+
+      const previewRes = await fetch(`${baseUrl}/api/onboarding/invitations/${token}`);
+      assert.equal(previewRes.status, 200);
+      const preview = (await previewRes.json()) as { organizationName: string; status: string };
+      assert.equal(preview.organizationName, "Phoenix Marble House");
+      assert.equal(preview.status, "pending");
+
+      const acceptRes = await fetch(`${baseUrl}/api/onboarding/invitations/${token}/accept`, {
+        method: "POST",
+        headers: staffSession.headers,
+      });
+      assert.equal(acceptRes.status, 200);
+
+      const authRes = await fetch(`${baseUrl}/api/auth/user`, { headers: staffSession.headers });
+      const authBody = (await authRes.json()) as { organization: { id: number } | null };
+      assert.equal(authBody.organization?.id, createdOrgId);
+    } finally {
+      if (createdOrgId != null) {
+        await db.delete(organizationInvitationsTable).where(eq(organizationInvitationsTable.organizationId, createdOrgId));
+        await db.delete(organizationMembershipsTable).where(eq(organizationMembershipsTable.organizationId, createdOrgId));
+        await db.delete(systemUsersTable).where(eq(systemUsersTable.organizationId, createdOrgId));
+        await db.delete(organizationFacilitiesTable).where(eq(organizationFacilitiesTable.organizationId, createdOrgId));
+        await db.delete(emailProviderConfigsTable).where(eq(emailProviderConfigsTable.organizationId, createdOrgId));
+        await db.delete(appSettingsTable).where(eq(appSettingsTable.organizationId, createdOrgId));
+        await db.delete(organizationsTable).where(eq(organizationsTable.id, createdOrgId));
+      }
+      await db.delete(sessionsTable).where(eq(sessionsTable.sid, ownerSession.sid));
+      await db.delete(sessionsTable).where(eq(sessionsTable.sid, staffSession.sid));
+      await db.delete(usersTable).where(eq(usersTable.id, ownerSession.userId));
+      await db.delete(usersTable).where(eq(usersTable.id, staffSession.userId));
+    }
+  });
+});

@@ -4,11 +4,17 @@ import {
   db,
   appSettingsTable,
   emailProviderConfigsTable,
+  organizationFacilitiesTable,
   organizationsTable,
   paymentProviderConfigsTable,
   DEFAULT_ORG_SLUG,
 } from "@workspace/db";
 import { getTenantActorCode, getTenantOrgId } from "../middlewares/tenantMiddleware";
+import {
+  getOrCreateOrganizationFacilities,
+  validateFacilityInput,
+  type FacilityUpdateInput,
+} from "../lib/facilities";
 import {
   PAYMENT_PROVIDER_REGISTRY,
   decryptCredentials,
@@ -545,6 +551,84 @@ router.put("/settings/email-provider", async (req, res, next) => {
       .returning();
 
     res.json(serializeEmailProviderConfig(updated!));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/settings/facilities", async (req, res, next) => {
+  try {
+    const orgId = getTenantOrgId(req);
+    const facilities = await getOrCreateOrganizationFacilities(orgId, req.tenant?.organizationName);
+    res.json({
+      facilities: facilities.map((f) => ({
+        id: f.id,
+        whId: f.whId,
+        code: f.code,
+        name: f.name,
+        zoneCount: f.zoneCount,
+        baysPerZone: f.baysPerZone,
+        isShowroom: f.isShowroom,
+        updatedAt: f.updatedAt.toISOString(),
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put("/settings/facilities", async (req, res, next) => {
+  try {
+    const orgId = getTenantOrgId(req);
+    const body = req.body as { facilities?: FacilityUpdateInput[] };
+    if (!Array.isArray(body.facilities) || body.facilities.length === 0) {
+      res.status(400).json({ error: "Provide at least one facility to update." });
+      return;
+    }
+
+    const validated = [];
+    for (const item of body.facilities) {
+      const check = validateFacilityInput(item);
+      if (!check.ok) {
+        res.status(400).json({ error: check.error });
+        return;
+      }
+      validated.push(check.value);
+    }
+
+    await getOrCreateOrganizationFacilities(orgId, req.tenant?.organizationName);
+    for (const fac of validated) {
+      await db
+        .update(organizationFacilitiesTable)
+        .set({
+          code: fac.code,
+          name: fac.name,
+          zoneCount: fac.zoneCount,
+          baysPerZone: fac.baysPerZone,
+          isShowroom: fac.isShowroom,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(organizationFacilitiesTable.organizationId, orgId),
+            eq(organizationFacilitiesTable.whId, fac.whId),
+          ),
+        );
+    }
+
+    const updated = await getOrCreateOrganizationFacilities(orgId, req.tenant?.organizationName);
+    res.json({
+      facilities: updated.map((f) => ({
+        id: f.id,
+        whId: f.whId,
+        code: f.code,
+        name: f.name,
+        zoneCount: f.zoneCount,
+        baysPerZone: f.baysPerZone,
+        isShowroom: f.isShowroom,
+        updatedAt: f.updatedAt.toISOString(),
+      })),
+    });
   } catch (err) {
     next(err);
   }

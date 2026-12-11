@@ -19,6 +19,9 @@ import {
   Image as ImageIcon,
   Mail,
   Sparkles,
+  Warehouse,
+  UserPlus,
+  Trash2,
 } from "lucide-react";
 import { Link } from "wouter";
 import { PageHeader, ErrorState, TableSkeleton } from "@/components/bits";
@@ -113,6 +116,8 @@ export default function SettingsPage() {
       ) : (
         <>
           <OrganizationBrandingSection />
+          <FacilitiesSection />
+          <TeamInvitationsSection />
           <TenantBillingSection />
           <EmailProviderSection />
 
@@ -1143,6 +1148,332 @@ function EmailProviderSection() {
           {saving ? "Saving…" : "Save Email Delivery"}
         </Button>
       </div>
+    </div>
+  );
+}
+
+type FacilityRow = {
+  id: number;
+  whId: number;
+  code: string;
+  name: string;
+  zoneCount: number;
+  baysPerZone: number;
+  isShowroom: boolean;
+};
+
+function FacilitiesSection() {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+
+  const { data } = useQuery<{ facilities: FacilityRow[] }>({
+    queryKey: ["org-facilities"],
+    queryFn: async () => {
+      const res = await fetch(apiUrl("/api/settings/facilities"), { credentials: "include" });
+      if (!res.ok) throw new Error(`Failed to load facilities (HTTP ${res.status})`);
+      return (await res.json()) as { facilities: FacilityRow[] };
+    },
+  });
+
+  const [rows, setRows] = useState<FacilityRow[]>([]);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (data?.facilities) setRows(data.facilities);
+  }, [data]);
+
+  const updateRow = (whId: number, patch: Partial<FacilityRow>) => {
+    setRows((prev) => prev.map((r) => (r.whId === whId ? { ...r, ...patch } : r)));
+  };
+
+  const saveFacilities = async () => {
+    setSaving(true);
+    try {
+      const res = await fetch(apiUrl("/api/settings/facilities"), {
+        method: "PUT",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ facilities: rows }),
+      });
+      const json = (await res.json()) as { facilities?: FacilityRow[]; error?: string };
+      if (!res.ok) throw new Error(json.error || `Failed to save facilities (HTTP ${res.status})`);
+      if (json.facilities) qc.setQueryData(["org-facilities"], json);
+      toast({
+        title: "Facilities saved",
+        description: "Warehouse and showroom names, codes, and zone counts updated.",
+      });
+    } catch (e) {
+      toast({ title: "Could not save facilities", description: errMsg(e), variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="rounded-lg border border-card-border bg-card p-6 space-y-5">
+      <div>
+        <h2 className="text-base font-semibold flex items-center gap-2">
+          <Warehouse className="h-4 w-4 text-primary" />
+          Facilities &amp; Warehouse Zones
+        </h2>
+        <p className="text-xs text-muted-foreground mt-1">
+          Configure your staging warehouse (Site 1) and public showroom yard (Site 2) names, short codes, and zone counts.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {rows.map((fac) => (
+          <div key={fac.whId} className="rounded-md border border-border bg-secondary/20 p-4 space-y-3">
+            <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Site {fac.whId} · {fac.isShowroom ? "Showroom Yard" : "Warehouse"}
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Facility Name</Label>
+              <Input
+                value={fac.name}
+                onChange={(e) => updateRow(fac.whId, { name: e.target.value })}
+                className="rounded-sm"
+                data-testid={`input-facility-name-${fac.whId}`}
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div className="space-y-1">
+                <Label className="text-[11px] text-muted-foreground">Code</Label>
+                <Input
+                  value={fac.code}
+                  maxLength={6}
+                  onChange={(e) => updateRow(fac.whId, { code: e.target.value.toUpperCase() })}
+                  className="font-mono uppercase rounded-sm"
+                  data-testid={`input-facility-code-${fac.whId}`}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[11px] text-muted-foreground">Zones</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={fac.zoneCount}
+                  onChange={(e) => updateRow(fac.whId, { zoneCount: Number(e.target.value) || 1 })}
+                  className="font-mono rounded-sm"
+                  data-testid={`input-facility-zones-${fac.whId}`}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[11px] text-muted-foreground">Bays/Zone</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={fac.baysPerZone}
+                  onChange={(e) => updateRow(fac.whId, { baysPerZone: Number(e.target.value) || 1 })}
+                  className="font-mono rounded-sm"
+                />
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="flex justify-end">
+        <Button
+          data-testid="button-save-facilities"
+          disabled={saving || rows.length === 0}
+          onClick={() => void saveFacilities()}
+        >
+          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+          {saving ? "Saving…" : "Save Facilities"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+type InvitationItem = {
+  id: number;
+  email: string;
+  role: string;
+  team: string;
+  status: string;
+  expiresAt: string;
+};
+
+function TeamInvitationsSection() {
+  const { membership } = useOperator();
+  const { toast } = useToast();
+  const qc = useQueryClient();
+
+  const canInvite = membership?.role === "owner" || membership?.role === "admin";
+  const { data } = useQuery<{ invitations: InvitationItem[] }>({
+    queryKey: ["org-invitations"],
+    queryFn: async () => {
+      const res = await fetch(apiUrl("/api/invitations"), { credentials: "include" });
+      if (!res.ok) throw new Error(`Failed to load invitations (HTTP ${res.status})`);
+      return (await res.json()) as { invitations: InvitationItem[] };
+    },
+  });
+
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState("member");
+  const [team, setTeam] = useState("SALES");
+  const [sending, setSending] = useState(false);
+  const [lastInviteUrl, setLastInviteUrl] = useState<string | null>(null);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+
+  const sendInvite = async () => {
+    if (!email.trim()) return;
+    setSending(true);
+    try {
+      const res = await fetch(apiUrl("/api/invitations"), {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), role, team }),
+      });
+      const json = (await res.json()) as {
+        acceptUrl?: string;
+        emailSent?: boolean;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(json.error || `Failed to send invitation (HTTP ${res.status})`);
+      setEmail("");
+      setLastInviteUrl(json.acceptUrl ?? null);
+      await qc.invalidateQueries({ queryKey: ["org-invitations"] });
+      toast({
+        title: json.emailSent ? "Invitation emailed" : "Invitation link created",
+        description: json.emailSent
+          ? `Sent invite link to ${email.trim()}.`
+          : "Copy and share the invite link below with your teammate.",
+      });
+    } catch (e) {
+      toast({ title: "Could not send invitation", description: errMsg(e), variant: "destructive" });
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const revokeInvite = async (id: number) => {
+    try {
+      const res = await fetch(apiUrl(`/api/invitations/${id}`), {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error(`Failed to revoke (HTTP ${res.status})`);
+      await qc.invalidateQueries({ queryKey: ["org-invitations"] });
+      toast({ title: "Invitation revoked" });
+    } catch (e) {
+      toast({ title: "Could not revoke invitation", description: errMsg(e), variant: "destructive" });
+    }
+  };
+
+  const invites = data?.invitations ?? [];
+
+  return (
+    <div className="rounded-lg border border-card-border bg-card p-6 space-y-5">
+      <div>
+        <h2 className="text-base font-semibold flex items-center gap-2">
+          <UserPlus className="h-4 w-4 text-primary" />
+          Staff Email Invitations
+        </h2>
+        <p className="text-xs text-muted-foreground mt-1">
+          Invite staff members by email to join your organization with a 7-day signed invite link.
+        </p>
+      </div>
+
+      {canInvite && (
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+          <div className="md:col-span-5 space-y-1">
+            <Label className="text-xs">Staff Email</Label>
+            <Input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="alex@yourcompany.com"
+              className="rounded-sm"
+              data-testid="input-invite-email"
+            />
+          </div>
+          <div className="md:col-span-2 space-y-1">
+            <Label className="text-xs">Role</Label>
+            <select
+              value={role}
+              onChange={(e) => setRole(e.target.value)}
+              className="w-full h-9 rounded-sm border border-input bg-background px-2 text-xs"
+            >
+              <option value="member">Member</option>
+              <option value="manager">Manager</option>
+              <option value="admin">Admin</option>
+            </select>
+          </div>
+          <div className="md:col-span-2 space-y-1">
+            <Label className="text-xs">Team</Label>
+            <select
+              value={team}
+              onChange={(e) => setTeam(e.target.value)}
+              className="w-full h-9 rounded-sm border border-input bg-background px-2 text-xs"
+            >
+              <option value="SALES">Sales</option>
+              <option value="WAREHOUSE">Warehouse</option>
+              <option value="FINANCE">Finance</option>
+              <option value="EXEC">Exec</option>
+            </select>
+          </div>
+          <div className="md:col-span-3">
+            <Button
+              className="w-full"
+              disabled={sending || !email.trim()}
+              onClick={() => void sendInvite()}
+              data-testid="button-send-invitation"
+            >
+              {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
+              {sending ? "Sending…" : "Send Invite"}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {lastInviteUrl && (
+        <div className="rounded-sm border border-primary/30 bg-primary/5 p-3 flex items-center justify-between gap-2">
+          <div className="text-xs font-mono truncate">{lastInviteUrl}</div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={async () => {
+              await navigator.clipboard.writeText(lastInviteUrl);
+              setCopiedInvite(true);
+              setTimeout(() => setCopiedInvite(false), 2000);
+            }}
+          >
+            {copiedInvite ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            {copiedInvite ? "Copied" : "Copy Link"}
+          </Button>
+        </div>
+      )}
+
+      {invites.length > 0 && (
+        <div className="divide-y divide-border rounded-sm border border-border">
+          {invites.slice(0, 8).map((inv) => (
+            <div key={inv.id} className="px-3 py-2 flex items-center justify-between gap-3 text-xs">
+              <div className="min-w-0">
+                <span className="font-mono font-medium">{inv.email}</span>
+                <span className="text-muted-foreground ml-2">
+                  {inv.team} · {inv.role}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="font-mono uppercase text-[10px] px-2 py-0.5 rounded-sm bg-secondary">
+                  {inv.status}
+                </span>
+                {canInvite && inv.status === "pending" && (
+                  <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => void revokeInvite(inv.id)}>
+                    <Trash2 className="w-3.5 h-3.5 text-muted-foreground" />
+                  </Button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

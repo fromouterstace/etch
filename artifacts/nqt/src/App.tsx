@@ -7,6 +7,8 @@ import NotFound from '@/pages/not-found';
 import Home from '@/pages/home';
 import Login from '@/pages/login';
 import OnsiteInventory from '@/pages/onsite-inventory';
+import OnboardingPage from '@/pages/onboarding';
+import InviteAcceptPage from '@/pages/invite-accept';
 import StoneInventory from '@/pages/stone-inventory';
 import Warehouse from '@/pages/warehouse';
 import Payments from '@/pages/payments';
@@ -47,22 +49,7 @@ function WorkspaceRoutes() {
   }
 
   if (!hasTenantAccess) {
-    return (
-      <div className="min-h-[100dvh] grid place-items-center bg-background p-6">
-        <div className="max-w-md rounded-xl border border-border bg-card p-6 text-center space-y-3">
-          <h1 className="text-lg font-semibold">Organization Access Required</h1>
-          <p className="text-sm text-muted-foreground">
-            Your account is signed in, but it does not belong to an active organization yet. Ask your organization Owner to add your membership.
-          </p>
-          <a
-            href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/api/logout`}
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-xs font-medium text-primary-foreground"
-          >
-            Sign out
-          </a>
-        </div>
-      </div>
-    );
+    return <OnboardingPage />;
   }
 
   return (
@@ -100,6 +87,7 @@ function Router() {
       <Route path="/login" component={Login} />
       <Route path="/showroom/:slug">{(params) => <OnsiteInventory slug={params.slug} />}</Route>
       <Route path="/onsite-inventory">{() => <OnsiteInventory />}</Route>
+      <Route path="/invite/:token">{(params) => <InviteAcceptPage token={params.token} />}</Route>
       <Route>{() => <WorkspaceRoutes />}</Route>
     </Switch>
   );
