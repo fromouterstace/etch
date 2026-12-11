@@ -404,8 +404,25 @@ function LiveQuoteBuilderSheet({
   const [newContact, setNewContact] = useState({ name: "", email: "", phone: "" });
   const [slabSearch, setSlabSearch] = useState("");
   const [discountDesc, setDiscountDesc] = useState("");
-  const [discountAmount, setDiscountAmount] = useState("");
+  const [discountMode, setDiscountMode] = useState<"amount" | "percent">("amount");
+  const [discountValue, setDiscountValue] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+
+  const { data: appSettings } = useQuery<{
+    salesTaxRatePercent: number;
+    paymentProcessingFeePercent: number;
+  }>({
+    queryKey: ["app-settings"],
+    queryFn: async () => {
+      const res = await fetch(apiUrl("/api/settings"), { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load settings");
+      return (await res.json()) as {
+        salesTaxRatePercent: number;
+        paymentProcessingFeePercent: number;
+      };
+    },
+    enabled: open,
+  });
 
   const { data: clientsPayload, refetch: refetchClients } = useQuery<{ clients: ClientRecord[] }>({
     queryKey: ["builder-clients"],
@@ -448,8 +465,19 @@ function LiveQuoteBuilderSheet({
 
   const attachedItems = draft.lineItems.filter((i) => i.lineType === "inventory");
   const hasContact = Boolean(draft.quote.clientName && draft.quote.clientName !== "Pending Contact");
-  const discountNum = Math.max(0, Number(discountAmount) || 0);
-  const finalTotal = Math.max(0, draft.quote.subtotal - discountNum);
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const rawDisc = Math.max(0, Number(discountValue) || 0);
+  const discountPercent = discountMode === "percent" ? Math.min(100, rawDisc) : null;
+  const discountNum =
+    discountMode === "percent"
+      ? round2(draft.quote.subtotal * (discountPercent! / 100))
+      : round2(Math.min(draft.quote.subtotal, rawDisc));
+  const taxableSubtotal = round2(Math.max(0, draft.quote.subtotal - discountNum));
+  const salesTaxRate = appSettings?.salesTaxRatePercent ?? 8.25;
+  const processingFeeRate = appSettings?.paymentProcessingFeePercent ?? 3.0;
+  const salesTaxAmount = round2(taxableSubtotal * (salesTaxRate / 100));
+  const processingFeeAmount = round2((taxableSubtotal + salesTaxAmount) * (processingFeeRate / 100));
+  const finalTotal = round2(taxableSubtotal + salesTaxAmount + processingFeeAmount);
 
   const bindContact = async (c: { name: string; email?: string | null; phone?: string | null }) => {
     setBusy("contact");
@@ -567,7 +595,8 @@ function LiveQuoteBuilderSheet({
         body: JSON.stringify({
           performedBy: code,
           discountDescription: discountDesc.trim() || undefined,
-          discountAmount: discountNum > 0 ? discountNum : undefined,
+          discountMode,
+          discountValue: rawDisc > 0 ? rawDisc : undefined,
           sendEmail: true,
         }),
       });
@@ -951,15 +980,48 @@ function LiveQuoteBuilderSheet({
                   />
                 </div>
                 <div>
-                  <Label className="text-[10px] font-mono uppercase">Discount Amount ($)</Label>
+                  <div className="flex items-center justify-between mb-1">
+                    <Label className="text-[10px] font-mono uppercase">
+                      Discount ({discountMode === "percent" ? "%" : "$"})
+                    </Label>
+                    <div className="inline-flex rounded border border-border bg-white p-0.5 text-[10px] font-mono">
+                      <button
+                        type="button"
+                        data-testid="button-discount-mode-amount"
+                        onClick={() => setDiscountMode("amount")}
+                        className={cn(
+                          "px-2 py-0.5 rounded-sm transition-colors",
+                          discountMode === "amount"
+                            ? "bg-foreground text-background"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        $
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="button-discount-mode-percent"
+                        onClick={() => setDiscountMode("percent")}
+                        className={cn(
+                          "px-2 py-0.5 rounded-sm transition-colors",
+                          discountMode === "percent"
+                            ? "bg-foreground text-background"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        %
+                      </button>
+                    </div>
+                  </div>
                   <Input
                     data-testid="input-discount"
                     type="number"
                     min={0}
-                    step="1"
-                    value={discountAmount}
-                    onChange={(e) => setDiscountAmount(e.target.value)}
-                    placeholder="0"
+                    max={discountMode === "percent" ? 100 : undefined}
+                    step={discountMode === "percent" ? "0.5" : "1"}
+                    value={discountValue}
+                    onChange={(e) => setDiscountValue(e.target.value)}
+                    placeholder={discountMode === "percent" ? "0%" : "0"}
                     className="rounded-sm font-mono bg-white"
                   />
                 </div>
@@ -972,13 +1034,32 @@ function LiveQuoteBuilderSheet({
                 </div>
                 {discountNum > 0 && (
                   <div className="flex justify-between text-xs text-destructive">
-                    <span>Discount</span>
+                    <span>
+                      Discount{discountPercent != null ? ` (${discountPercent}%)` : ""}
+                    </span>
                     <span className="font-mono">-{usd(discountNum)}</span>
                   </div>
                 )}
+                <div className="flex justify-between text-xs text-muted-foreground">
+                  <span>Sales Tax ({salesTaxRate}%)</span>
+                  <span className="font-mono">{usd(salesTaxAmount)}</span>
+                </div>
+                <div className="flex justify-between text-xs text-muted-foreground">
+                  <span>Payment Processing Fee ({processingFeeRate}%)</span>
+                  <span className="font-mono">{usd(processingFeeAmount)}</span>
+                </div>
                 <div className="flex justify-between font-semibold text-base pt-1.5 border-t border-border">
                   <span>Final Quote Total</span>
                   <span className="font-mono">{usd(finalTotal)}</span>
+                </div>
+                <div className="pt-1 text-right">
+                  <Link
+                    href="/settings"
+                    onClick={onClose}
+                    className="text-[11px] text-primary hover:underline"
+                  >
+                    Edit tax &amp; processing fee rates in /settings
+                  </Link>
                 </div>
               </div>
             </div>

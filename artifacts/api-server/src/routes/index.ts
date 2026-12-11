@@ -10,6 +10,7 @@ import invoiceIngestRouter from "./invoice-ingest";
 import packingListIngestRouter from "./packing-list-ingest";
 import bundleConfirmRouter from "./bundle-confirm";
 import publicInventoryRouter from "./public-inventory";
+import settingsRouter from "./settings";
 import authRouter from "./auth";
 import storageRouter from "./storage";
 import clientsRouter from "./clients";
@@ -29,6 +30,7 @@ router.use(bundleConfirmRouter);
 router.use(inventoryRouter);
 router.use(salesQuoteBuilderRouter);
 router.use(quotesRouter);
+router.use(settingsRouter);
 router.use(governanceRouter);
 
 export default router;

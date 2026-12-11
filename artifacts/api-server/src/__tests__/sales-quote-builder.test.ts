@@ -6,6 +6,7 @@ import {
   deriveThreeLetterInitials,
 } from "../lib/nqt-standards.js";
 import {
+  computeQuotePricing,
   nextQuoteSequenceForRepDate,
   parseShowroomDen,
 } from "../routes/sales-quote-builder.js";
@@ -38,6 +39,21 @@ describe("Sales Quote Builder — Canonical IDs, Hold Rollback & Gmail Payload",
     assert.equal(restored.denCode, "2.1.5");
     assert.equal(restored.whLocationId, 1);
     assert.equal(restored.whSlot, 5);
+  });
+
+  it("computes percentage discount, sales tax, and payment processing fee accurately", () => {
+    const pricing = computeQuotePricing({
+      subtotal: 1000,
+      discountMode: "percent",
+      discountValue: 10,
+      salesTaxRatePercent: 8.25,
+      paymentProcessingFeePercent: 3.0,
+    });
+
+    assert.equal(pricing.discountAmount, 100);
+    assert.equal(pricing.salesTaxAmount, 74.25);
+    assert.equal(pricing.processingFeeAmount, 29.23);
+    assert.equal(pricing.totalAmount, 1003.48);
   });
 
   it("builds a base64url RFC 2822 Gmail payload referencing Quote Den 2.11.<quote_id>", () => {

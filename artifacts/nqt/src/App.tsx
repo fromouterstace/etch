@@ -17,6 +17,7 @@ import QuoteDetail from '@/pages/quote-detail';
 import Birthstones from '@/pages/birthstones';
 import SupplierDetail from '@/pages/supplier-detail';
 import Governance from '@/pages/governance';
+import SettingsPage from '@/pages/settings';
 import { Shell } from '@/components/shell';
 import { OperatorProvider } from '@/lib/operator';
 import { Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
@@ -41,6 +42,7 @@ function WorkspaceRoutes() {
           <Route path="/suppliers/:supplierName" component={SupplierDetail} />
           <Route path="/birthstones" component={Birthstones} />
           <Route path="/governance" component={Governance} />
+          <Route path="/settings" component={SettingsPage} />
           <Route component={NotFound} />
         </Switch>
       </RoutedErrorBoundary>

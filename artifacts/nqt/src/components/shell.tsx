@@ -12,6 +12,7 @@ const NAV = [
   { href: "/onsite-inventory", label: "On-Site Inventory", icon: Globe, match: ["/onsite-inventory"] },
   { href: "/sales-quote-builder", label: "Sales Quote Builder", icon: FileText, match: ["/sales-quote-builder", "/quotes"] },
   { href: "/payments", label: "Payments", icon: CreditCard, match: ["/payments"] },
+  { href: "/settings", label: "Settings", icon: Settings, match: ["/settings"] },
 ];
 
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 3).toUpperCase();

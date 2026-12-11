@@ -8,6 +8,10 @@ export type QuoteEmailPayload = {
   salesRepInitials: string;
   subtotal: number;
   discountTotal: number;
+  salesTaxRatePercent?: number;
+  salesTaxAmount?: number;
+  paymentProcessingFeePercent?: number;
+  processingFeeAmount?: number;
   totalAmount: number;
   lineItems: Array<{
     qbrSlabId: string | null;
@@ -40,6 +44,7 @@ function escapeHtml(value: string): string {
 export function buildQuoteEmailRaw(input: QuoteEmailPayload): string {
   const subject = `Texas Counter Fitters — Sales Quote ${input.quoteCode}`;
   const rowsHtml = input.lineItems
+    .filter((item) => item.lineType === "inventory")
     .map((item) => {
       const label = item.qbrSlabId
         ? `<div style="font-family:monospace;font-size:12px;color:#555;">${escapeHtml(item.qbrSlabId)}</div><div>${escapeHtml(item.description)}</div>`
@@ -54,8 +59,24 @@ export function buildQuoteEmailRaw(input: QuoteEmailPayload): string {
   const discountRow =
     input.discountTotal > 0
       ? `<tr>
-          <td style="padding:8px 12px;color:#666057;">Discount</td>
-          <td style="padding:8px 12px;text-align:right;font-family:monospace;color:#b91c1c;">-${fmtUsd(input.discountTotal)}</td>
+          <td style="padding:6px 12px;color:#666057;">Discount</td>
+          <td style="padding:6px 12px;text-align:right;font-family:monospace;color:#b91c1c;">-${fmtUsd(input.discountTotal)}</td>
+        </tr>`
+      : "";
+
+  const salesTaxRow =
+    (input.salesTaxAmount ?? 0) > 0
+      ? `<tr>
+          <td style="padding:6px 12px;color:#666057;">Sales Tax (${input.salesTaxRatePercent ?? 0}%)</td>
+          <td style="padding:6px 12px;text-align:right;font-family:monospace;">${fmtUsd(input.salesTaxAmount ?? 0)}</td>
+        </tr>`
+      : "";
+
+  const processingFeeRow =
+    (input.processingFeeAmount ?? 0) > 0
+      ? `<tr>
+          <td style="padding:6px 12px;color:#666057;">Payment Processing Fee (${input.paymentProcessingFeePercent ?? 0}%)</td>
+          <td style="padding:6px 12px;text-align:right;font-family:monospace;">${fmtUsd(input.processingFeeAmount ?? 0)}</td>
         </tr>`
       : "";
 
@@ -90,6 +111,8 @@ export function buildQuoteEmailRaw(input: QuoteEmailPayload): string {
             <td style="padding:6px 12px;text-align:right;font-family:monospace;">${fmtUsd(input.subtotal)}</td>
           </tr>
           ${discountRow}
+          ${salesTaxRow}
+          ${processingFeeRow}
           <tr style="border-top:2px solid #171614;">
             <td style="padding:10px 12px;font-weight:700;">Total Quote</td>
             <td style="padding:10px 12px;text-align:right;font-family:monospace;font-weight:700;font-size:16px;">${fmtUsd(input.totalAmount)}</td>

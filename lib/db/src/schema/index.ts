@@ -7,3 +7,4 @@ export * from "./quotes";
 export * from "./governance";
 export * from "./auth";
 export * from "./clients";
+export * from "./settings";

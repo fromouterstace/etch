@@ -18,10 +18,53 @@ import {
   formatMmDdYyyy,
 } from "../lib/nqt-standards";
 import { sendSalesQuoteEmail, type QuoteEmailResult } from "../lib/gmail-sender";
+import { getOrCreateAppSettings } from "./settings";
 
 const router: IRouter = Router();
 
 const SHOWROOM_DEN_PATTERN = /^2\.([1-9]|10)\.[0-9]$/;
+
+export function computeQuotePricing(input: {
+  subtotal: number;
+  discountMode?: "amount" | "percent";
+  discountValue?: number;
+  salesTaxRatePercent: number;
+  paymentProcessingFeePercent: number;
+}) {
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const subtotal = round2(Math.max(0, input.subtotal));
+  const mode = input.discountMode === "percent" ? "percent" : "amount";
+  const rawVal = Number.isFinite(input.discountValue) ? Math.max(0, Number(input.discountValue)) : 0;
+
+  const discountPercent = mode === "percent" ? Math.min(100, rawVal) : null;
+  const discountAmount =
+    mode === "percent"
+      ? round2(subtotal * (discountPercent! / 100))
+      : round2(Math.min(subtotal, rawVal));
+
+  const taxableSubtotal = round2(Math.max(0, subtotal - discountAmount));
+  const salesTaxRatePercent = Math.max(0, input.salesTaxRatePercent);
+  const paymentProcessingFeePercent = Math.max(0, input.paymentProcessingFeePercent);
+
+  const salesTaxAmount = round2(taxableSubtotal * (salesTaxRatePercent / 100));
+  const processingFeeAmount = round2(
+    (taxableSubtotal + salesTaxAmount) * (paymentProcessingFeePercent / 100),
+  );
+  const totalAmount = round2(taxableSubtotal + salesTaxAmount + processingFeeAmount);
+
+  return {
+    subtotal,
+    discountMode: mode,
+    discountPercent,
+    discountAmount,
+    taxableSubtotal,
+    salesTaxRatePercent,
+    salesTaxAmount,
+    paymentProcessingFeePercent,
+    processingFeeAmount,
+    totalAmount,
+  };
+}
 
 export function parseShowroomDen(denCode: string | null | undefined): {
   denCode: string;
@@ -504,6 +547,8 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
     const body = req.body as {
       performedBy?: unknown;
       discountDescription?: unknown;
+      discountMode?: unknown;
+      discountValue?: unknown;
       discountAmount?: unknown;
       sendEmail?: unknown;
     };
@@ -534,29 +579,79 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
       return;
     }
 
-    const discountAmount = Number(body.discountAmount ?? 0);
+    const inventoryItems = await db
+      .select()
+      .from(quoteLineItemsTable)
+      .where(and(eq(quoteLineItemsTable.quoteId, quote.id), eq(quoteLineItemsTable.lineType, "inventory")));
+    const inventorySubtotal = inventoryItems.reduce((sum, i) => sum + i.amount, 0);
+
+    const settings = await getOrCreateAppSettings();
+    const discountMode = body.discountMode === "percent" ? "percent" : "amount";
+    const discountValue =
+      body.discountValue !== undefined ? Number(body.discountValue) : Number(body.discountAmount ?? 0);
     const discountDescription =
       typeof body.discountDescription === "string" && body.discountDescription.trim()
         ? body.discountDescription.trim()
         : "Sales Courtesy Discount";
 
-    // Remove any prior sales_metadata discount row before applying final discount
+    const pricing = computeQuotePricing({
+      subtotal: inventorySubtotal,
+      discountMode,
+      discountValue,
+      salesTaxRatePercent: settings.salesTaxRatePercent,
+      paymentProcessingFeePercent: settings.paymentProcessingFeePercent,
+    });
+
+    // Replace any prior sales_metadata rows (discount, tax, fee) with finalized calculations
     await db
       .delete(quoteLineItemsTable)
       .where(and(eq(quoteLineItemsTable.quoteId, quote.id), eq(quoteLineItemsTable.lineType, "sales_metadata")));
 
-    if (Number.isFinite(discountAmount) && discountAmount > 0) {
+    if (pricing.discountAmount > 0) {
+      const label =
+        pricing.discountPercent != null
+          ? `${discountDescription} (${pricing.discountPercent}%)`
+          : discountDescription;
       await db.insert(quoteLineItemsTable).values({
         quoteId: quote.id,
         lineNumber: 2,
         lineType: "sales_metadata",
         slabId: null,
-        description: discountDescription,
-        amount: -Math.round(discountAmount * 100) / 100,
+        description: label,
+        amount: -pricing.discountAmount,
       });
     }
 
-    await recalculateTotals(quote.id);
+    if (pricing.salesTaxAmount > 0) {
+      await db.insert(quoteLineItemsTable).values({
+        quoteId: quote.id,
+        lineNumber: 4,
+        lineType: "sales_metadata",
+        slabId: null,
+        description: `Sales Tax (${pricing.salesTaxRatePercent}%)`,
+        amount: pricing.salesTaxAmount,
+      });
+    }
+
+    if (pricing.processingFeeAmount > 0) {
+      await db.insert(quoteLineItemsTable).values({
+        quoteId: quote.id,
+        lineNumber: 6,
+        lineType: "sales_metadata",
+        slabId: null,
+        description: `Payment Processing Fee (${pricing.paymentProcessingFeePercent}%)`,
+        amount: pricing.processingFeeAmount,
+      });
+    }
+
+    await db
+      .update(salesQuotesTable)
+      .set({
+        subtotal: pricing.subtotal,
+        discountTotal: pricing.discountAmount,
+        totalAmount: pricing.totalAmount,
+      })
+      .where(eq(salesQuotesTable.id, quote.id));
 
     const quoteDen = `2.11.${quote.quoteCode}`;
     for (const slab of heldSlabs) {
@@ -607,9 +702,13 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
         quoteCode: quote.quoteCode,
         salesRepName: rep.fullName,
         salesRepInitials: rep.initials,
-        subtotal: detail.quote.subtotal,
-        discountTotal: detail.quote.discountTotal,
-        totalAmount: detail.quote.totalAmount,
+        subtotal: pricing.subtotal,
+        discountTotal: pricing.discountAmount,
+        salesTaxRatePercent: pricing.salesTaxRatePercent,
+        salesTaxAmount: pricing.salesTaxAmount,
+        paymentProcessingFeePercent: pricing.paymentProcessingFeePercent,
+        processingFeeAmount: pricing.processingFeeAmount,
+        totalAmount: pricing.totalAmount,
         lineItems: detail.lineItems.map((i) => ({
           qbrSlabId: i.qbrSlabId,
           description: i.description,
@@ -621,6 +720,7 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
 
     res.json({
       ...detail,
+      pricing,
       emailResult,
     });
   } catch (err) {
