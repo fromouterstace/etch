@@ -422,6 +422,45 @@ function extractAuditJson(raw: string): Record<string, unknown> {
   return JSON.parse(candidate.slice(firstBrace, lastBrace + 1)) as Record<string, unknown>;
 }
 
+const ONBOARDING_AUDIT_OUTPUT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["summary", "items"],
+  properties: {
+    summary: { type: "string" },
+    items: {
+      type: "array",
+      maxItems: 100,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: [
+          "stoneClassName",
+          "speciesName",
+          "finishName",
+          "slabCount",
+          "lengthIn",
+          "widthIn",
+          "salesQuotePrice",
+          "supplierName",
+          "notes",
+        ],
+        properties: {
+          stoneClassName: { type: "string" },
+          speciesName: { type: "string" },
+          finishName: { type: "string" },
+          slabCount: { type: "number" },
+          lengthIn: { type: "number" },
+          widthIn: { type: "number" },
+          salesQuotePrice: { type: ["number", "null"] },
+          supplierName: { type: "string" },
+          notes: { type: "string" },
+        },
+      },
+    },
+  },
+} as const;
+
 function makeCodeSegment(input: string, length: number, fallback: string): string {
   const cleaned = input.toUpperCase().replace(/[^A-Z0-9]/g, "");
   return (cleaned || fallback).slice(0, length).padEnd(Math.min(length, 3), "X");
@@ -513,6 +552,12 @@ router.post(
       const message = await anthropic.messages.create({
         model: "claude-sonnet-5-5",
         max_tokens: 8192,
+        output_config: {
+          format: {
+            type: "json_schema",
+            schema: ONBOARDING_AUDIT_OUTPUT_SCHEMA,
+          },
+        },
         messages: [
           {
             role: "user",
@@ -555,7 +600,24 @@ router.post(
         .flatMap((block) => (block.type === "text" ? [block.text] : []))
         .join("\n");
 
-      const parsed = extractAuditJson(responseText);
+      if (message.stop_reason === "max_tokens") {
+        res.status(422).json({
+          error: "The inventory is too large for one audit response. Split the export into smaller CSV files and audit them one at a time.",
+          code: "INVENTORY_AUDIT_TOO_LARGE",
+        });
+        return;
+      }
+
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = extractAuditJson(responseText);
+      } catch {
+        res.status(502).json({
+          error: "Claude could not format this inventory audit. Please retry, or split the inventory export into smaller files.",
+          code: "INVENTORY_AUDIT_INVALID_RESPONSE",
+        });
+        return;
+      }
       const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
       const items = normalizeAuditedInventoryItems(rawItems);
       const summary =
