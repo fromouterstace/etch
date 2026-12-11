@@ -285,6 +285,36 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
 
+  /storage/bundle-photos/{photoId}:
+    get:
+      operationId: getBundlePhotoImage
+      tags: [storage]
+      summary: Open a private photo assigned to a supplier bundle
+      parameters:
+        - name: photoId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Private bundle image
+          content:
+            image/jpeg:
+              schema: { type: string, format: binary }
+            image/png:
+              schema: { type: string, format: binary }
+            image/webp:
+              schema: { type: string, format: binary }
+        "302":
+          description: Redirect to login when the visitor is not authenticated
+        "404":
+          description: Bundle photo not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
   /auth/user:
     get:
       operationId: getCurrentAuthUser
@@ -413,6 +443,99 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/InvoiceCommitResult"
+
+  /suppliers/invoices/{invoiceId}/bundle-photos:
+    get:
+      operationId: getSupplierInvoiceBundlePhotos
+      tags: [birthstones]
+      summary: List bundle photos for a supplier invoice, grouped by bundle ID
+      parameters:
+        - name: invoiceId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Bundle photo assignments for the invoice
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierInvoiceBundlePhotos"
+        "404":
+          description: Supplier invoice not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /bundles/{bundleId}/photos:
+    post:
+      operationId: addBundlePhoto
+      tags: [birthstones]
+      summary: Assign an uploaded photo to a supplier bundle
+      parameters:
+        - name: bundleId
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BundlePhotoInput"
+      responses:
+        "201":
+          description: Photo assigned to the bundle
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BundlePhoto"
+        "400":
+          description: Invalid photo or upload metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Bundle not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Photo is already assigned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /bundles/{bundleId}/photos/{photoId}:
+    delete:
+      operationId: deleteBundlePhoto
+      tags: [birthstones]
+      summary: Remove a photo from a supplier bundle
+      parameters:
+        - name: bundleId
+          in: path
+          required: true
+          schema: { type: integer }
+        - name: photoId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Photo removed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BundlePhotoDeletion"
+        "404":
+          description: Photo or bundle not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
 
   /suppliers/ingest-packing-list:
     post:
@@ -1947,6 +2070,7 @@ components:
         - birthstonesCreated
         - containersCreated
         - bundlesCreated
+        - createdBundles
         - slabsCreated
       properties:
         invoiceId: { type: integer }
@@ -1964,7 +2088,68 @@ components:
           items:
             type: string
         bundlesCreated: { type: integer }
+        createdBundles:
+          type: array
+          items:
+            $ref: "#/components/schemas/InvoiceCreatedBundle"
         slabsCreated: { type: integer }
+
+    InvoiceCreatedBundle:
+      type: object
+      required: [bundleId, bundleQbrId]
+      properties:
+        bundleId: { type: integer }
+        bundleQbrId: { type: string }
+
+    BundlePhotoInput:
+      type: object
+      required: [objectPath, fileName, contentType, size]
+      properties:
+        objectPath: { type: string, minLength: 1 }
+        fileName: { type: string, minLength: 1, maxLength: 255 }
+        contentType: { type: string, enum: [image/jpeg, image/png, image/webp] }
+        size: { type: integer, minimum: 1, maximum: 20971520 }
+
+    BundlePhoto:
+      type: object
+      required: [id, bundleId, fileName, contentType, size, imageUrl, createdAt]
+      properties:
+        id: { type: integer }
+        bundleId: { type: integer }
+        fileName: { type: string }
+        contentType: { type: string, enum: [image/jpeg, image/png, image/webp] }
+        size: { type: integer }
+        imageUrl: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    SupplierInvoiceBundle:
+      type: object
+      required: [bundleId, bundleQbrId, bundleSeq, photos]
+      properties:
+        bundleId: { type: integer }
+        bundleQbrId: { type: string }
+        bundleSeq: { type: integer }
+        supplierBundleCode: { type: ["string", "null"] }
+        photos:
+          type: array
+          items:
+            $ref: "#/components/schemas/BundlePhoto"
+
+    SupplierInvoiceBundlePhotos:
+      type: object
+      required: [invoiceId, bundles]
+      properties:
+        invoiceId: { type: integer }
+        bundles:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupplierInvoiceBundle"
+
+    BundlePhotoDeletion:
+      type: object
+      required: [deleted]
+      properties:
+        deleted: { type: boolean, enum: [true] }
 
     Birthstone:
       type: object

@@ -5,6 +5,7 @@
  * Texas Counter Fitters NaturalQuoteTracker (NQT) API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { InvoiceCreatedBundle } from './invoiceCreatedBundle';
 
 export interface InvoiceCommitResult {
   invoiceId: number;
@@ -16,5 +17,6 @@ export interface InvoiceCommitResult {
   birthstonesCreated: string[];
   containersCreated: string[];
   bundlesCreated: number;
+  createdBundles: InvoiceCreatedBundle[];
   slabsCreated: number;
 }

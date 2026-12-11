@@ -37,6 +37,7 @@ import { useInvalidateAll } from "@/lib/invalidate";
 import { errMsg } from "@/lib/fmt";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@workspace/replit-auth-web";
+import { BundlePhotoAssignment } from "@/components/bundle-photo-assignment";
 
 const SAMPLE_NEW_SUPPLIER_INVOICE = `COMMERCIAL INVOICE & PACKING LIST
 Supplier: Brasigran Stone Exports Ltda.
@@ -524,6 +525,10 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
                 </div>
               )}
             </div>
+
+            <p className="text-xs text-muted-foreground">
+              This is the invoice document Claude reads. Bundle IDs are created when you commit, and you can attach photos to each bundle in the next step.
+            </p>
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
@@ -1204,6 +1209,11 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
                 </div>
               )}
             </div>
+
+            <BundlePhotoAssignment
+              invoiceId={commitResult.invoiceId}
+              requiredBundles={commitResult.createdBundles}
+            />
 
             <DialogFooter>
               <Button variant="outline" className="rounded-lg" onClick={resetAll}>

@@ -443,6 +443,16 @@ export const GetSupplierPackingListDocumentResponse = zod.unknown()
 
 
 /**
+ * @summary Open a private photo assigned to a supplier bundle
+ */
+export const GetBundlePhotoImageParams = zod.object({
+  "photoId": zod.coerce.number().int()
+})
+
+export const GetBundlePhotoImageResponse = zod.unknown()
+
+
+/**
  * @summary Get current authentication state
  */
 export const GetCurrentAuthUserHeader = zod.object({
@@ -706,7 +716,86 @@ export const CommitSupplierInvoiceResponse = zod.object({
   "birthstonesCreated": zod.array(zod.string()),
   "containersCreated": zod.array(zod.string()),
   "bundlesCreated": zod.int(),
+  "createdBundles": zod.array(zod.object({
+  "bundleId": zod.int(),
+  "bundleQbrId": zod.string()
+})),
   "slabsCreated": zod.int()
+})
+
+
+/**
+ * @summary List bundle photos for a supplier invoice, grouped by bundle ID
+ */
+export const GetSupplierInvoiceBundlePhotosParams = zod.object({
+  "invoiceId": zod.coerce.number().int()
+})
+
+export const GetSupplierInvoiceBundlePhotosResponse = zod.object({
+  "invoiceId": zod.int(),
+  "bundles": zod.array(zod.object({
+  "bundleId": zod.int(),
+  "bundleQbrId": zod.string(),
+  "bundleSeq": zod.int(),
+  "supplierBundleCode": zod.string().nullish(),
+  "photos": zod.array(zod.object({
+  "id": zod.int(),
+  "bundleId": zod.int(),
+  "fileName": zod.string(),
+  "contentType": zod.enum(['image/jpeg', 'image/png', 'image/webp']),
+  "size": zod.int(),
+  "imageUrl": zod.string(),
+  "createdAt": zod.coerce.date()
+}))
+}))
+})
+
+
+/**
+ * @summary Assign an uploaded photo to a supplier bundle
+ */
+export const AddBundlePhotoParams = zod.object({
+  "bundleId": zod.coerce.number().int()
+})
+
+export const addBundlePhotoBodyObjectPathMin = 1;
+
+export const addBundlePhotoBodyFileNameMin = 1;
+export const addBundlePhotoBodyFileNameMax = 255;
+
+export const addBundlePhotoBodySizeMin = 1;
+export const addBundlePhotoBodySizeMax = 20971520;
+
+
+
+export const AddBundlePhotoBody = zod.object({
+  "objectPath": zod.string().min(addBundlePhotoBodyObjectPathMin),
+  "fileName": zod.string().min(addBundlePhotoBodyFileNameMin).max(addBundlePhotoBodyFileNameMax),
+  "contentType": zod.enum(['image/jpeg', 'image/png', 'image/webp']),
+  "size": zod.int().min(addBundlePhotoBodySizeMin).max(addBundlePhotoBodySizeMax)
+})
+
+export const AddBundlePhotoResponse = zod.object({
+  "id": zod.int(),
+  "bundleId": zod.int(),
+  "fileName": zod.string(),
+  "contentType": zod.enum(['image/jpeg', 'image/png', 'image/webp']),
+  "size": zod.int(),
+  "imageUrl": zod.string(),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Remove a photo from a supplier bundle
+ */
+export const DeleteBundlePhotoParams = zod.object({
+  "bundleId": zod.coerce.number().int(),
+  "photoId": zod.coerce.number().int()
+})
+
+export const DeleteBundlePhotoResponse = zod.object({
+  "deleted": zod.literal(true)
 })
 
 

@@ -22,6 +22,7 @@ export const TENANT_RLS_TABLES = [
   "organization_invitations",
   "organization_usage_events",
   "user_activity_events",
+  "bundle_photos",
 ] as const;
 
 export async function ensureTenantRlsPolicies(): Promise<void> {

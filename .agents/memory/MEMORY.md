@@ -3,3 +3,4 @@
 - [Supplier container plans](supplier-container-plans.md) — Draft estimates stay separate from operational inventory; only verified supplier invoice ingestion creates received records.
 - [Facility roles](facility-roles.md) — Site 1 (e.g. HOU) is a nonpublic-facing warehouse; Site 2 (e.g. TCF) is a public-facing retail storefront; read names/codes/zones from organization_facilities.
 - [Development schema push drift](development-schema-push-drift.md) — If Drizzle push tries to drop the supplier composite key, do not force it; inspect the dependent foreign key and apply only the intended additive change.
+- [Canonical supplier test documents](canonical-supplier-test-documents.md) — Use the attached TH-0236/25 supplier invoice and packing list as the canonical ingest test pair.

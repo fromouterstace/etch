@@ -22,6 +22,7 @@ import authRouter from "./auth";
 import storageRouter from "./storage";
 import clientsRouter from "./clients";
 import procurementRouter from "./procurement";
+import bundlePhotosRouter from "./bundle-photos";
 import reportingRouter from "./reporting";
 import { requireAuth, requireTenant } from "../middlewares/tenantMiddleware";
 import { requireActiveTrialForWrites } from "../middlewares/trialEnforcementMiddleware";
@@ -49,6 +50,7 @@ router.use(superAdminRouter);
 router.use(requireAuth, requireTenant, requireActiveTrialForWrites);
 
 router.use(storageRouter);
+router.use(bundlePhotosRouter);
 router.use(clientsRouter);
 router.use(procurementRouter);
 router.use(dashboardRouter);

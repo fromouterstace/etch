@@ -31,6 +31,9 @@ import type {
   BirthstoneInput,
   Bundle,
   BundleInput,
+  BundlePhoto,
+  BundlePhotoDeletion,
+  BundlePhotoInput,
   ClientArchiveInput,
   ClientDirectoryEntry,
   ClientDirectoryResponse,
@@ -84,6 +87,7 @@ import type {
   StageTransitionInput,
   Supplier,
   SupplierInput,
+  SupplierInvoiceBundlePhotos,
   SupplierPerformance,
   SupplierPoc,
   SupplierPocInput,
@@ -1249,6 +1253,107 @@ export function useGetSupplierPackingListDocument<TData = Awaited<ReturnType<typ
 
 
 
+export const getGetBundlePhotoImageUrl = (photoId: number,) => {
+
+
+
+
+  return `/api/storage/bundle-photos/${photoId}`
+}
+
+/**
+ * @summary Open a private photo assigned to a supplier bundle
+ */
+export const getBundlePhotoImage = async (photoId: number, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+
+  return customFetch<Blob>(getGetBundlePhotoImageUrl(photoId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetBundlePhotoImageQueryKey = (photoId: number,) => {
+    return [
+    `/api/storage/bundle-photos/${photoId}`
+    ] as const;
+    }
+
+
+export const getGetBundlePhotoImageQueryOptions = <TData = Awaited<ReturnType<typeof getBundlePhotoImage>>, TError = ErrorType<void | ErrorEnvelope>>(photoId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBundlePhotoImage>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetBundlePhotoImageQueryKey(photoId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getBundlePhotoImage>>> = ({ signal }) => getBundlePhotoImage(photoId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: photoId !== null && photoId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getBundlePhotoImage>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetBundlePhotoImageQueryResult = NonNullable<Awaited<ReturnType<typeof getBundlePhotoImage>>>
+export type GetBundlePhotoImageQueryError = ErrorType<void | ErrorEnvelope>
+
+
+/** @summary Open a private photo assigned to a supplier bundle */
+export function useGetBundlePhotoImage<TData = Awaited<ReturnType<typeof getBundlePhotoImage>>, TError = ErrorType<void | ErrorEnvelope>>(
+ photoId: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBundlePhotoImage>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBundlePhotoImage>>,
+          TError,
+          Awaited<ReturnType<typeof getBundlePhotoImage>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Open a private photo assigned to a supplier bundle */
+export function useGetBundlePhotoImage<TData = Awaited<ReturnType<typeof getBundlePhotoImage>>, TError = ErrorType<void | ErrorEnvelope>>(
+ photoId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBundlePhotoImage>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBundlePhotoImage>>,
+          TError,
+          Awaited<ReturnType<typeof getBundlePhotoImage>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Open a private photo assigned to a supplier bundle */
+export function useGetBundlePhotoImage<TData = Awaited<ReturnType<typeof getBundlePhotoImage>>, TError = ErrorType<void | ErrorEnvelope>>(
+ photoId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBundlePhotoImage>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Open a private photo assigned to a supplier bundle */
+export function useGetBundlePhotoImage<TData = Awaited<ReturnType<typeof getBundlePhotoImage>>, TError = ErrorType<void | ErrorEnvelope>>(
+ photoId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBundlePhotoImage>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetBundlePhotoImageQueryOptions(photoId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export const getGetCurrentAuthUserUrl = () => {
 
 
@@ -1953,6 +2058,254 @@ export const useCommitSupplierInvoice = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getCommitSupplierInvoiceMutationOptions(options), queryClient);
+    }
+
+export const getGetSupplierInvoiceBundlePhotosUrl = (invoiceId: number,) => {
+
+
+
+
+  return `/api/suppliers/invoices/${invoiceId}/bundle-photos`
+}
+
+/**
+ * @summary List bundle photos for a supplier invoice, grouped by bundle ID
+ */
+export const getSupplierInvoiceBundlePhotos = async (invoiceId: number, options?: Parameters<typeof customFetch>[1]): Promise<SupplierInvoiceBundlePhotos> => {
+
+  return customFetch<SupplierInvoiceBundlePhotos>(getGetSupplierInvoiceBundlePhotosUrl(invoiceId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSupplierInvoiceBundlePhotosQueryKey = (invoiceId: number,) => {
+    return [
+    `/api/suppliers/invoices/${invoiceId}/bundle-photos`
+    ] as const;
+    }
+
+
+export const getGetSupplierInvoiceBundlePhotosQueryOptions = <TData = Awaited<ReturnType<typeof getSupplierInvoiceBundlePhotos>>, TError = ErrorType<ErrorEnvelope>>(invoiceId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSupplierInvoiceBundlePhotos>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSupplierInvoiceBundlePhotosQueryKey(invoiceId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSupplierInvoiceBundlePhotos>>> = ({ signal }) => getSupplierInvoiceBundlePhotos(invoiceId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: invoiceId !== null && invoiceId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSupplierInvoiceBundlePhotos>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetSupplierInvoiceBundlePhotosQueryResult = NonNullable<Awaited<ReturnType<typeof getSupplierInvoiceBundlePhotos>>>
+export type GetSupplierInvoiceBundlePhotosQueryError = ErrorType<ErrorEnvelope>
+
+
+/** @summary List bundle photos for a supplier invoice, grouped by bundle ID */
+export function useGetSupplierInvoiceBundlePhotos<TData = Awaited<ReturnType<typeof getSupplierInvoiceBundlePhotos>>, TError = ErrorType<ErrorEnvelope>>(
+ invoiceId: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSupplierInvoiceBundlePhotos>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSupplierInvoiceBundlePhotos>>,
+          TError,
+          Awaited<ReturnType<typeof getSupplierInvoiceBundlePhotos>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List bundle photos for a supplier invoice, grouped by bundle ID */
+export function useGetSupplierInvoiceBundlePhotos<TData = Awaited<ReturnType<typeof getSupplierInvoiceBundlePhotos>>, TError = ErrorType<ErrorEnvelope>>(
+ invoiceId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSupplierInvoiceBundlePhotos>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSupplierInvoiceBundlePhotos>>,
+          TError,
+          Awaited<ReturnType<typeof getSupplierInvoiceBundlePhotos>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List bundle photos for a supplier invoice, grouped by bundle ID */
+export function useGetSupplierInvoiceBundlePhotos<TData = Awaited<ReturnType<typeof getSupplierInvoiceBundlePhotos>>, TError = ErrorType<ErrorEnvelope>>(
+ invoiceId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSupplierInvoiceBundlePhotos>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List bundle photos for a supplier invoice, grouped by bundle ID */
+export function useGetSupplierInvoiceBundlePhotos<TData = Awaited<ReturnType<typeof getSupplierInvoiceBundlePhotos>>, TError = ErrorType<ErrorEnvelope>>(
+ invoiceId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSupplierInvoiceBundlePhotos>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetSupplierInvoiceBundlePhotosQueryOptions(invoiceId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getAddBundlePhotoUrl = (bundleId: number,) => {
+
+
+
+
+  return `/api/bundles/${bundleId}/photos`
+}
+
+/**
+ * @summary Assign an uploaded photo to a supplier bundle
+ */
+export const addBundlePhoto = async (bundleId: number,
+    bundlePhotoInput: BundlePhotoInput, options?: Parameters<typeof customFetch>[1]): Promise<BundlePhoto> => {
+
+  return customFetch<BundlePhoto>(getAddBundlePhotoUrl(bundleId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(bundlePhotoInput)
+  }
+);}
+
+
+
+
+
+export const getAddBundlePhotoMutationKey = () => ['addBundlePhoto'] as const;
+
+export const getAddBundlePhotoMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addBundlePhoto>>, TError,AddBundlePhotoMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof addBundlePhoto>>, TError,AddBundlePhotoMutationVariables, TContext> => {
+
+const mutationKey = getAddBundlePhotoMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof addBundlePhoto>>, AddBundlePhotoMutationVariables> = (props) => {
+          const {bundleId,data} = props ?? {};
+
+          return  addBundlePhoto(bundleId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AddBundlePhotoMutationResult = NonNullable<Awaited<ReturnType<typeof addBundlePhoto>>>
+    export type AddBundlePhotoMutationBody = BodyType<BundlePhotoInput>
+    export type AddBundlePhotoMutationError = ErrorType<ErrorEnvelope>
+    export type AddBundlePhotoMutationVariables = {bundleId: number;data: BodyType<BundlePhotoInput>}
+
+    /** @summary Assign an uploaded photo to a supplier bundle */
+export const useAddBundlePhoto = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addBundlePhoto>>, TError,AddBundlePhotoMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof addBundlePhoto>>,
+        TError,
+        AddBundlePhotoMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAddBundlePhotoMutationOptions(options), queryClient);
+    }
+
+export const getDeleteBundlePhotoUrl = (bundleId: number,
+    photoId: number,) => {
+
+
+
+
+  return `/api/bundles/${bundleId}/photos/${photoId}`
+}
+
+/**
+ * @summary Remove a photo from a supplier bundle
+ */
+export const deleteBundlePhoto = async (bundleId: number,
+    photoId: number, options?: Parameters<typeof customFetch>[1]): Promise<BundlePhotoDeletion> => {
+
+  return customFetch<BundlePhotoDeletion>(getDeleteBundlePhotoUrl(bundleId,photoId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteBundlePhotoMutationKey = () => ['deleteBundlePhoto'] as const;
+
+export const getDeleteBundlePhotoMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteBundlePhoto>>, TError,DeleteBundlePhotoMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteBundlePhoto>>, TError,DeleteBundlePhotoMutationVariables, TContext> => {
+
+const mutationKey = getDeleteBundlePhotoMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteBundlePhoto>>, DeleteBundlePhotoMutationVariables> = (props) => {
+          const {bundleId,photoId} = props ?? {};
+
+          return  deleteBundlePhoto(bundleId,photoId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteBundlePhotoMutationResult = NonNullable<Awaited<ReturnType<typeof deleteBundlePhoto>>>
+
+    export type DeleteBundlePhotoMutationError = ErrorType<ErrorEnvelope>
+    export type DeleteBundlePhotoMutationVariables = {bundleId: number;photoId: number}
+
+    /** @summary Remove a photo from a supplier bundle */
+export const useDeleteBundlePhoto = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteBundlePhoto>>, TError,DeleteBundlePhotoMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteBundlePhoto>>,
+        TError,
+        DeleteBundlePhotoMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteBundlePhotoMutationOptions(options), queryClient);
     }
 
 export const getIngestSupplierPackingListUrl = () => {

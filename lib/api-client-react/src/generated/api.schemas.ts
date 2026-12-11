@@ -400,6 +400,11 @@ export interface InvoiceCommitInput {
   document?: SupplierInvoiceDocumentInput;
 }
 
+export interface InvoiceCreatedBundle {
+  bundleId: number;
+  bundleQbrId: string;
+}
+
 export interface InvoiceCommitResult {
   invoiceId: number;
   orderCode: string;
@@ -410,7 +415,70 @@ export interface InvoiceCommitResult {
   birthstonesCreated: string[];
   containersCreated: string[];
   bundlesCreated: number;
+  createdBundles: InvoiceCreatedBundle[];
   slabsCreated: number;
+}
+
+export type BundlePhotoInputContentType = typeof BundlePhotoInputContentType[keyof typeof BundlePhotoInputContentType];
+
+
+export const BundlePhotoInputContentType = {
+  'image/jpeg': 'image/jpeg',
+  'image/png': 'image/png',
+  'image/webp': 'image/webp',
+} as const;
+
+export interface BundlePhotoInput {
+  /** @minLength 1 */
+  objectPath: string;
+  /**
+     * @minLength 1
+     * @maxLength 255
+     */
+  fileName: string;
+  contentType: BundlePhotoInputContentType;
+  /**
+     * @minimum 1
+     * @maximum 20971520
+     */
+  size: number;
+}
+
+export type BundlePhotoContentType = typeof BundlePhotoContentType[keyof typeof BundlePhotoContentType];
+
+
+export const BundlePhotoContentType = {
+  'image/jpeg': 'image/jpeg',
+  'image/png': 'image/png',
+  'image/webp': 'image/webp',
+} as const;
+
+export interface BundlePhoto {
+  id: number;
+  bundleId: number;
+  fileName: string;
+  contentType: BundlePhotoContentType;
+  size: number;
+  imageUrl: string;
+  createdAt: string;
+}
+
+export interface SupplierInvoiceBundle {
+  bundleId: number;
+  bundleQbrId: string;
+  bundleSeq: number;
+  /** @nullable */
+  supplierBundleCode?: string | null;
+  photos: BundlePhoto[];
+}
+
+export interface SupplierInvoiceBundlePhotos {
+  invoiceId: number;
+  bundles: SupplierInvoiceBundle[];
+}
+
+export interface BundlePhotoDeletion {
+  deleted: true;
 }
 
 export interface BirthstoneInput {

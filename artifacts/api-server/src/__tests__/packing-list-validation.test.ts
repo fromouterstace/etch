@@ -1,22 +1,26 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { comparePackingList, hashJson } from "../routes/packing-list-ingest.js";
+import {
+  canonicalSupplierInvoice,
+  canonicalSupplierPackingList,
+} from "./fixtures/canonical-supplier-documents.js";
 
 function makeCanonicalInvoice() {
   return {
     id: 1,
     organizationId: 1,
     orderCode: "126.7.THR",
-    supplierCode: "THR",
-    supplierName: "Thor Granitos e Marmores Ltda",
-    vendorInvoiceNumber: "TH-0236/25",
-    containerNumber: "FCIU 638409-5",
+    supplierCode: canonicalSupplierInvoice.supplierCode,
+    supplierName: canonicalSupplierInvoice.supplierName,
+    vendorInvoiceNumber: canonicalSupplierInvoice.vendorInvoiceNumber,
+    containerNumber: canonicalSupplierInvoice.containerNumber,
     denCode: "1.0.1",
     movementStage: 6,
-    invoiceDate: "2025-04-01",
-    etaDate: null,
-    currency: "USD",
-    totalAmount: 52373,
+    invoiceDate: canonicalSupplierInvoice.invoiceDate,
+    etaDate: canonicalSupplierInvoice.etaDate,
+    currency: canonicalSupplierInvoice.currency,
+    totalAmount: canonicalSupplierInvoice.totalAmount,
     ingestedBy: "SALES_SB_DIR",
     documentObjectPath: null,
     documentFileName: null,
@@ -27,62 +31,46 @@ function makeCanonicalInvoice() {
 }
 
 function makeCanonicalMaterials() {
-  return [
-    {
-      materialOrderCode: "126.1.THRQTEBELPOL",
-      materialDescription: "Bellagio Polished",
-      bundleCount: 1,
-      slabCount: 2,
-      bundles: [
-        {
-          id: 10,
-          qbrBundleId: "126.1.THRQTEBELPOL.1",
-          bundleSeq: 1,
-          supplierBundleCode: null,
-          supplierBlockCode: null,
-          slabs: [
-            { id: 97, qbrSlabId: "126.1.THRQTEBELPOL.1.1", slabSeq: 1, bundleId: 10 },
-            { id: 98, qbrSlabId: "126.1.THRQTEBELPOL.1.2", slabSeq: 2, bundleId: 10 },
-          ],
-        },
-      ],
-    },
-    {
-      materialOrderCode: "126.1.THRQTEBELHON",
-      materialDescription: "Bellagio Honed",
-      bundleCount: 1,
-      slabCount: 2,
-      bundles: [
-        {
-          id: 11,
-          qbrBundleId: "126.1.THRQTEBELHON.1",
-          bundleSeq: 1,
-          supplierBundleCode: null,
-          supplierBlockCode: null,
-          slabs: [
-            { id: 102, qbrSlabId: "126.1.THRQTEBELHON.1.1", slabSeq: 1, bundleId: 11 },
-            { id: 103, qbrSlabId: "126.1.THRQTEBELHON.1.2", slabSeq: 2, bundleId: 11 },
-          ],
-        },
-      ],
-    },
-  ];
+  let nextBundleId = 10;
+  let nextSlabId = 97;
+  return canonicalSupplierInvoice.materials.map((material) => {
+    const bundles = material.bundles.map((sourceBundle, bundleIndex) => {
+      const bundleId = nextBundleId++;
+      const slabs = sourceBundle.slabNumbers.map((_, slabIndex) => {
+        const slabSeq = slabIndex + 1;
+        return {
+          id: nextSlabId++,
+          qbrSlabId: `${material.materialOrderCode}.${bundleIndex + 1}.${slabSeq}`,
+          slabSeq,
+          bundleId,
+        };
+      });
+      return {
+        id: bundleId,
+        qbrBundleId: `${material.materialOrderCode}.${bundleIndex + 1}`,
+        bundleSeq: bundleIndex + 1,
+        supplierBundleCode: null,
+        supplierBlockCode: material.blockCode,
+        slabs,
+      };
+    });
+    return {
+      materialOrderCode: material.materialOrderCode,
+      materialDescription: material.description,
+      bundleCount: bundles.length,
+      slabCount: bundles.reduce((sum, bundle) => sum + bundle.slabs.length, 0),
+      bundles,
+    };
+  });
 }
 
 function makeExtractedPayload(overrides: Record<string, unknown> = {}) {
   return {
-    invoiceNumber: "TH-0236/25",
-    containerNumber: "FCIU 638409-5",
-    packingListNumber: "PCK-0236",
-    summary: "Canonical 2-crate, 4-slab packing list",
-    totals: { bundleCount: 2, slabCount: 4 },
-    // Intentionally ordered with material #2 first (mimicking PDF page order)
-    slabItems: [
-      { supplierSlabNumber: "02", materialOrderCode: "126.1.THRQTEBELHON", supplierBundleCode: "169459TH", supplierBlockCode: "TH42923R", productDescription: "Bellagio Honed" },
-      { supplierSlabNumber: "01", materialOrderCode: "126.1.THRQTEBELHON", supplierBundleCode: "169459TH", supplierBlockCode: "TH42923R", productDescription: "Bellagio Honed" },
-      { supplierSlabNumber: "06", materialOrderCode: "126.1.THRQTEBELPOL", supplierBundleCode: "169460TH", supplierBlockCode: "TH42923", productDescription: "Bellagio Polished" },
-      { supplierSlabNumber: "07", materialOrderCode: "126.1.THRQTEBELPOL", supplierBundleCode: "169460TH", supplierBlockCode: "TH42923", productDescription: "Bellagio Polished" },
-    ],
+    ...canonicalSupplierPackingList,
+    slabItems: canonicalSupplierPackingList.slabItems.map((item, index) => ({
+      ...item,
+      rowNumber: index + 1,
+    })),
     ...overrides,
   };
 }
@@ -93,7 +81,7 @@ describe("Packing List Validation — Determinism & Revalidation", () => {
 
     assert.equal(result.identityMatches, true, "Matching invoice/container must pass identity check");
     assert.equal(result.countsMatch, true, "Matching crate/slab counts must pass count check");
-    assert.equal(result.slabItems.length, 4, "Every individual slab row must be mapped");
+    assert.equal(result.slabItems.length, canonicalSupplierInvoice.slabCount, "Every attached packing-list row must be mapped");
   });
 
   it("preserves identical assignment hashes when revalidating regrouped rows sorted by rowNumber", () => {

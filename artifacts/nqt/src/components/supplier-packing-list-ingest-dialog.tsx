@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent } from "react";
+import { useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
   CheckCircle2,
   FileText,
@@ -25,6 +25,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useOperator } from "@/lib/operator";
 import { useInvalidateAll } from "@/lib/invalidate";
 import { errMsg } from "@/lib/fmt";
+import { BundlePhotoAssignment, type BundlePhotoTarget } from "@/components/bundle-photo-assignment";
 
 export interface LockedPackingListInvoice {
   supplierInvoiceId: number;
@@ -82,6 +83,7 @@ export function SupplierPackingListIngestDialog({
   const [analysis, setAnalysis] = useState<PackingListIngestResult | null>(null);
   const [savedPackingList, setSavedPackingList] = useState<PackingListCommitResult | null>(null);
   const [error, setError] = useState("");
+  const [bundlePhotosComplete, setBundlePhotosComplete] = useState(false);
 
   const selectedSupplier = existingSuppliers.find((supplier) => supplier.supplierCode === supplierCode);
   const performanceQuery = useGetSupplierPerformance(selectedSupplier?.name ?? "", {
@@ -113,6 +115,7 @@ export function SupplierPackingListIngestDialog({
     setAnalysis(null);
     setSavedPackingList(null);
     setError("");
+    setBundlePhotosComplete(false);
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
@@ -133,6 +136,7 @@ export function SupplierPackingListIngestDialog({
     setSelectedFile(file);
     setFileBase64("");
     setAnalysis(null);
+    setBundlePhotosComplete(false);
     setStep("upload");
     const reader = new FileReader();
     reader.onload = () => setFileBase64(typeof reader.result === "string" ? reader.result : "");
@@ -156,6 +160,7 @@ export function SupplierPackingListIngestDialog({
         },
       });
       setAnalysis(result);
+      setBundlePhotosComplete(false);
       setStep("review");
     } catch (caught) {
       setError(errMsg(caught));
@@ -163,7 +168,7 @@ export function SupplierPackingListIngestDialog({
   };
 
   const savePackingList = async () => {
-    if (!analysis || !selectedFile || !effectiveInvoiceId) return;
+    if (!analysis || !selectedFile || !effectiveInvoiceId || !bundlePhotosComplete) return;
     if (!analysis.identityMatches || !analysis.countsMatch) return;
     if (!auth.isAuthenticated) {
       const loginUrl = `/api/login?returnTo=${encodeURIComponent(window.location.pathname || "/")}`;
@@ -230,6 +235,15 @@ export function SupplierPackingListIngestDialog({
     }
   };
 
+  const photoTargets = useMemo<BundlePhotoTarget[]>(() => {
+    if (!analysis) return [];
+    const unique = new Map<number, string>();
+    for (const item of analysis.slabItems) {
+      unique.set(item.bundleId, item.bundleQbrId);
+    }
+    return Array.from(unique, ([bundleId, bundleQbrId]) => ({ bundleId, bundleQbrId }));
+  }, [analysis]);
+
   const busy = ingestMutation.isPending || commitMutation.isPending || uploadUrlMutation.isPending;
 
   return (
@@ -246,8 +260,8 @@ export function SupplierPackingListIngestDialog({
           <div className="space-y-5">
             <p className="text-sm text-muted-foreground">
               {advanceToDen102
-                ? "Upload the supplier packing list for this order. Claude will read every slab row, assign each item to its saved bundle_id and slab_id, and move the unpacked bundles and nested slabs to Den 1.0.2."
-                : "Select the invoice this packing list belongs to. Claude will compare the printed invoice and container references, verify every crate and slab count, and map each item to its saved bundle_id and slab_id."}
+                ? "Upload the supplier packing list for this order. Claude will read every slab row and assign each item to its saved bundle_id and slab_id. Before saving, add at least one photo to every assigned bundle."
+                : "Select the invoice this packing list belongs to. Claude will compare invoice and container references, verify crate and slab counts, and map each row to its saved bundle_id and slab_id. Before saving, add at least one photo to every assigned bundle."}
             </p>
 
             {lockedInvoice ? (
@@ -390,6 +404,13 @@ export function SupplierPackingListIngestDialog({
               </div>
             </div>
 
+            <BundlePhotoAssignment
+              invoiceId={effectiveInvoiceId ?? 0}
+              requiredBundles={photoTargets}
+              requireOnePerBundle
+              onAllAssignedChange={setBundlePhotosComplete}
+            />
+
             <div className="space-y-2">
               {analysis.lineItems.map((line, index) => (
                 <div key={`${line.materialOrderCode}-${index}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
@@ -497,7 +518,7 @@ export function SupplierPackingListIngestDialog({
               <Button
                 data-testid="button-save-packing-list"
                 onClick={savePackingList}
-                disabled={!analysis || !analysis.identityMatches || !analysis.countsMatch || busy}
+                disabled={!analysis || !analysis.identityMatches || !analysis.countsMatch || !bundlePhotosComplete || busy}
                 className="rounded-lg"
               >
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
