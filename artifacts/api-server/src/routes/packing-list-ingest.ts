@@ -74,7 +74,7 @@ function canonicalize(value: unknown): unknown {
   return value;
 }
 
-function hashJson(value: unknown): string {
+export function hashJson(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(canonicalize(value))).digest("hex");
 }
 
@@ -233,7 +233,7 @@ async function loadInvoiceMaterials(supplierInvoiceId: number) {
   return { invoice, materials, expectedMaterials };
 }
 
-function comparePackingList(
+export function comparePackingList(
   invoice: NonNullable<Awaited<ReturnType<typeof loadInvoiceMaterials>>>["invoice"],
   expectedMaterials: ExpectedMaterial[],
   extracted: Record<string, unknown>,

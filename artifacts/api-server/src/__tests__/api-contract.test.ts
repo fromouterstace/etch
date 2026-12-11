@@ -1,0 +1,106 @@
+import { after, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import app from "../app.js";
+
+let server: http.Server;
+let baseUrl = "";
+
+before(async () => {
+  server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const addr = server.address() as AddressInfo;
+  baseUrl = `http://127.0.0.1:${addr.port}`;
+});
+
+after(async () => {
+  await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+});
+
+describe("API Contract — Health & Auth Boundaries", () => {
+  it("reports healthy status from GET /api/healthz", async () => {
+    const res = await fetch(`${baseUrl}/api/healthz`);
+    const body = (await res.json()) as { status: string };
+
+    assert.equal(res.status, 200);
+    assert.equal(body.status, "ok");
+  });
+
+  it("returns unauthenticated null user from GET /api/auth/user without session cookie", async () => {
+    const res = await fetch(`${baseUrl}/api/auth/user`);
+    const body = (await res.json()) as { user: unknown };
+
+    assert.equal(res.status, 200);
+    assert.equal(body.user, null);
+  });
+});
+
+describe("API Contract — Inventory SSOT & Den Parity Invariants", () => {
+  it("returns no orphaned 0-slab active bundles from GET /api/bundles", async () => {
+    const res = await fetch(`${baseUrl}/api/bundles`);
+    const bundles = (await res.json()) as Array<{ id: number; qbrBundleId: string; slabCount: number }>;
+
+    assert.equal(res.status, 200);
+    const orphans = bundles.filter((b) => b.slabCount === 0);
+    assert.equal(
+      orphans.length,
+      0,
+      `Active bundles must not be orphaned with 0 slabs; found: ${orphans.map((b) => b.qbrBundleId).join(", ")}`,
+    );
+  });
+
+  it("maintains whId-to-denCode prefix parity across every active slab in GET /api/slabs", async () => {
+    const res = await fetch(`${baseUrl}/api/slabs`);
+    const slabs = (await res.json()) as Array<{ qbrSlabId: string; whId: number; denCode: string }>;
+
+    assert.equal(res.status, 200);
+    const mismatched = slabs.filter((s) => Number(s.denCode.split(".")[0]) !== s.whId);
+    assert.equal(
+      mismatched.length,
+      0,
+      `Every slab's whId must match its denCode prefix; mismatched: ${mismatched.map((s) => `${s.qbrSlabId}@${s.denCode}(wh=${s.whId})`).join(", ")}`,
+    );
+  });
+
+  it("formats supplierPackingListRef deterministically on GET /api/suppliers/:name/performance", async () => {
+    const listRes = await fetch(`${baseUrl}/api/suppliers`);
+    const suppliers = (await listRes.json()) as Array<{ supplierCode: string }>;
+    const thr = suppliers.find((s) => s.supplierCode === "THR");
+    if (!thr) return;
+
+    const perfRes = await fetch(`${baseUrl}/api/suppliers/THR/performance`);
+    const perf = (await perfRes.json()) as {
+      invoices: Array<{
+        supplierInvoiceRef: string | null;
+        packingList: { supplierPackingListRef: string | null } | null;
+      }>;
+    };
+
+    assert.equal(perfRes.status, 200);
+    const withPl = perf.invoices.find((i) => i.packingList);
+    if (withPl?.packingList) {
+      assert.match(
+        withPl.packingList.supplierPackingListRef ?? "",
+        /^[A-Z0-9]+_\d+\.\d+\.[A-Z]{3}$/,
+        "supplierPackingListRef must follow <CONTAINER>_<ORD>.<N>.<SUP> format",
+      );
+    }
+  });
+
+  it("rejects invalid bundle advance requests with 400 and missing bundles with 404", async () => {
+    const badRes = await fetch(`${baseUrl}/api/bundles/999999/advance`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    const missingRes = await fetch(`${baseUrl}/api/bundles/999999/advance`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ performedBy: "TEST_QA_USR" }),
+    });
+
+    assert.equal(badRes.status, 400, "Missing performedBy must return 400");
+    assert.equal(missingRes.status, 404, "Unknown bundle ID must return 404");
+  });
+});

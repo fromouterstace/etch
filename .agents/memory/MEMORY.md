@@ -1,0 +1,1 @@
+- [Testing Canon](testing-canon.md) — follow single-rule business-intent tests, <=50-line zero-I/O unit tests, seeded clocks, canonical NQT fixtures, and SSOT invariants (docs/testing-canon.md).
