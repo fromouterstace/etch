@@ -18,6 +18,7 @@ export * from './clientArchiveInput';
 export * from './clientDirectoryEntry';
 export * from './clientDirectoryResponse';
 export * from './clientInput';
+export * from './clientTag';
 export * from './container';
 export * from './containerInput';
 export * from './dashboardSummary';

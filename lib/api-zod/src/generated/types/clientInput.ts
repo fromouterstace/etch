@@ -5,6 +5,7 @@
  * Texas Counter Fitters NaturalQuoteTracker (NQT) API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { ClientTag } from './clientTag';
 
 export interface ClientInput {
   /**
@@ -12,6 +13,11 @@ export interface ClientInput {
      * @maxLength 200
      */
   name: string;
+  /**
+     * @maxLength 200
+     * @nullable
+     */
+  previousName?: string | null;
   /** @nullable */
   email?: string | null;
   /**
@@ -19,4 +25,5 @@ export interface ClientInput {
      * @nullable
      */
   phone?: string | null;
+  tags?: ClientTag[];
 }

@@ -1767,6 +1767,7 @@ export const ListClientsResponse = zod.object({
   "name": zod.string(),
   "email": zod.string().nullable(),
   "phone": zod.string().nullable(),
+  "tags": zod.array(zod.enum(['architect', 'fabricator', 'home owner', 'designer', 'contractor', 'realtor'])),
   "archived": zod.boolean(),
   "createdAt": zod.string()
 })),
@@ -1780,14 +1781,18 @@ export const ListClientsResponse = zod.object({
 export const createClientBodyNameMin = 1;
 export const createClientBodyNameMax = 200;
 
+export const createClientBodyPreviousNameMax = 200;
+
 export const createClientBodyPhoneMax = 40;
 
 
 
 export const CreateClientBody = zod.object({
   "name": zod.string().min(createClientBodyNameMin).max(createClientBodyNameMax),
+  "previousName": zod.string().max(createClientBodyPreviousNameMax).nullish(),
   "email": zod.email().nullish(),
-  "phone": zod.string().max(createClientBodyPhoneMax).nullish()
+  "phone": zod.string().max(createClientBodyPhoneMax).nullish(),
+  "tags": zod.array(zod.enum(['architect', 'fabricator', 'home owner', 'designer', 'contractor', 'realtor'])).optional()
 })
 
 export const CreateClientResponse = zod.object({
@@ -1796,6 +1801,43 @@ export const CreateClientResponse = zod.object({
   "name": zod.string(),
   "email": zod.string().nullable(),
   "phone": zod.string().nullable(),
+  "tags": zod.array(zod.enum(['architect', 'fabricator', 'home owner', 'designer', 'contractor', 'realtor'])),
+  "archived": zod.boolean(),
+  "createdAt": zod.string()
+})
+
+
+/**
+ * @summary Update a client profile's contact details and tags
+ */
+export const UpdateClientParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const updateClientBodyNameMin = 1;
+export const updateClientBodyNameMax = 200;
+
+export const updateClientBodyPreviousNameMax = 200;
+
+export const updateClientBodyPhoneMax = 40;
+
+
+
+export const UpdateClientBody = zod.object({
+  "name": zod.string().min(updateClientBodyNameMin).max(updateClientBodyNameMax),
+  "previousName": zod.string().max(updateClientBodyPreviousNameMax).nullish(),
+  "email": zod.email().nullish(),
+  "phone": zod.string().max(updateClientBodyPhoneMax).nullish(),
+  "tags": zod.array(zod.enum(['architect', 'fabricator', 'home owner', 'designer', 'contractor', 'realtor'])).optional()
+})
+
+export const UpdateClientResponse = zod.object({
+  "id": zod.int(),
+  "nameKey": zod.string(),
+  "name": zod.string(),
+  "email": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "tags": zod.array(zod.enum(['architect', 'fabricator', 'home owner', 'designer', 'contractor', 'realtor'])),
   "archived": zod.boolean(),
   "createdAt": zod.string()
 })
@@ -1819,6 +1861,7 @@ export const ArchiveClientResponse = zod.object({
   "name": zod.string(),
   "email": zod.string().nullable(),
   "phone": zod.string().nullable(),
+  "tags": zod.array(zod.enum(['architect', 'fabricator', 'home owner', 'designer', 'contractor', 'realtor'])),
   "archived": zod.boolean(),
   "createdAt": zod.string()
 })

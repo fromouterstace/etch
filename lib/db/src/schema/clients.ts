@@ -1,4 +1,15 @@
-import { pgTable, serial, integer, text, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, timestamp, jsonb } from "drizzle-orm/pg-core";
+
+export const CLIENT_TAGS = [
+  "architect",
+  "fabricator",
+  "home owner",
+  "designer",
+  "contractor",
+  "realtor",
+] as const;
+
+export type ClientTag = (typeof CLIENT_TAGS)[number];
 
 export const clientsTable = pgTable("clients", {
   id: serial("id").primaryKey(),
@@ -6,6 +17,7 @@ export const clientsTable = pgTable("clients", {
   name: text("name").notNull(),
   email: text("email"),
   phone: text("phone"),
+  tags: jsonb("tags").$type<ClientTag[]>().notNull().default([]),
   status: integer("status").notNull().default(1),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull().$onUpdate(() => new Date()),

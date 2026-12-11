@@ -583,6 +583,18 @@ export interface StageRollbackInput {
   reason: string;
 }
 
+export type ClientTag = typeof ClientTag[keyof typeof ClientTag];
+
+
+export const ClientTag = {
+  architect: 'architect',
+  fabricator: 'fabricator',
+  home_owner: 'home owner',
+  designer: 'designer',
+  contractor: 'contractor',
+  realtor: 'realtor',
+} as const;
+
 export interface ClientDirectoryEntry {
   id: number;
   nameKey: string;
@@ -591,6 +603,7 @@ export interface ClientDirectoryEntry {
   email: string | null;
   /** @nullable */
   phone: string | null;
+  tags: ClientTag[];
   archived: boolean;
   createdAt: string;
 }
@@ -606,6 +619,11 @@ export interface ClientInput {
      * @maxLength 200
      */
   name: string;
+  /**
+     * @maxLength 200
+     * @nullable
+     */
+  previousName?: string | null;
   /** @nullable */
   email?: string | null;
   /**
@@ -613,6 +631,7 @@ export interface ClientInput {
      * @nullable
      */
   phone?: string | null;
+  tags?: ClientTag[];
 }
 
 export interface ClientArchiveInput {

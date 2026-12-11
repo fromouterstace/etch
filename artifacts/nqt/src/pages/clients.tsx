@@ -3,12 +3,14 @@ import { Link } from "wouter";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Users, Search, Plus, ChevronDown, Mail, Phone, Trash2, Loader2 } from "lucide-react";
+import { Users, Search, Plus, ChevronDown, Mail, Phone, Trash2, Pencil, Tag, Loader2, Check } from "lucide-react";
 import {
   useListQuotes,
   useListClients,
   useCreateClient,
+  useUpdateClient,
   useArchiveClient,
+  type ClientTag,
   type SalesQuote,
 } from "@workspace/api-client-react";
 import { PageHeader, Tile, Empty, ErrorState, TableSkeleton, th, td, rowCls } from "@/components/bits";
@@ -21,18 +23,41 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { useInvalidateAll } from "@/lib/invalidate";
 
+const CLIENT_TAG_OPTIONS: Array<{ value: ClientTag; label: string; pillCls: string }> = [
+  { value: "architect", label: "Architect", pillCls: "bg-indigo-50 text-indigo-700 border-indigo-200" },
+  { value: "fabricator", label: "Fabricator", pillCls: "bg-amber-50 text-amber-800 border-amber-200" },
+  { value: "home owner", label: "Home Owner", pillCls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  { value: "designer", label: "Designer", pillCls: "bg-pink-50 text-pink-700 border-pink-200" },
+  { value: "contractor", label: "Contractor", pillCls: "bg-sky-50 text-sky-700 border-sky-200" },
+  { value: "realtor", label: "Realtor", pillCls: "bg-violet-50 text-violet-700 border-violet-200" },
+];
+
+const TAG_META = new Map(CLIENT_TAG_OPTIONS.map((t) => [t.value, t]));
+
+const clientTagEnum = z.enum([
+  "architect",
+  "fabricator",
+  "home owner",
+  "designer",
+  "contractor",
+  "realtor",
+]);
+
 const clientFormSchema = z.object({
   name: z.string().trim().min(1, "Enter a client name.").max(200, "Keep the name under 200 characters."),
   email: z.string().trim().email("Enter a valid email address.").or(z.literal("")),
   phone: z.string().trim().max(40, "Keep the phone number under 40 characters."),
+  tags: z.array(clientTagEnum),
 });
 
 type ClientFormValues = z.infer<typeof clientFormSchema>;
 type ClientRow = {
+  id: number | null;
   name: string;
   nameKey: string;
   email?: string | null;
   phone?: string | null;
+  tags: ClientTag[];
   quotes: SalesQuote[];
   total: number;
   paid: number;
@@ -43,21 +68,74 @@ function clientNameKey(name: string): string {
   return name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 }
 
+function TagPicker({
+  value,
+  onChange,
+  testIdPrefix,
+}: {
+  value: ClientTag[];
+  onChange: (next: ClientTag[]) => void;
+  testIdPrefix: string;
+}) {
+  const toggle = (tag: ClientTag) => {
+    if (value.includes(tag)) {
+      onChange(value.filter((t) => t !== tag));
+    } else {
+      onChange([...value, tag]);
+    }
+  };
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      {CLIENT_TAG_OPTIONS.map((option) => {
+        const selected = value.includes(option.value);
+        return (
+          <button
+            key={option.value}
+            type="button"
+            data-testid={`${testIdPrefix}-${option.value.replace(/\s+/g, "-")}`}
+            aria-pressed={selected}
+            onClick={() => toggle(option.value)}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+              selected
+                ? option.pillCls + " ring-1 ring-current/30"
+                : "bg-card text-muted-foreground border-border hover:bg-secondary hover:text-foreground",
+            )}
+          >
+            {selected && <Check className="w-3 h-3" />}
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function Clients() {
   const quotesQuery = useListQuotes();
   const directoryQuery = useListClients();
   const createClient = useCreateClient();
+  const updateClient = useUpdateClient();
   const archiveClient = useArchiveClient();
   const invalidate = useInvalidateAll();
   const { toast } = useToast();
   const [q, setQ] = useState("");
+  const [tagFilter, setTagFilter] = useState<ClientTag | "all">("all");
   const [open, setOpen] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [editingClient, setEditingClient] = useState<ClientRow | null>(null);
   const [clientToRemove, setClientToRemove] = useState<string | null>(null);
   const data = quotesQuery.data ?? [];
-  const form = useForm<ClientFormValues>({
+
+  const addForm = useForm<ClientFormValues>({
     resolver: zodResolver(clientFormSchema),
-    defaultValues: { name: "", email: "", phone: "" },
+    defaultValues: { name: "", email: "", phone: "", tags: [] },
+  });
+
+  const editForm = useForm<ClientFormValues>({
+    resolver: zodResolver(clientFormSchema),
+    defaultValues: { name: "", email: "", phone: "", tags: [] },
   });
 
   const clients = useMemo(() => {
@@ -67,10 +145,12 @@ export default function Clients() {
       const nameKey = clientNameKey(quote.clientName);
       if (archivedKeys.has(nameKey)) return;
       const client = map.get(nameKey) ?? {
+        id: null,
         name: quote.clientName,
         nameKey,
         email: quote.clientEmail,
         phone: quote.clientPhone,
+        tags: [],
         quotes: [],
         total: 0,
         paid: 0,
@@ -88,15 +168,20 @@ export default function Clients() {
     (directoryQuery.data?.clients ?? []).forEach((profile) => {
       const client = map.get(profile.nameKey);
       if (client) {
-        client.email ||= profile.email;
-        client.phone ||= profile.phone;
+        client.id = profile.id;
+        client.name = profile.name;
+        client.email = profile.email;
+        client.phone = profile.phone;
+        client.tags = profile.tags ?? [];
         return;
       }
       map.set(profile.nameKey, {
+        id: profile.id,
         name: profile.name,
         nameKey: profile.nameKey,
         email: profile.email,
         phone: profile.phone,
+        tags: profile.tags ?? [],
         quotes: [],
         total: 0,
         paid: 0,
@@ -106,34 +191,91 @@ export default function Clients() {
     return Array.from(map.values()).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
   }, [data, directoryQuery.data]);
 
-  const list = clients.filter((client) =>
-    !q ||
-    `${client.name} ${client.email ?? ""} ${client.phone ?? ""}`
-      .toLowerCase()
-      .includes(q.toLowerCase()),
-  );
+  const list = clients.filter((client) => {
+    if (tagFilter !== "all" && !client.tags.includes(tagFilter)) return false;
+    if (!q) return true;
+    const haystack = `${client.name} ${client.email ?? ""} ${client.phone ?? ""} ${client.tags.join(" ")}`.toLowerCase();
+    return haystack.includes(q.toLowerCase());
+  });
+
   const isLoading = quotesQuery.isLoading || directoryQuery.isLoading;
   const isError = quotesQuery.isError || directoryQuery.isError;
   const error = quotesQuery.error ?? directoryQuery.error;
+  const isSavingEdit = updateClient.isPending || createClient.isPending;
+
+  const openEditDialog = (client: ClientRow) => {
+    setEditingClient(client);
+    editForm.reset({
+      name: client.name,
+      email: client.email ?? "",
+      phone: client.phone ?? "",
+      tags: [...client.tags],
+    });
+  };
 
   const handleAddClient = (values: ClientFormValues) => {
     createClient.mutate(
       {
         data: {
           name: values.name.trim(),
-          email: values.email.trim() || undefined,
-          phone: values.phone.trim() || undefined,
+          email: values.email.trim() || null,
+          phone: values.phone.trim() || null,
+          tags: values.tags,
         },
       },
       {
         onSuccess: () => {
           invalidate();
-          form.reset();
+          addForm.reset({ name: "", email: "", phone: "", tags: [] });
           setAddOpen(false);
           toast({ title: "Client added" });
         },
         onError: (err) =>
           toast({ title: "Could not add client", description: errMsg(err), variant: "destructive" }),
+      },
+    );
+  };
+
+  const handleEditClient = (values: ClientFormValues) => {
+    if (!editingClient) return;
+    const payload = {
+      name: values.name.trim(),
+      email: values.email.trim() || null,
+      phone: values.phone.trim() || null,
+      tags: values.tags,
+    };
+
+    if (editingClient.id !== null) {
+      updateClient.mutate(
+        { id: editingClient.id, data: payload },
+        {
+          onSuccess: () => {
+            invalidate();
+            setEditingClient(null);
+            toast({ title: "Client updated" });
+          },
+          onError: (err) =>
+            toast({ title: "Could not update client", description: errMsg(err), variant: "destructive" }),
+        },
+      );
+      return;
+    }
+
+    createClient.mutate(
+      {
+        data: {
+          ...payload,
+          previousName: editingClient.name,
+        },
+      },
+      {
+        onSuccess: () => {
+          invalidate();
+          setEditingClient(null);
+          toast({ title: "Client updated" });
+        },
+        onError: (err) =>
+          toast({ title: "Could not update client", description: errMsg(err), variant: "destructive" }),
       },
     );
   };
@@ -157,7 +299,7 @@ export default function Clients() {
 
   return (
     <div>
-      <PageHeader icon={Users} title="Clients" kicker="Clients, contact details, and quote history">
+      <PageHeader icon={Users} title="Clients" kicker="Clients, contact details, tags, and quote history">
         <div className="flex flex-wrap items-center gap-2">
           <Button data-testid="button-add-client" variant="outline" onClick={() => setAddOpen(true)}>
             <Plus className="w-4 h-4" /> Add Client
@@ -173,19 +315,61 @@ export default function Clients() {
         <Tile tone="green" label="Lifetime quoted" value={usd(clients.reduce((sum, client) => sum + client.total, 0))} />
         <Tile tone="teal" label="Collected" value={usd(clients.reduce((sum, client) => sum + client.paid, 0))} />
       </div>
-      <div className="relative mb-4">
-        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-        <Input data-testid="input-search-clients" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search clients" className="pl-9 bg-card rounded-lg" />
+      <div className="space-y-3 mb-4">
+        <div className="relative">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <Input data-testid="input-search-clients" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search clients by name, email, phone, or tag" className="pl-9 bg-card rounded-lg" />
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter clients by tag">
+          <button
+            type="button"
+            data-testid="filter-client-tag-all"
+            onClick={() => setTagFilter("all")}
+            className={cn(
+              "inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+              tagFilter === "all"
+                ? "bg-primary text-primary-foreground border-primary"
+                : "bg-card text-muted-foreground border-border hover:bg-secondary hover:text-foreground",
+            )}
+          >
+            <Tag className="w-3 h-3" /> All tags
+          </button>
+          {CLIENT_TAG_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              data-testid={`filter-client-tag-${option.value.replace(/\s+/g, "-")}`}
+              onClick={() => setTagFilter(tagFilter === option.value ? "all" : option.value)}
+              className={cn(
+                "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                tagFilter === option.value
+                  ? option.pillCls + " ring-1 ring-current/30"
+                  : "bg-card text-muted-foreground border-border hover:bg-secondary hover:text-foreground",
+              )}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
       </div>
       {isError ? (
         <ErrorState onRetry={() => { void quotesQuery.refetch(); void directoryQuery.refetch(); }} msg={errMsg(error)} />
       ) : isLoading ? (
         <TableSkeleton />
       ) : !list.length ? (
-        <Empty title="No clients yet" hint="Add a client here or create a quote in the Quote Builder.">
-          <Button onClick={() => setAddOpen(true)} data-testid="button-add-first-client">
-            <Plus className="w-4 h-4" /> Add Client
-          </Button>
+        <Empty
+          title={clients.length ? "No clients match that filter" : "No clients yet"}
+          hint={clients.length ? "Try clearing the search or tag filter." : "Add a client here or create a quote in the Quote Builder."}
+        >
+          {clients.length ? (
+            <Button variant="outline" onClick={() => { setQ(""); setTagFilter("all"); }}>
+              Clear filters
+            </Button>
+          ) : (
+            <Button onClick={() => setAddOpen(true)} data-testid="button-add-first-client">
+              <Plus className="w-4 h-4" /> Add Client
+            </Button>
+          )}
         </Empty>
       ) : (
         <div className="bg-card border border-border rounded-xl overflow-x-auto">
@@ -194,6 +378,7 @@ export default function Clients() {
               <tr>
                 <th className={th}>Client</th>
                 <th className={th}>Contact</th>
+                <th className={th}>Tags</th>
                 <th className={th + " text-right"}>Quotes</th>
                 <th className={th + " text-right"}>Quoted</th>
                 <th className={th + " text-right"}>Paid</th>
@@ -211,7 +396,7 @@ export default function Clients() {
                   >
                     <td className={td}>
                       <div className="flex items-center gap-2.5">
-                        <span className="w-8 h-8 rounded-full bg-sky-100 text-sky-700 grid place-items-center text-[11px] font-semibold">
+                        <span className="w-8 h-8 rounded-full bg-sky-100 text-sky-700 grid place-items-center text-[11px] font-semibold shrink-0">
                           {client.name.split(" ").map((word) => word[0]).join("").slice(0, 2)}
                         </span>
                         <span className="font-medium" data-testid={"text-client-name-" + client.nameKey}>{client.name}</span>
@@ -222,12 +407,44 @@ export default function Clients() {
                       {client.phone && <div className="flex items-center gap-1"><Phone className="w-3 h-3" />{client.phone}</div>}
                       {!client.email && !client.phone && "—"}
                     </td>
+                    <td className={td} data-testid={"tags-client-" + client.nameKey}>
+                      {client.tags.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {client.tags.map((tag) => {
+                            const meta = TAG_META.get(tag);
+                            return (
+                              <span
+                                key={tag}
+                                className={cn(
+                                  "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                                  meta?.pillCls ?? "bg-secondary text-foreground border-border",
+                                )}
+                              >
+                                {meta?.label ?? tag}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
+                    </td>
                     <td className={td + " text-right tnum"}>{client.quotes.length}</td>
                     <td className={td + " text-right tnum"}>{usd(client.total)}</td>
                     <td className={td + " text-right tnum text-green-700"}>{usd(client.paid)}</td>
                     <td className={td + " text-xs"}>{day(client.last)}</td>
                     <td className={td}>
                       <div className="flex items-center justify-end gap-3">
+                        <button
+                          type="button"
+                          aria-label={`Edit ${client.name}`}
+                          title="Edit client"
+                          className="text-muted-foreground hover:text-foreground"
+                          data-testid={"button-edit-client-" + client.nameKey}
+                          onClick={(event) => { event.stopPropagation(); openEditDialog(client); }}
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
                         <button
                           type="button"
                           aria-label={`Remove ${client.name}`}
@@ -244,7 +461,7 @@ export default function Clients() {
                   </tr>
                   {open === client.nameKey && (
                     <tr key={client.nameKey + "-quotes"}>
-                      <td colSpan={7} className="bg-secondary/50 px-4 py-3">
+                      <td colSpan={8} className="bg-secondary/50 px-4 py-3">
                         {client.quotes.length ? (
                           <div className="flex flex-wrap gap-2">
                             {client.quotes.map((quote) => (
@@ -267,15 +484,15 @@ export default function Clients() {
         </div>
       )}
 
-      <Dialog open={addOpen} onOpenChange={(nextOpen) => { if (!createClient.isPending) { setAddOpen(nextOpen); if (!nextOpen) form.reset(); } }}>
+      <Dialog open={addOpen} onOpenChange={(nextOpen) => { if (!createClient.isPending) { setAddOpen(nextOpen); if (!nextOpen) addForm.reset({ name: "", email: "", phone: "", tags: [] }); } }}>
         <DialogContent className="rounded-xl max-w-lg">
           <DialogHeader>
             <DialogTitle>Add Client</DialogTitle>
           </DialogHeader>
-          <Form {...form}>
-            <form onSubmit={form.handleSubmit(handleAddClient)} className="space-y-4">
+          <Form {...addForm}>
+            <form onSubmit={addForm.handleSubmit(handleAddClient)} className="space-y-4">
               <FormField
-                control={form.control}
+                control={addForm.control}
                 name="name"
                 render={({ field }) => (
                   <FormItem>
@@ -286,7 +503,7 @@ export default function Clients() {
                 )}
               />
               <FormField
-                control={form.control}
+                control={addForm.control}
                 name="email"
                 render={({ field }) => (
                   <FormItem>
@@ -297,7 +514,7 @@ export default function Clients() {
                 )}
               />
               <FormField
-                control={form.control}
+                control={addForm.control}
                 name="phone"
                 render={({ field }) => (
                   <FormItem>
@@ -307,11 +524,89 @@ export default function Clients() {
                   </FormItem>
                 )}
               />
+              <FormField
+                control={addForm.control}
+                name="tags"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Tags</FormLabel>
+                    <FormControl>
+                      <TagPicker value={field.value} onChange={field.onChange} testIdPrefix="toggle-new-client-tag" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button>
                 <Button type="submit" disabled={createClient.isPending} data-testid="button-save-client">
                   {createClient.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
                   {createClient.isPending ? "Saving..." : "Add Client"}
+                </Button>
+              </DialogFooter>
+            </form>
+          </Form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={editingClient !== null} onOpenChange={(nextOpen) => { if (!isSavingEdit && !nextOpen) setEditingClient(null); }}>
+        <DialogContent className="rounded-xl max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Edit Client</DialogTitle>
+          </DialogHeader>
+          <Form {...editForm}>
+            <form onSubmit={editForm.handleSubmit(handleEditClient)} className="space-y-4">
+              <FormField
+                control={editForm.control}
+                name="name"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Client name</FormLabel>
+                    <FormControl><Input {...field} autoFocus placeholder="Business or person" data-testid="input-edit-client-name" /></FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={editForm.control}
+                name="email"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Email</FormLabel>
+                    <FormControl><Input {...field} type="email" placeholder="name@example.com" data-testid="input-edit-client-email" /></FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={editForm.control}
+                name="phone"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Phone</FormLabel>
+                    <FormControl><Input {...field} type="tel" placeholder="Phone number" data-testid="input-edit-client-phone" /></FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={editForm.control}
+                name="tags"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Tags</FormLabel>
+                    <FormControl>
+                      <TagPicker value={field.value} onChange={field.onChange} testIdPrefix="toggle-edit-client-tag" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <DialogFooter>
+                <Button type="button" variant="outline" disabled={isSavingEdit} onClick={() => setEditingClient(null)}>Cancel</Button>
+                <Button type="submit" disabled={isSavingEdit} data-testid="button-save-edit-client">
+                  {isSavingEdit && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {isSavingEdit ? "Saving..." : "Save Changes"}
                 </Button>
               </DialogFooter>
             </form>

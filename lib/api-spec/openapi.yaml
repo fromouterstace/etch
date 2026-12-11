@@ -927,6 +927,49 @@ paths:
               schema:
                 $ref: "#/components/schemas/ClientDirectoryEntry"
 
+  /clients/{id}:
+    patch:
+      operationId: updateClient
+      tags: [quotes]
+      summary: Update a client profile's contact details and tags
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClientInput"
+      responses:
+        "200":
+          description: Client profile updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientDirectoryEntry"
+        "400":
+          description: Invalid client details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Client not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Another client already uses that name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
   /clients/archive:
     post:
       operationId: archiveClient
@@ -2163,15 +2206,29 @@ components:
         notes: { type: ["string", "null"] }
         createdAt: { type: string }
 
+    ClientTag:
+      type: string
+      enum:
+        - architect
+        - fabricator
+        - home owner
+        - designer
+        - contractor
+        - realtor
+
     ClientDirectoryEntry:
       type: object
-      required: [id, nameKey, name, email, phone, archived, createdAt]
+      required: [id, nameKey, name, email, phone, tags, archived, createdAt]
       properties:
         id: { type: integer }
         nameKey: { type: string }
         name: { type: string }
         email: { type: ["string", "null"] }
         phone: { type: ["string", "null"] }
+        tags:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClientTag"
         archived: { type: boolean }
         createdAt: { type: string }
 
@@ -2193,8 +2250,13 @@ components:
       required: [name]
       properties:
         name: { type: string, minLength: 1, maxLength: 200 }
+        previousName: { type: ["string", "null"], maxLength: 200 }
         email: { type: ["string", "null"], format: email }
         phone: { type: ["string", "null"], maxLength: 40 }
+        tags:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClientTag"
 
     ClientArchiveInput:
       type: object
