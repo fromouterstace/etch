@@ -221,6 +221,11 @@ export default function OwnYourDataPage() {
                 <strong>Identity &amp; Sign-In Providers (Google / Microsoft / OIDC):</strong>{" "}
                 Verifies user identity during login.
               </li>
+              <li>
+                <strong>PostHog (Product Analytics):</strong> Tracks pageviews and product usage
+                events to improve platform reliability and user experience; never receives payment
+                card numbers or raw supplier invoices.
+              </li>
             </ul>
           </section>
 
