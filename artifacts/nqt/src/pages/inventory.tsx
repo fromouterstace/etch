@@ -126,7 +126,7 @@ export default function Inventory() {
                   <td className={td}><Stage n={c.movementStage} label={c.stageLabel} /></td>
                   <td className={td + " text-xs"}>{day(c.etaDate)}</td>
                   <td className={td + " text-right font-mono"}>{c.bundleCount} / {c.slabCount}</td>
-                  <td className={td + " text-right"}>{c.movementStage >= 5 && c.movementStage <= 6 ? <Button data-testid={`button-review-arrival-${c.id}`} variant="outline" size="sm" className="rounded-sm" onClick={() => nav("/warehouse")}>{c.movementStage === 5 ? "Review at 1.0.0" : "Advance at Warehouse"}</Button> : c.movementStage === 7 ? <span className="text-xs text-muted-foreground">Waiting to unpack</span> : <AdvBtn id={"container-" + c.id} pending={advC.isPending} onClick={() => advC.mutate({ id: c.id, data: { performedBy: code } }, { onSuccess: () => ok("Container advanced", c.containerNumber), onError: fail })} />}</td>
+                  <td className={td + " text-right"}>{c.movementStage >= 5 && c.movementStage <= 7 ? <Button data-testid={`button-review-arrival-${c.id}`} variant="outline" size="sm" className="rounded-sm" onClick={() => nav("/warehouse")}>{c.movementStage === 5 ? "Review at 1.0.0" : c.movementStage === 6 ? "Advance at Warehouse" : "Move bundles at Warehouse"}</Button> : <AdvBtn id={"container-" + c.id} pending={advC.isPending} onClick={() => advC.mutate({ id: c.id, data: { performedBy: code } }, { onSuccess: () => ok("Container advanced", c.containerNumber), onError: fail })} />}</td>
                 </tr>))}</tbody>
             </table></div>
           )}

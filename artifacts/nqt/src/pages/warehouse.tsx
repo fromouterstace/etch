@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import { Grid3x3, LayoutDashboard, BarChart3, RotateCw, Filter, Package, Search, ArrowRight, FileText } from "lucide-react";
-import { useGetDenMap, getGetDenMapQueryKey, useListBirthstones, useGetDashboardSummary, useListSlabs, getListSlabsQueryKey, useAdvanceContainerStage, type DenSlotSummary } from "@workspace/api-client-react";
+import { useGetDenMap, getGetDenMapQueryKey, useListBirthstones, useGetDashboardSummary, useListSlabs, getListSlabsQueryKey, useListBundles, useAdvanceContainerStage, useAdvanceBundleStage, type DenSlotSummary } from "@workspace/api-client-react";
 import { PageHeader, Panel, Qbr, Den, Stage, Birth, ErrorState, TableSkeleton, Empty, th, td, rowCls } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -16,6 +16,10 @@ import { useOperator } from "@/lib/operator";
 import { useToast } from "@/hooks/use-toast";
 import { useInvalidateAll } from "@/lib/invalidate";
 import Dashboard from "@/pages/dashboard";
+
+const HOU_STORAGE_DENS = Array.from({ length: 10 }, (_, location) =>
+  Array.from({ length: 10 }, (_, slot) => `1.${location + 1}.${slot}`),
+).flat();
 
 export default function Warehouse() {
   const [supplier, setSupplier] = useState("all");
@@ -45,12 +49,15 @@ export default function Warehouse() {
 
 function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes: Set<string> }) {
   const { data, isLoading, isError, error, refetch, isFetching } = useGetDenMap(undefined, { query: { queryKey: getGetDenMapQueryKey(), refetchInterval: 20000 } });
+  const bundles = useListBundles();
   const advanceContainer = useAdvanceContainerStage();
+  const advanceBundle = useAdvanceBundleStage();
   const { code } = useOperator();
   const { toast } = useToast();
   const invalidate = useInvalidateAll();
   const [sel, setSel] = useState<DenSlotSummary | null>(null);
   const [invoiceReviewed, setInvoiceReviewed] = useState<Record<number, boolean>>({});
+  const [bundleTargets, setBundleTargets] = useState<Record<number, string>>({});
   const map = useMemo(() => {
     const m = new Map<string, DenSlotSummary>();
     (data?.slots ?? []).forEach((s) => { const slabs = supplier === "all" ? s.slabs : s.slabs.filter((x) => supplierCodes.has(x.birthstoneCode)); m.set(s.denCode, { ...s, slabs, slabCount: supplier === "all" ? s.slabCount : slabs.length }); });
@@ -86,7 +93,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
           setInvoiceReviewed((current) => ({ ...current, [order.id]: false }));
           setSel((current) => current ? { ...current, denCode: updated.denCode } : current);
           toast({
-            title: order.stage === 5 ? "Invoice approved; order unpacked" : "Order advanced",
+            title: order.stage === 5 ? "Invoice approved; material orders received" : "Order advanced",
             description: `${order.orderCode} and ${order.materials.length} material orders moved to ${updated.denCode}.`,
           });
         },
@@ -161,11 +168,6 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                         Arrival review at 1.0.0. Check the supplier invoice against the material orders before unpacking.
                       </div>
                     )}
-                    {order.stage === 7 && (
-                      <div className="mb-2 rounded-md bg-amber-50 p-2 text-xs leading-relaxed text-amber-900">
-                        The four material orders remain grouped in 1.0.2. Their bundles and slabs stay nested until an HOU storage Den is assigned.
-                      </div>
-                    )}
                     {order.stage === 5 && (
                       <label htmlFor={`invoice-reviewed-${order.id}`} className="mb-2 flex items-start gap-2 text-xs leading-relaxed text-foreground">
                         <Checkbox
@@ -203,14 +205,96 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                 )}
                 {order.stage === 7 && (
                   <p className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs leading-relaxed text-amber-900">
-                    Waiting for HOU unpacking. The order will move with its nested bundles and slabs to a selected physical HOU Den.
+                    Move bundles individually: each button sends that bundle and its nested slabs to the selected HOU Den. Other bundles stay in 1.0.2.
                   </p>
                 )}
                 <div className="space-y-1">
                   {order.materials.map((material) => (
                     <div key={material.id} className="rounded-md bg-white border border-blue-100 px-2.5 py-2 text-xs">
                       <div className="font-mono font-medium">{material.materialOrderCode}</div>
-                      <div className="text-muted-foreground">{material.speciesName} · {material.finishName} · {material.crateCount} crates · {material.slabCount} slabs</div>
+                      <div className="text-muted-foreground">{material.speciesName} · {material.finishName} · {material.crateCount} crates · {material.slabCount} slabs ordered</div>
+                      {order.stage === 7 && (
+                        <div className="mt-2 space-y-2">
+                          {bundles.isLoading ? (
+                            <p className="text-muted-foreground">Loading bundles…</p>
+                          ) : bundles.isError ? (
+                            <button type="button" className="text-destructive underline" onClick={() => bundles.refetch()}>
+                              Could not load bundles. Retry.
+                            </button>
+                          ) : (bundles.data ?? [])
+                            .filter((bundle) => bundle.containerId === material.id && bundle.movementStage === 7)
+                            .map((bundle) => (
+                              <div key={bundle.id} className="rounded-md border border-amber-200 bg-amber-50/70 p-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-mono font-medium">{bundle.qbrBundleId}</span>
+                                  <span className="text-muted-foreground">{bundle.slabCount} nested slabs</span>
+                                </div>
+                                <div className="mt-2 grid grid-cols-[1fr_auto] gap-2">
+                                  <Select
+                                    value={bundleTargets[bundle.id] ?? ""}
+                                    onValueChange={(value) => setBundleTargets((current) => ({ ...current, [bundle.id]: value }))}
+                                  >
+                                    <SelectTrigger
+                                      aria-label={`HOU destination for ${bundle.qbrBundleId}`}
+                                      data-testid={`select-bundle-den-${bundle.id}`}
+                                      className="h-8 rounded-sm bg-white text-xs"
+                                    >
+                                      <SelectValue placeholder="Choose HOU Den" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      {HOU_STORAGE_DENS.map((denCode) => (
+                                        <SelectItem key={denCode} value={denCode}>{denCode}</SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
+                                  <Button
+                                    data-testid={`button-move-bundle-${bundle.id}`}
+                                    size="sm"
+                                    className="h-8 whitespace-nowrap"
+                                    disabled={advanceBundle.isPending || !bundleTargets[bundle.id]}
+                                    onClick={() => {
+                                      const destination = bundleTargets[bundle.id];
+                                      if (!destination) return;
+                                      const [, locationId, slot] = destination.split(".").map(Number);
+                                      advanceBundle.mutate(
+                                        {
+                                          id: bundle.id,
+                                          data: {
+                                            performedBy: code,
+                                            whLocationId: locationId,
+                                            whSlot: slot,
+                                            notes: `Moved bundle and nested slabs to HOU Den ${destination}.`,
+                                          },
+                                        },
+                                        {
+                                          onSuccess: (updated) => {
+                                            invalidate();
+                                            setBundleTargets((current) => {
+                                              const next = { ...current };
+                                              delete next[bundle.id];
+                                              return next;
+                                            });
+                                            toast({
+                                              title: "Bundle and nested slabs moved",
+                                              description: `${bundle.qbrBundleId} moved to ${updated.denCode}.`,
+                                            });
+                                          },
+                                          onError: (e) => toast({ title: "Bundle move refused", description: errMsg(e), variant: "destructive" }),
+                                        },
+                                      );
+                                    }}
+                                  >
+                                    <ArrowRight className="h-3.5 w-3.5" />
+                                    Move bundle and nested slabs
+                                  </Button>
+                                </div>
+                              </div>
+                            ))}
+                          {!bundles.isLoading && !bundles.isError && !(bundles.data ?? []).some((bundle) => bundle.containerId === material.id && bundle.movementStage === 7) && (
+                            <p className="text-muted-foreground">No bundles remain in Den 1.0.2 for this material order.</p>
+                          )}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

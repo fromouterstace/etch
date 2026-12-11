@@ -347,10 +347,19 @@ router.post("/containers/:id/advance", async (req, res, next) => {
     }
     if (
       container.movementStage === 7 &&
+      container.supplierInvoiceId != null
+    ) {
+      res.status(400).json({
+        error: "At Den 1.0.2, move each bundle with its nested slabs from the Warehouse order drawer.",
+      });
+      return;
+    }
+    if (
+      container.movementStage === 7 &&
       (body.data.whLocationId == null || body.data.whSlot == null)
     ) {
       res.status(400).json({
-        error: "Choose an HOU storage Den before unpacking material orders from Den 1.0.2.",
+        error: "Choose an HOU storage Den before moving a bundle from Den 1.0.2.",
       });
       return;
     }
@@ -801,9 +810,18 @@ router.post("/bundles/:id/advance", async (req, res, next) => {
       res.status(404).json({ error: "Bundle not found" });
       return;
     }
-    if (bundle.movementStage >= 5 && bundle.movementStage < 8) {
+    if (bundle.movementStage >= 5 && bundle.movementStage < 7) {
       res.status(400).json({
-        error: "This bundle is still nested in a material order. Advance the full order from the Warehouse drawer after the required review or unpack step.",
+        error: "This bundle is still nested in a material order. Advance the order to Den 1.0.2 before moving bundles individually.",
+      });
+      return;
+    }
+    if (
+      bundle.movementStage === 7 &&
+      (body.data.whLocationId == null || body.data.whSlot == null)
+    ) {
+      res.status(400).json({
+        error: "Choose the destination HOU Den before moving this bundle and its nested slabs.",
       });
       return;
     }
@@ -812,6 +830,38 @@ router.post("/bundles/:id/advance", async (req, res, next) => {
         error: "Bundle has already been unpacked into TCF Showroom. Advance individual slabs or use Quote Builder.",
       });
       return;
+    }
+
+    const [container] = await db
+      .select()
+      .from(containersTable)
+      .where(eq(containersTable.id, bundle.containerId));
+    const bundleSlabs = await db
+      .select()
+      .from(slabsTable)
+      .where(and(eq(slabsTable.bundleId, bundle.id), eq(slabsTable.status, 1)));
+    if (
+      bundle.movementStage === 7 &&
+      (!container ||
+        container.movementStage !== 7 ||
+        bundleSlabs.some((slab) => slab.movementStage !== 7 || slab.activeQuoteId != null))
+    ) {
+      res.status(409).json({
+        error: "This bundle and its nested slabs are not synchronized at Den 1.0.2; reconcile them before moving.",
+      });
+      return;
+    }
+    if (bundle.movementStage === 7 && container?.supplierInvoiceId != null) {
+      const [order] = await db
+        .select()
+        .from(supplierInvoicesTable)
+        .where(eq(supplierInvoicesTable.id, container.supplierInvoiceId));
+      if (!order || order.movementStage !== 7) {
+        res.status(409).json({
+          error: "The parent supplier order is not synchronized at Den 1.0.2; reconcile it before moving this bundle.",
+        });
+        return;
+      }
     }
 
     const nextStage = bundle.movementStage + 1;
@@ -836,18 +886,9 @@ router.post("/bundles/:id/advance", async (req, res, next) => {
       .where(eq(bundlesTable.id, bundle.id))
       .returning();
 
-    const [container] = await db
-      .select()
-      .from(containersTable)
-      .where(eq(containersTable.id, bundle.containerId));
     const [bs] = container
       ? await db.select().from(birthstonesTable).where(eq(birthstonesTable.id, container.birthstoneId))
       : [undefined];
-
-    const bundleSlabs = await db
-      .select()
-      .from(slabsTable)
-      .where(and(eq(slabsTable.bundleId, bundle.id), eq(slabsTable.status, 1)));
 
     for (const s of bundleSlabs) {
       if (s.movementStage === bundle.movementStage && s.activeQuoteId == null) {
