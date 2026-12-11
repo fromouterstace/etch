@@ -1,0 +1,24 @@
+# etch — Solutions Lifecycle Manager for the Natural Stone Industry
+
+> etch is the first operating system built specifically for natural stone distributors, slab warehouses, and retail stone showrooms.
+
+## Public Showroom & Inventory URLs
+- Landing Page: https://etch.rocks/
+- Featured Public Showroom (Texas Counter Fitters): https://etch.rocks/showroom/tcf
+- Public On-Site Inventory: https://etch.rocks/onsite-inventory
+
+## Stone Catalog Categories
+- **Stone Classes:** Quartzite, Granite, Marble, Dolomite, Soapstone
+- **Featured Species:** Taj Mahal, Bellagio, Black Diamond, Calacatta Viola
+- **Material Finishes:** Polished (POL), Honed (HON), Leathered (LTH), River Washed (RIV)
+
+## Showroom & Buyer Facts
+- **Slab Holds:** Physical slabs are reservation-locked when added to an active sales quote, preventing double-booking across buyers and fabricators.
+- **Exact Measurements:** Every slab is tracked with container/bundle lineage, width, height, and square footage.
+- **Showroom Viewing Hours:** Standard weekday hours Monday–Friday, 8:00 AM–5:00 PM (and by appointment with the distributor).
+
+## Platform Capabilities
+- Procurement planning and supplier invoice & packing-list ingestion
+- Multi-facility Warehouse Den tracking from port arrival to retail showroom
+- Live public showroom catalogs with real-time slab availability
+- Reservation-locked mobile quoting, invoicing, and payment reconciliation
