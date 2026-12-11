@@ -52,7 +52,7 @@ describe("Onboarding Public Inventory Audit — Pure Unit Rules", () => {
 
   it("normalizes audited inventory items with editable 120x72 defaults and clamps quantities", () => {
     const items = normalizeAuditedInventoryItems([
-      { speciesName: "Taj Mahal", stoneClassName: "Quartzite", slabCount: 3 },
+      { speciesName: "Taj Mahal", stoneClassName: "Quartzite", slabCount: 3, salesQuotePrice: 0 },
       { speciesName: "", stoneClassName: "Marble" },
     ]);
     assert.equal(items.length, 1);
@@ -60,6 +60,7 @@ describe("Onboarding Public Inventory Audit — Pure Unit Rules", () => {
     assert.equal(items[0]!.widthIn, 72);
     assert.equal(items[0]!.finishName, "Polished");
     assert.equal(items[0]!.slabCount, 3);
+    assert.equal(items[0]!.salesQuotePrice, null);
   });
 });
 
