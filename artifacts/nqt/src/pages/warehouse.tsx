@@ -20,13 +20,6 @@ import { useToast } from "@/hooks/use-toast";
 import { useInvalidateAll } from "@/lib/invalidate";
 import Dashboard from "@/pages/dashboard";
 
-const HOU_STORAGE_DENS = Array.from({ length: 10 }, (_, location) =>
-  Array.from({ length: 10 }, (_, slot) => `1.${location + 1}.${slot}`),
-).flat();
-const TCF_SHOWROOM_DENS = Array.from({ length: 10 }, (_, location) =>
-  Array.from({ length: 10 }, (_, slot) => `2.${location + 1}.${slot}`),
-).flat();
-
 export default function Warehouse() {
   const [supplier, setSupplier] = useState("all");
   const { data: stones = [] } = useListBirthstones();
@@ -67,6 +60,38 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
       };
     },
   });
+  const wh1 = useMemo(() => {
+    const custom = (facilitiesRes?.facilities ?? []).find((f) => f.whId === 1);
+    return {
+      code: custom?.code ?? "HOU",
+      name: custom?.name ?? "Warehouse",
+      zoneCount: custom?.zoneCount ?? 10,
+      baysPerZone: custom?.baysPerZone ?? 10,
+    };
+  }, [facilitiesRes]);
+  const wh2 = useMemo(() => {
+    const custom = (facilitiesRes?.facilities ?? []).find((f) => f.whId === 2);
+    return {
+      code: custom?.code ?? "TCF",
+      name: custom?.name ?? "Retail Storefront",
+      zoneCount: custom?.zoneCount ?? 10,
+      baysPerZone: custom?.baysPerZone ?? 10,
+    };
+  }, [facilitiesRes]);
+  const wh1StorageDens = useMemo(
+    () =>
+      Array.from({ length: wh1.zoneCount }, (_, location) =>
+        Array.from({ length: wh1.baysPerZone }, (_, slot) => `1.${location + 1}.${slot}`),
+      ).flat(),
+    [wh1.zoneCount, wh1.baysPerZone],
+  );
+  const wh2StorefrontDens = useMemo(
+    () =>
+      Array.from({ length: wh2.zoneCount }, (_, location) =>
+        Array.from({ length: wh2.baysPerZone }, (_, slot) => `2.${location + 1}.${slot}`),
+      ).flat(),
+    [wh2.zoneCount, wh2.baysPerZone],
+  );
   const dynamicFacilities = useMemo(() => {
     const byWh = new Map((facilitiesRes?.facilities ?? []).map((f) => [f.whId, f]));
     return FACILITIES.map((f) => {
@@ -174,8 +199,8 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
           targetStage: isHoldIn ? 14 : 15,
           ...(isHoldIn ? {} : { whLocationId: locationId, whSlot: slot }),
           notes: isHoldIn
-            ? `Returned slab ${slab.qbrSlabId} to TCF Hold-In Den 2.0.2.`
-            : `Assigned slab ${slab.qbrSlabId} to TCF Showroom Den ${destination}.`,
+            ? `Returned slab ${slab.qbrSlabId} to ${wh2.code} Hold-In Den 2.0.2.`
+            : `Assigned slab ${slab.qbrSlabId} to ${wh2.code} Storefront Den ${destination}.`,
         },
       },
       {
@@ -311,7 +336,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
       payload = {
         performedBy: code,
         targetStage: 12,
-        notes: `Moved bundle and nested slabs to TCF intake Den 2.0.0.`,
+        notes: `Moved bundle and nested slabs to ${wh2.code} intake Den 2.0.0.`,
       };
     } else {
       const [, locationId, slot] = destination.split(".").map(Number);
@@ -320,7 +345,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
         targetStage: 8,
         whLocationId: locationId,
         whSlot: slot,
-        notes: `Moved bundle and nested slabs to HOU Den ${destination}.`,
+        notes: `Moved bundle and nested slabs to ${wh1.code} Den ${destination}.`,
       };
     }
     advanceBundle.mutate(
@@ -365,14 +390,14 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                   data: {
                     performedBy: code,
                     targetStage: 13,
-                    notes: `Bundle approved at TCF-IN (2.0.0) and moved with nested slabs to 2.0.1 (TCF-DELTA).`,
+                    notes: `Bundle approved at ${wh2.code}-IN (2.0.0) and moved with nested slabs to 2.0.1 (${wh2.code}-DELTA).`,
                   },
                 },
                 {
                   onSuccess: (updated) => {
                     invalidate();
                     toast({
-                      title: "Bundle accepted for TCF intake",
+                      title: `Bundle accepted for ${wh2.code} intake`,
                       description: `${bundle.qbrBundleId} and nested slabs moved to ${updated.denCode}.`,
                     });
                   },
@@ -404,13 +429,13 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
     }
     if (bundle.movementStage > 13) return null;
     const specialDestinations = [
-      { value: "1.0.2", label: "1.0.2 (HOU Hold-In)" },
-      { value: `1.11.${bundle.qbrBundleId}`, label: `1.11.${bundle.qbrBundleId} (HOU Hold-Out)` },
-      { value: `1.12.${bundle.qbrBundleId}`, label: `1.12.${bundle.qbrBundleId} (HOU Out)` },
-      { value: `1.13.${bundle.qbrBundleId}`, label: `1.13.${bundle.qbrBundleId} (En Route to TCF)` },
-      { value: "2.0.0", label: "2.0.0 (TCF-IN)" },
+      { value: "1.0.2", label: `1.0.2 (${wh1.code} Hold-In)` },
+      { value: `1.11.${bundle.qbrBundleId}`, label: `1.11.${bundle.qbrBundleId} (${wh1.code} Hold-Out)` },
+      { value: `1.12.${bundle.qbrBundleId}`, label: `1.12.${bundle.qbrBundleId} (${wh1.code} Out)` },
+      { value: `1.13.${bundle.qbrBundleId}`, label: `1.13.${bundle.qbrBundleId} (En Route to ${wh2.code})` },
+      { value: "2.0.0", label: `2.0.0 (${wh2.code}-IN)` },
     ].filter((opt) => opt.value !== bundle.denCode);
-    const houDens = HOU_STORAGE_DENS.filter(
+    const houDens = wh1StorageDens.filter(
       (denCode) => denCode !== bundle.denCode && !isPhysicalDenOccupied(denCode),
     );
     const selectedTarget = bundleTargets[bundle.id] ?? "";
@@ -429,13 +454,13 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
           </SelectTrigger>
           <SelectContent className="max-h-72">
             <SelectGroup>
-              <SelectLabel>Hold, Transfer & TCF Intake</SelectLabel>
+              <SelectLabel>Hold, Transfer &amp; {wh2.code} Intake</SelectLabel>
               {specialDestinations.map((opt) => (
                 <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
               ))}
             </SelectGroup>
             <SelectGroup>
-              <SelectLabel>HOU Storage Dens (1.1.0 – 1.10.9)</SelectLabel>
+              <SelectLabel>{wh1.code} Storage Dens (1.1.0 – 1.{wh1.zoneCount}.{wh1.baysPerZone - 1})</SelectLabel>
               {houDens.map((denCode) => (
                 <SelectItem key={denCode} value={denCode}>{denCode}</SelectItem>
               ))}
@@ -489,7 +514,20 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
         <div className="space-y-4">
           {dynamicFacilities.map((f) => (
             <div key={f.id} className="border border-border rounded-xl p-4" data-testid={"facility-" + f.code}>
-              <h4 className="font-bold flex items-center gap-2 mb-3"><Grid3x3 className="w-4 h-4" />{f.name}</h4>
+              <h4 className="font-bold flex items-center gap-2 mb-3">
+                <Grid3x3 className="w-4 h-4" />
+                {f.name}
+                {f.id === 1 && (
+                  <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-secondary text-muted-foreground border border-border">
+                    Nonpublic Warehouse
+                  </span>
+                )}
+                {f.id === 2 && (
+                  <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                    Public Retail Storefront
+                  </span>
+                )}
+              </h4>
               {f.zones.map((z) => (
                 <div key={z.name} className="mb-3"><div className="text-xs text-muted-foreground mb-1.5">{z.name}</div>
                   <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-7 xl:grid-cols-8 gap-2">{z.codes.map((c) => <Cell key={c} code={c} />)}</div></div>))}
@@ -513,7 +551,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
             <SheetTitle className="font-mono text-2xl">{selected?.denCode}</SheetTitle>
             <p className="text-sm text-muted-foreground">
               {selected?.denCode === "1.0.2"
-                ? `HOU-HOLD-IN: Bundles & nested slabs awaiting HOU Den assignment · physical · ${den102Bundles.length} ${den102Bundles.length === 1 ? "bundle" : "bundles"}`
+                ? `${wh1.code}-HOLD-IN: Bundles & nested slabs awaiting ${wh1.code} Den assignment · physical · ${den102Bundles.length} ${den102Bundles.length === 1 ? "bundle" : "bundles"}`
                 : `${selected?.label} · ${selected?.isVirtual ? "virtual" : "physical"} · ${
                     selected?.orderCount
                       ? `${selected.orderCount} ${selected.orderCount === 1 ? "order" : "orders"}`
@@ -532,11 +570,11 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                   Could not load bundles. Retry.
                 </button>
               ) : den102Bundles.length === 0 ? (
-                <Empty title="Den is empty" hint="No bundles are currently awaiting HOU Den assignment in 1.0.2." />
+                <Empty title="Den is empty" hint={`No bundles are currently awaiting ${wh1.code} Den assignment in 1.0.2.`} />
               ) : (
                 <>
                   <p className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs leading-relaxed text-amber-900">
-                    Move bundles individually: each button sends that bundle and its nested slabs to the selected HOU Den. Other bundles stay in 1.0.2.
+                    Move bundles individually: each button sends that bundle and its nested slabs to the selected {wh1.code} Den. Other bundles stay in 1.0.2.
                   </p>
                   <div className="space-y-2">
                     {den102Bundles.map((bundle) => (
@@ -717,7 +755,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                           {orderSlabs.map((s) => {
                             const canMoveSlab = s.movementStage >= 14 && s.movementStage <= 18;
                             const selectedTarget = slabTargets[s.id] ?? "";
-                            const showroomOptions = TCF_SHOWROOM_DENS.filter(
+                            const showroomOptions = wh2StorefrontDens.filter(
                               (d) => d !== selected?.denCode && !isPhysicalDenOccupied(d),
                             );
                             return (
@@ -747,19 +785,19 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                                       }
                                     >
                                       <SelectTrigger
-                                        aria-label={`Destination TCF Den for ${s.qbrSlabId}`}
+                                        aria-label={`Destination ${wh2.code} Den for ${s.qbrSlabId}`}
                                         data-testid={`select-slab-den-${s.id}`}
                                         className="h-8 rounded-sm bg-white text-xs min-w-0"
                                       >
-                                        <SelectValue placeholder="Choose TCF Den" />
+                                        <SelectValue placeholder={`Choose ${wh2.code} Den`} />
                                       </SelectTrigger>
                                       <SelectContent className="max-h-72">
                                         <SelectGroup>
-                                          <SelectLabel>TCF Hold-In</SelectLabel>
-                                          <SelectItem value="2.0.2">2.0.2 (TCF Hold-In)</SelectItem>
+                                          <SelectLabel>{wh2.code} Hold-In</SelectLabel>
+                                          <SelectItem value="2.0.2">2.0.2 ({wh2.code} Hold-In)</SelectItem>
                                         </SelectGroup>
                                         <SelectGroup>
-                                          <SelectLabel>TCF Showroom Dens (2.1.0 – 2.10.9)</SelectLabel>
+                                          <SelectLabel>{wh2.code} Storefront Dens (2.1.0 – 2.{wh2.zoneCount}.{wh2.baysPerZone - 1})</SelectLabel>
                                           {showroomOptions.map((denCode) => (
                                             <SelectItem key={denCode} value={denCode}>
                                               {denCode}
@@ -794,7 +832,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                   sortedSelectedSlabs.map((s) => {
                     const canMoveSlab = s.movementStage >= 14 && s.movementStage <= 18;
                     const selectedTarget = slabTargets[s.id] ?? "";
-                    const showroomOptions = TCF_SHOWROOM_DENS.filter(
+                    const showroomOptions = wh2StorefrontDens.filter(
                       (d) => d !== selected?.denCode && !isPhysicalDenOccupied(d),
                     );
                     return (
@@ -826,21 +864,21 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                               onValueChange={(value) => setSlabTargets((cur) => ({ ...cur, [s.id]: value }))}
                             >
                               <SelectTrigger
-                                aria-label={`Destination TCF Den for ${s.qbrSlabId}`}
+                                aria-label={`Destination ${wh2.code} Den for ${s.qbrSlabId}`}
                                 data-testid={`select-slab-den-${s.id}`}
                                 className="h-8 rounded-sm bg-white text-xs min-w-0"
                               >
-                                <SelectValue placeholder="Choose TCF Den" />
+                                <SelectValue placeholder={`Choose ${wh2.code} Den`} />
                               </SelectTrigger>
                               <SelectContent className="max-h-72">
                                 {selected?.denCode !== "2.0.2" && (
                                   <SelectGroup>
-                                    <SelectLabel>TCF Hold-In</SelectLabel>
-                                    <SelectItem value="2.0.2">2.0.2 (TCF Hold-In)</SelectItem>
+                                    <SelectLabel>{wh2.code} Hold-In</SelectLabel>
+                                    <SelectItem value="2.0.2">2.0.2 ({wh2.code} Hold-In)</SelectItem>
                                   </SelectGroup>
                                 )}
                                 <SelectGroup>
-                                  <SelectLabel>TCF Showroom Dens (2.1.0 – 2.10.9)</SelectLabel>
+                                  <SelectLabel>{wh2.code} Storefront Dens (2.1.0 – 2.{wh2.zoneCount}.{wh2.baysPerZone - 1})</SelectLabel>
                                   {showroomOptions.map((denCode) => (
                                     <SelectItem key={denCode} value={denCode}>{denCode}</SelectItem>
                                   ))}
@@ -976,7 +1014,7 @@ function QbrDash() {
       </Panel>
       <Panel title="QBR Palindrome Lookup" sub="Search any QBR slab, bundle or container reference" icon={Search}>
         <Input data-testid="input-qbr-lookup" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type at least 2 characters" className="font-mono rounded-lg mb-3" />
-        {q.length < 2 ? <p className="text-sm text-muted-foreground">Results appear as you type.</p> : look.isLoading ? <TableSkeleton rows={3} /> : !unpackedResults.length ? <Empty title={pendingOrderMatch ? "Material is still nested in an order" : "No match"} hint={pendingOrderMatch ? "Supplier orders remain grouped through Den 1.0.2 until they are unpacked into a physical HOU Den." : "No unpacked slab carries that QBR fragment."} /> : (
+        {q.length < 2 ? <p className="text-sm text-muted-foreground">Results appear as you type.</p> : look.isLoading ? <TableSkeleton rows={3} /> : !unpackedResults.length ? <Empty title={pendingOrderMatch ? "Material is still nested in an order" : "No match"} hint={pendingOrderMatch ? "Supplier orders remain grouped through Den 1.0.2 until they are unpacked into a physical warehouse Den." : "No unpacked slab carries that QBR fragment."} /> : (
           <div className="border border-border rounded-lg overflow-x-auto"><table className="w-full text-sm"><thead><tr><th className={th}>QBR</th><th className={th}>Birthstone</th><th className={th}>Den</th></tr></thead>
             <tbody>{unpackedResults.slice(0, 25).map((s) => <tr key={s.id} className={rowCls}><td className={td}><Qbr value={s.qbrSlabId} href={"/slabs/" + s.id} /></td><td className={td}><Birth code={s.birthstoneCode} /></td><td className={td}><Den code={s.denCode} /></td></tr>)}</tbody></table></div>
         )}

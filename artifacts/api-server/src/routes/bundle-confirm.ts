@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
+import { getOrCreateOrganizationFacilities } from "../lib/facilities";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
 import { anthropic } from "@workspace/integrations-anthropic-ai";
@@ -416,9 +417,17 @@ router.post("/bundles/:id/verify-details", async (req, res, next) => {
       res.status(404).json({ error: "Bundle not found." });
       return;
     }
+    const facilities = await getOrCreateOrganizationFacilities(
+      getTenantOrgId(req),
+      req.tenant?.organizationName,
+    );
+    const storefront = facilities.find((f) => f.whId === 2);
+    const storefrontCode = storefront?.code ?? "SHW";
+    const storefrontName = storefront?.name ?? req.tenant?.organizationName ?? "Retail Storefront";
+
     if (ctx.bundle.movementStage !== 13 || ctx.bundle.denCode !== "2.0.1") {
       res.status(400).json({
-        error: `Bundle ${ctx.bundle.qbrBundleId} is at Den ${ctx.bundle.denCode} (stage ${ctx.bundle.movementStage}). Only bundles in Den 2.0.1 (TCF-DELTA) can be verified and unpacked to 2.0.2.`,
+        error: `Bundle ${ctx.bundle.qbrBundleId} is at Den ${ctx.bundle.denCode} (stage ${ctx.bundle.movementStage}). Only bundles in Den 2.0.1 (${storefrontCode}-DELTA) can be verified and unpacked to 2.0.2.`,
       });
       return;
     }
@@ -476,7 +485,7 @@ router.post("/bundles/:id/verify-details", async (req, res, next) => {
         {
           role: "user",
           content: [
-            `You are the ${req.tenant?.organizationName ?? "showroom"} warehouse intake auditor verifying a stone bundle at Den 2.0.1 before unpacking its slabs into Den 2.0.2.`,
+            `You are the ${storefrontName} (${storefrontCode}, public-facing retail storefront) intake auditor verifying a stone bundle at Den 2.0.1 (${storefrontCode}-DELTA) before unpacking its slabs into Den 2.0.2.`,
             "Compare the bundle and every nested slab against the linked supplier packing list, and then verify the packing list against the linked supplier invoice.",
             "IMPORTANT etch naming canon: A linked supplier packing list ref ALWAYS increments the middle integer of the supplier invoice's orderCode by +1 (for example, invoice ref FCIU6384095_126.7.THR corresponds to packing list ref FCIU6384095_126.8.THR). That +1 increment is the expected canonical linkage — NEVER flag it as a discrepancy.",
             "Return ONLY valid JSON with keys:",

@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
+import { getOrCreateOrganizationFacilities } from "../lib/facilities";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
 import { and, eq, inArray } from "drizzle-orm";
@@ -537,7 +538,15 @@ router.post("/suppliers/ingest-packing-list", async (req, res, next) => {
         expectedSlabs: bundle.slabs.length,
       })),
     }));
-    const systemPrompt = `You read natural-stone supplier packing lists. Extract each physical slab row exactly once and return one JSON object, no markdown.
+    const facilities = await getOrCreateOrganizationFacilities(
+      getTenantOrgId(req),
+      req.tenant?.organizationName,
+    );
+    const warehouse = facilities.find((f) => f.whId === 1);
+    const orgName = req.tenant?.organizationName ?? "Natural Stone Distributor";
+    const wh1Label = warehouse ? `${warehouse.name} (${warehouse.code}, nonpublic-facing warehouse)` : "Site 1 Warehouse";
+
+    const systemPrompt = `You read natural-stone supplier packing lists for ${orgName} at ${wh1Label} (Den 1.0.1). Extract each physical slab row exactly once and return one JSON object, no markdown.
 The packing list must belong to this linked invoice:
 ${JSON.stringify({
       invoiceNumber: invoiceContext.invoice.vendorInvoiceNumber,

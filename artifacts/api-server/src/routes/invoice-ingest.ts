@@ -156,7 +156,7 @@ Return ONLY a single valid JSON object (no prose outside JSON) matching this exa
   },
   "invoiceMeta": {
     "vendorInvoiceNumber": "Invoice number from document (or proposed placeholder if missing)",
-    "containerNumber": "Container ID from document (or proposed TCF26-XXX if missing)",
+    "containerNumber": "Container ID from document (or proposed ${orgSlug}26-XXX if missing)",
     "invoiceDate": "YYYY-MM-DD or null",
     "etaDate": "YYYY-MM-DD or null",
     "currency": "USD",
@@ -401,7 +401,7 @@ Always include at least 1 helpful integrityPrompt (especially if a new supplier 
         id: "prompt-new-supplier",
         severity: "critical",
         field: "supplier",
-        question: `Supplier "${String(rawProp["name"] ?? supCode)}" does not exist in TCF yet. Confirm creating new supplier with code ${supCode}?`,
+        question: `Supplier "${String(rawProp["name"] ?? supCode)}" does not exist in ${orgName} yet. Confirm creating new supplier with code ${supCode}?`,
         recommendation:
           "Verify the 2–6 character supplier code will not collide with an existing vendor before committing.",
       });
@@ -434,7 +434,7 @@ Always include at least 1 helpful integrityPrompt (especially if a new supplier 
       },
       invoiceMeta: {
         vendorInvoiceNumber: String(rawMeta["vendorInvoiceNumber"] ?? "INV-PENDING"),
-        containerNumber: String(rawMeta["containerNumber"] ?? `TCF26-${Math.floor(100 + Math.random() * 899)}`),
+        containerNumber: String(rawMeta["containerNumber"] ?? `${orgSlug}26-${Math.floor(100 + Math.random() * 899)}`),
         invoiceDate: rawMeta["invoiceDate"] ? String(rawMeta["invoiceDate"]) : null,
         etaDate: rawMeta["etaDate"] ? String(rawMeta["etaDate"]) : null,
         currency: String(rawMeta["currency"] ?? "USD"),
