@@ -69,6 +69,7 @@ import type {
   ProcurementPlanInput,
   ProcurementPlanUpdate,
   QuoteLineItemInput,
+  QuotePaymentLinkResponse,
   QuoteTransitionInput,
   SalesGoal,
   SalesGoalInput,
@@ -4483,6 +4484,78 @@ export const useTransitionQuoteStage = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getTransitionQuoteStageMutationOptions(options), queryClient);
+    }
+
+export const getCreateQuotePaymentLinkUrl = (id: number,) => {
+
+
+
+
+  return `/api/quotes/${id}/payment-link`
+}
+
+/**
+ * @summary Generate or refresh a hosted checkout payment link for a quote or invoice
+ */
+export const createQuotePaymentLink = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<QuotePaymentLinkResponse> => {
+
+  return customFetch<QuotePaymentLinkResponse>(getCreateQuotePaymentLinkUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCreateQuotePaymentLinkMutationKey = () => ['createQuotePaymentLink'] as const;
+
+export const getCreateQuotePaymentLinkMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createQuotePaymentLink>>, TError,CreateQuotePaymentLinkMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createQuotePaymentLink>>, TError,CreateQuotePaymentLinkMutationVariables, TContext> => {
+
+const mutationKey = getCreateQuotePaymentLinkMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createQuotePaymentLink>>, CreateQuotePaymentLinkMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  createQuotePaymentLink(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateQuotePaymentLinkMutationResult = NonNullable<Awaited<ReturnType<typeof createQuotePaymentLink>>>
+
+    export type CreateQuotePaymentLinkMutationError = ErrorType<ErrorEnvelope>
+    export type CreateQuotePaymentLinkMutationVariables = {id: number}
+
+    /** @summary Generate or refresh a hosted checkout payment link for a quote or invoice */
+export const useCreateQuotePaymentLink = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createQuotePaymentLink>>, TError,CreateQuotePaymentLinkMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createQuotePaymentLink>>,
+        TError,
+        CreateQuotePaymentLinkMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateQuotePaymentLinkMutationOptions(options), queryClient);
     }
 
 export const getListSystemUsersUrl = () => {

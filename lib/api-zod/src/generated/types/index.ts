@@ -78,6 +78,8 @@ export * from './quoteLineItem';
 export * from './quoteLineItemInput';
 export * from './quoteLineItemInputLineType';
 export * from './quoteLineItemLineType';
+export * from './quotePaymentLinkResponse';
+export * from './quotePaymentLinkResponseStatus';
 export * from './quoteTransitionInput';
 export * from './quoteTransitionInputAction';
 export * from './salesGoal';

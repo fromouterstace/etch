@@ -486,6 +486,16 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
         })
       : null;
 
+    if (paymentLink?.paymentUrl) {
+      await db
+        .update(salesQuotesTable)
+        .set({
+          paymentUrl: paymentLink.paymentUrl,
+          paymentProviderName: paymentLink.providerName,
+        })
+        .where(eq(salesQuotesTable.id, quote.id));
+    }
+
     let emailResult: QuoteEmailResult = {
       sent: false,
       messageId: null,

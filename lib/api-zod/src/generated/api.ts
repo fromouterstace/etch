@@ -1879,6 +1879,8 @@ export const ListQuotesResponseItem = zod.object({
   "quoteCode": zod.string(),
   "invoiceCode": zod.string().nullish(),
   "transactionId": zod.string().nullish(),
+  "paymentUrl": zod.string().nullish(),
+  "paymentProviderName": zod.string().nullish(),
   "clientName": zod.string(),
   "clientEmail": zod.string().nullish(),
   "clientPhone": zod.string().nullish(),
@@ -1927,6 +1929,8 @@ export const CreateQuoteResponse = zod.object({
   "quoteCode": zod.string(),
   "invoiceCode": zod.string().nullish(),
   "transactionId": zod.string().nullish(),
+  "paymentUrl": zod.string().nullish(),
+  "paymentProviderName": zod.string().nullish(),
   "clientName": zod.string(),
   "clientEmail": zod.string().nullish(),
   "clientPhone": zod.string().nullish(),
@@ -2080,6 +2084,8 @@ export const GetQuoteResponse = zod.object({
   "quoteCode": zod.string(),
   "invoiceCode": zod.string().nullish(),
   "transactionId": zod.string().nullish(),
+  "paymentUrl": zod.string().nullish(),
+  "paymentProviderName": zod.string().nullish(),
   "clientName": zod.string(),
   "clientEmail": zod.string().nullish(),
   "clientPhone": zod.string().nullish(),
@@ -2151,6 +2157,8 @@ export const AddQuoteLineItemResponse = zod.object({
   "quoteCode": zod.string(),
   "invoiceCode": zod.string().nullish(),
   "transactionId": zod.string().nullish(),
+  "paymentUrl": zod.string().nullish(),
+  "paymentProviderName": zod.string().nullish(),
   "clientName": zod.string(),
   "clientEmail": zod.string().nullish(),
   "clientPhone": zod.string().nullish(),
@@ -2224,6 +2232,8 @@ export const TransitionQuoteStageResponse = zod.object({
   "quoteCode": zod.string(),
   "invoiceCode": zod.string().nullish(),
   "transactionId": zod.string().nullish(),
+  "paymentUrl": zod.string().nullish(),
+  "paymentProviderName": zod.string().nullish(),
   "clientName": zod.string(),
   "clientEmail": zod.string().nullish(),
   "clientPhone": zod.string().nullish(),
@@ -2271,6 +2281,23 @@ export const TransitionQuoteStageResponse = zod.object({
   "notes": zod.string().nullish(),
   "createdAt": zod.string()
 }))
+})
+
+
+/**
+ * @summary Generate or refresh a hosted checkout payment link for a quote or invoice
+ */
+export const CreateQuotePaymentLinkParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const CreateQuotePaymentLinkResponse = zod.object({
+  "provider": zod.string(),
+  "providerName": zod.string(),
+  "status": zod.enum(['created', 'manual_only', 'not_configured', 'error']),
+  "paymentUrl": zod.string().nullish(),
+  "externalInvoiceId": zod.string().nullish(),
+  "message": zod.string()
 })
 
 

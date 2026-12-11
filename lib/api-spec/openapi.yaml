@@ -1164,6 +1164,37 @@ paths:
               schema:
                 $ref: "#/components/schemas/SalesQuoteDetail"
 
+  /quotes/{id}/payment-link:
+    post:
+      operationId: createQuotePaymentLink
+      tags: [quotes]
+      summary: Generate or refresh a hosted checkout payment link for a quote or invoice
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Checkout link generation result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuotePaymentLinkResponse"
+        "400":
+          description: Invalid quote ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Quote not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
   /governance/users:
     get:
       operationId: listSystemUsers
@@ -2285,6 +2316,8 @@ components:
         quoteCode: { type: string }
         invoiceCode: { type: ["string", "null"] }
         transactionId: { type: ["string", "null"] }
+        paymentUrl: { type: ["string", "null"] }
+        paymentProviderName: { type: ["string", "null"] }
         clientName: { type: string }
         clientEmail: { type: ["string", "null"] }
         clientPhone: { type: ["string", "null"] }
@@ -2302,6 +2335,19 @@ components:
         cancelledAt: { type: ["string", "null"], format: date-time }
         paidAt: { type: ["string", "null"] }
         createdAt: { type: string }
+
+    QuotePaymentLinkResponse:
+      type: object
+      required: [provider, providerName, status, message]
+      properties:
+        provider: { type: string }
+        providerName: { type: string }
+        status:
+          type: string
+          enum: [created, manual_only, not_configured, error]
+        paymentUrl: { type: ["string", "null"] }
+        externalInvoiceId: { type: ["string", "null"] }
+        message: { type: string }
 
     SalesRepQuote:
       type: object

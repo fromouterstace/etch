@@ -13,6 +13,10 @@ export interface SalesQuote {
   invoiceCode?: string | null;
   /** @nullable */
   transactionId?: string | null;
+  /** @nullable */
+  paymentUrl?: string | null;
+  /** @nullable */
+  paymentProviderName?: string | null;
   clientName: string;
   /** @nullable */
   clientEmail?: string | null;

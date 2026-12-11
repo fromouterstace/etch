@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Link, useParams } from "wouter";
-import { ArrowLeft, Plus, Printer, ChevronRight, ShieldAlert } from "lucide-react";
-import { useGetQuote, getGetQuoteQueryKey, useAddQuoteLineItem, useTransitionQuoteStage, useListSlabs, useListDeletionRequests, useRequestSoftDelete, type QuoteTransitionInputAction } from "@workspace/api-client-react";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowLeft, Plus, Printer, ChevronRight, ShieldAlert, ExternalLink, Copy, Check, Link2, RefreshCw, Settings2 } from "lucide-react";
+import { useGetQuote, getGetQuoteQueryKey, useAddQuoteLineItem, useTransitionQuoteStage, useCreateQuotePaymentLink, useListSlabs, useListDeletionRequests, useRequestSoftDelete, type QuoteTransitionInputAction } from "@workspace/api-client-react";
 import { Panel, ErrorState, TableSkeleton, Qbr, Den, Empty, th, td, rowCls } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +14,8 @@ import { useOperator } from "@/lib/operator";
 import { useInvalidateAll } from "@/lib/invalidate";
 import { usd, when, errMsg } from "@/lib/fmt";
 import { cn } from "@/lib/utils";
+
+const apiUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
 
 const ACTIONS: { a: QuoteTransitionInputAction; label: string }[] = [
   { a: "close_draft", label: "Close Draft" }, { a: "send_quote", label: "Send Quote" }, { a: "finalize_invoice", label: "Finalize Invoice" },
@@ -28,7 +31,18 @@ export default function QuoteDetail() {
   const inv = useInvalidateAll();
   const add = useAddQuoteLineItem();
   const tr = useTransitionQuoteStage();
+  const createPayLink = useCreateQuotePaymentLink();
   const { data: avail = [] } = useListSlabs({ availableForQuote: true });
+  const { data: providerData } = useQuery<{
+    config: { provider: string; displayName: string; enabled: boolean; hasCredentials: boolean };
+  }>({
+    queryKey: ["payment-provider-config"],
+    queryFn: async () => {
+      const res = await fetch(apiUrl("/api/settings/payment-provider"), { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load payment provider");
+      return res.json();
+    },
+  });
   const deletionRequests = useListDeletionRequests();
   const requestVoid = useRequestSoftDelete();
   const [mode, setMode] = useState<"inventory" | "sales_metadata">("inventory");
@@ -37,6 +51,8 @@ export default function QuoteDetail() {
   const [amt, setAmt] = useState("");
   const [confirm, setConfirm] = useState<{ a: QuoteTransitionInputAction; label: string } | null>(null);
   const [confirmVoid, setConfirmVoid] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [linkNotice, setLinkNotice] = useState<string | null>(null);
 
   if (isError) return <ErrorState onRetry={() => refetch()} msg={errMsg(error)} />;
   if (isLoading || !data) return <TableSkeleton rows={10} />;
@@ -44,6 +60,46 @@ export default function QuoteDetail() {
   const paidSaleVoid = (deletionRequests.data ?? []).find((request) => request.entityType === "paid_sale_void" && request.entityId === q.id && request.status !== "rejected");
   const isOpen = /open|draft/i.test(q.stageLabel) && !/closed/i.test(q.stageLabel);
   const done = /paid|closed sale|cancel/i.test(q.stageLabel) && !/payment/i.test(q.stageLabel);
+  const taxItem = lineItems.find((li) => li.lineType === "sales_metadata" && li.description.toLowerCase().includes("sales tax"));
+  const feeItem = lineItems.find((li) => li.lineType === "sales_metadata" && li.description.toLowerCase().includes("processing fee"));
+  const taxableSubtotal = Math.max(0, Math.round((q.subtotal - q.discountTotal) * 100) / 100);
+  const cashPrice = feeItem && feeItem.amount > 0 ? Math.round((q.totalAmount - feeItem.amount) * 100) / 100 : null;
+  const activeProvider = providerData?.config;
+  const hostedCheckoutReady =
+    !!activeProvider &&
+    activeProvider.enabled &&
+    activeProvider.provider !== "manual_cash" &&
+    activeProvider.hasCredentials;
+
+  const generateCheckoutLink = () => {
+    setLinkNotice(null);
+    createPayLink.mutate(
+      { id },
+      {
+        onSuccess: (res) => {
+          inv();
+          if (res.paymentUrl) {
+            toast({ title: "Checkout link ready", description: res.message });
+          } else {
+            setLinkNotice(res.message);
+            toast({ title: "Checkout link not generated", description: res.message });
+          }
+        },
+        onError: (e) => toast({ title: "Could not create checkout link", description: errMsg(e), variant: "destructive" }),
+      },
+    );
+  };
+
+  const copyCheckoutLink = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 1800);
+      toast({ title: "Checkout link copied" });
+    } catch {
+      toast({ title: "Copy failed", description: "Select and copy the link manually.", variant: "destructive" });
+    }
+  };
 
   const run = (a: QuoteTransitionInputAction, label: string) => tr.mutate({ id, data: { action: a, performedBy: code } }, {
     onSuccess: (r) => { inv(); toast({ title: label, description: r.quote.quoteCode + " → " + r.quote.stageLabel }); },
@@ -82,22 +138,131 @@ export default function QuoteDetail() {
           <div className="flex flex-wrap gap-x-6 gap-y-1 mt-3 font-mono text-[11px] text-muted-foreground"><span>INVOICE {q.invoiceCode ?? "—"}</span><span>SQUARE TXN {q.transactionId ?? "—"}</span><span>PAID {when(q.paidAt)}</span></div>
         </div>
         <div className="md:text-right">
-          <div className="font-mono text-[10px] text-muted-foreground">SUBTOTAL {usd(q.subtotal)} · DISC -{usd(q.discountTotal)}</div>
+          <div className="font-mono text-[10px] text-muted-foreground" data-testid="text-quote-subtotal-breakdown">
+            {q.discountTotal > 0
+              ? `SLABS ${usd(q.subtotal)} · DISC -${usd(q.discountTotal)} · TAXABLE ${usd(taxableSubtotal)}`
+              : `SUBTOTAL ${usd(q.subtotal)}`}
+          </div>
+          {(taxItem || feeItem) && (
+            <div className="font-mono text-[10px] text-muted-foreground mt-0.5">
+              {[
+                taxItem && taxItem.amount > 0 ? `TAX ${usd(taxItem.amount)}` : null,
+                feeItem && feeItem.amount > 0 ? `FEE ${usd(feeItem.amount)}` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </div>
+          )}
           <div className="font-display text-4xl font-semibold tabular-nums mt-1" data-testid="text-quote-total">{usd(q.totalAmount)}</div>
-          {(() => {
-            const feeItem = data.lineItems.find(
-              (li) => li.lineType === "sales_metadata" && li.description.toLowerCase().includes("processing fee"),
-            );
-            if (!feeItem || feeItem.amount <= 0) return null;
-            const cashPrice = Math.round((q.totalAmount - feeItem.amount) * 100) / 100;
-            return (
-              <div className="text-xs font-mono font-semibold text-emerald-700 mt-1" data-testid="text-quote-cash-total">
-                CASH PRICE (NO FEE): {usd(cashPrice)}
-              </div>
-            );
-          })()}
+          {cashPrice !== null && (
+            <div className="text-xs font-mono font-semibold text-emerald-700 mt-1" data-testid="text-quote-cash-total">
+              CASH PRICE (NO FEE): {usd(cashPrice)}
+            </div>
+          )}
           <div className="text-xs text-muted-foreground">{q.slabCount} slabs locked</div>
         </div>
+        {(q.stage >= 1 || q.paymentUrl) && (
+          <div
+            data-testid="panel-checkout-link"
+            className="md:col-span-2 flex flex-wrap items-center justify-between gap-3 rounded-sm border border-foreground/15 bg-secondary/40 px-4 py-3"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Link2 className="w-4 h-4 text-primary shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold flex items-center gap-2 flex-wrap">
+                  <span>Hosted Checkout Link</span>
+                  {(q.paymentProviderName || activeProvider?.displayName) && (
+                    <span className="font-mono text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded-sm bg-card border border-border text-muted-foreground">
+                      {q.paymentProviderName ?? activeProvider?.displayName}
+                    </span>
+                  )}
+                </div>
+                {q.paymentUrl ? (
+                  <a
+                    href={q.paymentUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    data-testid="link-checkout-url"
+                    className="block text-xs font-mono text-primary underline underline-offset-2 truncate max-w-xl mt-0.5"
+                  >
+                    {q.paymentUrl}
+                  </a>
+                ) : (
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {linkNotice
+                      ? linkNotice
+                      : hostedCheckoutReady
+                        ? "No checkout link generated yet. Create one to send to the client."
+                        : `Active payment provider is ${activeProvider?.displayName ?? "Cash / Check / Wire"} (no hosted checkout URL). Connect Square or Stripe in Settings to generate links.`}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {q.paymentUrl ? (
+                <>
+                  <a
+                    href={q.paymentUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    data-testid="button-open-checkout"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-sm bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Open Checkout
+                  </a>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="rounded-sm h-8 text-xs"
+                    data-testid="button-copy-checkout"
+                    onClick={() => copyCheckoutLink(q.paymentUrl!)}
+                  >
+                    {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedLink ? "Copied" : "Copy Link"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="rounded-sm h-8 text-xs"
+                    data-testid="button-refresh-checkout"
+                    disabled={createPayLink.isPending || done}
+                    onClick={generateCheckoutLink}
+                  >
+                    <RefreshCw className={cn("w-3.5 h-3.5", createPayLink.isPending && "animate-spin")} />
+                    Refresh
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="rounded-sm h-8 text-xs"
+                    data-testid="button-generate-checkout"
+                    disabled={createPayLink.isPending || done}
+                    onClick={generateCheckoutLink}
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                    {createPayLink.isPending ? "Generating…" : "Generate Checkout Link"}
+                  </Button>
+                  {!hostedCheckoutReady && (
+                    <Link
+                      href="/settings"
+                      data-testid="link-payment-settings"
+                      className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-sm border border-foreground/20 bg-background hover:bg-secondary transition-colors"
+                    >
+                      <Settings2 className="w-3.5 h-3.5" />
+                      Payment Settings
+                    </Link>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        )}
         <div className="md:col-span-2 flex flex-wrap gap-2 pt-4 border-t border-foreground/10">
           {ACTIONS.map((x, i) => (
             <button key={x.a} data-testid={"button-" + x.a} disabled={tr.isPending || done} onClick={() => setConfirm(x)}

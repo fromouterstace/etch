@@ -18,6 +18,8 @@ import {
   AddQuoteLineItemBody,
   TransitionQuoteStageParams,
   TransitionQuoteStageBody,
+  CreateQuotePaymentLinkParams,
+  CreateQuotePaymentLinkResponse,
 } from "@workspace/api-zod";
 import {
   QUOTE_STAGE_LABELS,
@@ -27,6 +29,8 @@ import {
   extractInitialsFromUserCode,
 } from "../lib/nqt-standards";
 import { mapMemoRow } from "./dashboard";
+import { loadDecryptedPaymentProvider } from "./settings";
+import { PAYMENT_PROVIDER_REGISTRY } from "../lib/payment-providers";
 
 const router: IRouter = Router();
 
@@ -138,6 +142,8 @@ async function buildQuoteDetail(quoteId: number) {
       quoteCode: quote.quoteCode,
       invoiceCode: quote.invoiceCode ?? null,
       transactionId: quote.transactionId ?? null,
+      paymentUrl: quote.paymentUrl ?? null,
+      paymentProviderName: quote.paymentProviderName ?? null,
       clientName: quote.clientName,
       clientEmail: quote.clientEmail ?? null,
       clientPhone: quote.clientPhone ?? null,
@@ -203,6 +209,8 @@ router.get("/quotes", async (req, res, next) => {
       quoteCode: q.quoteCode,
       invoiceCode: q.invoiceCode ?? null,
       transactionId: q.transactionId ?? null,
+      paymentUrl: q.paymentUrl ?? null,
+      paymentProviderName: q.paymentProviderName ?? null,
       clientName: q.clientName,
       clientEmail: q.clientEmail ?? null,
       clientPhone: q.clientPhone ?? null,
@@ -675,6 +683,13 @@ router.post("/quotes/:id/transition", async (req, res, next) => {
         });
       }
       await db.update(salesQuotesTable).set({ stage: 3 }).where(eq(salesQuotesTable.id, quote.id));
+      if (!quote.paymentUrl) {
+        try {
+          await generateAndPersistPaymentLink(quote.id);
+        } catch {
+          // Stage transition succeeds even if external payment provider is unavailable.
+        }
+      }
     } else if (action === "mark_paid") {
       if (quote.stage !== 2 && quote.stage !== 3) {
         res.status(400).json({ error: "Invoice must be in Stage 2 or Stage 3 to be marked Paid In Full." });
@@ -779,6 +794,85 @@ router.post("/quotes/:id/transition", async (req, res, next) => {
 
     const detail = await buildQuoteDetail(quote.id);
     res.json(detail);
+  } catch (err) {
+    next(err);
+  }
+});
+
+async function generateAndPersistPaymentLink(quoteId: number) {
+  const [quote] = await db
+    .select()
+    .from(salesQuotesTable)
+    .where(eq(salesQuotesTable.id, quoteId));
+  if (!quote) return null;
+
+  const items = await db
+    .select()
+    .from(quoteLineItemsTable)
+    .where(eq(quoteLineItemsTable.quoteId, quote.id));
+
+  const feeItem = items.find(
+    (li) => li.lineType === "sales_metadata" && li.description.toLowerCase().includes("processing fee"),
+  );
+  const slabCount = items.filter((li) => li.lineType === "inventory" && li.slabId != null).length;
+  const cashTotalUsd =
+    feeItem && feeItem.amount > 0
+      ? Math.round((quote.totalAmount - feeItem.amount) * 100) / 100
+      : quote.totalAmount;
+
+  const providerConfig = await loadDecryptedPaymentProvider();
+  const adapter = PAYMENT_PROVIDER_REGISTRY[providerConfig.provider];
+
+  if (!providerConfig.enabled) {
+    return {
+      provider: providerConfig.provider,
+      providerName: adapter.name,
+      status: "not_configured" as const,
+      paymentUrl: null,
+      externalInvoiceId: null,
+      message: `${adapter.name} is currently disabled in /settings. Enable a hosted payment provider to generate checkout links.`,
+    };
+  }
+
+  const refCode = quote.invoiceCode ?? quote.quoteCode;
+  const result = await adapter.createInvoicePaymentLink(providerConfig, {
+    invoiceCode: refCode,
+    quoteCode: quote.quoteCode,
+    clientName: quote.clientName,
+    clientEmail: quote.clientEmail ?? null,
+    totalAmountUsd: quote.totalAmount,
+    cashTotalUsd,
+    description: `${quote.invoiceCode ? "Sales Invoice" : "Sales Quote"} ${refCode} (${slabCount} slab(s))`,
+  });
+
+  if (result.paymentUrl) {
+    await db
+      .update(salesQuotesTable)
+      .set({
+        paymentUrl: result.paymentUrl,
+        paymentProviderName: result.providerName,
+      })
+      .where(eq(salesQuotesTable.id, quote.id));
+  }
+
+  return result;
+}
+
+router.post("/quotes/:id/payment-link", async (req, res, next) => {
+  try {
+    const params = CreateQuotePaymentLinkParams.safeParse({ id: Number(req.params.id) });
+    if (!params.success || params.data.id <= 0) {
+      res.status(400).json({ error: "Invalid quote ID." });
+      return;
+    }
+
+    const result = await generateAndPersistPaymentLink(params.data.id);
+    if (!result) {
+      res.status(404).json({ error: "Quote not found." });
+      return;
+    }
+
+    res.json(CreateQuotePaymentLinkResponse.parse(result));
   } catch (err) {
     next(err);
   }

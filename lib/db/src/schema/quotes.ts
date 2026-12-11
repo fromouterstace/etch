@@ -5,6 +5,8 @@ export const salesQuotesTable = pgTable("sales_quotes", {
   quoteCode: text("quote_code").notNull().unique(),
   invoiceCode: text("invoice_code"),
   transactionId: text("transaction_id"),
+  paymentUrl: text("payment_url"),
+  paymentProviderName: text("payment_provider_name"),
   clientName: text("client_name").notNull(),
   clientEmail: text("client_email"),
   clientPhone: text("client_phone"),

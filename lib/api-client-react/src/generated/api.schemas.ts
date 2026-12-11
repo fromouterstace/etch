@@ -649,6 +649,10 @@ export interface SalesQuote {
   invoiceCode?: string | null;
   /** @nullable */
   transactionId?: string | null;
+  /** @nullable */
+  paymentUrl?: string | null;
+  /** @nullable */
+  paymentProviderName?: string | null;
   clientName: string;
   /** @nullable */
   clientEmail?: string | null;
@@ -672,6 +676,27 @@ export interface SalesQuote {
   /** @nullable */
   paidAt?: string | null;
   createdAt: string;
+}
+
+export type QuotePaymentLinkResponseStatus = typeof QuotePaymentLinkResponseStatus[keyof typeof QuotePaymentLinkResponseStatus];
+
+
+export const QuotePaymentLinkResponseStatus = {
+  created: 'created',
+  manual_only: 'manual_only',
+  not_configured: 'not_configured',
+  error: 'error',
+} as const;
+
+export interface QuotePaymentLinkResponse {
+  provider: string;
+  providerName: string;
+  status: QuotePaymentLinkResponseStatus;
+  /** @nullable */
+  paymentUrl?: string | null;
+  /** @nullable */
+  externalInvoiceId?: string | null;
+  message: string;
 }
 
 export interface SalesRepQuote {
