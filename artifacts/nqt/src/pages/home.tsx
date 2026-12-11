@@ -439,6 +439,24 @@ const COMING_SOON_INTEGRATIONS = [
   },
 ] as const;
 
+const LANDING_FAQS = [
+  {
+    question: "How do natural stone slab holds work?",
+    answer:
+      "When a sales representative builds a quote, selected slabs are locked in a reservation hold so no other quote can double-book the same physical slab until the quote is paid or released.",
+  },
+  {
+    question: "What stone species and finishes are available in the showroom?",
+    answer:
+      "Showrooms powered by etch showcase natural stone slabs across Quartzite, Granite, Marble, Dolomite, and Soapstone in Polished, Honed, and Leathered finishes with exact dimensions and square footage.",
+  },
+  {
+    question: "How can buyers view live on-site inventory and showroom hours?",
+    answer:
+      "Buyers and designers can browse live on-site showroom availability online and visit during standard weekday showroom hours (Monday through Friday, 8:00 AM to 5:00 PM) or by appointment.",
+  },
+] as const;
+
 export default function Home() {
   return (
     <div className="min-h-[100dvh] flex flex-col bg-white text-[#161616] overflow-x-hidden scroll-smooth">
@@ -952,6 +970,38 @@ export default function Home() {
           </div>
         </section>
 
+        {/* FAQ */}
+        <section id="faq" className="bg-white py-16 sm:py-20 border-t border-black/5">
+          <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
+            <div className="rounded-2xl bg-[#F4F3EE] p-7 sm:p-10 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
+                FREQUENTLY ASKED QUESTIONS
+              </p>
+              <h2
+                className="mt-3 max-w-[680px] text-[28px] sm:text-[38px] font-bold leading-[1.1] tracking-[-0.03em] text-[#161616]"
+                style={DISPLAY_FONT}
+              >
+                Common questions about slab holds, finishes, and showroom inventory.
+              </h2>
+              <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-3">
+                {LANDING_FAQS.map((item) => (
+                  <div
+                    key={item.question}
+                    className="rounded-xl border border-[#161616] bg-white p-5 sm:p-6"
+                  >
+                    <h3 className="text-[15px] font-bold leading-snug text-[#161616]">
+                      {item.question}
+                    </h3>
+                    <p className="mt-2.5 text-[13px] leading-[1.58] text-[#4A4945]">
+                      {item.answer}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+
         {/* Final CTA */}
         <section className="relative overflow-hidden bg-[#161616] py-24 sm:py-28 text-center text-white">
           <FooterCtaPattern />
@@ -994,7 +1044,35 @@ export default function Home() {
             <span className="text-[#E13D2A]">e</span>
             <span className="text-white">tch</span>
           </a>
-          <p>The first OS for the natural stone industry.</p>
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 font-mono text-[11px]">
+            <a
+              href="/llms.txt"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="transition-colors hover:text-white"
+            >
+              llms.txt
+            </a>
+            <a
+              href="/sitemap.xml"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="transition-colors hover:text-white"
+            >
+              sitemap.xml
+            </a>
+            <a
+              href="/robots.txt"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="transition-colors hover:text-white"
+            >
+              robots.txt
+            </a>
+            <a href="#faq" className="transition-colors hover:text-white">
+              FAQ
+            </a>
+          </div>
           <p>© 2026 etch · Solutions Lifecycle Manager</p>
         </div>
       </footer>
