@@ -152,7 +152,7 @@ router.get("/dens/map", async (req, res, next) => {
     }
 
     const activeInvoices = invoices.filter(
-      (invoice) => invoice.orderCode && invoice.movementStage <= 5,
+      (invoice) => invoice.orderCode && invoice.movementStage <= 7,
     );
     const orderRows: Array<{
       id: number;
@@ -215,12 +215,14 @@ router.get("/dens/map", async (req, res, next) => {
     }
 
     for (const container of containers) {
-      const awaitingHOUReview =
-        container.movementStage === 5 && container.denCode === "1.0.0";
+      const groupedHOUOrder =
+        container.movementStage >= 5 &&
+        container.movementStage <= 7 &&
+        ["1.0.0", "1.0.1", "1.0.2"].includes(container.denCode);
       if (
         container.supplierInvoiceId != null ||
-        (container.movementStage > 4 && !awaitingHOUReview) ||
-        (!container.denCode.startsWith("0.") && !awaitingHOUReview)
+        (container.movementStage > 4 && !groupedHOUOrder) ||
+        (!container.denCode.startsWith("0.") && !groupedHOUOrder)
       ) {
         continue;
       }
@@ -256,13 +258,13 @@ router.get("/dens/map", async (req, res, next) => {
     const warehouses = [0, 1, 2, 3].map((whId) => ({
       whId,
       name: WAREHOUSE_NAMES[whId] ?? `Warehouse ${whId}`,
-      slabCount: allSlabs.filter((s) => s.movementStage >= 6 && s.whId === whId).length,
+      slabCount: allSlabs.filter((s) => s.movementStage >= 8 && s.whId === whId).length,
       orderCount: orderRows.filter((order) => Number(order.denCode.split(".")[0]) === whId).length,
     }));
 
-    // Stage 5 is the HOU arrival review hold. Slabs become inventory only after
-    // invoice approval advances the order to stage 6 (Den 1.0.1).
-    const slabs = allSlabs.filter((slab) => slab.movementStage >= 6);
+    // Supplier orders stay grouped through the HOU unpack hold at stage 7.
+    // Loose slabs enter the warehouse map only after stage 8 assigns a HOU den.
+    const slabs = allSlabs.filter((slab) => slab.movementStage >= 8);
     const filteredSlabs =
       parsed.data.warehouseId !== undefined
         ? slabs.filter((s) => s.whId === parsed.data.warehouseId)

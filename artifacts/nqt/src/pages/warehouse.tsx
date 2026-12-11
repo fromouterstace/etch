@@ -65,6 +65,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
     if (stage >= -1 && stage <= 3) return `0.0.${stage + 3}`;
     if (stage === 4) return "1.0.0";
     if (stage === 5) return "1.0.1";
+    if (stage === 6) return "1.0.2";
     return null;
   };
   const advanceOrder = (order: DenSlotSummary["orders"][number]) => {
@@ -160,6 +161,11 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                         Arrival review at 1.0.0. Check the supplier invoice against the material orders before unpacking.
                       </div>
                     )}
+                    {order.stage === 7 && (
+                      <div className="mb-2 rounded-md bg-amber-50 p-2 text-xs leading-relaxed text-amber-900">
+                        The four material orders remain grouped in 1.0.2. Their bundles and slabs stay nested until an HOU storage Den is assigned.
+                      </div>
+                    )}
                     {order.stage === 5 && (
                       <label htmlFor={`invoice-reviewed-${order.id}`} className="mb-2 flex items-start gap-2 text-xs leading-relaxed text-foreground">
                         <Checkbox
@@ -182,14 +188,23 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                       <ArrowRight className="w-4 h-4" />
                       {order.stage === 5
                         ? "Approve invoice & unpack to 1.0.1"
+                        : order.stage === 6
+                          ? "Advance grouped orders to 1.0.2"
                         : `Advance entire order to ${nextDenForStage(order.stage)}`}
                     </Button>
                     <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
                       {order.stage === 5
-                        ? "Approval moves all material orders, crates, and slabs together into Den 1.0.1."
-                        : `Moves the parent order, all ${order.materials.length} material orders, and their nested crates and slabs one stage. ${Math.max(0, 5 - order.stage)} ${5 - order.stage === 1 ? "step" : "steps"} to 1.0.0.`}
+                        ? "Approval moves the supplier order and four material orders to Den 1.0.1; each material's bundles and slabs stay nested."
+                        : order.stage === 6
+                          ? "Moves the order and its four material lines to Den 1.0.2; bundles and slabs remain nested until HOU unpacking."
+                          : `Moves the parent order, all ${order.materials.length} material orders, and their nested crates and slabs one stage. ${Math.max(0, 5 - order.stage)} ${5 - order.stage === 1 ? "step" : "steps"} to 1.0.0.`}
                     </p>
                   </div>
+                )}
+                {order.stage === 7 && (
+                  <p className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs leading-relaxed text-amber-900">
+                    Waiting for HOU unpacking. The order will move with its nested bundles and slabs to a selected physical HOU Den.
+                  </p>
                 )}
                 <div className="space-y-1">
                   {order.materials.map((material) => (
@@ -221,8 +236,8 @@ function QbrDash() {
   const p = { search: q };
   const look = useListSlabs(p, { query: { enabled: q.length >= 2, queryKey: getListSlabsQueryKey(p) } });
   const max = Math.max(1, ...(data?.stageCounts ?? []).map((s) => s.count));
-  const unpackedResults = (look.data ?? []).filter((s) => s.movementStage >= 6);
-  const pendingOrderMatch = (look.data ?? []).some((s) => s.movementStage < 6);
+  const unpackedResults = (look.data ?? []).filter((s) => s.movementStage >= 8);
+  const pendingOrderMatch = (look.data ?? []).some((s) => s.movementStage < 8);
   return (
     <div className="grid lg:grid-cols-2 gap-4">
       <Panel title="21-Stage Distribution" sub="1-3-7 Double Play Movement Memo lifecycle" icon={BarChart3}>
@@ -233,7 +248,7 @@ function QbrDash() {
       </Panel>
       <Panel title="QBR Palindrome Lookup" sub="Search any QBR slab, bundle or container reference" icon={Search}>
         <Input data-testid="input-qbr-lookup" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type at least 2 characters" className="font-mono rounded-lg mb-3" />
-        {q.length < 2 ? <p className="text-sm text-muted-foreground">Results appear as you type.</p> : look.isLoading ? <TableSkeleton rows={3} /> : !unpackedResults.length ? <Empty title={pendingOrderMatch ? "Material is still nested in an order" : "No match"} hint={pendingOrderMatch ? "Supplier orders remain grouped until invoice review at Den 1.0.0 and unpacking into 1.0.1." : "No unpacked slab carries that QBR fragment."} /> : (
+        {q.length < 2 ? <p className="text-sm text-muted-foreground">Results appear as you type.</p> : look.isLoading ? <TableSkeleton rows={3} /> : !unpackedResults.length ? <Empty title={pendingOrderMatch ? "Material is still nested in an order" : "No match"} hint={pendingOrderMatch ? "Supplier orders remain grouped through Den 1.0.2 until they are unpacked into a physical HOU Den." : "No unpacked slab carries that QBR fragment."} /> : (
           <div className="border border-border rounded-lg overflow-x-auto"><table className="w-full text-sm"><thead><tr><th className={th}>QBR</th><th className={th}>Birthstone</th><th className={th}>Den</th></tr></thead>
             <tbody>{unpackedResults.slice(0, 25).map((s) => <tr key={s.id} className={rowCls}><td className={td}><Qbr value={s.qbrSlabId} href={"/slabs/" + s.id} /></td><td className={td}><Birth code={s.birthstoneCode} /></td><td className={td}><Den code={s.denCode} /></td></tr>)}</tbody></table></div>
         )}

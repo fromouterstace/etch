@@ -345,6 +345,15 @@ router.post("/containers/:id/advance", async (req, res, next) => {
       });
       return;
     }
+    if (
+      container.movementStage === 7 &&
+      (body.data.whLocationId == null || body.data.whSlot == null)
+    ) {
+      res.status(400).json({
+        error: "Choose an HOU storage Den before unpacking material orders from Den 1.0.2.",
+      });
+      return;
+    }
 
     if (container.supplierInvoiceId != null) {
       const [order] = await db
@@ -792,9 +801,9 @@ router.post("/bundles/:id/advance", async (req, res, next) => {
       res.status(404).json({ error: "Bundle not found" });
       return;
     }
-    if (bundle.movementStage === 5) {
+    if (bundle.movementStage >= 5 && bundle.movementStage < 8) {
       res.status(400).json({
-        error: "This bundle is still nested in an arrival order. Review and approve the invoice from the Warehouse order drawer first.",
+        error: "This bundle is still nested in a material order. Advance the full order from the Warehouse drawer after the required review or unpack step.",
       });
       return;
     }
@@ -999,9 +1008,9 @@ router.post("/slabs/:id/advance", async (req, res, next) => {
       res.status(404).json({ error: "Slab not found" });
       return;
     }
-    if (slab.movementStage === 5) {
+    if (slab.movementStage >= 5 && slab.movementStage < 8) {
       res.status(400).json({
-        error: "This slab is still nested in an arrival order. Review and approve the invoice from the Warehouse order drawer first.",
+        error: "This slab is still nested in a material order. Advance the full order from the Warehouse drawer after the required review or unpack step.",
       });
       return;
     }

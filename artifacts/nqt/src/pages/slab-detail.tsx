@@ -37,7 +37,7 @@ export default function SlabDetail() {
   const { slab: s, movementMemos, nextStage, canRollback } = data;
   const ph = phaseOf(s.whId);
   const next = nextStage;
-  const awaitingInvoiceReview = s.movementStage === 5;
+  const awaitingOrderUnpack = s.movementStage >= 5 && s.movementStage < 8;
   const needsDen = !!next && next.denPattern.startsWith("2.(");
   const needsPrice = !!next && /quote|price|sale/i.test(next.warehouseEvent + " " + (next.salesQuoteEvent ?? ""));
   const managers = users.filter((u) => /LEAD|DIR|ADM|OWN|MGR/.test(u.userCode));
@@ -77,8 +77,8 @@ export default function SlabDetail() {
               {next && <div className="text-xs opacity-60 mt-1 flex items-center gap-1">Next <ChevronRight className="w-3 h-3" /> {next.stage} · {next.warehouseEvent} <span className="font-mono">({next.denPattern})</span></div>}
             </div>
             <div className="mt-auto pt-5 flex gap-2 flex-wrap">
-              <Button data-testid="button-advance-slab" disabled={!next || awaitingInvoiceReview} onClick={() => setAOpen(true)} className="rounded-sm bg-sidebar-primary text-sidebar-primary-foreground border-0 hover:opacity-90">{awaitingInvoiceReview ? "Awaiting order approval" : next ? "Advance +1" : "Final stage"}<ChevronRight className="w-4 h-4" /></Button>
-              {awaitingInvoiceReview && <Link href="/warehouse" className="text-xs text-sidebar-primary underline-offset-4 hover:underline">Review the supplier order at Den 1.0.0</Link>}
+              <Button data-testid="button-advance-slab" disabled={!next || awaitingOrderUnpack} onClick={() => setAOpen(true)} className="rounded-sm bg-sidebar-primary text-sidebar-primary-foreground border-0 hover:opacity-90">{awaitingOrderUnpack ? "Nested in material order" : next ? "Advance +1" : "Final stage"}<ChevronRight className="w-4 h-4" /></Button>
+              {awaitingOrderUnpack && <Link href="/warehouse" className="text-xs text-sidebar-primary underline-offset-4 hover:underline">{s.movementStage === 5 ? "Review the supplier order at Den 1.0.0" : "View the grouped order in Warehouse"}</Link>}
               <Button data-testid="button-rollback-slab" disabled={!canRollback} onClick={() => setROpen(true)} variant="outline" className="rounded-sm bg-transparent text-sidebar-foreground border-sidebar-border hover:bg-sidebar-accent"><Undo2 className="w-4 h-4" />Rollback -1</Button>
             </div>
           </div>

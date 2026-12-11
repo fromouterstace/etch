@@ -53,9 +53,9 @@ export default function Inventory() {
   const ok = (t: string, d?: string) => { inv(); toast({ title: t, description: d }); };
   const fail = (e: unknown) => toast({ title: "Action refused", description: errMsg(e), variant: "destructive" });
   const q = search.toLowerCase();
-  const slabList = (slabs.data ?? []).filter((s) => s.movementStage >= 6);
+  const slabList = (slabs.data ?? []).filter((s) => s.movementStage >= 8);
   const cList = (containers.data ?? []).filter((c) => (whId === undefined || c.whId === whId) && (!q || [c.containerNumber, c.qbrContainerId, c.birthstoneCode, c.vendorInvoiceNumber].join(" ").toLowerCase().includes(q)));
-  const bList = (bundles.data ?? []).filter((b) => b.movementStage >= 6 && (!q || [b.qbrBundleId, b.qbrLeftRef, b.birthstoneCode, b.supplierBundleCode ?? ""].join(" ").toLowerCase().includes(q)));
+  const bList = (bundles.data ?? []).filter((b) => b.movementStage >= 8 && (!q || [b.qbrBundleId, b.qbrLeftRef, b.birthstoneCode, b.supplierBundleCode ?? ""].join(" ").toLowerCase().includes(q)));
 
   return (
     <div>
@@ -75,7 +75,7 @@ export default function Inventory() {
         </TabsList>
 
         <TabsContent value="slabs">
-          {slabs.isError ? <ErrorState onRetry={() => slabs.refetch()} msg={errMsg(slabs.error)} /> : slabs.isLoading ? <TableSkeleton rows={10} /> : !slabList.length ? <Empty title="No unpacked slabs in this view" hint="Supplier-order slabs appear here after invoice review and unpacking at Den 1.0.1." /> : (
+          {slabs.isError ? <ErrorState onRetry={() => slabs.refetch()} msg={errMsg(slabs.error)} /> : slabs.isLoading ? <TableSkeleton rows={10} /> : !slabList.length ? <Empty title="No unpacked slabs in this view" hint="Supplier-order slabs appear here after unpacking into a physical HOU Den." /> : (
             <div className="bg-card border border-card-border rounded-sm overflow-x-auto"><table className="w-full text-sm">
               <thead><tr><th className={th}>QBR Slab (right)</th><th className={th}>Birthstone</th><th className={th}>Species · Finish</th><th className={th}>Den</th><th className={th}>Stage</th><th className={th + " text-right"}>Sq ft</th><th className={th + " text-right"}>Quote $</th><th className={th}>Lock</th></tr></thead>
               <tbody>{slabList.map((s) => (
@@ -126,7 +126,7 @@ export default function Inventory() {
                   <td className={td}><Stage n={c.movementStage} label={c.stageLabel} /></td>
                   <td className={td + " text-xs"}>{day(c.etaDate)}</td>
                   <td className={td + " text-right font-mono"}>{c.bundleCount} / {c.slabCount}</td>
-                  <td className={td + " text-right"}>{c.movementStage === 5 ? <Button data-testid={`button-review-arrival-${c.id}`} variant="outline" size="sm" className="rounded-sm" onClick={() => nav("/warehouse")}>Review at 1.0.0</Button> : <AdvBtn id={"container-" + c.id} pending={advC.isPending} onClick={() => advC.mutate({ id: c.id, data: { performedBy: code } }, { onSuccess: () => ok("Container advanced", c.containerNumber), onError: fail })} />}</td>
+                  <td className={td + " text-right"}>{c.movementStage >= 5 && c.movementStage <= 6 ? <Button data-testid={`button-review-arrival-${c.id}`} variant="outline" size="sm" className="rounded-sm" onClick={() => nav("/warehouse")}>{c.movementStage === 5 ? "Review at 1.0.0" : "Advance at Warehouse"}</Button> : c.movementStage === 7 ? <span className="text-xs text-muted-foreground">Waiting to unpack</span> : <AdvBtn id={"container-" + c.id} pending={advC.isPending} onClick={() => advC.mutate({ id: c.id, data: { performedBy: code } }, { onSuccess: () => ok("Container advanced", c.containerNumber), onError: fail })} />}</td>
                 </tr>))}</tbody>
             </table></div>
           )}
