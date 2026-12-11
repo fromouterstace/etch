@@ -495,6 +495,19 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
     }
 
     const orgId = getTenantOrgId(req);
+
+    if (lineItems.some((item) => item.totalSlabCount < item.bundleCount)) {
+      res.status(400).json({ error: "Each crate must contain at least one slab. Check the material-line crate and total-slab counts." });
+      return;
+    }
+
+    const totalIncomingSlabs = lineItems.reduce((sum, item) => sum + item.totalSlabCount, 0);
+    const slabQuota = await checkSlabQuota(orgId, totalIncomingSlabs);
+    if (!slabQuota.allowed) {
+      res.status(402).json({ code: slabQuota.code, error: slabQuota.error });
+      return;
+    }
+
     const supplierCode = supplier.supplierCode.trim().toUpperCase();
     const supplierName = supplier.name.trim();
 
@@ -529,18 +542,6 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
     } else if (createNewSupplier) {
       // Already exists — keep existing record without duplicating
       supplierCreated = false;
-    }
-
-    if (lineItems.some((item) => item.totalSlabCount < item.bundleCount)) {
-      res.status(400).json({ error: "Each crate must contain at least one slab. Check the material-line crate and total-slab counts." });
-      return;
-    }
-
-    const totalIncomingSlabs = lineItems.reduce((sum, item) => sum + item.totalSlabCount, 0);
-    const slabQuota = await checkSlabQuota(orgId, totalIncomingSlabs);
-    if (!slabQuota.allowed) {
-      res.status(402).json({ code: slabQuota.code, error: slabQuota.error });
-      return;
     }
 
     // 2. Create one supplier order parent and keep material lines beneath it.

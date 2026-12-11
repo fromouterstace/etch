@@ -110,12 +110,27 @@ if (!/router\.use\(\s*requireAuth\s*,\s*requireTenant\s*,\s*requireActiveTrialFo
   );
 }
 
-// Guardrail: RLS registry must cover all core tenant tables
+// Guardrail: RLS registry must cover all core tenant tables and be invoked at startup
 const rlsPath = join(ROOT, "lib/db/src/rls.ts");
 const rlsContent = readFileSync(rlsPath, "utf8");
 for (const table of REQUIRED_RLS_TABLES) {
   if (!rlsContent.includes(`"${table}"`)) {
     failures.push(`RLS registry violation: "${table}" missing from TENANT_RLS_TABLES in lib/db/src/rls.ts`);
+  }
+}
+
+const serverIndexContent = readFileSync(join(ROOT, "artifacts/api-server/src/index.ts"), "utf8");
+if (!serverIndexContent.includes("ensureTenantRlsPolicies")) {
+  failures.push("Startup RLS violation: artifacts/api-server/src/index.ts must invoke ensureTenantRlsPolicies()");
+}
+
+// Guardrail: every route module in artifacts/api-server/src/routes/ must be imported in routes/index.ts
+const routeFiles = readdirSync(join(ROOT, "artifacts/api-server/src/routes"))
+  .filter((f) => f.endsWith(".ts") && f !== "index.ts")
+  .map((f) => f.replace(/\.ts$/, ""));
+for (const routeName of routeFiles) {
+  if (!routesIndexContent.includes(`./${routeName}`)) {
+    failures.push(`Unmounted route module: artifacts/api-server/src/routes/${routeName}.ts is not imported in routes/index.ts`);
   }
 }
 

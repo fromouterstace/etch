@@ -13,7 +13,16 @@ const PROTECTED_API_ROUTES = [
   "/api/clients",
   "/api/quotes",
   "/api/settings",
+  "/api/settings/organization",
+  "/api/settings/facilities",
+  "/api/settings/email-provider",
   "/api/settings/payment-provider",
+  "/api/billing/plans",
+  "/api/billing/subscription",
+  "/api/billing/usage",
+  "/api/invitations",
+  "/api/super-admin/overview",
+  "/api/super-admin/seo-audits",
   "/api/governance/users",
   "/api/movements",
 ];
@@ -32,6 +41,7 @@ const CORE_WEB_ROUTES = [
   "/payments",
   "/governance",
   "/settings",
+  "/super-admin",
 ];
 
 type CheckResult = { name: string; ok: boolean; detail: string };
@@ -109,7 +119,23 @@ async function main() {
     }
     const pageRes = await fetch(`${WEB_BASE}/showroom/tcf`);
     if (!pageRes.ok) throw new Error(`HTTP ${pageRes.status} on /showroom/tcf`);
-    return `slug=${data.organizationSlug}, ${data.totalAvailableSlabs} showroom slab(s), website=${data.companyWebsiteUrl}`;
+    const missingRes = await fetch(`${API_BASE}/api/public/showroom/nonexistent-tenant-smoke`);
+    if (missingRes.status !== 404) {
+      throw new Error(`Expected 404 for unknown showroom slug, got HTTP ${missingRes.status}`);
+    }
+    return `slug=${data.organizationSlug}, ${data.totalAvailableSlabs} showroom slab(s), unknown slug returns 404, website=${data.companyWebsiteUrl}`;
+  });
+
+  await check("Unsigned payment webhook rejection", async () => {
+    const res = await fetch(`${API_BASE}/api/webhooks/payments/stripe/tcf`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ type: "invoice.paid" }),
+    });
+    if (res.status < 400 || res.status >= 500) {
+      throw new Error(`Expected 4xx rejection on unsigned webhook, got HTTP ${res.status}`);
+    }
+    return `unsigned webhook rejected with HTTP ${res.status}`;
   });
 
   await check("Core web routes HTML & branding", async () => {
