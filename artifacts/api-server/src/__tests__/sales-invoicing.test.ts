@@ -18,7 +18,7 @@ describe("Sales Invoicing — NMMDDYYYYABC Sequencing & Gmail Payload", () => {
     assert.equal(buildInvoiceCode("SBR", seq, SEEDED_DATE), "312102026SBR");
   });
 
-  it("builds a base64url RFC 2822 Gmail invoice payload referencing Den 2.12.<invoice_id> and Cash Price", () => {
+  it("builds a base64url RFC 2822 Gmail invoice payload referencing Den 2.0.5.<invoice_id> and Cash Price", () => {
     const raw = buildInvoiceEmailRaw({
       toEmail: "client@example.com",
       clientName: "Stacy",
@@ -41,7 +41,7 @@ describe("Sales Invoicing — NMMDDYYYYABC Sequencing & Gmail Payload", () => {
     const decoded = Buffer.from(raw, "base64url").toString("utf8");
 
     assert.match(decoded, /Subject: Texas Counter Fitters — Sales Invoice 112102026SBR/);
-    assert.match(decoded, /2\.12\.112102026SBR/);
+    assert.match(decoded, /2\.0\.5\.112102026SBR/);
     assert.match(decoded, /Cash Price \(No Processing Fee\)/);
   });
 });

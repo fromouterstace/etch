@@ -1348,15 +1348,17 @@ function FacilitiesSection() {
             <div className="rounded bg-background/80 border border-border/70 px-2.5 py-1.5 text-[11px] font-mono text-muted-foreground">
               {fac.whId === 1 ? (
                 <>
-                  Dynamic virtual Dens: <span className="text-foreground font-semibold">1.{fac.zoneCount + 1}.&lt;bundle_id&gt;</span> ·{" "}
-                  <span className="text-foreground font-semibold">1.{fac.zoneCount + 2}.&lt;bundle_id&gt;</span> ·{" "}
-                  <span className="text-foreground font-semibold">1.{fac.zoneCount + 3}.&lt;bundle_id&gt;</span>
+                  Zone 0 Pipeline Dens: <span className="text-foreground font-semibold">1.0.0–1.0.6</span> (Hold-Out{" "}
+                  <span className="text-foreground font-semibold">1.0.4.&lt;bundle_id&gt;</span> · Out{" "}
+                  <span className="text-foreground font-semibold">1.0.5.&lt;bundle_id&gt;</span> · En Route{" "}
+                  <span className="text-foreground font-semibold">1.0.6.&lt;bundle_id&gt;</span>)
                 </>
               ) : (
                 <>
-                  Dynamic virtual Dens: <span className="text-foreground font-semibold">2.{fac.zoneCount + 1}.&lt;quote_id&gt;</span> ·{" "}
-                  <span className="text-foreground font-semibold">2.{fac.zoneCount + 2}.&lt;invoice_id&gt;</span> ·{" "}
-                  <span className="text-foreground font-semibold">2.{fac.zoneCount + 3}</span>
+                  Zone 0 Pipeline Dens: <span className="text-foreground font-semibold">2.0.0–2.0.6</span> (Quotes{" "}
+                  <span className="text-foreground font-semibold">2.0.4.&lt;quote_id&gt;</span> · Invoices{" "}
+                  <span className="text-foreground font-semibold">2.0.5.&lt;invoice_id&gt;</span> · In Payment{" "}
+                  <span className="text-foreground font-semibold">2.0.6</span>)
                 </>
               )}
             </div>

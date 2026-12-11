@@ -25,9 +25,9 @@ describe("Public On-Site Inventory — Showroom Visibility Canon", () => {
     assert.equal(isPublicShowroomSlab(makeShowroomSlab({ denCode: "2.0.2", movementStage: 14 })), false);
   });
 
-  it("excludes slabs locked by an active Sales Quote or sitting in virtual quote dens", () => {
+  it("excludes slabs locked by an active Sales Quote or sitting in Zone 0 quote dens", () => {
     assert.equal(isPublicShowroomSlab(makeShowroomSlab({ activeQuoteId: 42 })), false);
-    assert.equal(isPublicShowroomSlab(makeShowroomSlab({ denCode: "2.11.SB_040126_1", movementStage: 16 })), false);
+    assert.equal(isPublicShowroomSlab(makeShowroomSlab({ denCode: "2.0.4.SB_040126_1", movementStage: 16 })), false);
   });
 
   it("excludes HOU warehouse slabs, sold slabs, and soft-deleted slabs", () => {

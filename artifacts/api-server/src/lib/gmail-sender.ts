@@ -122,7 +122,7 @@ export function buildQuoteEmailRaw(input: QuoteEmailPayload): string {
         <p style="margin:0 0 12px;font-size:14px;">Hi ${escapeHtml(input.clientName)},</p>
         <p style="margin:0 0 18px;font-size:14px;color:#4f4a43;line-height:1.5;">
           Thank you for visiting ${escapeHtml(companyName)}. Your selected natural stone slabs have been reserved under Quote Den
-          <strong style="font-family:monospace;">${escapeHtml(input.quoteDen ?? `2.11.${input.quoteCode}`)}</strong>.
+          <strong style="font-family:monospace;">${escapeHtml(input.quoteDen ?? `2.0.4.${input.quoteCode}`)}</strong>.
         </p>
         <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:16px;">
           <thead>
@@ -250,7 +250,7 @@ export function buildInvoiceEmailRaw(input: InvoiceEmailPayload): string {
         <p style="margin:0 0 12px;font-size:14px;">Hi ${escapeHtml(input.clientName)},</p>
         <p style="margin:0 0 18px;font-size:14px;color:#4f4a43;line-height:1.5;">
           Your Sales Invoice is finalized and all attached natural stone slabs are now assigned to Invoice Den
-          <strong style="font-family:monospace;">${escapeHtml(input.invoiceDen ?? `2.12.${input.invoiceCode}`)}</strong>.
+          <strong style="font-family:monospace;">${escapeHtml(input.invoiceDen ?? `2.0.5.${input.invoiceCode}`)}</strong>.
         </p>
         <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:16px;">
           <thead>

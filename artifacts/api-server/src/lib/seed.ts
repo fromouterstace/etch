@@ -335,7 +335,7 @@ export async function seedDatabaseIfEmpty() {
         status: 1,
       };
     }),
-    // Taj Mahal slab 4: held by active Sent Quote in 2.11.<quoteCode>
+    // Taj Mahal slab 4: held by active Sent Quote in 2.0.4.<quoteCode>
     (() => {
       const q = buildSlabQbr(c1!.containerNumber, c1!.id, 1, 4, taj.birthstoneCode);
       return {
@@ -350,9 +350,9 @@ export async function seedDatabaseIfEmpty() {
         sqFt: 61.67,
         salesQuotePrice: 7277,
         whId: 2,
-        whLocationId: 11,
-        whSlot: null,
-        denCode: `2.11.${sentQuoteCode}`,
+        whLocationId: 0,
+        whSlot: 4,
+        denCode: `2.0.4.${sentQuoteCode}`,
         originalDenCode: "2.1.3",
         movementStage: 16,
         activeQuoteId: sentQuote!.id,
@@ -527,7 +527,7 @@ export async function seedDatabaseIfEmpty() {
       entityRef: quotedSlab.qbrSlabId,
       version: 2,
       fromDen: "2.0.2",
-      toDen: `2.11.${sentQuoteCode}`,
+      toDen: `2.0.4.${sentQuoteCode}`,
       fromStage: 14,
       toStage: 16,
       eventLabel: `Sales Quote ${sentQuoteCode} emailed to client`,
@@ -541,7 +541,7 @@ export async function seedDatabaseIfEmpty() {
       entityId: soldSlab.id,
       entityRef: soldSlab.qbrSlabId,
       version: 1,
-      fromDen: `2.12.${paidInvoiceCode}`,
+      fromDen: `2.0.5.${paidInvoiceCode}`,
       toDen: "3.0.0",
       fromStage: 17,
       toStage: 19,

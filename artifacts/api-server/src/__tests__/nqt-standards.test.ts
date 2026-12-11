@@ -53,12 +53,13 @@ describe("NQT Standards — 21-Stage Lifecycle & Den Resolution", () => {
     assert.equal(den.whId, 1, "Stage 8 must belong to HOU warehouse (whId=1)");
   });
 
-  it("resolves HOU virtual bundle transfer Dens 1.11, 1.12, and 1.13 with bundle_ID", () => {
+  it("resolves Site 1 Zone 0 outbound bundle Dens 1.0.4, 1.0.5, and 1.0.6 with bundle_ID", () => {
     const bundleRef = "126.1.THRQTEBELPOL.1";
 
-    assert.equal(resolveDenForStage(9, { bundleRef }).denCode, `1.11.${bundleRef}`);
-    assert.equal(resolveDenForStage(10, { bundleRef }).denCode, `1.12.${bundleRef}`);
-    assert.equal(resolveDenForStage(11, { bundleRef }).denCode, `1.13.${bundleRef}`);
+    assert.equal(resolveDenForStage(9, { bundleRef }).denCode, `1.0.4.${bundleRef}`);
+    assert.equal(resolveDenForStage(10, { bundleRef }).denCode, `1.0.5.${bundleRef}`);
+    assert.equal(resolveDenForStage(11, { bundleRef }).denCode, `1.0.6.${bundleRef}`);
+    assert.equal(resolveDenForStage(9, { bundleRef, zoneCount: 14 }).denCode, `1.0.4.${bundleRef}`);
   });
 
   it("resolves TCF intake Den 2.0.0 at stage 12 with whId=2", () => {
@@ -69,29 +70,17 @@ describe("NQT Standards — 21-Stage Lifecycle & Den Resolution", () => {
     assert.equal(getStageDef(12).phase, 2);
   });
 
-  it("resolves dynamic TCF Quote and Invoice Dens at stages 16 and 17", () => {
+  it("resolves Site 2 Zone 0 Quote, Invoice, and In-Payment Dens at stages 16, 17, and 18", () => {
     const quoteDen = resolveDenForStage(16, { quoteCode: "SBR040120261" });
     const invoiceDen = resolveDenForStage(17, { invoiceCode: "104012026SBR" });
+    const paymentDen = resolveDenForStage(18);
 
-    assert.equal(quoteDen.denCode, "2.11.SBR040120261");
-    assert.equal(invoiceDen.denCode, "2.12.104012026SBR");
-  });
-
-  it("offsets Site 1 virtual bundle Dens to zoneCount + 1, + 2, and + 3 for custom zone counts", () => {
-    const bundleRef = "126.1.THRQTEBELPOL.1";
-    assert.equal(resolveDenForStage(9, { bundleRef, zoneCount: 6 }).denCode, `1.7.${bundleRef}`);
-    assert.equal(resolveDenForStage(10, { bundleRef, zoneCount: 6 }).denCode, `1.8.${bundleRef}`);
-    assert.equal(resolveDenForStage(11, { bundleRef, zoneCount: 6 }).denCode, `1.9.${bundleRef}`);
-    assert.equal(resolveDenForStage(9, { bundleRef, zoneCount: 14 }).whLocationId, 15);
-  });
-
-  it("offsets Site 2 virtual quote, invoice, and payment Dens to zoneCount + 1, + 2, and + 3", () => {
-    assert.equal(resolveDenForStage(16, { quoteCode: "Q1", zoneCount: 6 }).denCode, "2.7.Q1");
-    assert.equal(resolveDenForStage(17, { invoiceCode: "I1", zoneCount: 6 }).denCode, "2.8.I1");
-    assert.equal(resolveDenForStage(18, { zoneCount: 6 }).denCode, "2.9");
-    assert.equal(resolveDenForStage(16, { quoteCode: "Q1", zoneCount: 14 }).denCode, "2.15.Q1");
-    assert.equal(resolveDenForStage(17, { invoiceCode: "I1", zoneCount: 14 }).denCode, "2.16.I1");
-    assert.equal(resolveDenForStage(18, { zoneCount: 14 }).denCode, "2.17");
+    assert.equal(quoteDen.denCode, "2.0.4.SBR040120261");
+    assert.equal(invoiceDen.denCode, "2.0.5.104012026SBR");
+    assert.equal(paymentDen.denCode, "2.0.6");
+    assert.equal(resolveDenForStage(16, { quoteCode: "Q1", zoneCount: 14 }).denCode, "2.0.4.Q1");
+    assert.equal(resolveDenForStage(17, { invoiceCode: "I1", zoneCount: 14 }).denCode, "2.0.5.I1");
+    assert.equal(resolveDenForStage(18, { zoneCount: 14 }).denCode, "2.0.6");
   });
 });
 

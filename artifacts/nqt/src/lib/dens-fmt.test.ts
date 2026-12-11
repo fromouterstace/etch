@@ -7,7 +7,7 @@ describe("Frontend Warehouse Dens & Formatters", () => {
   it("defines canonical Den counts per facility and keeps every Den prefixed by its whId", () => {
     assert.deepEqual(
       [denCountFor(0), denCountFor(1), denCountFor(2), denCountFor(3)],
-      [7, 103, 103, 2],
+      [7, 107, 107, 2],
     );
     for (const facility of FACILITIES) {
       for (const zone of facility.zones) {

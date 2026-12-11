@@ -57,7 +57,7 @@ describe("Sales Quote Builder — Canonical IDs, Hold Rollback & Gmail Payload",
     assert.equal(pricing.totalAmount, 1003.48);
   });
 
-  it("builds a base64url RFC 2822 Gmail payload referencing Quote Den 2.11.<quote_id>", () => {
+  it("builds a base64url RFC 2822 Gmail payload referencing Quote Den 2.0.4.<quote_id>", () => {
     const raw = buildQuoteEmailRaw({
       toEmail: "client@example.com",
       clientName: "Highland Park Homes",
@@ -82,7 +82,7 @@ describe("Sales Quote Builder — Canonical IDs, Hold Rollback & Gmail Payload",
 
     assert.match(decoded, /To: client@example\.com/);
     assert.match(decoded, /Subject: Texas Counter Fitters — Sales Quote SBR121020261/);
-    assert.match(decoded, /2\.11\.SBR121020261/);
+    assert.match(decoded, /2\.0\.4\.SBR121020261/);
     assert.match(decoded, /Cash Price \(No Processing Fee\)/);
     assert.match(decoded, /https:\/\/square\.link\/u\/test-quote-link/);
   });

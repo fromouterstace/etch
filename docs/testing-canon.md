@@ -37,7 +37,7 @@ Every contract test, regression test, and smoke run must protect these codified 
 3. **Site Count Completeness:** `OTW (0) + HOU (1) + TCF (2, including intake 2.0.0-2.0.2) + SOLD (3) === Total Slabs`.
 4. **Canonical Document IDs:** `supplierInvoiceRef` (`<CONTAINER>_<ORD>.<N>.<SUP>`) and `supplierPackingListRef` (`<CONTAINER>_<ORD>.<N+1>.<SUP>`) are deterministic and non-null for ingested orders.
 5. **Packing-List Revalidation Determinism:** Revalidating regrouped `slabItems` sorted by `rowNumber` produces an identical `hashJson` to initial ingestion.
-6. **Den Resolution Canon:** Stages `7..17` resolve deterministically to `1.0.2`, `1.(1-10).(0-9)`, `1.11/1.12/1.13.<bundle_ID>`, `2.0.0`, `2.(1-10).(0-9)`, `2.11.<quote>`, and `2.12.<invoice>`.
+6. **Den Resolution Canon:** Stages `7..18` resolve deterministically to `1.0.2`, `1.(1-N).(0-M)`, `1.0.4/1.0.5/1.0.6.<bundle_ID>`, `2.0.0`, `2.(1-N).(0-M)`, `2.0.4.<quote>`, `2.0.5.<invoice>`, and `2.0.6`.
 7. **Tenant Isolation & Composite Uniques:** Zero cross-tenant leakage across operational routes, PostgreSQL RLS enabled on all `TENANT_RLS_TABLES`, and identical supplier codes or clients permitted independently across separate organizations.
 8. **Multi-Org Switching Security:** `POST /api/auth/switch-organization` returns HTTP `403` for non-member organizations, and suspended organizations lose operational access.
 9. **Usage Quotas & Trial Expiration:** Seat, slab, and monthly AI-ingest limits plus expired trials return HTTP `402` with structured codes while keeping reads and `/api/billing/*` open.

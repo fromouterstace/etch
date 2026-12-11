@@ -103,8 +103,8 @@ export const LIFECYCLE_STAGES: LifecycleStageDefinition[] = [
     stage: 8,
     phase: 1,
     phaseName: "Phase 2: Houston Warehouse",
-    denPattern: "1.(1-10).(0-9)",
-    warehouseEvent: "HOU-LOCATION: Unpacked & stored in Houston Den",
+    denPattern: "1.0.3",
+    warehouseEvent: "HOU-LOCATION: Stored in available Site 1 Dens (1.(1-N).(0-M))",
     salesQuoteStage: null,
     salesQuoteEvent: null,
   },
@@ -112,7 +112,7 @@ export const LIFECYCLE_STAGES: LifecycleStageDefinition[] = [
     stage: 9,
     phase: 1,
     phaseName: "Phase 2: Houston Warehouse",
-    denPattern: "1.11.<bundle_ID>",
+    denPattern: "1.0.4.<bundle_ID>",
     warehouseEvent: "HOU-HOLD-OUT: Staged for outbound dispatch",
     salesQuoteStage: null,
     salesQuoteEvent: null,
@@ -121,8 +121,8 @@ export const LIFECYCLE_STAGES: LifecycleStageDefinition[] = [
     stage: 10,
     phase: 1,
     phaseName: "Phase 2: Houston Warehouse",
-    denPattern: "1.12.<bundle_ID>",
-    warehouseEvent: "HOU-OUT: Loaded for TCF transfer",
+    denPattern: "1.0.5.<bundle_ID>",
+    warehouseEvent: "HOU-OUT: Loaded for outbound transfer",
     salesQuoteStage: null,
     salesQuoteEvent: null,
   },
@@ -130,7 +130,7 @@ export const LIFECYCLE_STAGES: LifecycleStageDefinition[] = [
     stage: 11,
     phase: 1,
     phaseName: "Phase 2: Houston Warehouse",
-    denPattern: "1.13.<bundle_ID>",
+    denPattern: "1.0.6.<bundle_ID>",
     warehouseEvent: "En Route to TCF",
     salesQuoteStage: null,
     salesQuoteEvent: null,
@@ -166,8 +166,8 @@ export const LIFECYCLE_STAGES: LifecycleStageDefinition[] = [
     stage: 15,
     phase: 2,
     phaseName: "Phase 3: TCF Showroom & Sales",
-    denPattern: "2.(1-10).(0-9)",
-    warehouseEvent: "TCF-LOCATION: Available in Showroom Den for Quote Builder",
+    denPattern: "2.0.3",
+    warehouseEvent: "TCF-LOCATION: Available in Showroom Dens (2.(1-N).(0-M))",
     salesQuoteStage: 0,
     salesQuoteEvent: "Closed Sales Draft",
   },
@@ -175,7 +175,7 @@ export const LIFECYCLE_STAGES: LifecycleStageDefinition[] = [
     stage: 16,
     phase: 2,
     phaseName: "Phase 3: TCF Showroom & Sales",
-    denPattern: "2.11.<sales_quote_ID>",
+    denPattern: "2.0.4.<sales_quote_ID>",
     warehouseEvent: "TCF-HOLD-OUT: Held by active Sales Quote",
     salesQuoteStage: 1,
     salesQuoteEvent: "Sales Quote",
@@ -184,7 +184,7 @@ export const LIFECYCLE_STAGES: LifecycleStageDefinition[] = [
     stage: 17,
     phase: 2,
     phaseName: "Phase 3: TCF Showroom & Sales",
-    denPattern: "2.12.<sales_invoice_ID>",
+    denPattern: "2.0.5.<sales_invoice_ID>",
     warehouseEvent: "TCF-OUT: Finalized on Sales Invoice (Square)",
     salesQuoteStage: 2,
     salesQuoteEvent: "Sales Invoice",
@@ -193,8 +193,8 @@ export const LIFECYCLE_STAGES: LifecycleStageDefinition[] = [
     stage: 18,
     phase: 2,
     phaseName: "Phase 3: TCF Showroom & Sales",
-    denPattern: "2.13",
-    warehouseEvent: "Sales Invoice In Payment",
+    denPattern: "2.0.6",
+    warehouseEvent: "Sales Invoices In Payment",
     salesQuoteStage: 3,
     salesQuoteEvent: "Sales Invoices In Payment",
   },
@@ -313,7 +313,6 @@ export function resolveDenForStage(
 ): { whId: number; whLocationId: number | null; whSlot: number | null; denCode: string } {
   const def = getStageDef(stage);
   const whId = def.phase;
-  const virtualLocs = getVirtualDenLocations(opts?.zoneCount ?? 10);
 
   if (stage === 8) {
     const loc = opts?.whLocationId ?? 1;
@@ -321,13 +320,13 @@ export function resolveDenForStage(
     return { whId: 1, whLocationId: loc, whSlot: slot, denCode: `1.${loc}.${slot}` };
   }
   if (stage === 9) {
-    return { whId: 1, whLocationId: virtualLocs.holdOut, whSlot: null, denCode: `1.${virtualLocs.holdOut}.${opts?.bundleRef ?? "BND"}` };
+    return { whId: 1, whLocationId: 0, whSlot: 4, denCode: `1.0.4.${opts?.bundleRef ?? "BND"}` };
   }
   if (stage === 10) {
-    return { whId: 1, whLocationId: virtualLocs.out, whSlot: null, denCode: `1.${virtualLocs.out}.${opts?.bundleRef ?? "BND"}` };
+    return { whId: 1, whLocationId: 0, whSlot: 5, denCode: `1.0.5.${opts?.bundleRef ?? "BND"}` };
   }
   if (stage === 11) {
-    return { whId: 1, whLocationId: virtualLocs.enRoute, whSlot: null, denCode: `1.${virtualLocs.enRoute}.${opts?.bundleRef ?? "BND"}` };
+    return { whId: 1, whLocationId: 0, whSlot: 6, denCode: `1.0.6.${opts?.bundleRef ?? "BND"}` };
   }
   if (stage === 15) {
     const loc = opts?.whLocationId ?? 1;
@@ -335,13 +334,13 @@ export function resolveDenForStage(
     return { whId: 2, whLocationId: loc, whSlot: slot, denCode: `2.${loc}.${slot}` };
   }
   if (stage === 16) {
-    return { whId: 2, whLocationId: virtualLocs.quote, whSlot: null, denCode: `2.${virtualLocs.quote}.${opts?.quoteCode ?? "QUOTE"}` };
+    return { whId: 2, whLocationId: 0, whSlot: 4, denCode: `2.0.4.${opts?.quoteCode ?? "QUOTE"}` };
   }
   if (stage === 17) {
-    return { whId: 2, whLocationId: virtualLocs.invoice, whSlot: null, denCode: `2.${virtualLocs.invoice}.${opts?.invoiceCode ?? "INV"}` };
+    return { whId: 2, whLocationId: 0, whSlot: 5, denCode: `2.0.5.${opts?.invoiceCode ?? "INV"}` };
   }
   if (stage === 18) {
-    return { whId: 2, whLocationId: virtualLocs.inPayment, whSlot: null, denCode: `2.${virtualLocs.inPayment}` };
+    return { whId: 2, whLocationId: 0, whSlot: 6, denCode: "2.0.6" };
   }
 
   return { whId, whLocationId: null, whSlot: null, denCode: def.denPattern };

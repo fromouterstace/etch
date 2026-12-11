@@ -11,7 +11,6 @@ Site 2 (`wh_id = 2`, e.g. `TCF` for Texas Counter Fitters) is a **public-facing 
 
 **How to apply:** Never hardcode `HOU` or `TCF` in UI labels or AI prompts; read Site 1 (`wh_id = 1`) and Site 2 (`wh_id = 2`) names, codes, and zone counts from `organization_facilities`.
 
-Dynamic virtual Dens always offset from each facility's configured `zoneCount` (`N`):
-- Site 1: `1.(N+1).<bundle_id>` (stage 9), `1.(N+2).<bundle_id>` (stage 10), `1.(N+3).<bundle_id>` (stage 11)
-- Site 2: `2.(N+1).<sales_quote_id>` (stage 16), `2.(N+2).<sales_invoice_id>` (stage 17), `2.(N+3)` (stage 18)
-(Default `N = 10` yields `1.11–1.13` and `2.11–2.13`.)
+Symmetric Zone 0 pipeline Dens (`X.0.0–X.0.6`) never collide with physical zones `1..N`:
+- Site 1: `1.0.3` expands physical bays `1.(1-N).(0-M)`; outbound bundle Dens are `1.0.4.<bundle_id>` (stage 9), `1.0.5.<bundle_id>` (stage 10), `1.0.6.<bundle_id>` (stage 11).
+- Site 2: `2.0.3` expands physical bays `2.(1-N).(0-M)`; sales Dens are `2.0.4.<sales_quote_id>` (stage 16), `2.0.5.<sales_invoice_id>` (stage 17), `2.0.6` (stage 18).
