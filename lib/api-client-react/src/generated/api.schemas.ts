@@ -1154,10 +1154,20 @@ export interface AuthMembership {
   seatRole: string;
 }
 
+export interface AuthOrganizationSummary {
+  id: number;
+  slug: string;
+  name: string;
+  /** @nullable */
+  logoUrl?: string | null;
+  role: string;
+}
+
 export interface AuthUserEnvelope {
   user: AuthUser | null;
   organization?: AuthOrganization | null;
   membership?: AuthMembership | null;
+  organizations?: AuthOrganizationSummary[];
 }
 
 export interface MobileTokenExchangeRequest {

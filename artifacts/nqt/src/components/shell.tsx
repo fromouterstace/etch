@@ -40,7 +40,10 @@ function SidebarBody({ close }: { close: () => void }) {
   const [loc] = useLocation();
   const {
     organization,
+    organizations,
     membership,
+    switchingOrg,
+    switchOrganization,
     user,
     selectionReady,
     salesUsers,
@@ -69,11 +72,33 @@ function SidebarBody({ close }: { close: () => void }) {
             </span>
           )}
         </Link>
-        <div className="min-w-0">
-          <div className="font-bold text-[15px] leading-tight truncate" data-testid="text-org-name">
-            {orgName}
-          </div>
-          <div className="text-xs text-muted-foreground">etch · Lifecycle Manager</div>
+        <div className="min-w-0 flex-1">
+          {organizations.length > 1 ? (
+            <select
+              aria-label="Switch organization"
+              data-testid="select-active-organization"
+              value={organization?.id ?? ""}
+              disabled={switchingOrg}
+              onChange={(e) => {
+                const nextId = Number(e.target.value);
+                if (Number.isInteger(nextId) && nextId > 0) {
+                  void switchOrganization(nextId);
+                }
+              }}
+              className="w-full font-bold text-[14px] leading-tight bg-transparent border border-border rounded-md px-2 py-1 truncate focus:outline-none focus:ring-1 focus:ring-primary"
+            >
+              {organizations.map((org) => (
+                <option key={org.id} value={org.id}>
+                  {org.name} ({org.role})
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className="font-bold text-[15px] leading-tight truncate" data-testid="text-org-name">
+              {orgName}
+            </div>
+          )}
+          <div className="text-xs text-muted-foreground mt-0.5">etch · Lifecycle Manager</div>
         </div>
       </div>
 

@@ -19,7 +19,12 @@ import {
   SESSION_TTL,
   type SessionData,
 } from '../lib/auth';
-import { resolveTenantContextForUser } from '../middlewares/tenantMiddleware';
+import {
+  ACTIVE_ORG_COOKIE,
+  getPreferredOrgIdFromRequest,
+  listUserOrganizations,
+  resolveTenantContextForUser,
+} from '../middlewares/tenantMiddleware';
 
 const OIDC_COOKIE_TTL = 10 * 60 * 1000;
 
@@ -131,12 +136,16 @@ router.get('/auth/user', async (req: Request, res: Response, next) => {
           user: null,
           organization: null,
           membership: null,
+          organizations: [],
         }),
       );
       return;
     }
 
-    const tenant = await resolveTenantContextForUser(req.user.id);
+    const [tenant, organizations] = await Promise.all([
+      resolveTenantContextForUser(req.user.id, getPreferredOrgIdFromRequest(req)),
+      listUserOrganizations(req.user.id),
+    ]);
     res.json(
       GetCurrentAuthUserResponse.parse({
         user: req.user,
@@ -159,8 +168,64 @@ router.get('/auth/user', async (req: Request, res: Response, next) => {
               seatRole: tenant.seatRole,
             }
           : null,
+        organizations,
       }),
     );
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/auth/switch-organization', async (req: Request, res: Response, next) => {
+  try {
+    if (!req.isAuthenticated() || !req.user?.id) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const targetOrgId = Number(req.body?.organizationId);
+    if (!Number.isInteger(targetOrgId) || targetOrgId <= 0) {
+      res.status(400).json({ error: 'Valid organizationId is required.' });
+      return;
+    }
+
+    const orgs = await listUserOrganizations(req.user.id);
+    if (!orgs.some((o) => o.id === targetOrgId)) {
+      res.status(403).json({ error: 'You do not have active membership in that organization.' });
+      return;
+    }
+
+    const tenant = await resolveTenantContextForUser(req.user.id, targetOrgId);
+    if (!tenant || tenant.organizationId !== targetOrgId) {
+      res.status(403).json({ error: 'Organization is not active.' });
+      return;
+    }
+
+    res.cookie(ACTIVE_ORG_COOKIE, String(targetOrgId), {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 30 * 24 * 60 * 60 * 1000,
+    });
+
+    res.json({
+      organization: {
+        id: tenant.organizationId,
+        slug: tenant.organizationSlug,
+        name: tenant.organizationName,
+        logoUrl: tenant.organizationLogoUrl,
+        websiteUrl: tenant.organizationWebsiteUrl,
+      },
+      membership: {
+        role: tenant.role,
+        systemUserId: tenant.systemUserId,
+        userCode: tenant.userCode,
+        fullName: tenant.fullName,
+        team: tenant.team,
+        seatRole: tenant.seatRole,
+      },
+      organizations: orgs,
+    });
   } catch (err) {
     next(err);
   }

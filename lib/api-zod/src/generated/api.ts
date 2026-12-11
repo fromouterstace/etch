@@ -471,7 +471,14 @@ export const GetCurrentAuthUserResponse = zod.object({
   "fullName": zod.string(),
   "team": zod.string(),
   "seatRole": zod.string()
-}),zod.null()]).optional()
+}),zod.null()]).optional(),
+  "organizations": zod.array(zod.object({
+  "id": zod.int(),
+  "slug": zod.string(),
+  "name": zod.string(),
+  "logoUrl": zod.string().nullish(),
+  "role": zod.string()
+})).optional()
 })
 
 

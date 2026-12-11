@@ -7,10 +7,12 @@
  */
 import type { AuthMembership } from './authMembership';
 import type { AuthOrganization } from './authOrganization';
+import type { AuthOrganizationSummary } from './authOrganizationSummary';
 import type { AuthUser } from './authUser';
 
 export interface AuthUserEnvelope {
   user: AuthUser | null;
   organization?: AuthOrganization | null;
   membership?: AuthMembership | null;
+  organizations?: AuthOrganizationSummary[];
 }

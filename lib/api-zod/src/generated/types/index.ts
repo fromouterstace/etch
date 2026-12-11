@@ -8,6 +8,7 @@
 
 export * from './authMembership';
 export * from './authOrganization';
+export * from './authOrganizationSummary';
 export * from './authorizationSessionHeaderParameter';
 export * from './authUser';
 export * from './authUserEnvelope';

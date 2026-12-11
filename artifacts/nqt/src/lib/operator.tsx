@@ -1,9 +1,11 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   useGetCurrentAuthUser,
   useListSystemUsers,
   type AuthMembership,
   type AuthOrganization,
+  type AuthOrganizationSummary,
   type SystemUser,
 } from "@workspace/api-client-react";
 import { isSalesProfile } from "./operator-selection";
@@ -13,7 +15,10 @@ type Ctx = {
   user: SystemUser | undefined;
   users: SystemUser[];
   organization: AuthOrganization | null;
+  organizations: AuthOrganizationSummary[];
   membership: AuthMembership | null;
+  switchingOrg: boolean;
+  switchOrganization: (organizationId: number) => Promise<void>;
   authLoading: boolean;
   isAuthenticated: boolean;
   hasTenantAccess: boolean;
@@ -31,7 +36,10 @@ const OperatorCtx = createContext<Ctx>({
   user: undefined,
   users: [],
   organization: null,
+  organizations: [],
   membership: null,
+  switchingOrg: false,
+  switchOrganization: async () => {},
   authLoading: true,
   isAuthenticated: false,
   hasTenantAccess: false,
@@ -45,11 +53,34 @@ const OperatorCtx = createContext<Ctx>({
 });
 
 export function OperatorProvider({ children }: { children: ReactNode }) {
+  const qc = useQueryClient();
   const auth = useGetCurrentAuthUser();
   const isAuthenticated = Boolean(auth.data?.user);
   const organization = auth.data?.organization ?? null;
+  const organizations = auth.data?.organizations ?? [];
   const membership = auth.data?.membership ?? null;
   const hasTenantAccess = isAuthenticated && Boolean(organization && membership);
+  const [switchingOrg, setSwitchingOrg] = useState(false);
+
+  const switchOrganization = async (organizationId: number) => {
+    if (organizationId === organization?.id) return;
+    setSwitchingOrg(true);
+    try {
+      const res = await fetch(
+        `${import.meta.env.BASE_URL.replace(/\/$/, "")}/api/auth/switch-organization`,
+        {
+          method: "POST",
+          credentials: "include",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ organizationId }),
+        },
+      );
+      if (!res.ok) throw new Error(`Failed to switch organization (HTTP ${res.status})`);
+      await qc.invalidateQueries();
+    } finally {
+      setSwitchingOrg(false);
+    }
+  };
 
   const { data: allUsers = [], isSuccess: usersLoaded } = useListSystemUsers({
     query: { enabled: hasTenantAccess },
@@ -123,7 +154,10 @@ export function OperatorProvider({ children }: { children: ReactNode }) {
         user: sessionUser,
         users,
         organization,
+        organizations,
         membership,
+        switchingOrg,
+        switchOrganization,
         authLoading: auth.isLoading,
         isAuthenticated,
         hasTenantAccess,

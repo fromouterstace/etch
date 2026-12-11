@@ -2735,6 +2735,15 @@ components:
         team: { type: string }
         seatRole: { type: string }
 
+    AuthOrganizationSummary:
+      type: object
+      required: [id, slug, name, role]
+      properties:
+        id: { type: integer }
+        slug: { type: string }
+        name: { type: string }
+        logoUrl: { type: ["string", "null"] }
+        role: { type: string }
     AuthUserEnvelope:
       type: object
       required: [user]
@@ -2751,6 +2760,10 @@ components:
           oneOf:
             - $ref: "#/components/schemas/AuthMembership"
             - type: "null"
+        organizations:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuthOrganizationSummary"
 
     MobileTokenExchangeRequest:
       type: object

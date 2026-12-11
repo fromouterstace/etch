@@ -42,8 +42,51 @@ const ROLE_DEFAULTS: Record<OrganizationRole, { team: string; seatRole: string }
   member: { team: "OPS", seatRole: "MEM" },
 };
 
+export const ACTIVE_ORG_COOKIE = "etch_active_org";
+
+export function getPreferredOrgIdFromRequest(req: Request): number | undefined {
+  const raw = req.cookies?.[ACTIVE_ORG_COOKIE];
+  if (raw == null || raw === "") return undefined;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+export async function listUserOrganizations(userId: string) {
+  const rows = await db
+    .select({
+      id: organizationsTable.id,
+      slug: organizationsTable.slug,
+      name: organizationsTable.name,
+      logoUrl: organizationsTable.logoUrl,
+      status: organizationsTable.status,
+      role: organizationMembershipsTable.role,
+    })
+    .from(organizationMembershipsTable)
+    .innerJoin(
+      organizationsTable,
+      eq(organizationMembershipsTable.organizationId, organizationsTable.id),
+    )
+    .where(
+      and(
+        eq(organizationMembershipsTable.userId, userId),
+        eq(organizationMembershipsTable.isActive, true),
+      ),
+    );
+
+  return rows
+    .filter((r) => r.status === "active")
+    .map((r) => ({
+      id: r.id,
+      slug: r.slug,
+      name: r.name,
+      logoUrl: r.logoUrl ?? null,
+      role: r.role,
+    }));
+}
+
 export async function resolveTenantContextForUser(
   userId: string,
+  preferredOrgId?: number,
 ): Promise<TenantContext | null> {
   const rows = await db
     .select({
@@ -67,11 +110,14 @@ export async function resolveTenantContextForUser(
         eq(organizationMembershipsTable.userId, userId),
         eq(organizationMembershipsTable.isActive, true),
       ),
-    )
-    .limit(1);
+    );
 
-  const match = rows[0];
-  if (!match || match.organizationStatus !== "active") {
+  const activeRows = rows.filter((r) => r.organizationStatus === "active");
+  const match =
+    (preferredOrgId != null
+      ? activeRows.find((r) => r.organizationId === preferredOrgId)
+      : undefined) ?? activeRows[0];
+  if (!match) {
     return null;
   }
 
@@ -160,7 +206,10 @@ export async function requireTenant(
       return;
     }
 
-    const tenant = await resolveTenantContextForUser(req.user.id);
+    const tenant = await resolveTenantContextForUser(
+      req.user.id,
+      getPreferredOrgIdFromRequest(req),
+    );
     if (!tenant) {
       res.status(403).json({
         error: "Active organization membership required.",
