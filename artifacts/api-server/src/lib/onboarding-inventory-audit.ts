@@ -50,7 +50,7 @@ export function validatePublicInventoryUrl(rawUrl: string):
   return { ok: true, url: parsed.toString() };
 }
 
-export function extractPageTextForAudit(html: string, maxChars = 40000): {
+export function extractPageTextForAudit(html: string): {
   pageTitle: string;
   text: string;
 } {
@@ -65,7 +65,7 @@ export function extractPageTextForAudit(html: string, maxChars = 40000): {
   let m: RegExpExecArray | null;
   while ((m = jsonLdRegex.exec(html)) !== null) {
     const content = m[1]!.trim();
-    if (content && content.length < 15000) {
+    if (content) {
       jsonLdBlocks.push(content);
     }
   }
@@ -94,8 +94,60 @@ export function extractPageTextForAudit(html: string, maxChars = 40000): {
 
   return {
     pageTitle,
-    text: combined.slice(0, maxChars),
+    text: combined,
   };
+}
+
+export function splitInventoryAuditText(text: string, maxChars = 30000): string[] {
+  const normalized = text.trim();
+  if (!normalized) return [];
+  const chunkSize = Math.max(1, Math.floor(maxChars));
+  const chunks: string[] = [];
+  let start = 0;
+  while (start < normalized.length) {
+    const maxEnd = Math.min(start + chunkSize, normalized.length);
+    let end = maxEnd;
+    if (maxEnd < normalized.length) {
+      const newline = normalized.lastIndexOf("\n", maxEnd - 1);
+      if (newline > start) end = newline + 1;
+    }
+    chunks.push(normalized.slice(start, end));
+    start = end;
+  }
+  return chunks;
+}
+
+export function mergeAuditedInventoryItems(rawItems: unknown[]): unknown[] {
+  const merged = new Map<string, Record<string, unknown>>();
+  for (const raw of rawItems) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as Record<string, unknown>;
+    const speciesName = String(item.speciesName ?? item.species ?? item.name ?? "").trim();
+    if (!speciesName) continue;
+    const stoneClassName = String(item.stoneClassName ?? item.stoneClass ?? item.material ?? "Natural Stone").trim();
+    const finishName = String(item.finishName ?? item.finish ?? "Polished").trim();
+    const key = `${stoneClassName}|${speciesName}|${finishName}`.toLocaleLowerCase();
+    const existing = merged.get(key);
+    if (!existing) {
+      merged.set(key, { ...item, stoneClassName, speciesName, finishName });
+      continue;
+    }
+
+    const previousCount = Number(existing.slabCount ?? existing.quantity ?? existing.qty ?? 1);
+    const nextCount = Number(item.slabCount ?? item.quantity ?? item.qty ?? 1);
+    existing.slabCount =
+      (Number.isFinite(previousCount) ? previousCount : 1) +
+      (Number.isFinite(nextCount) ? nextCount : 1);
+    const previousPrice = Number(existing.salesQuotePrice ?? existing.price ?? 0);
+    const nextPrice = Number(item.salesQuotePrice ?? item.price ?? 0);
+    if (!(previousPrice > 0) && nextPrice > 0) {
+      existing.salesQuotePrice = nextPrice;
+    }
+    const notes = [String(existing.notes ?? "").trim(), String(item.notes ?? "").trim()]
+      .filter(Boolean);
+    existing.notes = [...new Set(notes)].join(" · ").slice(0, 200);
+  }
+  return [...merged.values()];
 }
 
 export function normalizeAuditedInventoryItems(rawItems: unknown[]): AuditedInventoryItem[] {
@@ -151,5 +203,5 @@ export function normalizeAuditedInventoryItems(rawItems: unknown[]): AuditedInve
       notes,
     });
   }
-  return result.slice(0, 100);
+  return result;
 }

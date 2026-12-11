@@ -267,10 +267,6 @@ export default function OnboardingPage() {
 
   const handleInventoryExport = async (file?: File) => {
     if (!file) return;
-    if (file.size > 250_000) {
-      setAuditError("The file is too large. Upload a CSV or text export up to 250 KB.");
-      return;
-    }
     try {
       const text = await file.text();
       setInventoryContent(text);
@@ -788,7 +784,7 @@ export default function OnboardingPage() {
                   <div>
                     <div className="text-xs font-semibold">If the inventory site blocks access</div>
                     <p className="text-[11px] text-muted-foreground mt-1">
-                      Some inventory platforms reject automated requests. Export the inventory as CSV or text from your site, then upload it here or paste the exported contents. Claude will audit the export instead; you can still approve the results into Den 2.0.2.
+                      Some inventory platforms reject automated requests. Export the inventory as CSV or text from your site, then upload it here or paste the exported contents. Large exports are split and audited automatically; you do not need to divide them. You can approve the results into Den 2.0.2.
                     </p>
                   </div>
                   <div className="flex flex-col sm:flex-row sm:items-center gap-3">
@@ -815,18 +811,17 @@ export default function OnboardingPage() {
                       id="onb-inventory-content"
                       value={inventoryContent}
                       onChange={(e) => {
-                        setInventoryContent(e.target.value.slice(0, 250_000));
+                        setInventoryContent(e.target.value);
                         setInventorySourceName("");
                         setAuditError(null);
                       }}
                       placeholder={"Material,Finish,Slab ID,Length,Width,Price\nTaj Mahal,Polished,TM-001,120,74,3200"}
                       rows={5}
-                      maxLength={250_000}
                       className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs font-mono shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                       data-testid="textarea-onboarding-inventory-content"
                     />
                     <div className="text-[10px] text-muted-foreground text-right">
-                      {inventoryContent.length.toLocaleString()} / 250,000 characters
+                      {inventoryContent.length.toLocaleString()} characters · large imports are audited in sections
                     </div>
                   </div>
                 </div>

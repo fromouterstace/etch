@@ -15,7 +15,9 @@ import {
 import app from "../app.js";
 import {
   extractPageTextForAudit,
+  mergeAuditedInventoryItems,
   normalizeAuditedInventoryItems,
+  splitInventoryAuditText,
   validatePublicInventoryUrl,
 } from "../lib/onboarding-inventory-audit.js";
 import { createTestOrganization, createTestSession } from "./helpers/test-auth.js";
@@ -48,6 +50,22 @@ describe("Onboarding Public Inventory Audit — Pure Unit Rules", () => {
     const csv = "Material,Finish,Slab ID,Length,Width,Price\nTaj Mahal,Polished,TM-001,120,74,3200";
     const extracted = extractPageTextForAudit(csv);
     assert.match(extracted.text, /Taj Mahal,Polished,TM-001,120,74,3200/);
+  });
+
+  it("splits long inventory text without losing any characters", () => {
+    const text = "alpha row\nbeta row\na very long inventory record";
+    const chunks = splitInventoryAuditText(text, 12);
+    assert.ok(chunks.every((chunk) => chunk.length <= 12));
+    assert.equal(chunks.join("\n"), text);
+  });
+
+  it("merges repeated products found in separate inventory sections", () => {
+    const merged = normalizeAuditedInventoryItems(mergeAuditedInventoryItems([
+      { stoneClassName: "Quartzite", speciesName: "Taj Mahal", finishName: "Polished", slabCount: 2 },
+      { stoneClassName: "quartzite", speciesName: "taj mahal", finishName: "polished", slabCount: 3 },
+    ]));
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0]!.slabCount, 5);
   });
 
   it("normalizes audited inventory items with editable 120x72 defaults and clamps quantities", () => {
