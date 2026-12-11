@@ -34,9 +34,9 @@ export function EtchPattern({ className = "" }: { className?: string }) {
         <path d="M 804 94 L 914 134" />
         <path d="M 1054 126 C 1138 148, 1148 256, 1058 292" />
         <path d="M 902 276 L 972 246" />
-        <path d="M 1214 218 L 1280 302 L 1368 232" />
-        <path d="M 1378 192 L 1474 164" />
-        <path d="M 1554 148 C 1510 176, 1502 238, 1546 274" />
+        <path d="M 1200 184 L 1264 268 L 1352 198" />
+        <path d="M 1378 164 L 1474 136" />
+        <path d="M 1564 138 C 1524 166, 1518 220, 1556 254" />
 
         {/* Mid band around hero card */}
         <path d="M 68 296 L 78 416" />
@@ -69,9 +69,9 @@ export function EtchPattern({ className = "" }: { className?: string }) {
         <path d="M 1596 812 C 1544 844, 1514 874, 1496 912" />
       </g>
 
-      {/* Signature vermilion squiggle on the right */}
+      {/* Signature vermilion squiggle positioned prominently on the right above the hero card */}
       <path
-        d="M 1288 386 C 1296 326, 1330 314, 1364 334 C 1398 354, 1436 334, 1446 286 C 1456 240, 1492 224, 1546 232"
+        d="M 1255 375 C 1265 318, 1300 306, 1338 326 C 1374 346, 1412 326, 1424 278 C 1436 232, 1472 218, 1528 228"
         stroke="#DF3E2E"
         strokeWidth="22"
         strokeLinecap="round"
