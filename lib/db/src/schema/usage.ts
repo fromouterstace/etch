@@ -5,6 +5,7 @@ export const USAGE_METRICS = [
   "ai_invoice_ingest",
   "ai_packing_list_ingest",
   "ai_bundle_audit",
+  "ai_onboarding_audit",
 ] as const;
 
 export type UsageMetric = (typeof USAGE_METRICS)[number];

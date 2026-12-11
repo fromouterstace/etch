@@ -172,6 +172,20 @@ describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff In
       const created = (await createRes.json()) as { organization: { id: number; slug: string } };
       createdOrgId = created.organization.id;
 
+      // 30-day 1-seat free trial blocks inviting a 2nd seat until upgraded
+      const trialBlockedRes = await fetch(`${baseUrl}/api/invitations`, {
+        method: "POST",
+        headers: { ...ownerSession.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "newrep@phoenixmarble.example", role: "member", team: "SALES" }),
+      });
+      assert.equal(trialBlockedRes.status, 402);
+
+      // Upgrade to starter plan to verify staff invitation + acceptance flow
+      await db
+        .update(organizationsTable)
+        .set({ planTier: "starter" })
+        .where(eq(organizationsTable.id, createdOrgId));
+
       const inviteRes = await fetch(`${baseUrl}/api/invitations`, {
         method: "POST",
         headers: { ...ownerSession.headers, "Content-Type": "application/json" },

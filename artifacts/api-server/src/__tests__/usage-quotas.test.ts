@@ -95,22 +95,22 @@ describe("Usage Metering & Quota Enforcement — API Contract", () => {
     const session = await createTestSession({ organizationId: org.id, role: "owner" });
 
     try {
-      // Seed 5 pending invitations to fill the trial seat cap (maxSeats = 5)
-      await db.insert(organizationInvitationsTable).values(
-        Array.from({ length: 5 }, (_, idx) => ({
+      // Seed 1 pending invitation to fill the 30-day 1-seat trial cap (maxSeats = 1)
+      await db.insert(organizationInvitationsTable).values([
+        {
           organizationId: org.id,
-          email: `seat${idx}@quotatrial.example`,
+          email: `seat0@quotatrial.example`,
           role: "member",
           team: "SALES",
           seatRole: "REP",
-          tokenHash: `hash-quota-${org.id}-${idx}`,
+          tokenHash: `hash-quota-${org.id}-0`,
           invitedByUserId: session.userId,
           expiresAt: new Date(Date.now() + 86_400_000),
-        })),
-      );
+        },
+      ]);
       await recordUsageEvent(org.id, "ai_invoice_ingest", 3, "test-invoice.pdf");
 
-      // 1. GET /api/billing/usage reflects 5 seats and 3 monthly AI ingests
+      // 1. GET /api/billing/usage reflects 1 seat and 3 monthly AI ingests
       const usageRes = await fetch(`${baseUrl}/api/billing/usage`, { headers: session.headers });
       assert.equal(usageRes.status, 200);
       const usageBody = (await usageRes.json()) as {
@@ -118,14 +118,14 @@ describe("Usage Metering & Quota Enforcement — API Contract", () => {
         usage: { seats: number; monthlyAiIngests: number };
       };
       assert.equal(usageBody.planTier, "trial");
-      assert.equal(usageBody.usage.seats, 5);
+      assert.equal(usageBody.usage.seats, 1);
       assert.equal(usageBody.usage.monthlyAiIngests, 3);
 
-      // 2. Sending a 6th invitation is blocked with HTTP 402 SEAT_LIMIT_REACHED
+      // 2. Sending a 2nd invitation is blocked with HTTP 402 SEAT_LIMIT_REACHED
       const blockedInviteRes = await fetch(`${baseUrl}/api/invitations`, {
         method: "POST",
         headers: { ...session.headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "sixth@quotatrial.example", role: "member", team: "SALES" }),
+        body: JSON.stringify({ email: "second@quotatrial.example", role: "member", team: "SALES" }),
       });
       assert.equal(blockedInviteRes.status, 402);
       const blockedInviteBody = (await blockedInviteRes.json()) as { code: string };

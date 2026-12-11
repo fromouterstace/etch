@@ -1,19 +1,43 @@
 import { Router, type IRouter } from "express";
 import { and, eq } from "drizzle-orm";
+import { anthropic } from "@workspace/integrations-anthropic-ai";
 import {
   appSettingsTable,
+  birthstonesTable,
+  bundlesTable,
+  containersTable,
   db,
   emailProviderConfigsTable,
+  movementMemosTable,
   organizationFacilitiesTable,
   organizationInvitationsTable,
   organizationMembershipsTable,
   organizationsTable,
+  slabsTable,
+  suppliersTable,
   systemUsersTable,
 } from "@workspace/db";
-import { requireAuth } from "../middlewares/tenantMiddleware";
-import { DEFAULT_TRIAL_DAYS } from "../lib/usageQuotas";
-import { validateFacilityInput } from "../lib/facilities";
+import {
+  getTenantActorCode,
+  getTenantOrgId,
+  requireAuth,
+  requireTenant,
+} from "../middlewares/tenantMiddleware";
+import { requireActiveTrialForWrites } from "../middlewares/trialEnforcementMiddleware";
+import {
+  checkAiIngestQuota,
+  checkSlabQuota,
+  DEFAULT_TRIAL_DAYS,
+  recordUsageEvent,
+} from "../lib/usageQuotas";
+import { computeSiteKeysForGroup, validateFacilityInput } from "../lib/facilities";
 import { hashInviteToken, slugifyOrganizationName } from "../lib/invitations";
+import { buildBirthstoneCode } from "../lib/nqt-standards";
+import {
+  extractPageTextForAudit,
+  normalizeAuditedInventoryItems,
+  validatePublicInventoryUrl,
+} from "../lib/onboarding-inventory-audit";
 
 const router: IRouter = Router();
 
@@ -83,6 +107,8 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
       showroomName?: unknown;
       showroomCode?: unknown;
       showroomZones?: unknown;
+      warehouses?: Array<{ name?: unknown; code?: unknown; zoneCount?: unknown; baysPerZone?: unknown }>;
+      storefronts?: Array<{ name?: unknown; code?: unknown; zoneCount?: unknown; baysPerZone?: unknown }>;
     };
 
     const companyName = typeof body.companyName === "string" ? body.companyName.trim() : "";
@@ -107,36 +133,82 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
       return;
     }
 
-    const wh1Check = validateFacilityInput({
-      whId: 1,
-      code: typeof body.warehouseCode === "string" && body.warehouseCode.trim() ? body.warehouseCode : "WH1",
-      name:
-        typeof body.warehouseName === "string" && body.warehouseName.trim()
-          ? body.warehouseName
-          : `${companyName} Warehouse`,
-      zoneCount: body.warehouseZones != null ? Number(body.warehouseZones) : 10,
-      baysPerZone: 10,
-      isShowroom: false,
-    });
-    if (!wh1Check.ok) {
-      res.status(400).json({ error: wh1Check.error });
-      return;
+    const rawWarehouses =
+      Array.isArray(body.warehouses) && body.warehouses.length > 0
+        ? body.warehouses
+        : [
+            {
+              code: typeof body.warehouseCode === "string" && body.warehouseCode.trim() ? body.warehouseCode : "WH1",
+              name:
+                typeof body.warehouseName === "string" && body.warehouseName.trim()
+                  ? body.warehouseName
+                  : `${companyName} Warehouse`,
+              zoneCount: body.warehouseZones != null ? Number(body.warehouseZones) : 10,
+              baysPerZone: 10,
+            },
+          ];
+
+    const rawStorefronts =
+      Array.isArray(body.storefronts) && body.storefronts.length > 0
+        ? body.storefronts
+        : [
+            {
+              code: typeof body.showroomCode === "string" && body.showroomCode.trim() ? body.showroomCode : "SHW",
+              name:
+                typeof body.showroomName === "string" && body.showroomName.trim()
+                  ? body.showroomName
+                  : `${companyName} Retail Storefront`,
+              zoneCount: body.showroomZones != null ? Number(body.showroomZones) : 10,
+              baysPerZone: 10,
+            },
+          ];
+
+    const whKeys = computeSiteKeysForGroup(1, rawWarehouses.length);
+    const stKeys = computeSiteKeysForGroup(2, rawStorefronts.length);
+    const validatedFacilities: Array<
+      ReturnType<typeof validateFacilityInput> extends infer R
+        ? R extends { ok: true; value: infer V }
+          ? V & { sortOrder: number }
+          : never
+        : never
+    > = [];
+
+    for (let i = 0; i < rawWarehouses.length; i++) {
+      const w = rawWarehouses[i]!;
+      const siteKey = whKeys[i]!;
+      const check = validateFacilityInput({
+        whId: 1,
+        siteKey,
+        code: typeof w.code === "string" && w.code.trim() ? w.code : i === 0 ? "WH1" : `WH${String.fromCharCode(65 + i)}`,
+        name: typeof w.name === "string" && w.name.trim() ? w.name : `${companyName} Warehouse ${siteKey}`,
+        zoneCount: w.zoneCount != null ? Number(w.zoneCount) : 10,
+        baysPerZone: w.baysPerZone != null ? Number(w.baysPerZone) : 10,
+        isShowroom: false,
+      });
+      if (!check.ok) {
+        res.status(400).json({ error: check.error });
+        return;
+      }
+      validatedFacilities.push({ ...check.value, sortOrder: i });
     }
 
-    const wh2Check = validateFacilityInput({
-      whId: 2,
-      code: typeof body.showroomCode === "string" && body.showroomCode.trim() ? body.showroomCode : "SHW",
-      name:
-        typeof body.showroomName === "string" && body.showroomName.trim()
-          ? body.showroomName
-          : `${companyName} Showroom`,
-      zoneCount: body.showroomZones != null ? Number(body.showroomZones) : 10,
-      baysPerZone: 10,
-      isShowroom: true,
-    });
-    if (!wh2Check.ok) {
-      res.status(400).json({ error: wh2Check.error });
-      return;
+    for (let i = 0; i < rawStorefronts.length; i++) {
+      const s = rawStorefronts[i]!;
+      const siteKey = stKeys[i]!;
+      const check = validateFacilityInput({
+        whId: 2,
+        siteKey,
+        code: typeof s.code === "string" && s.code.trim() ? s.code : i === 0 ? "SHW" : `ST${String.fromCharCode(65 + i)}`,
+        name: typeof s.name === "string" && s.name.trim() ? s.name : `${companyName} Retail Storefront ${siteKey}`,
+        zoneCount: s.zoneCount != null ? Number(s.zoneCount) : 10,
+        baysPerZone: s.baysPerZone != null ? Number(s.baysPerZone) : 10,
+        isShowroom: true,
+      });
+      if (!check.ok) {
+        res.status(400).json({ error: check.error });
+        return;
+      }
+      validatedFacilities.push({ ...check.value, sortOrder: i });
     }
 
     let websiteUrl: string | null = null;
@@ -163,10 +235,12 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
       })
       .returning();
 
-    await db.insert(organizationFacilitiesTable).values([
-      { organizationId: org!.id, ...wh1Check.value },
-      { organizationId: org!.id, ...wh2Check.value },
-    ]);
+    await db.insert(organizationFacilitiesTable).values(
+      validatedFacilities.map((fac) => ({
+        organizationId: org!.id,
+        ...fac,
+      })),
+    );
 
     const fullName = [user.firstName, user.lastName].filter(Boolean).join(" ").trim() || user.email || "Owner";
     const initials =
@@ -218,7 +292,7 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
         name: org!.name,
         websiteUrl: org!.websiteUrl ?? null,
       },
-      facilities: [wh1Check.value, wh2Check.value],
+      facilities: validatedFacilities,
     });
   } catch (err) {
     next(err);
@@ -335,5 +409,373 @@ router.post("/onboarding/invitations/:token/accept", requireAuth, async (req, re
     next(err);
   }
 });
+
+function extractAuditJson(raw: string): Record<string, unknown> {
+  const trimmed = raw.trim();
+  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenceMatch ? fenceMatch[1]!.trim() : trimmed;
+  const firstBrace = candidate.indexOf("{");
+  const lastBrace = candidate.lastIndexOf("}");
+  if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
+    throw new Error("Claude did not return a valid JSON audit payload.");
+  }
+  return JSON.parse(candidate.slice(firstBrace, lastBrace + 1)) as Record<string, unknown>;
+}
+
+function makeCodeSegment(input: string, length: number, fallback: string): string {
+  const cleaned = input.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return (cleaned || fallback).slice(0, length).padEnd(Math.min(length, 3), "X");
+}
+
+// Claude audits a new tenant's public inventory URL and returns an editable review table
+router.post(
+  "/onboarding/audit-public-inventory",
+  requireAuth,
+  requireTenant,
+  requireActiveTrialForWrites,
+  async (req, res, next) => {
+    try {
+      const orgId = getTenantOrgId(req);
+      const body = req.body as { url?: unknown };
+      const urlCheck = validatePublicInventoryUrl(typeof body.url === "string" ? body.url : "");
+      if (!urlCheck.ok) {
+        res.status(400).json({ error: urlCheck.error });
+        return;
+      }
+
+      const quota = await checkAiIngestQuota(orgId, 1);
+      if (!quota.allowed) {
+        res.status(402).json({ error: quota.error, code: quota.code });
+        return;
+      }
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15_000);
+      let html = "";
+      try {
+        const pageRes = await fetch(urlCheck.url, {
+          signal: controller.signal,
+          redirect: "follow",
+          headers: {
+            "User-Agent": "etch-inventory-auditor/1.0 (+https://etch.rocks)",
+            Accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
+          },
+        });
+        if (!pageRes.ok) {
+          res.status(422).json({
+            error: `Could not fetch ${urlCheck.url} (HTTP ${pageRes.status}). Verify the page is publicly accessible.`,
+          });
+          return;
+        }
+        const rawText = await pageRes.text();
+        html = rawText.slice(0, 2_000_000);
+      } catch (fetchErr) {
+        res.status(422).json({
+          error: `Could not reach ${urlCheck.url}: ${fetchErr instanceof Error ? fetchErr.message : "network timeout"}`,
+        });
+        return;
+      } finally {
+        clearTimeout(timeout);
+      }
+
+      const { pageTitle, text } = extractPageTextForAudit(html);
+      if (text.length < 40) {
+        res.status(422).json({
+          error: "The public inventory page returned almost no readable text. If it requires login or heavy client rendering, you can add items manually below.",
+        });
+        return;
+      }
+
+      const message = await anthropic.messages.create({
+        model: "claude-sonnet-5-5",
+        max_tokens: 4096,
+        temperature: 0,
+        messages: [
+          {
+            role: "user",
+            content: [
+              `You are an expert natural stone inventory auditor for etch (NaturalQuoteTracker).`,
+              `Audit the following public stone inventory web page from ${urlCheck.url} (title: "${pageTitle || "Untitled"}") and extract every natural stone slab / product available for seeding into etch.`,
+              `Return ONLY a single JSON object with this exact shape:`,
+              `{`,
+              `  "summary": "1-2 sentence audit summary of what was found on the page",`,
+              `  "items": [`,
+              `    {`,
+              `      "stoneClassName": "Quartzite | Marble | Granite | Quartz | Dolomite | Soapstone | Onyx | Travertine | Limestone | Natural Stone",`,
+              `      "speciesName": "e.g. Taj Mahal",`,
+              `      "finishName": "Polished | Honed | Leathered | Brushed",`,
+              `      "slabCount": 2,`,
+              `      "lengthIn": 120,`,
+              `      "widthIn": 72,`,
+              `      "salesQuotePrice": 3200 or null,`,
+              `      "supplierName": "Supplier name if listed, otherwise Onboarding Seed",`,
+              `      "notes": "Brief note such as lot #, thickness (2cm/3cm), or location if listed"`,
+              `    }`,
+              `  ]`,
+              `}`,
+              `Rules:`,
+              `- Extract real stone items visible on the page. Do not invent items that are not present.`,
+              `- If exact slab quantity is not listed for a stone, default slabCount to 1.`,
+              `- If exact dimensions in inches are not listed, default lengthIn to 120 and widthIn to 72.`,
+              `- If price is listed per sq ft, multiply by (lengthIn * widthIn / 144) to estimate total slab price; if no price is listed, use null.`,
+              `- Deduplicate identical stone species + finish by combining their slabCount.`,
+              ``,
+              `PAGE CONTENT:`,
+              text,
+            ].join("\n"),
+          },
+        ],
+      });
+
+      const responseText = message.content
+        .flatMap((block) => (block.type === "text" ? [block.text] : []))
+        .join("\n");
+
+      const parsed = extractAuditJson(responseText);
+      const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
+      const items = normalizeAuditedInventoryItems(rawItems);
+      const summary =
+        typeof parsed.summary === "string" && parsed.summary.trim()
+          ? parsed.summary.trim()
+          : `Audited ${urlCheck.url} and found ${items.length} stone item(s).`;
+
+      await recordUsageEvent(orgId, "ai_onboarding_audit", 1, urlCheck.url);
+
+      res.json({
+        sourceUrl: urlCheck.url,
+        pageTitle,
+        summary,
+        items,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// Commit approved audited inventory into Den 2.0.2 (Stage 14 · Retail Storefront Hold-In)
+router.post(
+  "/onboarding/seed-inventory",
+  requireAuth,
+  requireTenant,
+  requireActiveTrialForWrites,
+  async (req, res, next) => {
+    try {
+      const orgId = getTenantOrgId(req);
+      const body = req.body as {
+        sourceUrl?: unknown;
+        items?: unknown[];
+      };
+
+      const items = normalizeAuditedInventoryItems(Array.isArray(body.items) ? body.items : []);
+      if (items.length === 0) {
+        res.status(400).json({ error: "Approve at least one stone item to seed into Den 2.0.2." });
+        return;
+      }
+
+      const totalSlabs = items.reduce((sum, item) => sum + item.slabCount, 0);
+      const slabQuota = await checkSlabQuota(orgId, totalSlabs);
+      if (!slabQuota.allowed) {
+        res.status(402).json({ error: slabQuota.error, code: slabQuota.code });
+        return;
+      }
+
+      const sourceUrl = typeof body.sourceUrl === "string" ? body.sourceUrl.trim().slice(0, 300) : "";
+      const performedBy = getTenantActorCode(req);
+      const now = new Date();
+      const dateStamp = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, "0")}${String(now.getUTCDate()).padStart(2, "0")}`;
+      const batchToken = String(now.getTime()).slice(-4);
+      const targetDen = "2.0.2";
+
+      const result = await db.transaction(async (tx) => {
+        // 1. Ensure canonical Onboarding supplier exists for this tenant
+        let [supplier] = await tx
+          .select()
+          .from(suppliersTable)
+          .where(
+            and(
+              eq(suppliersTable.organizationId, orgId),
+              eq(suppliersTable.supplierCode, "ONB"),
+            ),
+          )
+          .limit(1);
+
+        if (!supplier) {
+          const [insertedSupplier] = await tx
+            .insert(suppliersTable)
+            .values({
+              organizationId: orgId,
+              supplierCode: "ONB",
+              name: "Onboarding Inventory Audit",
+              notes: sourceUrl ? `Seeded from public inventory page: ${sourceUrl}` : "Seeded during trial onboarding",
+            })
+            .returning();
+          supplier = insertedSupplier!;
+        }
+
+        let seededBirthstones = 0;
+        let seededBundles = 0;
+        let seededSlabs = 0;
+
+        for (let idx = 0; idx < items.length; idx++) {
+          const item = items[idx]!;
+          const classId = makeCodeSegment(item.stoneClassName, 3, "NAT");
+          const speciesId = makeCodeSegment(item.speciesName, 4, "STON");
+          const finishId = makeCodeSegment(item.finishName, 3, "POL");
+          const birthstoneCode = buildBirthstoneCode("ONB", classId, speciesId, finishId);
+
+          let [bs] = await tx
+            .select()
+            .from(birthstonesTable)
+            .where(
+              and(
+                eq(birthstonesTable.organizationId, orgId),
+                eq(birthstonesTable.birthstoneCode, birthstoneCode),
+              ),
+            )
+            .limit(1);
+
+          const unitSqFt = Math.round(((item.lengthIn * item.widthIn) / 144) * 100) / 100;
+          const defaultPricePerSqFt =
+            item.salesQuotePrice != null && unitSqFt > 0
+              ? Math.round((item.salesQuotePrice / unitSqFt) * 100) / 100
+              : 45;
+
+          if (!bs) {
+            const [insertedBs] = await tx
+              .insert(birthstonesTable)
+              .values({
+                organizationId: orgId,
+                supplierId: "ONB",
+                supplierName: item.supplierName || supplier.name,
+                stoneClassId: classId,
+                stoneClassName: item.stoneClassName,
+                stoneSpeciesId: speciesId,
+                stoneSpeciesName: item.speciesName,
+                stoneFinishId: finishId,
+                stoneFinishName: item.finishName,
+                birthstoneCode,
+                defaultPricePerSqFt,
+              })
+              .returning();
+            bs = insertedBs!;
+            seededBirthstones += 1;
+          }
+
+          const seq = idx + 1;
+          const containerNumber = `ONB-${dateStamp}-${batchToken}-${seq}`;
+          const qbrContainerId = `ONB.${batchToken}.${seq}.${birthstoneCode}`;
+
+          const [container] = await tx
+            .insert(containersTable)
+            .values({
+              organizationId: orgId,
+              containerNumber,
+              vendorInvoiceNumber: `ONB-AUDIT-${dateStamp}`,
+              birthstoneId: bs.id,
+              qbrContainerId,
+              whId: 2,
+              denCode: targetDen,
+              movementStage: 14,
+              status: 1,
+            })
+            .returning();
+
+          const qbrBundleId = `${qbrContainerId}.1`;
+          const [bundle] = await tx
+            .insert(bundlesTable)
+            .values({
+              organizationId: orgId,
+              containerId: container!.id,
+              bundleSeq: 1,
+              qbrBundleId,
+              qbrLeftRef: `${qbrContainerId}.1`,
+              supplierBundleCode: `ONB-${seq}`,
+              whId: 2,
+              denCode: targetDen,
+              movementStage: 14,
+              status: 1,
+            })
+            .returning();
+          seededBundles += 1;
+
+          await tx.insert(movementMemosTable).values({
+            organizationId: orgId,
+            entityType: "bundle",
+            entityId: bundle!.id,
+            entityRef: qbrBundleId,
+            version: 1,
+            fromDen: "2.0.1",
+            toDen: targetDen,
+            fromStage: 13,
+            toStage: 14,
+            eventLabel: "Onboarding Public Inventory Seed (2.0.2 Hold-In)",
+            performedBy,
+            qaConfirmed: true,
+            notes: sourceUrl
+              ? `Approved from Claude audit of ${sourceUrl}${item.notes ? ` · ${item.notes}` : ""}`
+              : item.notes || "Approved during 30-day trial onboarding",
+          });
+
+          for (let sIdx = 1; sIdx <= item.slabCount; sIdx++) {
+            const qbrSlabId = `${qbrBundleId}.${sIdx}`;
+            const [slab] = await tx
+              .insert(slabsTable)
+              .values({
+                organizationId: orgId,
+                bundleId: bundle!.id,
+                containerId: container!.id,
+                birthstoneId: bs.id,
+                slabSeq: sIdx,
+                qbrSlabId,
+                qbrRightRef: `${qbrBundleId}.${sIdx}`,
+                lengthIn: item.lengthIn,
+                widthIn: item.widthIn,
+                sqFt: unitSqFt,
+                salesQuotePrice: item.salesQuotePrice,
+                whId: 2,
+                denCode: targetDen,
+                originalDenCode: targetDen,
+                movementStage: 14,
+                status: 1,
+              })
+              .returning();
+            seededSlabs += 1;
+
+            await tx.insert(movementMemosTable).values({
+              organizationId: orgId,
+              entityType: "slab",
+              entityId: slab!.id,
+              entityRef: qbrSlabId,
+              version: 1,
+              fromDen: "2.0.1",
+              toDen: targetDen,
+              fromStage: 13,
+              toStage: 14,
+              eventLabel: "Onboarding Public Inventory Seed (2.0.2 Hold-In)",
+              performedBy,
+              qaConfirmed: true,
+              notes: sourceUrl
+                ? `Seeded into Den 2.0.2 from ${sourceUrl}`
+                : "Seeded into Den 2.0.2 during trial onboarding",
+            });
+          }
+        }
+
+        return {
+          seededBirthstones,
+          seededBundles,
+          seededSlabs,
+          denCode: targetDen,
+          movementStage: 14,
+        };
+      });
+
+      res.status(201).json(result);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 export default router;

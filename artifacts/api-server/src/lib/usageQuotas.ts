@@ -19,8 +19,8 @@ export interface PlanLimits {
 
 export const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
   trial: {
-    label: "14-Day Freeish Trial",
-    maxSeats: 5,
+    label: "30-Day Free Trial (1 Seat)",
+    maxSeats: 1,
     maxActiveSlabs: 250,
     maxMonthlyAiIngests: 20,
   },
@@ -44,7 +44,7 @@ export const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
   },
 };
 
-export const DEFAULT_TRIAL_DAYS = 14;
+export const DEFAULT_TRIAL_DAYS = 30;
 
 export function normalizePlanTier(raw: string | null | undefined): PlanTier {
   if (raw === "starter" || raw === "pro" || raw === "enterprise" || raw === "trial") {
