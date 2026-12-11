@@ -13,4 +13,5 @@ export const MovementMemoEntityType = {
   container: 'container',
   bundle: 'bundle',
   slab: 'slab',
+  procurement_plan: 'procurement_plan',
 } as const;

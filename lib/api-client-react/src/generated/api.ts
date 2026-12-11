@@ -64,6 +64,10 @@ import type {
   PackingListCommitResult,
   PackingListIngestInput,
   PackingListIngestResult,
+  ProcurementPlan,
+  ProcurementPlanApproval,
+  ProcurementPlanInput,
+  ProcurementPlanUpdate,
   QuoteLineItemInput,
   QuoteTransitionInput,
   SalesGoal,
@@ -2272,6 +2276,325 @@ export const useCreateBirthstone = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getCreateBirthstoneMutationOptions(options), queryClient);
+    }
+
+export const getListProcurementPlansUrl = () => {
+
+
+
+
+  return `/api/procurement/plans`
+}
+
+/**
+ * @summary List saved supplier container plans
+ */
+export const listProcurementPlans = async ( options?: Parameters<typeof customFetch>[1]): Promise<ProcurementPlan[]> => {
+
+  return customFetch<ProcurementPlan[]>(getListProcurementPlansUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListProcurementPlansQueryKey = () => {
+    return [
+    `/api/procurement/plans`
+    ] as const;
+    }
+
+
+export const getListProcurementPlansQueryOptions = <TData = Awaited<ReturnType<typeof listProcurementPlans>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProcurementPlans>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListProcurementPlansQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listProcurementPlans>>> = ({ signal }) => listProcurementPlans({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listProcurementPlans>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListProcurementPlansQueryResult = NonNullable<Awaited<ReturnType<typeof listProcurementPlans>>>
+export type ListProcurementPlansQueryError = ErrorType<unknown>
+
+
+/** @summary List saved supplier container plans */
+export function useListProcurementPlans<TData = Awaited<ReturnType<typeof listProcurementPlans>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProcurementPlans>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listProcurementPlans>>,
+          TError,
+          Awaited<ReturnType<typeof listProcurementPlans>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List saved supplier container plans */
+export function useListProcurementPlans<TData = Awaited<ReturnType<typeof listProcurementPlans>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProcurementPlans>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listProcurementPlans>>,
+          TError,
+          Awaited<ReturnType<typeof listProcurementPlans>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List saved supplier container plans */
+export function useListProcurementPlans<TData = Awaited<ReturnType<typeof listProcurementPlans>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProcurementPlans>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List saved supplier container plans */
+export function useListProcurementPlans<TData = Awaited<ReturnType<typeof listProcurementPlans>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProcurementPlans>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListProcurementPlansQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateProcurementPlanUrl = () => {
+
+
+
+
+  return `/api/procurement/plans`
+}
+
+/**
+ * @summary Save a multi-material supplier container plan at Den 0.0.0
+ */
+export const createProcurementPlan = async (procurementPlanInput: ProcurementPlanInput, options?: Parameters<typeof customFetch>[1]): Promise<ProcurementPlan> => {
+
+  return customFetch<ProcurementPlan>(getCreateProcurementPlanUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(procurementPlanInput)
+  }
+);}
+
+
+
+
+
+export const getCreateProcurementPlanMutationKey = () => ['createProcurementPlan'] as const;
+
+export const getCreateProcurementPlanMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createProcurementPlan>>, TError,CreateProcurementPlanMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createProcurementPlan>>, TError,CreateProcurementPlanMutationVariables, TContext> => {
+
+const mutationKey = getCreateProcurementPlanMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createProcurementPlan>>, CreateProcurementPlanMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createProcurementPlan(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateProcurementPlanMutationResult = NonNullable<Awaited<ReturnType<typeof createProcurementPlan>>>
+    export type CreateProcurementPlanMutationBody = BodyType<ProcurementPlanInput>
+    export type CreateProcurementPlanMutationError = ErrorType<void>
+    export type CreateProcurementPlanMutationVariables = {data: BodyType<ProcurementPlanInput>}
+
+    /** @summary Save a multi-material supplier container plan at Den 0.0.0 */
+export const useCreateProcurementPlan = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createProcurementPlan>>, TError,CreateProcurementPlanMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createProcurementPlan>>,
+        TError,
+        CreateProcurementPlanMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateProcurementPlanMutationOptions(options), queryClient);
+    }
+
+export const getUpdateProcurementPlanUrl = (id: number,) => {
+
+
+
+
+  return `/api/procurement/plans/${id}`
+}
+
+/**
+ * @summary Update a draft supplier container plan
+ */
+export const updateProcurementPlan = async (id: number,
+    procurementPlanUpdate: ProcurementPlanUpdate, options?: Parameters<typeof customFetch>[1]): Promise<ProcurementPlan> => {
+
+  return customFetch<ProcurementPlan>(getUpdateProcurementPlanUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(procurementPlanUpdate)
+  }
+);}
+
+
+
+
+
+export const getUpdateProcurementPlanMutationKey = () => ['updateProcurementPlan'] as const;
+
+export const getUpdateProcurementPlanMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateProcurementPlan>>, TError,UpdateProcurementPlanMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateProcurementPlan>>, TError,UpdateProcurementPlanMutationVariables, TContext> => {
+
+const mutationKey = getUpdateProcurementPlanMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateProcurementPlan>>, UpdateProcurementPlanMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateProcurementPlan(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateProcurementPlanMutationResult = NonNullable<Awaited<ReturnType<typeof updateProcurementPlan>>>
+    export type UpdateProcurementPlanMutationBody = BodyType<ProcurementPlanUpdate>
+    export type UpdateProcurementPlanMutationError = ErrorType<void>
+    export type UpdateProcurementPlanMutationVariables = {id: number;data: BodyType<ProcurementPlanUpdate>}
+
+    /** @summary Update a draft supplier container plan */
+export const useUpdateProcurementPlan = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateProcurementPlan>>, TError,UpdateProcurementPlanMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateProcurementPlan>>,
+        TError,
+        UpdateProcurementPlanMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateProcurementPlanMutationOptions(options), queryClient);
+    }
+
+export const getApproveProcurementPlanUrl = (id: number,) => {
+
+
+
+
+  return `/api/procurement/plans/${id}/approve`
+}
+
+/**
+ * @summary Approve a plan internally and move it to Den 0.0.1
+ */
+export const approveProcurementPlan = async (id: number,
+    procurementPlanApproval: ProcurementPlanApproval, options?: Parameters<typeof customFetch>[1]): Promise<ProcurementPlan> => {
+
+  return customFetch<ProcurementPlan>(getApproveProcurementPlanUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(procurementPlanApproval)
+  }
+);}
+
+
+
+
+
+export const getApproveProcurementPlanMutationKey = () => ['approveProcurementPlan'] as const;
+
+export const getApproveProcurementPlanMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approveProcurementPlan>>, TError,ApproveProcurementPlanMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof approveProcurementPlan>>, TError,ApproveProcurementPlanMutationVariables, TContext> => {
+
+const mutationKey = getApproveProcurementPlanMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof approveProcurementPlan>>, ApproveProcurementPlanMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  approveProcurementPlan(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApproveProcurementPlanMutationResult = NonNullable<Awaited<ReturnType<typeof approveProcurementPlan>>>
+    export type ApproveProcurementPlanMutationBody = BodyType<ProcurementPlanApproval>
+    export type ApproveProcurementPlanMutationError = ErrorType<void>
+    export type ApproveProcurementPlanMutationVariables = {id: number;data: BodyType<ProcurementPlanApproval>}
+
+    /** @summary Approve a plan internally and move it to Den 0.0.1 */
+export const useApproveProcurementPlan = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approveProcurementPlan>>, TError,ApproveProcurementPlanMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof approveProcurementPlan>>,
+        TError,
+        ApproveProcurementPlanMutationVariables,
+        TContext
+      > => {
+      return useMutation(getApproveProcurementPlanMutationOptions(options), queryClient);
     }
 
 export const getListContainersUrl = (params?: ListContainersParams,) => {

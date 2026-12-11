@@ -505,6 +505,7 @@ export const MovementMemoEntityType = {
   container: 'container',
   bundle: 'bundle',
   slab: 'slab',
+  procurement_plan: 'procurement_plan',
 } as const;
 
 export interface MovementMemo {
@@ -1145,6 +1146,156 @@ export interface DashboardSummary {
   phaseCounts: DashboardSummaryPhaseCountsItem[];
   stageCounts: DashboardSummaryStageCountsItem[];
   recentMovements: MovementMemo[];
+}
+
+export interface ProcurementPlanLineInput {
+  /** @minimum 1 */
+  birthstoneId: number;
+  /**
+     * @minimum 1
+     * @maximum 500
+     */
+  bundleCount: number;
+  /**
+     * @minimum 1
+     * @maximum 500
+     */
+  slabsPerBundle: number;
+  /**
+     * @minimum 0.01
+     * @maximum 500
+     */
+  sqFtPerSlab: number;
+}
+
+export interface ProcurementPlanInput {
+  /**
+     * @minLength 2
+     * @maxLength 6
+     */
+  supplierCode: string;
+  /**
+     * @maxLength 80
+     * @nullable
+     */
+  plannedContainerNumber?: string | null;
+  /** @nullable */
+  etaDate?: string | null;
+  /**
+     * @maxLength 2000
+     * @nullable
+     */
+  notes?: string | null;
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  performedBy: string;
+  /**
+     * @minItems 1
+     * @maxItems 100
+     */
+  lines: ProcurementPlanLineInput[];
+}
+
+export interface ProcurementPlanUpdate {
+  /**
+     * @minLength 2
+     * @maxLength 6
+     */
+  supplierCode: string;
+  /**
+     * @maxLength 80
+     * @nullable
+     */
+  plannedContainerNumber?: string | null;
+  /** @nullable */
+  etaDate?: string | null;
+  /**
+     * @maxLength 2000
+     * @nullable
+     */
+  notes?: string | null;
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  performedBy: string;
+  /**
+     * @minItems 1
+     * @maxItems 100
+     */
+  lines: ProcurementPlanLineInput[];
+}
+
+export interface ProcurementPlanApproval {
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  performedBy: string;
+}
+
+export interface ProcurementPlanLine {
+  id: number;
+  birthstoneId: number;
+  birthstoneCode: string;
+  materialName: string;
+  bundleCount: number;
+  slabsPerBundle: number;
+  slabCount: number;
+  sqFtPerSlab: number;
+  pricePerSqFt: number;
+  estimatedTotal: number;
+}
+
+export type ProcurementPlanStatus = typeof ProcurementPlanStatus[keyof typeof ProcurementPlanStatus];
+
+
+export const ProcurementPlanStatus = {
+  draft: 'draft',
+  approved: 'approved',
+} as const;
+
+export type ProcurementPlanDenCode = typeof ProcurementPlanDenCode[keyof typeof ProcurementPlanDenCode];
+
+
+export const ProcurementPlanDenCode = {
+  '000': '0.0.0',
+  '001': '0.0.1',
+} as const;
+
+export type ProcurementPlanMovementStage = typeof ProcurementPlanMovementStage[keyof typeof ProcurementPlanMovementStage];
+
+
+export const ProcurementPlanMovementStage = {
+  NUMBER_MINUS_2: -2,
+  NUMBER_MINUS_1: -1,
+} as const;
+
+export interface ProcurementPlan {
+  id: number;
+  planCode: string;
+  supplierCode: string;
+  supplierName: string;
+  /** @nullable */
+  plannedContainerNumber: string | null;
+  /** @nullable */
+  etaDate: string | null;
+  /** @nullable */
+  notes: string | null;
+  status: ProcurementPlanStatus;
+  denCode: ProcurementPlanDenCode;
+  movementStage: ProcurementPlanMovementStage;
+  totalBundleCount: number;
+  totalSlabCount: number;
+  estimatedTotal: number;
+  createdBy: string;
+  /** @nullable */
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+  lines: ProcurementPlanLine[];
 }
 
 export type AuthorizationSessionHeaderParameter = string;

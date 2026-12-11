@@ -39,13 +39,14 @@ async function main() {
   });
 
   await check("API read endpoints & SSOT invariants", async () => {
-    const [birthstones, containers, bundles, slabs, denMap, suppliers, summary] = await Promise.all([
+    const [birthstones, containers, bundles, slabs, denMap, suppliers, procurementPlans, summary] = await Promise.all([
       fetchJson<Array<{ id: number }>>(`${API_BASE}/api/birthstones`),
       fetchJson<Array<{ id: number }>>(`${API_BASE}/api/containers`),
       fetchJson<Array<{ id: number; qbrBundleId: string; slabCount: number }>>(`${API_BASE}/api/bundles`),
       fetchJson<Array<{ id: number; qbrSlabId: string; whId: number; denCode: string }>>(`${API_BASE}/api/slabs`),
       fetchJson<{ slots: unknown[] }>(`${API_BASE}/api/dens/map`),
       fetchJson<Array<{ supplierCode: string }>>(`${API_BASE}/api/suppliers`),
+      fetchJson<Array<{ status: string; denCode: string; movementStage: number }>>(`${API_BASE}/api/procurement/plans`),
       fetchJson<{ totalSlabs?: number }>(`${API_BASE}/api/dashboard/summary`),
     ]);
 
@@ -59,7 +60,16 @@ async function main() {
       throw new Error(`Found ${denMismatch.length} slab(s) with whId/denCode mismatch`);
     }
 
-    return `${birthstones.data.length} birthstones, ${containers.data.length} material orders, ${bundles.data.length} bundles, ${slabs.data.length} slabs, ${denMap.data.slots.length} active dens, ${suppliers.data.length} suppliers (summary=${summary.status})`;
+    const invalidPlan = procurementPlans.data.find(
+      (plan) =>
+        (plan.status === "draft" && (plan.denCode !== "0.0.0" || plan.movementStage !== -2)) ||
+        (plan.status === "approved" && (plan.denCode !== "0.0.1" || plan.movementStage !== -1)),
+    );
+    if (invalidPlan) {
+      throw new Error(`Procurement plan at ${invalidPlan.denCode} does not match its ${invalidPlan.status} status`);
+    }
+
+    return `${birthstones.data.length} birthstones, ${containers.data.length} material orders, ${bundles.data.length} bundles, ${slabs.data.length} slabs, ${denMap.data.slots.length} active dens, ${suppliers.data.length} suppliers, ${procurementPlans.data.length} procurement plans (summary=${summary.status})`;
   });
 
   await check("Public onsite-inventory API & page", async () => {
@@ -79,7 +89,7 @@ async function main() {
   });
 
   await check("Web root & login HTML", async () => {
-    for (const path of ["/", "/login"]) {
+    for (const path of ["/", "/login", "/procurement"]) {
       const res = await fetch(`${WEB_BASE}${path}`);
       if (!res.ok) throw new Error(`HTTP ${res.status} on ${path}`);
       const html = await res.text();
@@ -87,7 +97,7 @@ async function main() {
         throw new Error(`Response HTML on ${path} does not contain etch branding`);
       }
     }
-    return "/ and /login return 200 HTML with etch branding";
+    return "/, /login, and /procurement return 200 HTML with etch branding";
   });
 
   const failed = results.filter((r) => !r.ok);

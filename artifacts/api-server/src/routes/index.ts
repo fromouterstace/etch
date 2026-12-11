@@ -17,6 +17,7 @@ import squareOAuthRouter from "./square-oauth";
 import authRouter from "./auth";
 import storageRouter from "./storage";
 import clientsRouter from "./clients";
+import procurementRouter from "./procurement";
 
 const router: IRouter = Router();
 
@@ -27,6 +28,7 @@ router.use(storageRouter);
 router.use(clientsRouter);
 router.use(dashboardRouter);
 router.use(birthstonesRouter);
+router.use(procurementRouter);
 router.use(invoiceIngestRouter);
 router.use(packingListIngestRouter);
 router.use(bundleConfirmRouter);

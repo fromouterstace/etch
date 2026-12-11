@@ -25,7 +25,7 @@ const router: IRouter = Router();
 export function mapMemoRow(m: typeof movementMemosTable.$inferSelect) {
   return {
     id: m.id,
-    entityType: m.entityType as "container" | "bundle" | "slab",
+    entityType: m.entityType as "container" | "bundle" | "slab" | "procurement_plan",
     entityId: m.entityId,
     entityRef: m.entityRef,
     version: m.version,

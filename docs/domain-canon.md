@@ -28,7 +28,7 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
 
 | Facility (`whId`) | Physical Dens | Virtual / Dynamic Dens | Stages |
 | --- | --- | --- | --- |
-| **OTW (`0`)** | — | `0.0.0` – `0.0.6` (Transit milestones) | `-2` – `4` |
+| **OTW (`0`)** | — | `0.0.0` – `0.0.6` (Procurement and transit milestones) | `-2` – `4` |
 | **HOU (`1`)** | `1.0.0` (HOU-IN), `1.0.1` (HOU-DELTA), `1.0.2` (HOU-HOLD-IN), `1.(1-10).(0-9)` (Zones 1–10) | `1.11.<bundle_id>` (HOU-HOLD-OUT), `1.12.<bundle_id>` (HOU-OUT), `1.13.<bundle_id>` (En Route to TCF) | `5` – `11` |
 | **TCF (`2`)** | `2.0.0` (TCF-IN), `2.0.1` (TCF-DELTA), `2.0.2` (TCF-HOLD-IN), `2.(1-10).(0-9)` (Showroom Zones 1–10) | `2.11.<sales_quote_id>`, `2.12.<sales_invoice_id>`, `2.13` (In Payment) | `12` – `18` |
 | **SOLD (`3`)** | — | `3.0.0` (Sold), `3.0.1` (Closed / Final) | `19` – `20` |
@@ -39,9 +39,18 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
 
 ---
 
+### Procurement Den Milestones
+- **Den `0.0.0`, stage `-2` — “Open; Ordered”:** This is the first supplier-order lifecycle milestone. A plan saved from the Procurement page is an internal planning record only; saving it does not send an order or create inventory.
+- **Den `0.0.1`, stage `-1` — “Approved Material Orders; Awaiting Export”:** This is the next supplier-order milestone. Approving a saved plan is an internal action only; it does not contact the supplier or create inventory. In the Procurement flow, the verified supplier invoice workflow remains the point where operational records for the shipment are created.
+- **Dens `0.0.2`–`0.0.6`, stages `0`–`4`:** Track actual shipment progress from en route to the port of unloading through en route to Houston.
+- Keep `0.0.0` and `0.0.1` distinct from physical warehouse locations. They are virtual supplier-order milestones under facility `0` (OTW).
+
+---
+
 ## 3. Warehouse Den Drawer Guardrails
 
-- **Dens `0.0.x`, `1.0.0`, `1.0.1`:** Render parent Supplier Order cards with nested Material Orders and stage-advance / Claude packing-list ingest actions.
+- **Procurement page:** Show plans at `0.0.0` and `0.0.1` separately from inventory-backed supplier orders. Plan save/approval must not create active containers, bundles, or slabs; the Den map continues to report operational inventory-backed orders.
+- **Operational supplier orders at `0.0.1`–`0.0.6`, `1.0.0`, and `1.0.1`:** Render parent Supplier Order cards with nested Material Orders and stage-advance / Claude packing-list ingest actions.
 - **Den `1.0.2` (HOU-HOLD-IN):** Render **only** the bundles currently in `1.0.2` with their crate/block codes, nested packing-list slabs, and destination move controls. Never wrap Den `1.0.2` bundles inside parent order or material order cards. Display the badge count in `bundles`, not `orders`.
 - **Dens `1.(1-10).(0-9)`, `1.11`–`1.13`:** Group slabs by `bundleId` into bundle cards with nested clickable slabs sorted strictly by `slabSeq` ascending. Include the destination selector and **Move bundle** button (`1.0.2`, `1.(1-10).(0-9)`, `1.11.<bundle_id>`, `1.12.<bundle_id>`, `1.13.<bundle_id>`, `2.0.0`) on every bundle card in stages `7..11`.
 - **Den `2.0.0` (TCF-IN):** Render each bundle card with its nested slabs and an **Accept bundle & move to 2.0.1** button that advances the bundle and its nested slabs to stage `13` (`2.0.1` TCF-DELTA).

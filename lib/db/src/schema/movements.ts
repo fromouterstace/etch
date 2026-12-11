@@ -2,7 +2,7 @@ import { pgTable, serial, integer, text, boolean, timestamp } from "drizzle-orm/
 
 export const movementMemosTable = pgTable("movement_memos", {
   id: serial("id").primaryKey(),
-  entityType: text("entity_type").notNull(), // container | bundle | slab
+  entityType: text("entity_type").notNull(), // container | bundle | slab | procurement_plan
   entityId: integer("entity_id").notNull(),
   entityRef: text("entity_ref").notNull(),
   version: integer("version").notNull().default(1),

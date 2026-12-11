@@ -14,6 +14,8 @@ tags:
     description: Executive & operations summary
   - name: birthstones
     description: Birthstone material taxonomy & QBR codes
+  - name: procurement
+    description: Saved supplier container plans and internal approvals
   - name: inventory
     description: Containers, bundles, and slabs
   - name: movements
@@ -534,6 +536,104 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Birthstone"
+
+  /procurement/plans:
+    get:
+      operationId: listProcurementPlans
+      tags: [procurement]
+      summary: List saved supplier container plans
+      responses:
+        "200":
+          description: Procurement plans, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProcurementPlan"
+    post:
+      operationId: createProcurementPlan
+      tags: [procurement]
+      summary: Save a multi-material supplier container plan at Den 0.0.0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProcurementPlanInput"
+      responses:
+        "201":
+          description: Saved procurement plan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProcurementPlan"
+        "400":
+          description: Invalid plan data
+        "404":
+          description: Supplier or material not found
+
+  /procurement/plans/{id}:
+    patch:
+      operationId: updateProcurementPlan
+      tags: [procurement]
+      summary: Update a draft supplier container plan
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProcurementPlanUpdate"
+      responses:
+        "200":
+          description: Updated procurement plan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProcurementPlan"
+        "400":
+          description: Invalid plan data
+        "404":
+          description: Plan, supplier, or material not found
+        "409":
+          description: Only draft plans can be edited
+
+  /procurement/plans/{id}/approve:
+    post:
+      operationId: approveProcurementPlan
+      tags: [procurement]
+      summary: Approve a plan internally and move it to Den 0.0.1
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProcurementPlanApproval"
+      responses:
+        "200":
+          description: Approved procurement plan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProcurementPlan"
+        "404":
+          description: Plan not found
+        "409":
+          description: Only draft plans can be approved
 
   /containers:
     get:
@@ -2047,7 +2147,7 @@ components:
         - createdAt
       properties:
         id: { type: integer }
-        entityType: { type: string, enum: [container, bundle, slab] }
+        entityType: { type: string, enum: [container, bundle, slab, procurement_plan] }
         entityId: { type: integer }
         entityRef: { type: string }
         version: { type: integer }
@@ -2592,3 +2692,119 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/MovementMemo"
+
+    ProcurementPlanLineInput:
+      type: object
+      required: [birthstoneId, bundleCount, slabsPerBundle, sqFtPerSlab]
+      properties:
+        birthstoneId: { type: integer, minimum: 1 }
+        bundleCount: { type: integer, minimum: 1, maximum: 500 }
+        slabsPerBundle: { type: integer, minimum: 1, maximum: 500 }
+        sqFtPerSlab: { type: number, minimum: 0.01, maximum: 500 }
+
+    ProcurementPlanInput:
+      type: object
+      required: [supplierCode, lines, performedBy]
+      properties:
+        supplierCode: { type: string, minLength: 2, maxLength: 6 }
+        plannedContainerNumber: { type: ["string", "null"], maxLength: 80 }
+        etaDate: { type: ["string", "null"], format: date }
+        notes: { type: ["string", "null"], maxLength: 2000 }
+        performedBy: { type: string, minLength: 1, maxLength: 100 }
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/ProcurementPlanLineInput"
+
+    ProcurementPlanUpdate:
+      type: object
+      required: [supplierCode, lines, performedBy]
+      properties:
+        supplierCode: { type: string, minLength: 2, maxLength: 6 }
+        plannedContainerNumber: { type: ["string", "null"], maxLength: 80 }
+        etaDate: { type: ["string", "null"], format: date }
+        notes: { type: ["string", "null"], maxLength: 2000 }
+        performedBy: { type: string, minLength: 1, maxLength: 100 }
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/ProcurementPlanLineInput"
+
+    ProcurementPlanApproval:
+      type: object
+      required: [performedBy]
+      properties:
+        performedBy: { type: string, minLength: 1, maxLength: 100 }
+
+    ProcurementPlanLine:
+      type: object
+      required:
+        - id
+        - birthstoneId
+        - birthstoneCode
+        - materialName
+        - bundleCount
+        - slabsPerBundle
+        - slabCount
+        - sqFtPerSlab
+        - pricePerSqFt
+        - estimatedTotal
+      properties:
+        id: { type: integer }
+        birthstoneId: { type: integer }
+        birthstoneCode: { type: string }
+        materialName: { type: string }
+        bundleCount: { type: integer }
+        slabsPerBundle: { type: integer }
+        slabCount: { type: integer }
+        sqFtPerSlab: { type: number }
+        pricePerSqFt: { type: number }
+        estimatedTotal: { type: number }
+
+    ProcurementPlan:
+      type: object
+      required:
+        - id
+        - planCode
+        - supplierCode
+        - supplierName
+        - plannedContainerNumber
+        - etaDate
+        - notes
+        - status
+        - denCode
+        - movementStage
+        - totalBundleCount
+        - totalSlabCount
+        - estimatedTotal
+        - createdBy
+        - updatedBy
+        - createdAt
+        - updatedAt
+        - lines
+      properties:
+        id: { type: integer }
+        planCode: { type: string }
+        supplierCode: { type: string }
+        supplierName: { type: string }
+        plannedContainerNumber: { type: ["string", "null"] }
+        etaDate: { type: ["string", "null"], format: date }
+        notes: { type: ["string", "null"] }
+        status: { type: string, enum: [draft, approved] }
+        denCode: { type: string, enum: ["0.0.0", "0.0.1"] }
+        movementStage: { type: integer, enum: [-2, -1] }
+        totalBundleCount: { type: integer }
+        totalSlabCount: { type: integer }
+        estimatedTotal: { type: number }
+        createdBy: { type: string }
+        updatedBy: { type: ["string", "null"] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProcurementPlanLine"

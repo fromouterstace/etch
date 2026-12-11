@@ -42,7 +42,7 @@ export const GetDashboardSummaryResponse = zod.object({
 })),
   "recentMovements": zod.array(zod.object({
   "id": zod.int(),
-  "entityType": zod.enum(['container', 'bundle', 'slab']),
+  "entityType": zod.enum(['container', 'bundle', 'slab', 'procurement_plan']),
   "entityId": zod.int(),
   "entityRef": zod.string(),
   "version": zod.int(),
@@ -961,6 +961,256 @@ export const CreateBirthstoneResponse = zod.object({
 
 
 /**
+ * @summary List saved supplier container plans
+ */
+export const ListProcurementPlansResponseItem = zod.object({
+  "id": zod.int(),
+  "planCode": zod.string(),
+  "supplierCode": zod.string(),
+  "supplierName": zod.string(),
+  "plannedContainerNumber": zod.string().nullable(),
+  "etaDate": zod.coerce.date().nullable(),
+  "notes": zod.string().nullable(),
+  "status": zod.enum(['draft', 'approved']),
+  "denCode": zod.enum(['0.0.0', '0.0.1']),
+  "movementStage": zod.union([zod.literal(-2),zod.literal(-1)]),
+  "totalBundleCount": zod.int(),
+  "totalSlabCount": zod.int(),
+  "estimatedTotal": zod.number(),
+  "createdBy": zod.string(),
+  "updatedBy": zod.string().nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "lines": zod.array(zod.object({
+  "id": zod.int(),
+  "birthstoneId": zod.int(),
+  "birthstoneCode": zod.string(),
+  "materialName": zod.string(),
+  "bundleCount": zod.int(),
+  "slabsPerBundle": zod.int(),
+  "slabCount": zod.int(),
+  "sqFtPerSlab": zod.number(),
+  "pricePerSqFt": zod.number(),
+  "estimatedTotal": zod.number()
+}))
+})
+export const ListProcurementPlansResponse = zod.array(ListProcurementPlansResponseItem)
+
+
+/**
+ * @summary Save a multi-material supplier container plan at Den 0.0.0
+ */
+export const createProcurementPlanBodySupplierCodeMin = 2;
+export const createProcurementPlanBodySupplierCodeMax = 6;
+
+export const createProcurementPlanBodyPlannedContainerNumberMax = 80;
+
+export const createProcurementPlanBodyNotesMax = 2000;
+
+export const createProcurementPlanBodyPerformedByMin = 1;
+export const createProcurementPlanBodyPerformedByMax = 100;
+
+export const createProcurementPlanBodyLinesItemBirthstoneIdMin = 1;
+
+export const createProcurementPlanBodyLinesItemBundleCountMin = 1;
+export const createProcurementPlanBodyLinesItemBundleCountMax = 500;
+
+export const createProcurementPlanBodyLinesItemSlabsPerBundleMin = 1;
+export const createProcurementPlanBodyLinesItemSlabsPerBundleMax = 500;
+
+export const createProcurementPlanBodyLinesItemSqFtPerSlabMin = 0.01;
+export const createProcurementPlanBodyLinesItemSqFtPerSlabMax = 500;
+
+export const createProcurementPlanBodyLinesMin = 1;
+export const createProcurementPlanBodyLinesMax = 100;
+
+
+
+export const CreateProcurementPlanBody = zod.object({
+  "supplierCode": zod.string().min(createProcurementPlanBodySupplierCodeMin).max(createProcurementPlanBodySupplierCodeMax),
+  "plannedContainerNumber": zod.string().max(createProcurementPlanBodyPlannedContainerNumberMax).nullish(),
+  "etaDate": zod.coerce.date().nullish(),
+  "notes": zod.string().max(createProcurementPlanBodyNotesMax).nullish(),
+  "performedBy": zod.string().min(createProcurementPlanBodyPerformedByMin).max(createProcurementPlanBodyPerformedByMax),
+  "lines": zod.array(zod.object({
+  "birthstoneId": zod.int().min(createProcurementPlanBodyLinesItemBirthstoneIdMin),
+  "bundleCount": zod.int().min(createProcurementPlanBodyLinesItemBundleCountMin).max(createProcurementPlanBodyLinesItemBundleCountMax),
+  "slabsPerBundle": zod.int().min(createProcurementPlanBodyLinesItemSlabsPerBundleMin).max(createProcurementPlanBodyLinesItemSlabsPerBundleMax),
+  "sqFtPerSlab": zod.number().min(createProcurementPlanBodyLinesItemSqFtPerSlabMin).max(createProcurementPlanBodyLinesItemSqFtPerSlabMax)
+})).min(createProcurementPlanBodyLinesMin).max(createProcurementPlanBodyLinesMax)
+})
+
+export const CreateProcurementPlanResponse = zod.object({
+  "id": zod.int(),
+  "planCode": zod.string(),
+  "supplierCode": zod.string(),
+  "supplierName": zod.string(),
+  "plannedContainerNumber": zod.string().nullable(),
+  "etaDate": zod.coerce.date().nullable(),
+  "notes": zod.string().nullable(),
+  "status": zod.enum(['draft', 'approved']),
+  "denCode": zod.enum(['0.0.0', '0.0.1']),
+  "movementStage": zod.union([zod.literal(-2),zod.literal(-1)]),
+  "totalBundleCount": zod.int(),
+  "totalSlabCount": zod.int(),
+  "estimatedTotal": zod.number(),
+  "createdBy": zod.string(),
+  "updatedBy": zod.string().nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "lines": zod.array(zod.object({
+  "id": zod.int(),
+  "birthstoneId": zod.int(),
+  "birthstoneCode": zod.string(),
+  "materialName": zod.string(),
+  "bundleCount": zod.int(),
+  "slabsPerBundle": zod.int(),
+  "slabCount": zod.int(),
+  "sqFtPerSlab": zod.number(),
+  "pricePerSqFt": zod.number(),
+  "estimatedTotal": zod.number()
+}))
+})
+
+
+/**
+ * @summary Update a draft supplier container plan
+ */
+export const updateProcurementPlanPathIdMin = 1;
+
+
+
+export const UpdateProcurementPlanParams = zod.object({
+  "id": zod.coerce.number().int().min(updateProcurementPlanPathIdMin)
+})
+
+export const updateProcurementPlanBodySupplierCodeMin = 2;
+export const updateProcurementPlanBodySupplierCodeMax = 6;
+
+export const updateProcurementPlanBodyPlannedContainerNumberMax = 80;
+
+export const updateProcurementPlanBodyNotesMax = 2000;
+
+export const updateProcurementPlanBodyPerformedByMin = 1;
+export const updateProcurementPlanBodyPerformedByMax = 100;
+
+export const updateProcurementPlanBodyLinesItemBirthstoneIdMin = 1;
+
+export const updateProcurementPlanBodyLinesItemBundleCountMin = 1;
+export const updateProcurementPlanBodyLinesItemBundleCountMax = 500;
+
+export const updateProcurementPlanBodyLinesItemSlabsPerBundleMin = 1;
+export const updateProcurementPlanBodyLinesItemSlabsPerBundleMax = 500;
+
+export const updateProcurementPlanBodyLinesItemSqFtPerSlabMin = 0.01;
+export const updateProcurementPlanBodyLinesItemSqFtPerSlabMax = 500;
+
+export const updateProcurementPlanBodyLinesMin = 1;
+export const updateProcurementPlanBodyLinesMax = 100;
+
+
+
+export const UpdateProcurementPlanBody = zod.object({
+  "supplierCode": zod.string().min(updateProcurementPlanBodySupplierCodeMin).max(updateProcurementPlanBodySupplierCodeMax),
+  "plannedContainerNumber": zod.string().max(updateProcurementPlanBodyPlannedContainerNumberMax).nullish(),
+  "etaDate": zod.coerce.date().nullish(),
+  "notes": zod.string().max(updateProcurementPlanBodyNotesMax).nullish(),
+  "performedBy": zod.string().min(updateProcurementPlanBodyPerformedByMin).max(updateProcurementPlanBodyPerformedByMax),
+  "lines": zod.array(zod.object({
+  "birthstoneId": zod.int().min(updateProcurementPlanBodyLinesItemBirthstoneIdMin),
+  "bundleCount": zod.int().min(updateProcurementPlanBodyLinesItemBundleCountMin).max(updateProcurementPlanBodyLinesItemBundleCountMax),
+  "slabsPerBundle": zod.int().min(updateProcurementPlanBodyLinesItemSlabsPerBundleMin).max(updateProcurementPlanBodyLinesItemSlabsPerBundleMax),
+  "sqFtPerSlab": zod.number().min(updateProcurementPlanBodyLinesItemSqFtPerSlabMin).max(updateProcurementPlanBodyLinesItemSqFtPerSlabMax)
+})).min(updateProcurementPlanBodyLinesMin).max(updateProcurementPlanBodyLinesMax)
+})
+
+export const UpdateProcurementPlanResponse = zod.object({
+  "id": zod.int(),
+  "planCode": zod.string(),
+  "supplierCode": zod.string(),
+  "supplierName": zod.string(),
+  "plannedContainerNumber": zod.string().nullable(),
+  "etaDate": zod.coerce.date().nullable(),
+  "notes": zod.string().nullable(),
+  "status": zod.enum(['draft', 'approved']),
+  "denCode": zod.enum(['0.0.0', '0.0.1']),
+  "movementStage": zod.union([zod.literal(-2),zod.literal(-1)]),
+  "totalBundleCount": zod.int(),
+  "totalSlabCount": zod.int(),
+  "estimatedTotal": zod.number(),
+  "createdBy": zod.string(),
+  "updatedBy": zod.string().nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "lines": zod.array(zod.object({
+  "id": zod.int(),
+  "birthstoneId": zod.int(),
+  "birthstoneCode": zod.string(),
+  "materialName": zod.string(),
+  "bundleCount": zod.int(),
+  "slabsPerBundle": zod.int(),
+  "slabCount": zod.int(),
+  "sqFtPerSlab": zod.number(),
+  "pricePerSqFt": zod.number(),
+  "estimatedTotal": zod.number()
+}))
+})
+
+
+/**
+ * @summary Approve a plan internally and move it to Den 0.0.1
+ */
+export const approveProcurementPlanPathIdMin = 1;
+
+
+
+export const ApproveProcurementPlanParams = zod.object({
+  "id": zod.coerce.number().int().min(approveProcurementPlanPathIdMin)
+})
+
+export const approveProcurementPlanBodyPerformedByMin = 1;
+export const approveProcurementPlanBodyPerformedByMax = 100;
+
+
+
+export const ApproveProcurementPlanBody = zod.object({
+  "performedBy": zod.string().min(approveProcurementPlanBodyPerformedByMin).max(approveProcurementPlanBodyPerformedByMax)
+})
+
+export const ApproveProcurementPlanResponse = zod.object({
+  "id": zod.int(),
+  "planCode": zod.string(),
+  "supplierCode": zod.string(),
+  "supplierName": zod.string(),
+  "plannedContainerNumber": zod.string().nullable(),
+  "etaDate": zod.coerce.date().nullable(),
+  "notes": zod.string().nullable(),
+  "status": zod.enum(['draft', 'approved']),
+  "denCode": zod.enum(['0.0.0', '0.0.1']),
+  "movementStage": zod.union([zod.literal(-2),zod.literal(-1)]),
+  "totalBundleCount": zod.int(),
+  "totalSlabCount": zod.int(),
+  "estimatedTotal": zod.number(),
+  "createdBy": zod.string(),
+  "updatedBy": zod.string().nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "lines": zod.array(zod.object({
+  "id": zod.int(),
+  "birthstoneId": zod.int(),
+  "birthstoneCode": zod.string(),
+  "materialName": zod.string(),
+  "bundleCount": zod.int(),
+  "slabsPerBundle": zod.int(),
+  "slabCount": zod.int(),
+  "sqFtPerSlab": zod.number(),
+  "pricePerSqFt": zod.number(),
+  "estimatedTotal": zod.number()
+}))
+})
+
+
+/**
  * @summary List stone procurement containers
  */
 export const ListContainersQueryParams = zod.object({
@@ -1322,7 +1572,7 @@ export const GetSlabResponse = zod.object({
 }),
   "movementMemos": zod.array(zod.object({
   "id": zod.int(),
-  "entityType": zod.enum(['container', 'bundle', 'slab']),
+  "entityType": zod.enum(['container', 'bundle', 'slab', 'procurement_plan']),
   "entityId": zod.int(),
   "entityRef": zod.string(),
   "version": zod.int(),
@@ -1474,7 +1724,7 @@ export const ListMovementMemosQueryParams = zod.object({
 
 export const ListMovementMemosResponseItem = zod.object({
   "id": zod.int(),
-  "entityType": zod.enum(['container', 'bundle', 'slab']),
+  "entityType": zod.enum(['container', 'bundle', 'slab', 'procurement_plan']),
   "entityId": zod.int(),
   "entityRef": zod.string(),
   "version": zod.int(),
@@ -1651,7 +1901,7 @@ export const CreateQuoteResponse = zod.object({
 })),
   "packingListMemos": zod.array(zod.object({
   "id": zod.int(),
-  "entityType": zod.enum(['container', 'bundle', 'slab']),
+  "entityType": zod.enum(['container', 'bundle', 'slab', 'procurement_plan']),
   "entityId": zod.int(),
   "entityRef": zod.string(),
   "version": zod.int(),
@@ -1804,7 +2054,7 @@ export const GetQuoteResponse = zod.object({
 })),
   "packingListMemos": zod.array(zod.object({
   "id": zod.int(),
-  "entityType": zod.enum(['container', 'bundle', 'slab']),
+  "entityType": zod.enum(['container', 'bundle', 'slab', 'procurement_plan']),
   "entityId": zod.int(),
   "entityRef": zod.string(),
   "version": zod.int(),
@@ -1875,7 +2125,7 @@ export const AddQuoteLineItemResponse = zod.object({
 })),
   "packingListMemos": zod.array(zod.object({
   "id": zod.int(),
-  "entityType": zod.enum(['container', 'bundle', 'slab']),
+  "entityType": zod.enum(['container', 'bundle', 'slab', 'procurement_plan']),
   "entityId": zod.int(),
   "entityRef": zod.string(),
   "version": zod.int(),
@@ -1948,7 +2198,7 @@ export const TransitionQuoteStageResponse = zod.object({
 })),
   "packingListMemos": zod.array(zod.object({
   "id": zod.int(),
-  "entityType": zod.enum(['container', 'bundle', 'slab']),
+  "entityType": zod.enum(['container', 'bundle', 'slab', 'procurement_plan']),
   "entityId": zod.int(),
   "entityRef": zod.string(),
   "version": zod.int(),

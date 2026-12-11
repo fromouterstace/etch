@@ -20,6 +20,7 @@ import Birthstones from '@/pages/birthstones';
 import SupplierDetail from '@/pages/supplier-detail';
 import Governance from '@/pages/governance';
 import SettingsPage from '@/pages/settings';
+import Procurement from '@/pages/procurement';
 import { Shell } from '@/components/shell';
 import { OperatorProvider } from '@/lib/operator';
 import { Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
@@ -34,6 +35,7 @@ function WorkspaceRoutes() {
           <Route path="/inventory" component={StoneInventory} />
           <Route path="/warehouse" component={Warehouse} />
           <Route path="/payments" component={Payments} />
+          <Route path="/procurement" component={Procurement} />
           <Route path="/clients" component={Clients} />
           <Route path="/slabs/:id" component={SlabDetail} />
           <Route path="/dens" component={Warehouse} />
