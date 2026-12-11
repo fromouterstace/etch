@@ -14,7 +14,11 @@ import {
   Copy,
   Check,
   Unplug,
+  Building2,
+  Globe,
+  Image as ImageIcon,
 } from "lucide-react";
+import { Link } from "wouter";
 import { PageHeader, ErrorState, TableSkeleton } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -106,6 +110,8 @@ export default function SettingsPage() {
         <TableSkeleton rows={3} />
       ) : (
         <>
+          <OrganizationBrandingSection />
+
           <div className="rounded-lg border border-card-border bg-card p-6 space-y-5">
             <div>
               <h2 className="text-base font-semibold">Sales Tax &amp; Payment Processing Fee</h2>
@@ -640,6 +646,157 @@ function PaymentProviderSection() {
         >
           {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
           {saving ? "Saving…" : "Save Payment Processor"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+type OrgBrandingPayload = {
+  id: number;
+  slug: string;
+  name: string;
+  logoUrl: string | null;
+  websiteUrl: string | null;
+  updatedAt: string;
+};
+
+function OrganizationBrandingSection() {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+
+  const { data } = useQuery<OrgBrandingPayload>({
+    queryKey: ["org-branding"],
+    queryFn: async () => {
+      const res = await fetch(apiUrl("/api/settings/organization"), { credentials: "include" });
+      if (!res.ok) throw new Error(`Failed to load organization profile (HTTP ${res.status})`);
+      return (await res.json()) as OrgBrandingPayload;
+    },
+  });
+
+  const [name, setName] = useState("");
+  const [websiteUrl, setWebsiteUrl] = useState("");
+  const [logoUrl, setLogoUrl] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (data) {
+      setName(data.name ?? "");
+      setWebsiteUrl(data.websiteUrl ?? "");
+      setLogoUrl(data.logoUrl ?? "");
+    }
+  }, [data]);
+
+  const saveBranding = async () => {
+    setSaving(true);
+    try {
+      const res = await fetch(apiUrl("/api/settings/organization"), {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: name.trim(),
+          websiteUrl: websiteUrl.trim() || null,
+          logoUrl: logoUrl.trim() || null,
+        }),
+      });
+      const json = (await res.json()) as OrgBrandingPayload & { error?: string };
+      if (!res.ok) throw new Error(json.error || `Failed to save organization (HTTP ${res.status})`);
+      qc.setQueryData(["org-branding"], json);
+      await qc.invalidateQueries();
+      toast({
+        title: "Organization profile saved",
+        description: `${json.name} branding updated for sidebar, emails, and public showroom.`,
+      });
+    } catch (e) {
+      toast({ title: "Could not save organization", description: errMsg(e), variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const showroomPath = data?.slug ? `/showroom/${data.slug}` : "/showroom/tcf";
+
+  return (
+    <div className="rounded-lg border border-card-border bg-card p-6 space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold flex items-center gap-2">
+            <Building2 className="h-4 w-4 text-primary" />
+            Organization Branding &amp; Public Showroom
+          </h2>
+          <p className="text-xs text-muted-foreground mt-1">
+            Displayed in the workspace sidebar, outbound quote/invoice emails, and your public showroom page.
+          </p>
+        </div>
+        <Link
+          href={showroomPath}
+          data-testid="link-public-showroom"
+          className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-sm border border-border bg-secondary/40 hover:bg-secondary transition-colors"
+        >
+          <ExternalLink className="w-3.5 h-3.5" />
+          Open {showroomPath}
+        </Link>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="space-y-1.5">
+          <Label htmlFor="input-org-name" className="text-xs font-medium flex items-center gap-1.5">
+            <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
+            Company Name
+          </Label>
+          <Input
+            id="input-org-name"
+            data-testid="input-org-name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Texas Counter Fitters"
+            className="rounded-sm"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="input-org-website" className="text-xs font-medium flex items-center gap-1.5">
+            <Globe className="h-3.5 w-3.5 text-muted-foreground" />
+            Website URL
+          </Label>
+          <Input
+            id="input-org-website"
+            data-testid="input-org-website"
+            value={websiteUrl}
+            onChange={(e) => setWebsiteUrl(e.target.value)}
+            placeholder="https://yourcompany.com"
+            className="rounded-sm font-mono text-xs"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="input-org-logo" className="text-xs font-medium flex items-center gap-1.5">
+            <ImageIcon className="h-3.5 w-3.5 text-muted-foreground" />
+            Logo URL (optional)
+          </Label>
+          <Input
+            id="input-org-logo"
+            data-testid="input-org-logo"
+            value={logoUrl}
+            onChange={(e) => setLogoUrl(e.target.value)}
+            placeholder="https://yourcompany.com/logo.png"
+            className="rounded-sm font-mono text-xs"
+          />
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-3 pt-1">
+        <div className="text-[11px] text-muted-foreground font-mono">
+          {data?.slug ? `Tenant slug: ${data.slug}` : ""}
+        </div>
+        <Button
+          data-testid="button-save-org-branding"
+          disabled={saving || !name.trim()}
+          onClick={() => void saveBranding()}
+        >
+          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+          {saving ? "Saving…" : "Save Branding"}
         </Button>
       </div>
     </div>

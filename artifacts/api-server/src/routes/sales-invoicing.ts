@@ -509,6 +509,7 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
 
     if (body.sendEmail !== false && quote.clientEmail) {
       emailResult = await sendSalesInvoiceEmail({
+        companyName: req.tenant!.organizationName,
         toEmail: quote.clientEmail,
         clientName: quote.clientName,
         invoiceCode,

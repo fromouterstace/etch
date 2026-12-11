@@ -13,6 +13,7 @@ export type TenantContext = {
   organizationId: number;
   organizationSlug: string;
   organizationName: string;
+  organizationLogoUrl: string | null;
   organizationWebsiteUrl: string | null;
   membershipId: number;
   role: OrganizationRole;
@@ -50,6 +51,7 @@ export async function resolveTenantContextForUser(
       organizationId: organizationsTable.id,
       organizationSlug: organizationsTable.slug,
       organizationName: organizationsTable.name,
+      organizationLogoUrl: organizationsTable.logoUrl,
       organizationWebsiteUrl: organizationsTable.websiteUrl,
       organizationStatus: organizationsTable.status,
       role: organizationMembershipsTable.role,
@@ -93,6 +95,7 @@ export async function resolveTenantContextForUser(
       organizationId: match.organizationId,
       organizationSlug: match.organizationSlug,
       organizationName: match.organizationName,
+      organizationLogoUrl: match.organizationLogoUrl ?? null,
       organizationWebsiteUrl: match.organizationWebsiteUrl ?? null,
       membershipId: match.membershipId,
       role: match.role,
@@ -126,6 +129,7 @@ export async function resolveTenantContextForUser(
     organizationId: match.organizationId,
     organizationSlug: match.organizationSlug,
     organizationName: match.organizationName,
+    organizationLogoUrl: match.organizationLogoUrl ?? null,
     organizationWebsiteUrl: match.organizationWebsiteUrl ?? null,
     membershipId: match.membershipId,
     role: match.role,

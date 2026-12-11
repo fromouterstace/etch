@@ -4,7 +4,7 @@ import {
   supplierInvoicesTable,
   supplierPackingListsTable,
 } from '@workspace/db';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import {
   GetSupplierInvoiceDocumentParams,
   GetSupplierPackingListDocumentParams,
@@ -14,9 +14,11 @@ import {
 import { Router, type IRouter, type Request, type Response } from 'express';
 
 import {
+  isObjectPathAllowedForOrg,
   ObjectNotFoundError,
   ObjectStorageService,
 } from '../lib/objectStorage';
+import { getTenantOrgId } from '../middlewares/tenantMiddleware';
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
@@ -77,7 +79,8 @@ router.post(
         return;
       }
 
-      const uploadURL = await objectStorageService.getObjectEntityUploadURL();
+      const organizationId = getTenantOrgId(req);
+      const uploadURL = await objectStorageService.getObjectEntityUploadURL(organizationId);
       const objectPath =
         objectStorageService.normalizeObjectEntityPath(uploadURL);
 
@@ -157,12 +160,22 @@ router.get('/storage/invoices/:invoiceId/document', async (req: Request, res: Re
       return;
     }
 
+    const organizationId = getTenantOrgId(req);
     const [invoice] = await db
       .select()
       .from(supplierInvoicesTable)
-      .where(eq(supplierInvoicesTable.id, params.data.invoiceId));
+      .where(
+        and(
+          eq(supplierInvoicesTable.id, params.data.invoiceId),
+          eq(supplierInvoicesTable.organizationId, organizationId),
+        ),
+      );
     if (!invoice?.documentObjectPath) {
       res.status(404).json({ error: 'Invoice document not found.' });
+      return;
+    }
+    if (!isObjectPathAllowedForOrg(invoice.documentObjectPath, organizationId)) {
+      res.status(403).json({ error: 'Document does not belong to your organization.' });
       return;
     }
 
@@ -216,11 +229,26 @@ router.get('/storage/packing-lists/:packingListId/document', async (req: Request
       return;
     }
 
+    const organizationId = getTenantOrgId(req);
     const [packingList] = await db
       .select()
       .from(supplierPackingListsTable)
       .where(eq(supplierPackingListsTable.id, params.data.packingListId));
     if (!packingList?.documentObjectPath) {
+      res.status(404).json({ error: 'Packing-list document not found.' });
+      return;
+    }
+    const [parentInvoice] = await db
+      .select({ id: supplierInvoicesTable.id })
+      .from(supplierInvoicesTable)
+      .where(
+        and(
+          eq(supplierInvoicesTable.id, packingList.supplierInvoiceId),
+          eq(supplierInvoicesTable.organizationId, organizationId),
+        ),
+      )
+      .limit(1);
+    if (!parentInvoice || !isObjectPathAllowedForOrg(packingList.documentObjectPath, organizationId)) {
       res.status(404).json({ error: 'Packing-list document not found.' });
       return;
     }

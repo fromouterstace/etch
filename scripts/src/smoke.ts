@@ -22,6 +22,7 @@ const CORE_WEB_ROUTES = [
   "/",
   "/login",
   "/onsite-inventory",
+  "/showroom/tcf",
   "/inventory",
   "/warehouse",
   "/procurement",
@@ -91,20 +92,24 @@ async function main() {
     return `${PROTECTED_API_ROUTES.length}/${PROTECTED_API_ROUTES.length} protected routes enforce HTTP 401`;
   });
 
-  await check("Public onsite-inventory API & page", async () => {
+  await check("Public showroom & onsite-inventory API & page", async () => {
     const { data } = await fetchJson<{
+      organizationSlug: string;
       companyName: string;
       companyWebsiteUrl: string;
       totalAvailableSlabs: number;
       slabs: Array<{ denCode: string }>;
-    }>(`${API_BASE}/api/public/onsite-inventory`);
+    }>(`${API_BASE}/api/public/showroom/tcf`);
+    if (data.organizationSlug !== "tcf") {
+      throw new Error(`Expected organizationSlug="tcf", got ${data.organizationSlug}`);
+    }
     const invalidDen = data.slabs.find((s) => !/^2\.([1-9]|10)\.[0-9]$/.test(s.denCode));
     if (invalidDen) {
-      throw new Error(`Public onsite-inventory leaked non-showroom Den ${invalidDen.denCode}`);
+      throw new Error(`Public showroom leaked non-showroom Den ${invalidDen.denCode}`);
     }
-    const pageRes = await fetch(`${WEB_BASE}/onsite-inventory`);
-    if (!pageRes.ok) throw new Error(`HTTP ${pageRes.status} on /onsite-inventory`);
-    return `${data.totalAvailableSlabs} public showroom slab(s), website=${data.companyWebsiteUrl}`;
+    const pageRes = await fetch(`${WEB_BASE}/showroom/tcf`);
+    if (!pageRes.ok) throw new Error(`HTTP ${pageRes.status} on /showroom/tcf`);
+    return `slug=${data.organizationSlug}, ${data.totalAvailableSlabs} showroom slab(s), website=${data.companyWebsiteUrl}`;
   });
 
   await check("Core web routes HTML & branding", async () => {

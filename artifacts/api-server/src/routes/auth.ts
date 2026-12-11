@@ -145,6 +145,7 @@ router.get('/auth/user', async (req: Request, res: Response, next) => {
               id: tenant.organizationId,
               slug: tenant.organizationSlug,
               name: tenant.organizationName,
+              logoUrl: tenant.organizationLogoUrl,
               websiteUrl: tenant.organizationWebsiteUrl,
             }
           : null,

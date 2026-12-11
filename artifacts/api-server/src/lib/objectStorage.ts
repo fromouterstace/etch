@@ -38,6 +38,18 @@ export class ObjectNotFoundError extends Error {
   }
 }
 
+export function isObjectPathAllowedForOrg(
+  objectPath: string,
+  organizationId: number,
+): boolean {
+  if (!objectPath.startsWith('/objects/')) return false;
+  if (objectPath.startsWith('/objects/orgs/')) {
+    return objectPath.startsWith(`/objects/orgs/${organizationId}/`);
+  }
+  // Legacy unprefixed paths (/objects/uploads/...) belong exclusively to the seeded TCF org (id=1).
+  return organizationId === 1;
+}
+
 export class ObjectStorageService {
   constructor() {}
 
@@ -111,7 +123,7 @@ export class ObjectStorageService {
     return new Response(webStream, { headers });
   }
 
-  async getObjectEntityUploadURL(): Promise<string> {
+  async getObjectEntityUploadURL(organizationId?: number): Promise<string> {
     const privateObjectDir = this.getPrivateObjectDir();
     if (!privateObjectDir) {
       throw new Error(
@@ -121,7 +133,8 @@ export class ObjectStorageService {
     }
 
     const objectId = randomUUID();
-    const fullPath = `${privateObjectDir}/uploads/${objectId}`;
+    const orgPrefix = organizationId != null ? `orgs/${organizationId}/` : '';
+    const fullPath = `${privateObjectDir}/${orgPrefix}uploads/${objectId}`;
 
     const { bucketName, objectName } = parseObjectPath(fullPath);
 

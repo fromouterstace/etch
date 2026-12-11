@@ -18,6 +18,7 @@ export const organizationsTable = pgTable("organizations", {
   id: serial("id").primaryKey(),
   slug: text("slug").notNull().unique(),
   name: text("name").notNull(),
+  logoUrl: text("logo_url"),
   websiteUrl: text("website_url"),
   status: text("status").notNull().default("active"), // active | suspended
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

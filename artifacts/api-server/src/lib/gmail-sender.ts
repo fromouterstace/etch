@@ -1,6 +1,7 @@
 import { ReplitConnectors } from "@replit/connectors-sdk";
 
 export type QuoteEmailPayload = {
+  companyName?: string;
   toEmail: string;
   clientName: string;
   quoteCode: string;
@@ -45,7 +46,8 @@ function escapeHtml(value: string): string {
 }
 
 export function buildQuoteEmailRaw(input: QuoteEmailPayload): string {
-  const subject = `Texas Counter Fitters — Sales Quote ${input.quoteCode}`;
+  const companyName = input.companyName?.trim() || "Texas Counter Fitters";
+  const subject = `${companyName} — Sales Quote ${input.quoteCode}`;
   const rowsHtml = input.lineItems
     .filter((item) => item.lineType === "inventory")
     .map((item) => {
@@ -107,13 +109,13 @@ export function buildQuoteEmailRaw(input: QuoteEmailPayload): string {
   <body style="margin:0;padding:24px;background:#f7f5f0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#171614;">
     <div style="max-width:620px;margin:0 auto;background:#ffffff;border:1px solid #e2dfd8;border-radius:12px;overflow:hidden;">
       <div style="background:#171614;color:#f7f5f0;padding:20px 24px;">
-        <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#c9c3b8;">Texas Counter Fitters · Natural Stone Sales Quote</div>
+        <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#c9c3b8;">${escapeHtml(companyName)} · Natural Stone Sales Quote</div>
         <div style="font-size:22px;font-weight:700;margin-top:4px;font-family:monospace;">${escapeHtml(input.quoteCode)}</div>
       </div>
       <div style="padding:24px;">
         <p style="margin:0 0 12px;font-size:14px;">Hi ${escapeHtml(input.clientName)},</p>
         <p style="margin:0 0 18px;font-size:14px;color:#4f4a43;line-height:1.5;">
-          Thank you for visiting Texas Counter Fitters. Your selected natural stone slabs have been reserved under Quote Den
+          Thank you for visiting ${escapeHtml(companyName)}. Your selected natural stone slabs have been reserved under Quote Den
           <strong style="font-family:monospace;">2.11.${escapeHtml(input.quoteCode)}</strong>.
         </p>
         <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:16px;">
@@ -143,7 +145,7 @@ export function buildQuoteEmailRaw(input: QuoteEmailPayload): string {
         </table>
         ${paymentButtonHtml}
         <p style="margin:20px 0 0;font-size:13px;color:#666057;">
-          Prepared by <strong>${escapeHtml(input.salesRepName)}</strong> (${escapeHtml(input.salesRepInitials)}) · Texas Counter Fitters
+          Prepared by <strong>${escapeHtml(input.salesRepName)}</strong> (${escapeHtml(input.salesRepInitials)}) · ${escapeHtml(companyName)}
         </p>
       </div>
     </div>
@@ -170,7 +172,8 @@ export type InvoiceEmailPayload = Omit<QuoteEmailPayload, "quoteCode"> & {
 };
 
 export function buildInvoiceEmailRaw(input: InvoiceEmailPayload): string {
-  const subject = `Texas Counter Fitters — Sales Invoice ${input.invoiceCode}`;
+  const companyName = input.companyName?.trim() || "Texas Counter Fitters";
+  const subject = `${companyName} — Sales Invoice ${input.invoiceCode}`;
   const rowsHtml = input.lineItems
     .filter((item) => item.lineType === "inventory")
     .map((item) => {
@@ -232,7 +235,7 @@ export function buildInvoiceEmailRaw(input: InvoiceEmailPayload): string {
   <body style="margin:0;padding:24px;background:#f7f5f0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#171614;">
     <div style="max-width:620px;margin:0 auto;background:#ffffff;border:1px solid #e2dfd8;border-radius:12px;overflow:hidden;">
       <div style="background:#171614;color:#f7f5f0;padding:20px 24px;">
-        <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#c9c3b8;">Texas Counter Fitters · Final Sales Invoice</div>
+        <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#c9c3b8;">${escapeHtml(companyName)} · Final Sales Invoice</div>
         <div style="font-size:22px;font-weight:700;margin-top:4px;font-family:monospace;">${escapeHtml(input.invoiceCode)}</div>
         <div style="font-size:11px;color:#c9c3b8;margin-top:4px;font-family:monospace;">From Sales Quote ${escapeHtml(input.quoteCode)}</div>
       </div>
@@ -269,7 +272,7 @@ export function buildInvoiceEmailRaw(input: InvoiceEmailPayload): string {
         </table>
         ${paymentButtonHtml}
         <p style="margin:20px 0 0;font-size:13px;color:#666057;">
-          Prepared by <strong>${escapeHtml(input.salesRepName)}</strong> (${escapeHtml(input.salesRepInitials)}) · Texas Counter Fitters
+          Prepared by <strong>${escapeHtml(input.salesRepName)}</strong> (${escapeHtml(input.salesRepInitials)}) · ${escapeHtml(companyName)}
         </p>
       </div>
     </div>

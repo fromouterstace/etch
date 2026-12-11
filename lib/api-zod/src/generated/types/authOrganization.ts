@@ -11,5 +11,7 @@ export interface AuthOrganization {
   slug: string;
   name: string;
   /** @nullable */
+  logoUrl?: string | null;
+  /** @nullable */
   websiteUrl?: string | null;
 }

@@ -98,7 +98,8 @@ function Router() {
     <Switch>
       <Route path="/" component={Home} />
       <Route path="/login" component={Login} />
-      <Route path="/onsite-inventory" component={OnsiteInventory} />
+      <Route path="/showroom/:slug">{(params) => <OnsiteInventory slug={params.slug} />}</Route>
+      <Route path="/onsite-inventory">{() => <OnsiteInventory />}</Route>
       <Route>{() => <WorkspaceRoutes />}</Route>
     </Switch>
   );

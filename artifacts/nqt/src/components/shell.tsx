@@ -49,6 +49,8 @@ function SidebarBody({ close }: { close: () => void }) {
     salesProfileReady,
   } = useOperator();
   const orgName = organization?.name ?? "etch";
+  const orgLogoUrl = organization?.logoUrl ?? null;
+  const showroomHref = organization?.slug ? `/showroom/${organization.slug}` : "/onsite-inventory";
 
   return (
     <div className="flex flex-col h-full">
@@ -56,12 +58,16 @@ function SidebarBody({ close }: { close: () => void }) {
         <Link
           href="/"
           onClick={close}
-          className="w-11 h-11 rounded-lg bg-[#141414] text-white grid place-items-center font-extrabold text-[15px] tracking-[-0.04em]"
+          className="w-11 h-11 rounded-lg bg-[#141414] text-white grid place-items-center font-extrabold text-[15px] tracking-[-0.04em] overflow-hidden shrink-0"
           style={{ fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif" }}
         >
-          <span>
-            <span className="text-[#DF3E2E]">e</span>tch
-          </span>
+          {orgLogoUrl ? (
+            <img src={orgLogoUrl} alt={orgName} className="w-full h-full object-contain bg-white p-1" />
+          ) : (
+            <span>
+              <span className="text-[#DF3E2E]">e</span>tch
+            </span>
+          )}
         </Link>
         <div className="min-w-0">
           <div className="font-bold text-[15px] leading-tight truncate" data-testid="text-org-name">
@@ -73,11 +79,14 @@ function SidebarBody({ close }: { close: () => void }) {
 
       <nav className="px-3 py-4 space-y-1">
         {NAV.map((n) => {
-          const active = n.match.some((m) => loc.startsWith(m));
+          const href = n.href === "/onsite-inventory" ? showroomHref : n.href;
+          const active =
+            n.match.some((m) => loc.startsWith(m)) ||
+            (n.href === "/onsite-inventory" && loc.startsWith("/showroom/"));
           return (
             <Link
               key={n.href}
-              href={n.href}
+              href={href}
               onClick={close}
               data-testid={"link-nav-" + n.href.slice(1)}
               className={cn(

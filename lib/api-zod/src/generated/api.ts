@@ -461,6 +461,7 @@ export const GetCurrentAuthUserResponse = zod.object({
   "id": zod.int(),
   "slug": zod.string(),
   "name": zod.string(),
+  "logoUrl": zod.string().nullish(),
   "websiteUrl": zod.string().nullish()
 }),zod.null()]).optional(),
   "membership": zod.union([zod.object({

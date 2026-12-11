@@ -1,6 +1,12 @@
 import { Router, type IRouter } from "express";
 import { and, eq } from "drizzle-orm";
-import { db, appSettingsTable, paymentProviderConfigsTable, DEFAULT_ORG_SLUG } from "@workspace/db";
+import {
+  db,
+  appSettingsTable,
+  organizationsTable,
+  paymentProviderConfigsTable,
+  DEFAULT_ORG_SLUG,
+} from "@workspace/db";
 import { getTenantActorCode, getTenantOrgId } from "../middlewares/tenantMiddleware";
 import {
   PAYMENT_PROVIDER_REGISTRY,
@@ -55,6 +61,113 @@ export async function getOrCreateAppSettings(organizationId = 1) {
     );
   return reloaded!;
 }
+
+function normalizeOptionalHttpUrl(raw: unknown): string | null | "invalid" {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "string") return "invalid";
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "invalid";
+    return parsed.toString();
+  } catch {
+    return "invalid";
+  }
+}
+
+router.get("/settings/organization", async (req, res, next) => {
+  try {
+    const orgId = getTenantOrgId(req);
+    const [org] = await db
+      .select()
+      .from(organizationsTable)
+      .where(eq(organizationsTable.id, orgId))
+      .limit(1);
+    if (!org) {
+      res.status(404).json({ error: "Organization not found." });
+      return;
+    }
+    res.json({
+      id: org.id,
+      slug: org.slug,
+      name: org.name,
+      logoUrl: org.logoUrl ?? null,
+      websiteUrl: org.websiteUrl ?? null,
+      updatedAt: org.updatedAt.toISOString(),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch("/settings/organization", async (req, res, next) => {
+  try {
+    const orgId = getTenantOrgId(req);
+    const body = req.body as {
+      name?: unknown;
+      logoUrl?: unknown;
+      websiteUrl?: unknown;
+    };
+
+    const [current] = await db
+      .select()
+      .from(organizationsTable)
+      .where(eq(organizationsTable.id, orgId))
+      .limit(1);
+    if (!current) {
+      res.status(404).json({ error: "Organization not found." });
+      return;
+    }
+
+    const nextName =
+      body.name !== undefined ? String(body.name).trim() : current.name;
+    if (!nextName || nextName.length > 160) {
+      res.status(400).json({ error: "Company name must be between 1 and 160 characters." });
+      return;
+    }
+
+    const nextLogo =
+      body.logoUrl !== undefined
+        ? normalizeOptionalHttpUrl(body.logoUrl)
+        : (current.logoUrl ?? null);
+    if (nextLogo === "invalid") {
+      res.status(400).json({ error: "Logo URL must be a valid http(s) URL." });
+      return;
+    }
+
+    const nextWebsite =
+      body.websiteUrl !== undefined
+        ? normalizeOptionalHttpUrl(body.websiteUrl)
+        : (current.websiteUrl ?? null);
+    if (nextWebsite === "invalid") {
+      res.status(400).json({ error: "Website URL must be a valid http(s) URL." });
+      return;
+    }
+
+    const [updated] = await db
+      .update(organizationsTable)
+      .set({
+        name: nextName,
+        logoUrl: nextLogo,
+        websiteUrl: nextWebsite,
+        updatedAt: new Date(),
+      })
+      .where(eq(organizationsTable.id, orgId))
+      .returning();
+
+    res.json({
+      id: updated!.id,
+      slug: updated!.slug,
+      name: updated!.name,
+      logoUrl: updated!.logoUrl ?? null,
+      websiteUrl: updated!.websiteUrl ?? null,
+      updatedAt: updated!.updatedAt.toISOString(),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.get("/settings", async (req, res, next) => {
   try {

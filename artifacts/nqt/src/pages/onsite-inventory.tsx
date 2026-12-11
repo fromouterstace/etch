@@ -31,7 +31,9 @@ type PublicSlab = {
 };
 
 type PublicInventoryPayload = {
+  organizationSlug?: string;
   companyName: string;
+  companyLogoUrl?: string | null;
   companyWebsiteUrl: string;
   updatedAt: string;
   totalAvailableSlabs: number;
@@ -41,7 +43,7 @@ type PublicInventoryPayload = {
 
 const apiUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
 
-export default function OnsiteInventory() {
+export default function OnsiteInventory({ slug }: { slug?: string } = {}) {
   const isEmbed =
     typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("embed") === "1";
@@ -52,10 +54,15 @@ export default function OnsiteInventory() {
   const [showEmbed, setShowEmbed] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  const normalizedSlug = slug?.trim().toLowerCase() || "";
+  const endpoint = normalizedSlug
+    ? `/api/public/showroom/${encodeURIComponent(normalizedSlug)}`
+    : "/api/public/onsite-inventory";
+
   const { data, isLoading, isError, refetch } = useQuery<PublicInventoryPayload>({
-    queryKey: ["public-onsite-inventory"],
+    queryKey: ["public-onsite-inventory", normalizedSlug || "default"],
     queryFn: async () => {
-      const res = await fetch(apiUrl("/api/public/onsite-inventory"));
+      const res = await fetch(apiUrl(endpoint));
       if (!res.ok) throw new Error(`Failed to load showroom inventory (HTTP ${res.status})`);
       return (await res.json()) as PublicInventoryPayload;
     },
@@ -85,12 +92,15 @@ export default function OnsiteInventory() {
     });
   }, [slabs, search, selectedClass, selectedFinish]);
 
-  const companyName = data?.companyName ?? "Texas Counter Fitters";
-  const companyWebsiteUrl = data?.companyWebsiteUrl ?? "https://texascounterfitters.com";
+  const resolvedSlug = data?.organizationSlug || normalizedSlug || "tcf";
+  const companyName = data?.companyName ?? "Showroom";
+  const companyLogoUrl = data?.companyLogoUrl ?? null;
+  const companyWebsiteUrl = data?.companyWebsiteUrl ?? "";
+  const showroomPath = `/showroom/${resolvedSlug}`;
   const embedSrc =
     typeof window !== "undefined"
-      ? `${window.location.origin}${apiUrl("/onsite-inventory")}?embed=1`
-      : "/onsite-inventory?embed=1";
+      ? `${window.location.origin}${apiUrl(showroomPath)}?embed=1`
+      : `${showroomPath}?embed=1`;
   const embedSnippet = `<iframe src="${embedSrc}" title="${companyName} On-Site Stone Inventory" width="100%" height="900" style="border:0;border-radius:12px;" loading="lazy"></iframe>`;
 
   const copyEmbed = async () => {
@@ -109,9 +119,17 @@ export default function OnsiteInventory() {
         <header className="sticky top-0 z-20 border-b border-black/10 bg-[#f7f5f0]/95 backdrop-blur">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="h-9 w-9 rounded-lg bg-[#171614] text-[#f7f5f0] flex items-center justify-center font-mono text-xs font-bold shrink-0">
-                etch
-              </div>
+              {companyLogoUrl ? (
+                <img
+                  src={companyLogoUrl}
+                  alt={companyName}
+                  className="h-9 w-9 rounded-lg object-contain bg-white border border-black/10 p-1 shrink-0"
+                />
+              ) : (
+                <div className="h-9 w-9 rounded-lg bg-[#171614] text-[#f7f5f0] flex items-center justify-center font-mono text-xs font-bold shrink-0">
+                  etch
+                </div>
+              )}
               <div className="min-w-0">
                 <div className="font-semibold text-sm sm:text-base tracking-tight truncate">
                   {companyName}

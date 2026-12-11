@@ -1,6 +1,12 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { and, asc, eq, isNull } from "drizzle-orm";
-import { db, birthstonesTable, slabsTable } from "@workspace/db";
+import {
+  db,
+  birthstonesTable,
+  DEFAULT_ORG_SLUG,
+  organizationsTable,
+  slabsTable,
+} from "@workspace/db";
 
 const router: IRouter = Router();
 
@@ -22,14 +28,36 @@ export function isPublicShowroomSlab(slab: {
   );
 }
 
-router.get("/public/onsite-inventory", async (_req, res, next) => {
+async function handlePublicShowroom(
+  slug: string,
+  res: Response,
+  next: NextFunction,
+) {
   try {
+    const normalizedSlug = slug.trim().toLowerCase();
+    const [org] = await db
+      .select()
+      .from(organizationsTable)
+      .where(
+        and(
+          eq(organizationsTable.slug, normalizedSlug),
+          eq(organizationsTable.status, "active"),
+        ),
+      )
+      .limit(1);
+
+    if (!org) {
+      res.status(404).json({ error: "Showroom not found." });
+      return;
+    }
+
     const [rows, birthstones] = await Promise.all([
       db
         .select()
         .from(slabsTable)
         .where(
           and(
+            eq(slabsTable.organizationId, org.id),
             eq(slabsTable.status, 1),
             eq(slabsTable.whId, 2),
             eq(slabsTable.movementStage, 15),
@@ -37,7 +65,10 @@ router.get("/public/onsite-inventory", async (_req, res, next) => {
           ),
         )
         .orderBy(asc(slabsTable.qbrSlabId)),
-      db.select().from(birthstonesTable),
+      db
+        .select()
+        .from(birthstonesTable)
+        .where(eq(birthstonesTable.organizationId, org.id)),
     ]);
 
     const bsMap = new Map(birthstones.map((b) => [b.id, b]));
@@ -67,11 +98,14 @@ router.get("/public/onsite-inventory", async (_req, res, next) => {
 
     const totalSqFt = Math.round(slabs.reduce((sum, s) => sum + s.sqFt, 0) * 100) / 100;
     const companyWebsiteUrl =
-      process.env.COMPANY_WEBSITE_URL?.trim() || "https://texascounterfitters.com";
+      org.websiteUrl?.trim() ||
+      (org.slug === DEFAULT_ORG_SLUG ? process.env.COMPANY_WEBSITE_URL?.trim() || "https://texascounterfitters.com" : "");
 
     res.setHeader("Cache-Control", "public, max-age=15");
     res.json({
-      companyName: "Texas Counter Fitters",
+      organizationSlug: org.slug,
+      companyName: org.name,
+      companyLogoUrl: org.logoUrl ?? null,
       companyWebsiteUrl,
       updatedAt: new Date().toISOString(),
       totalAvailableSlabs: slabs.length,
@@ -81,6 +115,14 @@ router.get("/public/onsite-inventory", async (_req, res, next) => {
   } catch (err) {
     next(err);
   }
+}
+
+router.get("/public/showroom/:slug", (req: Request, res: Response, next: NextFunction) => {
+  void handlePublicShowroom(String(req.params.slug ?? ""), res, next);
+});
+
+router.get("/public/onsite-inventory", (_req: Request, res: Response, next: NextFunction) => {
+  void handlePublicShowroom(DEFAULT_ORG_SLUG, res, next);
 });
 
 export default router;

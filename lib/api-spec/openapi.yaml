@@ -2721,6 +2721,7 @@ components:
         id: { type: integer }
         slug: { type: string }
         name: { type: string }
+        logoUrl: { type: ["string", "null"] }
         websiteUrl: { type: ["string", "null"] }
 
     AuthMembership:
