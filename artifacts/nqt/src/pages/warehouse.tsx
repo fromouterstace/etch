@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import { Grid3x3, LayoutDashboard, BarChart3, RotateCw, Filter, Package, Search, ArrowRight, FileText, Sparkles } from "lucide-react";
-import { useGetDenMap, getGetDenMapQueryKey, useListBirthstones, useGetDashboardSummary, useListSlabs, getListSlabsQueryKey, useListBundles, useAdvanceContainerStage, useAdvanceBundleStage, useAdvanceSlabStage, type DenSlotSummary } from "@workspace/api-client-react";
+import { useGetDenMap, getGetDenMapQueryKey, useListBirthstones, useGetDashboardSummary, useListSlabs, getListSlabsQueryKey, useListBundles, useListQuotes, useAdvanceContainerStage, useAdvanceBundleStage, useAdvanceSlabStage, type DenSlotSummary } from "@workspace/api-client-react";
 import { PageHeader, Panel, Qbr, Den, Stage, Birth, ErrorState, TableSkeleton, Empty, th, td, rowCls } from "@/components/bits";
 import { SupplierPackingListIngestDialog } from "@/components/supplier-packing-list-ingest-dialog";
 import { TcfBundleConfirmDialog } from "@/components/tcf-bundle-confirm-dialog";
@@ -55,6 +55,7 @@ export default function Warehouse() {
 function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes: Set<string> }) {
   const { data, isLoading, isError, error, refetch, isFetching } = useGetDenMap(undefined, { query: { queryKey: getGetDenMapQueryKey(), refetchInterval: 20000 } });
   const bundles = useListBundles();
+  const { data: allQuotes = [] } = useListQuotes();
   const advanceContainer = useAdvanceContainerStage();
   const advanceBundle = useAdvanceBundleStage();
   const advanceSlab = useAdvanceSlabStage();
@@ -77,14 +78,16 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
     return Boolean(slot && (slot.slabCount > 0 || slot.orderCount > 0));
   };
   const selected = sel ? map.get(sel.denCode) ?? sel : null;
-  const isUnpackedSlabDen = Boolean(
+  const isSalesOrderDen = Boolean(
     selected &&
-      (selected.denCode === "2.0.2" ||
-        /^2\.([1-9]|10)\.[0-9]$/.test(selected.denCode) ||
-        selected.denCode.startsWith("2.11.") ||
+      (selected.denCode.startsWith("2.11.") ||
         selected.denCode.startsWith("2.12.") ||
         selected.denCode === "2.13" ||
         selected.denCode.startsWith("3.")),
+  );
+  const isUnpackedSlabDen = Boolean(
+    selected &&
+      (selected.denCode === "2.0.2" || /^2\.([1-9]|10)\.[0-9]$/.test(selected.denCode)),
   );
   const sortedSelectedSlabs = useMemo(
     () =>
@@ -93,6 +96,33 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
         .sort((a, b) => a.qbrSlabId.localeCompare(b.qbrSlabId) || a.slabSeq - b.slabSeq || a.id - b.id),
     [selected],
   );
+  const quoteByCode = useMemo(() => {
+    const m = new Map<string, (typeof allQuotes)[number]>();
+    for (const q of allQuotes) {
+      m.set(q.quoteCode, q);
+      if (q.invoiceCode) m.set(q.invoiceCode, q);
+    }
+    return m;
+  }, [allQuotes]);
+  const salesOrderGroups = useMemo(() => {
+    if (!isSalesOrderDen || !selected) return [];
+    const denSuffix =
+      selected.denCode.startsWith("2.11.") || selected.denCode.startsWith("2.12.")
+        ? selected.denCode.slice(5)
+        : null;
+    const grouped = new Map<string, typeof sortedSelectedSlabs>();
+    for (const slab of sortedSelectedSlabs) {
+      const key = slab.activeQuoteCode ?? denSuffix ?? "UNASSIGNED";
+      const list = grouped.get(key) ?? [];
+      list.push(slab);
+      grouped.set(key, list);
+    }
+    return Array.from(grouped.entries()).map(([key, slabs]) => {
+      const quote = quoteByCode.get(key) ?? (denSuffix ? quoteByCode.get(denSuffix) : undefined) ?? null;
+      const totalSqFt = slabs.reduce((sum, s) => sum + s.sqFt, 0);
+      return { key, quote, slabs, totalSqFt };
+    });
+  }, [isSalesOrderDen, selected, sortedSelectedSlabs, quoteByCode]);
   const moveSlabToDestination = (
     slab: { id: number; qbrSlabId: string },
     destination: string,
@@ -600,7 +630,130 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                   </div>
                 ))}
                 {!selected?.orders.length && !selected?.slabs.length ? <Empty title="Den is empty" hint="No orders, bundles, or slabs are assigned to this coordinate." /> : null}
-                {isUnpackedSlabDen ? (
+                {isSalesOrderDen ? (
+                  salesOrderGroups.map(({ key, quote, slabs: orderSlabs, totalSqFt }) => {
+                    const isInvoice = Boolean(quote?.invoiceCode || selected?.denCode.startsWith("2.12."));
+                    const primaryId = quote?.invoiceCode ?? quote?.quoteCode ?? key;
+                    const secondaryQuoteId = quote?.invoiceCode ? quote.quoteCode : null;
+                    return (
+                      <div
+                        key={key}
+                        data-testid={`den-sales-order-card-${primaryId}`}
+                        className="rounded-lg border border-amber-200 bg-amber-50/50 p-3 space-y-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-[10px] font-mono uppercase tracking-wider text-amber-800 font-semibold">
+                              {isInvoice ? "Sales Invoice" : "Sales Quote"}
+                            </div>
+                            {quote ? (
+                              <Link
+                                href={`/quotes/${quote.id}`}
+                                className="font-mono text-sm font-bold text-primary hover:underline block truncate"
+                              >
+                                {primaryId}
+                              </Link>
+                            ) : (
+                              <div className="font-mono text-sm font-bold truncate">{primaryId}</div>
+                            )}
+                            {secondaryQuoteId && (
+                              <div className="font-mono text-[11px] text-muted-foreground">
+                                Quote {secondaryQuoteId}
+                              </div>
+                            )}
+                            {quote && (
+                              <div className="text-xs text-muted-foreground mt-0.5">
+                                {quote.clientName} · Rep {quote.employeeInitials}
+                              </div>
+                            )}
+                          </div>
+                          <div className="text-right text-xs font-mono shrink-0">
+                            {quote && <div className="font-bold text-sm">{usd(quote.totalAmount)}</div>}
+                            <div className="text-muted-foreground">
+                              {orderSlabs.length} {orderSlabs.length === 1 ? "nested slab" : "nested slabs"}
+                            </div>
+                            <div className="text-muted-foreground">{totalSqFt.toFixed(1)} ft²</div>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2 pl-2 border-l-2 border-amber-300">
+                          {orderSlabs.map((s) => {
+                            const canMoveSlab = s.movementStage >= 14 && s.movementStage <= 18;
+                            const selectedTarget = slabTargets[s.id] ?? "";
+                            const showroomOptions = TCF_SHOWROOM_DENS.filter(
+                              (d) => d !== selected?.denCode && !isPhysicalDenOccupied(d),
+                            );
+                            return (
+                              <div
+                                key={s.id}
+                                data-testid={`den-nested-slab-${s.id}`}
+                                className="rounded-md bg-white border border-border p-2.5 space-y-2"
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div>
+                                    <Qbr value={s.qbrSlabId} href={"/slabs/" + s.id} />
+                                    <div className="text-xs text-muted-foreground mt-0.5">
+                                      {s.speciesName} · {s.finishName}
+                                    </div>
+                                  </div>
+                                  <div className="text-right text-xs font-mono">
+                                    <div className="font-semibold">{usd(s.salesQuotePrice)}</div>
+                                    <div className="text-muted-foreground">{s.sqFt.toFixed(1)} ft²</div>
+                                  </div>
+                                </div>
+                                {canMoveSlab && (
+                                  <div className="grid grid-cols-[1fr_auto] gap-2">
+                                    <Select
+                                      value={selectedTarget}
+                                      onValueChange={(value) =>
+                                        setSlabTargets((cur) => ({ ...cur, [s.id]: value }))
+                                      }
+                                    >
+                                      <SelectTrigger
+                                        aria-label={`Destination TCF Den for ${s.qbrSlabId}`}
+                                        data-testid={`select-slab-den-${s.id}`}
+                                        className="h-8 rounded-sm bg-white text-xs min-w-0"
+                                      >
+                                        <SelectValue placeholder="Choose TCF Den" />
+                                      </SelectTrigger>
+                                      <SelectContent className="max-h-72">
+                                        <SelectGroup>
+                                          <SelectLabel>TCF Hold-In</SelectLabel>
+                                          <SelectItem value="2.0.2">2.0.2 (TCF Hold-In)</SelectItem>
+                                        </SelectGroup>
+                                        <SelectGroup>
+                                          <SelectLabel>TCF Showroom Dens (2.1.0 – 2.10.9)</SelectLabel>
+                                          {showroomOptions.map((denCode) => (
+                                            <SelectItem key={denCode} value={denCode}>
+                                              {denCode}
+                                            </SelectItem>
+                                          ))}
+                                        </SelectGroup>
+                                      </SelectContent>
+                                    </Select>
+                                    <Button
+                                      data-testid={`button-move-slab-${s.id}`}
+                                      size="sm"
+                                      className="h-8 whitespace-nowrap"
+                                      disabled={advanceSlab.isPending || !selectedTarget}
+                                      onClick={() => {
+                                        if (!selectedTarget) return;
+                                        moveSlabToDestination(s, selectedTarget);
+                                      }}
+                                    >
+                                      <ArrowRight className="h-3.5 w-3.5" />
+                                      Move slab
+                                    </Button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : isUnpackedSlabDen ? (
                   sortedSelectedSlabs.map((s) => {
                     const canMoveSlab = s.movementStage >= 14 && s.movementStage <= 18;
                     const selectedTarget = slabTargets[s.id] ?? "";
