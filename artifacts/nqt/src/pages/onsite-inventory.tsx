@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
   ExternalLink,
+  Globe,
   Search,
   Layers,
   MapPin,
@@ -39,6 +40,7 @@ type PublicSlab = {
   stoneClassName: string;
   speciesName: string;
   finishName: string;
+  countryOfOrigin?: string | null;
   lengthIn: number;
   widthIn: number;
   sqFt: number;
@@ -114,6 +116,7 @@ export default function OnsiteInventory({ slug }: { slug?: string } = {}) {
         s.speciesName,
         s.stoneClassName,
         s.finishName,
+        s.countryOfOrigin ?? "",
         s.qbrSlabId,
         s.qbrBundleId ?? "",
         s.denCode,
@@ -427,6 +430,15 @@ export default function OnsiteInventory({ slug }: { slug?: string } = {}) {
                           <MapPin className="h-3 w-3 text-emerald-700" />
                           Site {slab.storefrontSiteKey ?? "2"} · {slab.storefrontName}
                           {slab.storefrontCode ? ` (${slab.storefrontCode})` : ""}
+                        </span>
+                      )}
+                      {slab.countryOfOrigin && (
+                        <span
+                          data-testid={`public-slab-origin-${slab.id}`}
+                          className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-medium text-amber-900"
+                        >
+                          <Globe className="h-3 w-3 text-amber-700" />
+                          Origin: {slab.countryOfOrigin}
                         </span>
                       )}
                       {slab.qbrBundleId && (

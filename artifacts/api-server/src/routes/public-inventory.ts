@@ -8,6 +8,7 @@ import {
   organizationFacilitiesTable,
   organizationsTable,
   slabsTable,
+  suppliersTable,
   withTenantTransaction,
 } from "@workspace/db";
 
@@ -103,7 +104,7 @@ async function handlePublicShowroom(
       return;
     }
 
-    const [rows, birthstones, bundles, allFacilities] = await withTenantTransaction(
+    const [rows, birthstones, bundles, allFacilities, suppliers] = await withTenantTransaction(
       org.id,
       async () =>
         Promise.all([
@@ -138,6 +139,13 @@ async function handlePublicShowroom(
               ),
             )
             .orderBy(asc(organizationFacilitiesTable.sortOrder), asc(organizationFacilitiesTable.id)),
+          db
+            .select({
+              supplierCode: suppliersTable.supplierCode,
+              country: suppliersTable.country,
+            })
+            .from(suppliersTable)
+            .where(eq(suppliersTable.organizationId, org.id)),
         ]),
     );
 
@@ -162,6 +170,9 @@ async function handlePublicShowroom(
 
     const bsMap = new Map(birthstones.map((b) => [b.id, b]));
     const bundleMap = new Map(bundles.map((b) => [b.id, b.qbrBundleId]));
+    const supplierCountryMap = new Map(
+      suppliers.map((sup) => [sup.supplierCode.toUpperCase(), sup.country?.trim() || null]),
+    );
 
     const slabs = rows
       .flatMap((s) => {
@@ -183,6 +194,7 @@ async function handlePublicShowroom(
             stoneClassName: bs?.stoneClassName ?? "Natural Stone",
             speciesName: bs?.stoneSpeciesName ?? "Stone Slab",
             finishName: bs?.stoneFinishName ?? "Polished",
+            countryOfOrigin: bs ? (supplierCountryMap.get(bs.supplierId.toUpperCase()) ?? null) : null,
             lengthIn: s.lengthIn,
             widthIn: s.widthIn,
             sqFt: Math.round(s.sqFt * 100) / 100,
