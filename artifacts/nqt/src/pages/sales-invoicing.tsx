@@ -111,18 +111,29 @@ export default function SalesInvoicing() {
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker={`Sales Invoicing · Den 2.12.<NMMDDYYYYABC> · ${user?.fullName ?? code}`}
+        kicker={`Sales Invoicing · Den 2.12.<NMMDDYYYYABC> · ${user?.fullName ?? (code ? code : "Profile required")}`}
         title="Sales Invoicing"
       >
         <Button
           data-testid="button-create-sales-invoice"
           className="rounded-sm bg-accent text-accent-foreground border-0"
+          disabled={!code}
           onClick={() => setOpen(true)}
         >
           <Plus className="w-4 h-4" />
-          Create a Sales Invoice
+          {code ? "Create a Sales Invoice" : "Select Your Profile"}
         </Button>
       </PageHeader>
+
+      {!code && (
+        <div
+          data-testid="notice-invoice-profile-required"
+          className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+        >
+          Select your sales profile in the sidebar to see your individual invoice totals and create invoices.
+          Your profile choice is saved separately for each signed-in account.
+        </div>
+      )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="rounded-lg border border-card-border bg-card p-4">

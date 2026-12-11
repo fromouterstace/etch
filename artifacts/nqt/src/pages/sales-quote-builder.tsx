@@ -156,19 +156,29 @@ export default function SalesQuoteBuilder() {
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker={`Sales Rep Personal Dashboard · ${user?.fullName ?? code}`}
+        kicker={`Sales Rep Personal Dashboard · ${user?.fullName ?? (code ? code : "Profile required")}`}
         title="Sales Quote Builder"
       >
         <Button
           data-testid="button-open-builder"
           className="rounded-sm bg-accent text-accent-foreground border-0"
-          disabled={startingDraft}
+          disabled={startingDraft || !code}
           onClick={() => void startNewDraft()}
         >
           {startingDraft ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-          {startingDraft ? "Starting Draft…" : "New Sales Quote"}
+          {startingDraft ? "Starting Draft…" : code ? "New Sales Quote" : "Select Your Profile"}
         </Button>
       </PageHeader>
+
+      {!code && (
+        <div
+          data-testid="notice-sales-profile-required"
+          className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+        >
+          Select your sales profile in the sidebar to see your individual quote totals and create quotes.
+          Your profile choice is saved separately for each signed-in account.
+        </div>
+      )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="rounded-lg border border-card-border bg-card p-4">
