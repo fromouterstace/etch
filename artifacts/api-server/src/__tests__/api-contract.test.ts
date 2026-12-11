@@ -398,4 +398,29 @@ describe("API Contract — Inventory SSOT & Den Parity Invariants", () => {
     assert.equal(badRes.status, 400, "Missing performedBy must return 400");
     assert.equal(missingRes.status, 404, "Unknown bundle ID must return 404");
   });
+
+  it("serves all 23 Zone 0 canonical stages from GET /api/standards/stages with zero legacy 1.11-1.13/2.11-2.13 patterns", async () => {
+    const res = await fetch(`${baseUrl}/api/standards/stages`);
+    const stages = (await res.json()) as Array<{ stage: number; denPattern: string }>;
+
+    assert.equal(res.status, 200);
+    assert.equal(stages.length, 23, "Lifecycle must expose all 23 stages (-2..20)");
+    const legacy = stages.filter((s) => /^(1|2)\.(11|12|13)(\.|$)/.test(s.denPattern));
+    assert.equal(legacy.length, 0, `Legacy virtual Den patterns found: ${legacy.map((s) => s.denPattern).join(", ")}`);
+  });
+
+  it("maintains whId-to-denCode prefix parity and zero legacy virtual Dens across GET /api/dens/map", async () => {
+    const res = await fetch(`${baseUrl}/api/dens/map`);
+    const mapData = (await res.json()) as {
+      warehouses: Array<{ whId: number; name: string }>;
+      slots: Array<{ denCode: string; whId: number }>;
+    };
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(mapData.warehouses.map((w) => w.whId), [0, 1, 2, 3]);
+    const badSlot = mapData.slots.find(
+      (s) => Number(s.denCode.split(".")[0]) !== s.whId || /^(1|2)\.(11|12|13)(\.|$)/.test(s.denCode),
+    );
+    assert.equal(badSlot, undefined, `Invalid Den slot returned by /api/dens/map: ${JSON.stringify(badSlot)}`);
+  });
 });

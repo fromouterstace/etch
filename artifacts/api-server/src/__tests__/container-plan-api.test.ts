@@ -10,7 +10,7 @@ import {
   procurementPlansTable,
 } from "@workspace/db";
 import app from "../app.js";
-import { createTestSession, type TestSessionHandle } from "./helpers/test-auth.js";
+import { createTestOrganization, createTestSession, type TestSessionHandle } from "./helpers/test-auth.js";
 
 let server: http.Server;
 let baseUrl = "";
@@ -92,6 +92,40 @@ test("procurement plans save, reopen, and approve without creating inventory", a
     assert.equal(created.status, "draft");
     assert.equal(created.denCode, "0.0.0");
     assert.equal(created.movementStage, -2);
+
+    const denMapRes = await fetch(`${baseUrl}/dens/map`);
+    const denMap = (await denMapRes.json()) as {
+      slots: Array<{ denCode: string; orders: Array<{ orderCode: string; containerNumber: string }> }>;
+    };
+    const slot000 = denMap.slots.find((s) => s.denCode === "0.0.0");
+    assert.ok(
+      slot000?.orders.some((o) => o.orderCode === created.planCode && o.containerNumber === marker),
+      "Saved draft plan must appear in Den 0.0.0 on /api/dens/map",
+    );
+
+    const foreignOrg = await createTestOrganization("Foreign Stone Co");
+    const otherOrgSession = await createTestSession({ organizationId: foreignOrg.org.id, role: "owner" });
+    try {
+      const foreignPatch = await nativeFetch(`${baseUrl}/procurement/plans/${created.id}`, {
+        method: "PATCH",
+        headers: { ...otherOrgSession.headers, "content-type": "application/json" },
+        body: JSON.stringify({
+          supplierCode: supplier.supplierCode,
+          performedBy: "FOREIGN",
+          lines: [{ birthstoneId: catalog[0]!.id, bundleCount: 1, slabsPerBundle: 1, sqFtPerSlab: 60 }],
+        }),
+      });
+      const foreignApprove = await nativeFetch(`${baseUrl}/procurement/plans/${created.id}/approve`, {
+        method: "POST",
+        headers: { ...otherOrgSession.headers, "content-type": "application/json" },
+        body: JSON.stringify({ performedBy: "FOREIGN" }),
+      });
+      assert.equal(foreignPatch.status, 404, "Cross-tenant PATCH on procurement plan must return 404");
+      assert.equal(foreignApprove.status, 404, "Cross-tenant approve on procurement plan must return 404");
+    } finally {
+      await otherOrgSession.cleanup();
+      await foreignOrg.cleanup();
+    }
 
     const update = await fetch(`${baseUrl}/procurement/plans/${created.id}`, {
       method: "PATCH",

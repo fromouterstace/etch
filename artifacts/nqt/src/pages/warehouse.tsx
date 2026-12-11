@@ -13,6 +13,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { FACILITIES } from "@/lib/dens";
+import { buildZone0Rollups, countPhysicalBayOccupancy, partitionHoldInSlabs } from "@/lib/warehouse-grid";
 import { errMsg, usd } from "@/lib/fmt";
 import { cn } from "@/lib/utils";
 import { useOperator } from "@/lib/operator";
@@ -136,38 +137,10 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
     return Boolean(slot && (slot.slabCount > 0 || slot.orderCount > 0));
   };
 
-  const rollupMap = useMemo(() => {
-    const rollups = new Map<string, DenSlotSummary>();
-    const defs: Array<{
-      code: string;
-      whId: number;
-      label: string;
-      match: (denCode: string) => boolean;
-    }> = [
-      { code: "1.0.4", whId: 1, label: `${wh1.code}-HOLD-OUT: Staged for outbound dispatch`, match: (d) => d === "1.0.4" || d.startsWith("1.0.4.") || d.startsWith("1.11.") },
-      { code: "1.0.5", whId: 1, label: `${wh1.code}-OUT: Loaded for outbound transfer`, match: (d) => d === "1.0.5" || d.startsWith("1.0.5.") || d.startsWith("1.12.") },
-      { code: "1.0.6", whId: 1, label: `En Route to ${wh2.code}`, match: (d) => d === "1.0.6" || d.startsWith("1.0.6.") || d.startsWith("1.13.") },
-      { code: "2.0.4", whId: 2, label: `${wh2.code}-HOLD-OUT: Held by active Sales Quotes`, match: (d) => d === "2.0.4" || d.startsWith("2.0.4.") || d.startsWith("2.11.") },
-      { code: "2.0.5", whId: 2, label: `${wh2.code}-OUT: Finalized on Sales Invoices`, match: (d) => d === "2.0.5" || d.startsWith("2.0.5.") || d.startsWith("2.12.") },
-      { code: "2.0.6", whId: 2, label: "Sales Invoices In Payment", match: (d) => d === "2.0.6" || d === "2.13" },
-    ];
-    for (const def of defs) {
-      const matchedSlots = Array.from(map.values()).filter((s) => def.match(s.denCode));
-      const slabs = matchedSlots.flatMap((s) => s.slabs);
-      const orders = matchedSlots.flatMap((s) => s.orders);
-      rollups.set(def.code, {
-        denCode: def.code,
-        whId: def.whId,
-        label: def.label,
-        isVirtual: true,
-        slabCount: slabs.length,
-        slabs,
-        orderCount: orders.length,
-        orders,
-      });
-    }
-    return rollups;
-  }, [map, wh1.code, wh2.code]);
+  const rollupMap = useMemo(
+    () => buildZone0Rollups(map, wh1.code, wh2.code),
+    [map, wh1.code, wh2.code],
+  );
 
   const selected = sel ? rollupMap.get(sel.denCode) ?? map.get(sel.denCode) ?? sel : null;
   const isSalesOrderDen = Boolean(
@@ -564,19 +537,8 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
     "3.0.1": "CLOSED",
   };
 
-  const countPhysicalLocation = (whId: 1 | 2) => {
-    const codes = whId === 1 ? wh1StorageDens : wh2StorefrontDens;
-    let occupiedBays = 0;
-    let totalSlabs = 0;
-    for (const c of codes) {
-      const s = map.get(c);
-      if (s && s.slabCount > 0) {
-        occupiedBays += 1;
-        totalSlabs += s.slabCount;
-      }
-    }
-    return { occupiedBays, totalBays: codes.length, totalSlabs };
-  };
+  const countPhysicalLocation = (whId: 1 | 2) =>
+    countPhysicalBayOccupancy(whId === 1 ? wh1StorageDens : wh2StorefrontDens, map);
 
   const Cell = ({ code, subtitle }: { code: string; subtitle?: string }) => {
     if (code === "1.0.3" || code === "2.0.3") {
@@ -1155,8 +1117,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                     };
 
                     if (selected?.denCode === "2.0.2") {
-                      const draftLocked = sortedSelectedSlabs.filter((s) => s.activeQuoteId != null);
-                      const awaitingBay = sortedSelectedSlabs.filter((s) => s.activeQuoteId == null);
+                      const { draftLocked, awaitingBay } = partitionHoldInSlabs(sortedSelectedSlabs);
                       return (
                         <div className="space-y-4">
                           {awaitingBay.length > 0 && (

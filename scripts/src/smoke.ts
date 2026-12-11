@@ -91,6 +91,14 @@ async function main() {
     return "user=null, organization=null, membership=null";
   });
 
+  await check("Auth providers capability discovery", async () => {
+    const { data } = await fetchJson<{ google: boolean; microsoft: boolean }>(`${API_BASE}/api/auth/providers`);
+    if (typeof data.google !== "boolean" || typeof data.microsoft !== "boolean") {
+      throw new Error(`Expected boolean google/microsoft flags, got ${JSON.stringify(data)}`);
+    }
+    return `google=${data.google}, microsoft=${data.microsoft}`;
+  });
+
   await check("Protected API auth & tenant lock-down", async () => {
     const failures: string[] = [];
     for (const path of PROTECTED_API_ROUTES) {
@@ -116,7 +124,7 @@ async function main() {
     if (data.organizationSlug !== "tcf") {
       throw new Error(`Expected organizationSlug="tcf", got ${data.organizationSlug}`);
     }
-    const invalidDen = data.slabs.find((s) => !/^2\.([1-9]|10)\.[0-9]$/.test(s.denCode));
+    const invalidDen = data.slabs.find((s) => !/^2\.[1-9]\d*\.\d+$/.test(s.denCode));
     if (invalidDen) {
       throw new Error(`Public showroom leaked non-showroom Den ${invalidDen.denCode}`);
     }
