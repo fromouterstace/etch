@@ -10,6 +10,10 @@ import {
   CheckCircle2,
   AlertTriangle,
   ShieldCheck,
+  ExternalLink,
+  Copy,
+  Check,
+  Unplug,
 } from "lucide-react";
 import { PageHeader, ErrorState, TableSkeleton } from "@/components/bits";
 import { Button } from "@/components/ui/button";
@@ -245,12 +249,25 @@ function PaymentProviderSection() {
   const { toast } = useToast();
   const qc = useQueryClient();
 
-  const { data, isLoading } = useQuery<PaymentProviderResponse>({
+  const { data, isLoading, refetch: refetchProvider } = useQuery<PaymentProviderResponse>({
     queryKey: ["payment-provider-settings"],
     queryFn: async () => {
       const res = await fetch(apiUrl("/api/settings/payment-provider"), { credentials: "include" });
       if (!res.ok) throw new Error("Failed to load payment processor settings");
       return (await res.json()) as PaymentProviderResponse;
+    },
+  });
+
+  const { data: squareOAuth } = useQuery<{
+    configured: boolean;
+    callbackUrl: string;
+    scopes: string[];
+  }>({
+    queryKey: ["square-oauth-status"],
+    queryFn: async () => {
+      const res = await fetch(apiUrl("/api/oauth/square/status"), { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to check Square OAuth status");
+      return (await res.json()) as { configured: boolean; callbackUrl: string; scopes: string[] };
     },
   });
 
@@ -260,11 +277,60 @@ function PaymentProviderSection() {
   const [creds, setCreds] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [copiedCallback, setCopiedCallback] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
   const [testResult, setTestResult] = useState<{
     ok: boolean;
     message: string;
     accountLabel?: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get("square_oauth");
+    if (!status) return;
+    if (status === "connected") {
+      const loc = params.get("location");
+      toast({
+        title: "Square account connected",
+        description: loc
+          ? `Connected to Square location "${loc}". Sales Quotes and Invoices will now include live Square payment links.`
+          : "Connected to Square via OAuth.",
+      });
+      void refetchProvider();
+    } else if (status === "denied") {
+      toast({
+        title: "Square connection cancelled",
+        description: "You declined the Square authorization prompt.",
+        variant: "destructive",
+      });
+    } else if (status === "error") {
+      toast({
+        title: "Square connection failed",
+        description: `OAuth error: ${params.get("reason") ?? "unknown"}`,
+        variant: "destructive",
+      });
+    }
+    window.history.replaceState({}, "", window.location.pathname);
+  }, []);
+
+  const disconnectSquare = async () => {
+    setDisconnecting(true);
+    try {
+      const res = await fetch(apiUrl("/api/oauth/square/disconnect"), {
+        method: "POST",
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error(`Disconnect failed (HTTP ${res.status})`);
+      void refetchProvider();
+      toast({ title: "Square disconnected", description: "Reverted to Cash / Check / Wire mode." });
+    } catch (e) {
+      toast({ title: "Could not disconnect Square", description: errMsg(e), variant: "destructive" });
+    } finally {
+      setDisconnecting(false);
+    }
+  };
 
   useEffect(() => {
     if (data?.config) {
@@ -384,6 +450,80 @@ function PaymentProviderSection() {
 
       {provider !== "manual_cash" && (
         <div className="rounded-lg border border-border bg-secondary/30 p-4 space-y-4">
+          {provider === "square" && (
+            <div className="rounded-lg border border-border bg-white p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-semibold flex items-center gap-1.5">
+                    1-Click Connect with Square (OAuth)
+                    {data?.config.provider === "square" && data.config.hasCredentials && (
+                      <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-mono">
+                        Connected
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    Sign in to your Square merchant account—no manual token copy-paste. Your primary Location ID is discovered automatically.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {data?.config.provider === "square" && data.config.hasCredentials && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="text-destructive border-destructive/30 hover:bg-destructive/10"
+                      disabled={disconnecting}
+                      onClick={() => void disconnectSquare()}
+                    >
+                      <Unplug className="w-3.5 h-3.5" />
+                      Disconnect
+                    </Button>
+                  )}
+                  <Button
+                    data-testid="button-connect-square-oauth"
+                    size="sm"
+                    disabled={!squareOAuth?.configured}
+                    onClick={() => {
+                      window.location.href = apiUrl(`/api/oauth/square/start?mode=${mode}`);
+                    }}
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    {data?.config.provider === "square" && data.config.hasCredentials
+                      ? "Reconnect Square"
+                      : "Connect with Square"}
+                  </Button>
+                </div>
+              </div>
+
+              {!squareOAuth?.configured && squareOAuth?.callbackUrl && (
+                <div className="rounded-md border border-amber-200 bg-amber-50/70 p-2.5 text-[11px] text-amber-950 space-y-1.5">
+                  <div className="font-medium">
+                    One-time SaaS setup: add <span className="font-mono">SQUARE_OAUTH_CLIENT_ID</span> and{" "}
+                    <span className="font-mono">SQUARE_OAUTH_CLIENT_SECRET</span> in Replit Secrets, and paste this Redirect URL into your Square Developer App → OAuth:
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <code className="flex-1 truncate rounded bg-white border border-amber-200 px-2 py-1 font-mono text-[10.5px]">
+                      {squareOAuth.callbackUrl}
+                    </code>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-[11px]"
+                      onClick={async () => {
+                        await navigator.clipboard.writeText(squareOAuth.callbackUrl);
+                        setCopiedCallback(true);
+                        setTimeout(() => setCopiedCallback(false), 2000);
+                      }}
+                    >
+                      {copiedCallback ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                      {copiedCallback ? "Copied" : "Copy"}
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="flex items-center justify-between gap-3">
             <Label className="text-xs font-medium">Environment</Label>
             <div className="inline-flex rounded border border-border bg-white p-0.5 text-xs font-mono">
