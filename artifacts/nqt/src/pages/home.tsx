@@ -551,7 +551,6 @@ export default function Home() {
           </div>
         </div>
       </header>
-
       <main id="top" className="flex-1">
         {/* Hero */}
         <section className="relative overflow-hidden bg-[#FBFAF6] py-16 sm:py-24">
@@ -567,7 +566,7 @@ export default function Home() {
                 style={DISPLAY_FONT}
               >
                 <span className="text-[#E13D2A]">e</span>
-                <span className="text-[#161616]">tch</span>
+                <span className="text-[#161616]">tch.</span>
               </h1>
               <div className="mt-6 h-[3.5px] w-16 bg-[#E13D2A]" />
               <p className="mt-5 text-[21px] sm:text-[26px] font-semibold tracking-[-0.015em] text-[#C83E2B]">
@@ -1025,7 +1024,6 @@ export default function Home() {
           </div>
         </section>
       </main>
-
       {/* Footer */}
       <footer className="bg-[#0E0E0E] border-t border-white/10 py-6 text-white">
         <div className="mx-auto flex max-w-[1060px] flex-col items-center justify-between gap-3 px-5 sm:flex-row sm:px-8 text-[12px] text-white/55">
