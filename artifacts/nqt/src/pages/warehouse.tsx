@@ -596,8 +596,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                 {!selected?.orders.length && !selected?.slabs.length ? <Empty title="Den is empty" hint="No orders, bundles, or slabs are assigned to this coordinate." /> : null}
                 {isUnpackedSlabDen ? (
                   sortedSelectedSlabs.map((s) => {
-                    const canMoveSlab =
-                      (s.movementStage === 14 || s.movementStage === 15) && !s.activeQuoteCode;
+                    const canMoveSlab = s.movementStage >= 14 && s.movementStage <= 18;
                     const selectedTarget = slabTargets[s.id] ?? "";
                     const showroomOptions = TCF_SHOWROOM_DENS.filter((d) => d !== selected?.denCode);
                     return (

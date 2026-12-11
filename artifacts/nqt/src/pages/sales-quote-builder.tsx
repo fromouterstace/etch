@@ -629,7 +629,7 @@ function LiveQuoteBuilderSheet({
   };
 
   return (
-    <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
+    <Sheet open={open} onOpenChange={(next) => { if (!next && busy !== "finalize") void cancelDraft(); }}>
       <SheetContent className="w-full sm:max-w-2xl p-0 flex flex-col bg-background">
         <SheetHeader className="p-5 border-b border-border space-y-2">
           <div className="flex items-start justify-between gap-3">
@@ -1053,13 +1053,15 @@ function LiveQuoteBuilderSheet({
                   <span className="font-mono">{usd(finalTotal)}</span>
                 </div>
                 <div className="pt-1 text-right">
-                  <Link
-                    href="/settings"
-                    onClick={onClose}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void cancelDraft().then(() => nav("/settings"));
+                    }}
                     className="text-[11px] text-primary hover:underline"
                   >
                     Edit tax &amp; processing fee rates in /settings
-                  </Link>
+                  </button>
                 </div>
               </div>
             </div>

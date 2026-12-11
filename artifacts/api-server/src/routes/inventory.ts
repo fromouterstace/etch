@@ -1109,14 +1109,9 @@ router.post("/slabs/:id/advance", async (req, res, next) => {
     const requestedTarget = body.data.targetStage;
     const isManualTcfSlabMove =
       (requestedTarget === 14 || requestedTarget === 15) &&
-      (slab.movementStage === 14 || slab.movementStage === 15);
+      slab.movementStage >= 14 &&
+      slab.movementStage <= 18;
 
-    if (isManualTcfSlabMove && slab.activeQuoteId != null) {
-      res.status(400).json({
-        error: "This slab is locked by an active Sales Quote and cannot be moved manually.",
-      });
-      return;
-    }
     if (isManualTcfSlabMove && requestedTarget === 15 && (body.data.whLocationId == null || body.data.whSlot == null)) {
       res.status(400).json({
         error: "Choose a destination TCF Showroom Den (2.1.0–2.10.9) before moving this slab.",
