@@ -26,18 +26,34 @@ export default function StoneInventory() {
   const suppliers = useMemo(() => Array.from(new Set(stones.map((s) => s.supplierName))).sort(), [stones]);
   const codesForSupplier = useMemo(() => new Set(stones.filter((s) => supplier === "all" || s.supplierName === supplier).map((s) => s.birthstoneCode)), [stones, supplier]);
   const keep = (code: string) => supplier === "all" || codesForSupplier.has(code);
-  const slabs = (slabsQ.data ?? []).filter((s) => s.movementStage >= 8 && keep(s.birthstoneCode));
-  const bundles = (bundlesQ.data ?? []).filter((b) => b.movementStage >= 8 && keep(b.birthstoneCode));
-  const containers = (containersQ.data ?? []).filter((c) => keep(c.birthstoneCode));
+  const slabs = (slabsQ.data ?? []).filter((s) => keep(s.birthstoneCode));
+  const bundles = (bundlesQ.data ?? []).filter((b) => keep(b.birthstoneCode));
+  const materialOrders = (containersQ.data ?? []).filter((c) => keep(c.birthstoneCode));
+  const physicalOrders = useMemo(() => {
+    const groups = new Map<string, { whId: number }>();
+    for (const c of materialOrders) {
+      const normalized = c.containerNumber.replace(/-\d+$/, "").replace(/[\s-]/g, "");
+      const key = `${normalized}::${c.vendorInvoiceNumber}`;
+      if (!groups.has(key)) {
+        groups.set(key, { whId: c.whId });
+      }
+    }
+    return Array.from(groups.values());
+  }, [materialOrders]);
   const loading = slabsQ.isLoading || bundlesQ.isLoading || containersQ.isLoading;
   const totalDens = [0, 1, 2, 3].reduce((a, w) => a + denCountFor(w), 0);
-  const materials = new Set(slabs.map((s) => s.birthstoneCode)).size;
-  const site = (wh: number) => { const s = slabs.filter((x) => x.whId === wh); const ft = s.reduce((a, x) => a + x.sqFt, 0); return { dens: denCountFor(wh), bundles: bundles.filter((b) => b.whId === wh).length, slabs: s.length, ft, m: ft * 0.092903 }; };
+  const materials = materialOrders.length;
+  const site = (wh: number) => {
+    const s = slabs.filter((x) => x.whId === wh);
+    const ft = s.reduce((a, x) => a + (x.slabSqft ?? x.sqFt), 0);
+    const m = s.reduce((a, x) => a + (x.slabSqm ?? (x.slabSqft ?? x.sqFt) * 0.092903), 0);
+    return { dens: denCountFor(wh), bundles: bundles.filter((b) => b.whId === wh).length, slabs: s.length, ft, m };
+  };
   const sites = SITES.map((s) => ({ ...s, ...site(s.wh) }));
   const kpis = [
     { label: "Total Sites", value: 3, sub: "Active warehouse sites", icon: Building2 },
     { label: "Total Dens", value: totalDens, sub: "OTW + HOU + TCF + post-sale", icon: Grid3x3 },
-    { label: "Orders/Containers", value: containers.length, sub: sites.map((s) => containers.filter((c) => c.whId === s.wh).length).join(" + ") + " = " + containers.length, icon: Ship },
+    { label: "Orders/Containers", value: physicalOrders.length, sub: sites.map((s) => physicalOrders.filter((o) => o.whId === s.wh).length).join(" + ") + " = " + physicalOrders.length, icon: Ship },
     { label: "Material Orders", value: materials, sub: "distinct Birthstones", icon: Layers },
     { label: "Bundles", value: bundles.length, sub: sites.map((s) => s.bundles).join(" + ") + " = " + bundles.length, icon: Package },
     { label: "Total Slabs", value: slabs.length, sub: sites.map((s) => s.slabs).join(" + ") + " = " + slabs.length, icon: Square },

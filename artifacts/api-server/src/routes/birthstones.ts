@@ -630,7 +630,11 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
         createdAt: poc.createdAt.toISOString(),
       })),
       metrics: {
-        totalContainers: supContainers.length,
+        totalContainers: new Set(
+          supContainers.map(
+            (c) => `${c.containerNumber.replace(/-\d+$/, "").replace(/[\s-]/g, "")}::${c.vendorInvoiceNumber}`,
+          ),
+        ).size,
         totalBundles: supBundles.length,
         totalSlabs,
         totalSqFt,
