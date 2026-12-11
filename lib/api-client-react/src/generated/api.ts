@@ -60,6 +60,10 @@ import type {
   MobileTokenExchangeRequest,
   MobileTokenExchangeSuccess,
   MovementMemo,
+  PackingListCommitInput,
+  PackingListCommitResult,
+  PackingListIngestInput,
+  PackingListIngestResult,
   QuoteLineItemInput,
   QuoteTransitionInput,
   SalesQuote,
@@ -1132,6 +1136,107 @@ export function useGetSupplierInvoiceDocument<TData = Awaited<ReturnType<typeof 
 
 
 
+export const getGetSupplierPackingListDocumentUrl = (packingListId: number,) => {
+
+
+
+
+  return `/api/storage/packing-lists/${packingListId}/document`
+}
+
+/**
+ * @summary Open a private supplier packing-list document
+ */
+export const getSupplierPackingListDocument = async (packingListId: number, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+
+  return customFetch<Blob>(getGetSupplierPackingListDocumentUrl(packingListId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSupplierPackingListDocumentQueryKey = (packingListId: number,) => {
+    return [
+    `/api/storage/packing-lists/${packingListId}/document`
+    ] as const;
+    }
+
+
+export const getGetSupplierPackingListDocumentQueryOptions = <TData = Awaited<ReturnType<typeof getSupplierPackingListDocument>>, TError = ErrorType<void | ErrorEnvelope>>(packingListId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSupplierPackingListDocument>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSupplierPackingListDocumentQueryKey(packingListId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSupplierPackingListDocument>>> = ({ signal }) => getSupplierPackingListDocument(packingListId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: packingListId !== null && packingListId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSupplierPackingListDocument>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetSupplierPackingListDocumentQueryResult = NonNullable<Awaited<ReturnType<typeof getSupplierPackingListDocument>>>
+export type GetSupplierPackingListDocumentQueryError = ErrorType<void | ErrorEnvelope>
+
+
+/** @summary Open a private supplier packing-list document */
+export function useGetSupplierPackingListDocument<TData = Awaited<ReturnType<typeof getSupplierPackingListDocument>>, TError = ErrorType<void | ErrorEnvelope>>(
+ packingListId: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSupplierPackingListDocument>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSupplierPackingListDocument>>,
+          TError,
+          Awaited<ReturnType<typeof getSupplierPackingListDocument>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Open a private supplier packing-list document */
+export function useGetSupplierPackingListDocument<TData = Awaited<ReturnType<typeof getSupplierPackingListDocument>>, TError = ErrorType<void | ErrorEnvelope>>(
+ packingListId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSupplierPackingListDocument>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSupplierPackingListDocument>>,
+          TError,
+          Awaited<ReturnType<typeof getSupplierPackingListDocument>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Open a private supplier packing-list document */
+export function useGetSupplierPackingListDocument<TData = Awaited<ReturnType<typeof getSupplierPackingListDocument>>, TError = ErrorType<void | ErrorEnvelope>>(
+ packingListId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSupplierPackingListDocument>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Open a private supplier packing-list document */
+export function useGetSupplierPackingListDocument<TData = Awaited<ReturnType<typeof getSupplierPackingListDocument>>, TError = ErrorType<void | ErrorEnvelope>>(
+ packingListId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSupplierPackingListDocument>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetSupplierPackingListDocumentQueryOptions(packingListId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export const getGetCurrentAuthUserUrl = () => {
 
 
@@ -1836,6 +1941,150 @@ export const useCommitSupplierInvoice = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getCommitSupplierInvoiceMutationOptions(options), queryClient);
+    }
+
+export const getIngestSupplierPackingListUrl = () => {
+
+
+
+
+  return `/api/suppliers/ingest-packing-list`
+}
+
+/**
+ * @summary Parse a supplier packing list using Claude and compare its material counts with a linked invoice
+ */
+export const ingestSupplierPackingList = async (packingListIngestInput: PackingListIngestInput, options?: Parameters<typeof customFetch>[1]): Promise<PackingListIngestResult> => {
+
+  return customFetch<PackingListIngestResult>(getIngestSupplierPackingListUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(packingListIngestInput)
+  }
+);}
+
+
+
+
+
+export const getIngestSupplierPackingListMutationKey = () => ['ingestSupplierPackingList'] as const;
+
+export const getIngestSupplierPackingListMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ingestSupplierPackingList>>, TError,IngestSupplierPackingListMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof ingestSupplierPackingList>>, TError,IngestSupplierPackingListMutationVariables, TContext> => {
+
+const mutationKey = getIngestSupplierPackingListMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof ingestSupplierPackingList>>, IngestSupplierPackingListMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  ingestSupplierPackingList(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type IngestSupplierPackingListMutationResult = NonNullable<Awaited<ReturnType<typeof ingestSupplierPackingList>>>
+    export type IngestSupplierPackingListMutationBody = BodyType<PackingListIngestInput>
+    export type IngestSupplierPackingListMutationError = ErrorType<ErrorEnvelope>
+    export type IngestSupplierPackingListMutationVariables = {data: BodyType<PackingListIngestInput>}
+
+    /** @summary Parse a supplier packing list using Claude and compare its material counts with a linked invoice */
+export const useIngestSupplierPackingList = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ingestSupplierPackingList>>, TError,IngestSupplierPackingListMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof ingestSupplierPackingList>>,
+        TError,
+        IngestSupplierPackingListMutationVariables,
+        TContext
+      > => {
+      return useMutation(getIngestSupplierPackingListMutationOptions(options), queryClient);
+    }
+
+export const getCommitSupplierPackingListUrl = () => {
+
+
+
+
+  return `/api/suppliers/commit-packing-list`
+}
+
+/**
+ * @summary Store a Claude-reviewed packing list linked to its supplier invoice
+ */
+export const commitSupplierPackingList = async (packingListCommitInput: PackingListCommitInput, options?: Parameters<typeof customFetch>[1]): Promise<PackingListCommitResult> => {
+
+  return customFetch<PackingListCommitResult>(getCommitSupplierPackingListUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(packingListCommitInput)
+  }
+);}
+
+
+
+
+
+export const getCommitSupplierPackingListMutationKey = () => ['commitSupplierPackingList'] as const;
+
+export const getCommitSupplierPackingListMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof commitSupplierPackingList>>, TError,CommitSupplierPackingListMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof commitSupplierPackingList>>, TError,CommitSupplierPackingListMutationVariables, TContext> => {
+
+const mutationKey = getCommitSupplierPackingListMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof commitSupplierPackingList>>, CommitSupplierPackingListMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  commitSupplierPackingList(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CommitSupplierPackingListMutationResult = NonNullable<Awaited<ReturnType<typeof commitSupplierPackingList>>>
+    export type CommitSupplierPackingListMutationBody = BodyType<PackingListCommitInput>
+    export type CommitSupplierPackingListMutationError = ErrorType<ErrorEnvelope>
+    export type CommitSupplierPackingListMutationVariables = {data: BodyType<PackingListCommitInput>}
+
+    /** @summary Store a Claude-reviewed packing list linked to its supplier invoice */
+export const useCommitSupplierPackingList = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof commitSupplierPackingList>>, TError,CommitSupplierPackingListMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof commitSupplierPackingList>>,
+        TError,
+        CommitSupplierPackingListMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCommitSupplierPackingListMutationOptions(options), queryClient);
     }
 
 export const getListBirthstonesUrl = (params?: ListBirthstonesParams,) => {

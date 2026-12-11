@@ -2,10 +2,12 @@ import { Readable } from 'stream';
 import {
   db,
   supplierInvoicesTable,
+  supplierPackingListsTable,
 } from '@workspace/db';
 import { eq } from 'drizzle-orm';
 import {
   GetSupplierInvoiceDocumentParams,
+  GetSupplierPackingListDocumentParams,
   RequestUploadUrlBody,
   RequestUploadUrlResponse,
 } from '@workspace/api-zod';
@@ -195,6 +197,58 @@ router.get('/storage/invoices/:invoiceId/document', async (req: Request, res: Re
     }
     req.log.error({ err: error }, 'Error serving invoice document');
     res.status(500).json({ error: 'Failed to serve object' });
+  }
+});
+
+router.get('/storage/packing-lists/:packingListId/document', async (req: Request, res: Response) => {
+  try {
+    if (!req.isAuthenticated()) {
+      const returnTo = req.originalUrl.startsWith('/api/storage/packing-lists/')
+        ? req.originalUrl
+        : '/';
+      res.redirect(`/api/login?returnTo=${encodeURIComponent(returnTo)}`);
+      return;
+    }
+
+    const params = GetSupplierPackingListDocumentParams.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+
+    const [packingList] = await db
+      .select()
+      .from(supplierPackingListsTable)
+      .where(eq(supplierPackingListsTable.id, params.data.packingListId));
+    if (!packingList?.documentObjectPath) {
+      res.status(404).json({ error: 'Packing-list document not found.' });
+      return;
+    }
+
+    const objectFile = await objectStorageService.getObjectEntityFile(packingList.documentObjectPath);
+    const response = await objectStorageService.downloadObject(objectFile);
+    res.status(response.status);
+    response.headers.forEach((value, key) => res.setHeader(key, value));
+    const safeName = packingList.documentFileName.replace(/[\r\n"]/g, '_');
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename*=UTF-8''${encodeURIComponent(safeName)}`,
+    );
+
+    if (response.body) {
+      const nodeStream = Readable.fromWeb(response.body as ReadableStream<Uint8Array>);
+      nodeStream.pipe(res);
+    } else {
+      res.end();
+    }
+  } catch (error) {
+    if (error instanceof ObjectNotFoundError) {
+      req.log.warn({ err: error }, 'Packing-list object not found');
+      res.status(404).json({ error: 'Object not found' });
+      return;
+    }
+    req.log.error({ err: error }, 'Error serving packing-list document');
+    res.status(500).json({ error: 'Failed to serve packing-list document' });
   }
 });
 

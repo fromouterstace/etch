@@ -289,7 +289,18 @@ export const GetSupplierPerformanceResponse = zod.object({
   "currency": zod.string(),
   "totalAmount": zod.number().nullish(),
   "ingestedBy": zod.string(),
+  "createdAt": zod.string(),
+  "packingList": zod.union([zod.object({
+  "id": zod.int(),
+  "packingListNumber": zod.string().nullable(),
+  "documentUrl": zod.string(),
+  "documentFileName": zod.string(),
+  "totalBundleCount": zod.int(),
+  "totalSlabCount": zod.int(),
+  "summary": zod.string(),
+  "ingestedBy": zod.string(),
   "createdAt": zod.string()
+}),zod.null()])
 })),
   "pocs": zod.array(zod.object({
   "id": zod.int(),
@@ -414,6 +425,16 @@ export const GetSupplierInvoiceDocumentParams = zod.object({
 })
 
 export const GetSupplierInvoiceDocumentResponse = zod.unknown()
+
+
+/**
+ * @summary Open a private supplier packing-list document
+ */
+export const GetSupplierPackingListDocumentParams = zod.object({
+  "packingListId": zod.coerce.number().int()
+})
+
+export const GetSupplierPackingListDocumentResponse = zod.unknown()
 
 
 /**
@@ -658,6 +679,150 @@ export const CommitSupplierInvoiceResponse = zod.object({
   "containersCreated": zod.array(zod.string()),
   "bundlesCreated": zod.int(),
   "slabsCreated": zod.int()
+})
+
+
+/**
+ * @summary Parse a supplier packing list using Claude and compare its material counts with a linked invoice
+ */
+export const ingestSupplierPackingListBodySupplierInvoiceIdMin = 1;
+
+export const ingestSupplierPackingListBodyFileNameMin = 1;
+
+export const ingestSupplierPackingListBodyMimeTypeMin = 1;
+
+export const ingestSupplierPackingListBodyFileBase64Min = 1;
+
+
+
+export const IngestSupplierPackingListBody = zod.object({
+  "supplierInvoiceId": zod.int().min(ingestSupplierPackingListBodySupplierInvoiceIdMin),
+  "fileName": zod.string().min(ingestSupplierPackingListBodyFileNameMin),
+  "mimeType": zod.string().min(ingestSupplierPackingListBodyMimeTypeMin),
+  "fileBase64": zod.string().min(ingestSupplierPackingListBodyFileBase64Min)
+})
+
+export const ingestSupplierPackingListResponseExpectedTotalsBundleCountMin = 0;
+
+export const ingestSupplierPackingListResponseExpectedTotalsSlabCountMin = 0;
+
+export const ingestSupplierPackingListResponseReportedTotalsBundleCountMin = 0;
+
+export const ingestSupplierPackingListResponseReportedTotalsSlabCountMin = 0;
+
+export const ingestSupplierPackingListResponseLineItemsItemBundleCountMin = 0;
+
+export const ingestSupplierPackingListResponseLineItemsItemSlabCountMin = 0;
+
+export const ingestSupplierPackingListResponseAnalysisTokenMin = 1;
+
+
+
+export const IngestSupplierPackingListResponse = zod.object({
+  "supplierInvoiceId": zod.int(),
+  "invoiceNumber": zod.string(),
+  "containerNumber": zod.string(),
+  "packingListNumber": zod.string().nullable(),
+  "summary": zod.string(),
+  "expectedTotals": zod.object({
+  "bundleCount": zod.int().min(ingestSupplierPackingListResponseExpectedTotalsBundleCountMin),
+  "slabCount": zod.int().min(ingestSupplierPackingListResponseExpectedTotalsSlabCountMin)
+}),
+  "reportedTotals": zod.object({
+  "bundleCount": zod.int().min(ingestSupplierPackingListResponseReportedTotalsBundleCountMin),
+  "slabCount": zod.int().min(ingestSupplierPackingListResponseReportedTotalsSlabCountMin)
+}),
+  "lineItems": zod.array(zod.object({
+  "materialOrderCode": zod.string(),
+  "materialDescription": zod.string(),
+  "bundleCount": zod.int().min(ingestSupplierPackingListResponseLineItemsItemBundleCountMin),
+  "slabCount": zod.int().min(ingestSupplierPackingListResponseLineItemsItemSlabCountMin),
+  "supplierBundleCodes": zod.array(zod.string())
+})),
+  "identityMatches": zod.boolean(),
+  "countsMatch": zod.boolean(),
+  "mismatches": zod.array(zod.string()),
+  "analysisToken": zod.string().min(ingestSupplierPackingListResponseAnalysisTokenMin)
+})
+
+
+/**
+ * @summary Store a Claude-reviewed packing list linked to its supplier invoice
+ */
+export const commitSupplierPackingListBodySupplierInvoiceIdMin = 1;
+
+export const commitSupplierPackingListBodyResultExpectedTotalsBundleCountMin = 0;
+
+export const commitSupplierPackingListBodyResultExpectedTotalsSlabCountMin = 0;
+
+export const commitSupplierPackingListBodyResultReportedTotalsBundleCountMin = 0;
+
+export const commitSupplierPackingListBodyResultReportedTotalsSlabCountMin = 0;
+
+export const commitSupplierPackingListBodyResultLineItemsItemBundleCountMin = 0;
+
+export const commitSupplierPackingListBodyResultLineItemsItemSlabCountMin = 0;
+
+export const commitSupplierPackingListBodyResultAnalysisTokenMin = 1;
+
+export const commitSupplierPackingListBodyDocumentObjectPathMin = 1;
+
+export const commitSupplierPackingListBodyDocumentFileNameMin = 1;
+
+export const commitSupplierPackingListBodyDocumentContentTypeMin = 1;
+
+export const commitSupplierPackingListBodyDocumentSizeMin = 1;
+
+export const commitSupplierPackingListBodyPerformedByMin = 1;
+
+
+
+export const CommitSupplierPackingListBody = zod.object({
+  "supplierInvoiceId": zod.int().min(commitSupplierPackingListBodySupplierInvoiceIdMin),
+  "result": zod.object({
+  "supplierInvoiceId": zod.int(),
+  "invoiceNumber": zod.string(),
+  "containerNumber": zod.string(),
+  "packingListNumber": zod.string().nullable(),
+  "summary": zod.string(),
+  "expectedTotals": zod.object({
+  "bundleCount": zod.int().min(commitSupplierPackingListBodyResultExpectedTotalsBundleCountMin),
+  "slabCount": zod.int().min(commitSupplierPackingListBodyResultExpectedTotalsSlabCountMin)
+}),
+  "reportedTotals": zod.object({
+  "bundleCount": zod.int().min(commitSupplierPackingListBodyResultReportedTotalsBundleCountMin),
+  "slabCount": zod.int().min(commitSupplierPackingListBodyResultReportedTotalsSlabCountMin)
+}),
+  "lineItems": zod.array(zod.object({
+  "materialOrderCode": zod.string(),
+  "materialDescription": zod.string(),
+  "bundleCount": zod.int().min(commitSupplierPackingListBodyResultLineItemsItemBundleCountMin),
+  "slabCount": zod.int().min(commitSupplierPackingListBodyResultLineItemsItemSlabCountMin),
+  "supplierBundleCodes": zod.array(zod.string())
+})),
+  "identityMatches": zod.boolean(),
+  "countsMatch": zod.boolean(),
+  "mismatches": zod.array(zod.string()),
+  "analysisToken": zod.string().min(commitSupplierPackingListBodyResultAnalysisTokenMin)
+}),
+  "document": zod.object({
+  "objectPath": zod.string().min(commitSupplierPackingListBodyDocumentObjectPathMin),
+  "fileName": zod.string().min(commitSupplierPackingListBodyDocumentFileNameMin),
+  "contentType": zod.string().min(commitSupplierPackingListBodyDocumentContentTypeMin),
+  "size": zod.int().min(commitSupplierPackingListBodyDocumentSizeMin)
+}),
+  "performedBy": zod.string().min(commitSupplierPackingListBodyPerformedByMin)
+})
+
+export const CommitSupplierPackingListResponse = zod.object({
+  "id": zod.int(),
+  "supplierInvoiceId": zod.int(),
+  "documentUrl": zod.string(),
+  "documentFileName": zod.string(),
+  "totalBundleCount": zod.int(),
+  "totalSlabCount": zod.int(),
+  "ingestedBy": zod.string(),
+  "createdAt": zod.string()
 })
 
 

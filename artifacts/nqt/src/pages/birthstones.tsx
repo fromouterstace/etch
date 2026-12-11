@@ -11,6 +11,7 @@ import {
 } from "@workspace/api-client-react";
 import { PageHeader, Empty, ErrorState, TableSkeleton, Birth, th, td, rowCls } from "@/components/bits";
 import { SupplierInvoiceIngestDialog } from "@/components/supplier-invoice-ingest-dialog";
+import { SupplierPackingListIngestDialog } from "@/components/supplier-packing-list-ingest-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -82,6 +83,7 @@ export default function Birthstones() {
 
   // Claude Invoice Ingest dialog state
   const [invoiceOpen, setInvoiceOpen] = useState(false);
+  const [packingListOpen, setPackingListOpen] = useState(false);
 
   // Register Birthstone dialog state
   const [open, setOpen] = useState(false);
@@ -164,6 +166,15 @@ export default function Birthstones() {
         >
           <FileUp className="w-4 h-4" />
           Add Supplier Invoice
+        </Button>
+        <Button
+          data-testid="button-add-supplier-packing-list"
+          onClick={() => setPackingListOpen(true)}
+          variant="outline"
+          className="rounded-lg bg-card"
+        >
+          <FileUp className="w-4 h-4" />
+          Add Supplier Packing List
         </Button>
         <Button
           data-testid="button-add-supplier"
@@ -621,6 +632,11 @@ export default function Birthstones() {
       <SupplierInvoiceIngestDialog
         open={invoiceOpen}
         onOpenChange={setInvoiceOpen}
+        existingSuppliers={suppliers}
+      />
+      <SupplierPackingListIngestDialog
+        open={packingListOpen}
+        onOpenChange={setPackingListOpen}
         existingSuppliers={suppliers}
       />
     </div>

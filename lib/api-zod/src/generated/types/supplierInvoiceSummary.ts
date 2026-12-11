@@ -5,6 +5,7 @@
  * Texas Counter Fitters NaturalQuoteTracker (NQT) API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { SupplierPackingListSummary } from './supplierPackingListSummary';
 
 export interface SupplierInvoiceSummary {
   id: number;
@@ -27,4 +28,5 @@ export interface SupplierInvoiceSummary {
   totalAmount?: number | null;
   ingestedBy: string;
   createdAt: string;
+  packingList: SupplierPackingListSummary | null;
 }

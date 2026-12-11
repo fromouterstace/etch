@@ -255,6 +255,34 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
 
+  /storage/packing-lists/{packingListId}/document:
+    get:
+      operationId: getSupplierPackingListDocument
+      tags: [storage]
+      summary: Open a private supplier packing-list document
+      parameters:
+        - name: packingListId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Private packing-list document
+          content:
+            "*/*":
+              schema:
+                type: string
+                format: binary
+        "302":
+          description: Redirect to login when the visitor is not authenticated
+        "404":
+          description: Packing-list document not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
   /auth/user:
     get:
       operationId: getCurrentAuthUser
@@ -383,6 +411,86 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/InvoiceCommitResult"
+
+  /suppliers/ingest-packing-list:
+    post:
+      operationId: ingestSupplierPackingList
+      tags: [birthstones]
+      summary: Parse a supplier packing list using Claude and compare its material counts with a linked invoice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PackingListIngestInput"
+      responses:
+        "200":
+          description: Extracted packing-list data and invoice-count comparison
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PackingListIngestResult"
+        "400":
+          description: Invalid packing-list input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Linked supplier invoice not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Invoice already has a packing list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /suppliers/commit-packing-list:
+    post:
+      operationId: commitSupplierPackingList
+      tags: [birthstones]
+      summary: Store a Claude-reviewed packing list linked to its supplier invoice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PackingListCommitInput"
+      responses:
+        "201":
+          description: Stored supplier packing list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PackingListCommitResult"
+        "400":
+          description: Invalid packing-list document or input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Login required to store a private document
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Linked invoice or uploaded document not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Packing-list counts do not match the invoice or a packing list already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
 
   /birthstones:
     get:
@@ -1009,6 +1117,7 @@ components:
         - currency
         - ingestedBy
         - createdAt
+        - packingList
       properties:
         id: { type: integer }
         orderCode: { type: ["string", "null"] }
@@ -1021,6 +1130,121 @@ components:
         etaDate: { type: ["string", "null"] }
         currency: { type: string }
         totalAmount: { type: ["number", "null"] }
+        ingestedBy: { type: string }
+        createdAt: { type: string }
+        packingList:
+          oneOf:
+            - $ref: "#/components/schemas/SupplierPackingListSummary"
+            - type: "null"
+
+    SupplierPackingListSummary:
+      type: object
+      required:
+        - id
+        - packingListNumber
+        - documentUrl
+        - documentFileName
+        - totalBundleCount
+        - totalSlabCount
+        - summary
+        - ingestedBy
+        - createdAt
+      properties:
+        id: { type: integer }
+        packingListNumber: { type: ["string", "null"] }
+        documentUrl: { type: string }
+        documentFileName: { type: string }
+        totalBundleCount: { type: integer }
+        totalSlabCount: { type: integer }
+        summary: { type: string }
+        ingestedBy: { type: string }
+        createdAt: { type: string }
+
+    PackingListMaterialCounts:
+      type: object
+      required: [materialOrderCode, materialDescription, bundleCount, slabCount, supplierBundleCodes]
+      properties:
+        materialOrderCode: { type: string }
+        materialDescription: { type: string }
+        bundleCount: { type: integer, minimum: 0 }
+        slabCount: { type: integer, minimum: 0 }
+        supplierBundleCodes:
+          type: array
+          items: { type: string }
+
+    PackingListCounts:
+      type: object
+      required: [bundleCount, slabCount]
+      properties:
+        bundleCount: { type: integer, minimum: 0 }
+        slabCount: { type: integer, minimum: 0 }
+
+    PackingListIngestInput:
+      type: object
+      required: [supplierInvoiceId, fileName, mimeType, fileBase64]
+      properties:
+        supplierInvoiceId: { type: integer, minimum: 1 }
+        fileName: { type: string, minLength: 1 }
+        mimeType: { type: string, minLength: 1 }
+        fileBase64: { type: string, minLength: 1 }
+
+    PackingListIngestResult:
+      type: object
+      required:
+        - supplierInvoiceId
+        - invoiceNumber
+        - containerNumber
+        - packingListNumber
+        - summary
+        - expectedTotals
+        - reportedTotals
+        - lineItems
+        - identityMatches
+        - countsMatch
+        - mismatches
+        - analysisToken
+      properties:
+        supplierInvoiceId: { type: integer }
+        invoiceNumber: { type: string }
+        containerNumber: { type: string }
+        packingListNumber: { type: ["string", "null"] }
+        summary: { type: string }
+        expectedTotals:
+          $ref: "#/components/schemas/PackingListCounts"
+        reportedTotals:
+          $ref: "#/components/schemas/PackingListCounts"
+        lineItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/PackingListMaterialCounts"
+        identityMatches: { type: boolean }
+        countsMatch: { type: boolean }
+        mismatches:
+          type: array
+          items: { type: string }
+        analysisToken: { type: string, minLength: 1 }
+
+    PackingListCommitInput:
+      type: object
+      required: [supplierInvoiceId, result, document, performedBy]
+      properties:
+        supplierInvoiceId: { type: integer, minimum: 1 }
+        result:
+          $ref: "#/components/schemas/PackingListIngestResult"
+        document:
+          $ref: "#/components/schemas/SupplierInvoiceDocumentInput"
+        performedBy: { type: string, minLength: 1 }
+
+    PackingListCommitResult:
+      type: object
+      required: [id, supplierInvoiceId, documentUrl, documentFileName, totalBundleCount, totalSlabCount, ingestedBy, createdAt]
+      properties:
+        id: { type: integer }
+        supplierInvoiceId: { type: integer }
+        documentUrl: { type: string }
+        documentFileName: { type: string }
+        totalBundleCount: { type: integer }
+        totalSlabCount: { type: integer }
         ingestedBy: { type: string }
         createdAt: { type: string }
 

@@ -575,6 +575,7 @@ export default function SupplierDetail() {
                 <thead>
                   <tr>
                     <th className={th}>Supplier Invoice ID / Document</th>
+                    <th className={th}>Supplier Packing List</th>
                     <th className={th}>Vendor Invoice #</th>
                     <th className={th}>Container</th>
                     <th className={th}>Invoice Date</th>
@@ -605,6 +606,27 @@ export default function SupplierDetail() {
                             </span>
                           )
                         ) : "—"}
+                      </td>
+                      <td className={td}>
+                        {invRow.packingList ? (
+                          <div className="space-y-1">
+                            <a
+                              href={invRow.packingList.documentUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={invRow.packingList.summary}
+                              className="text-primary underline-offset-4 hover:underline"
+                              data-testid={`link-packing-list-document-${invRow.packingList.id}`}
+                            >
+                              {invRow.packingList.documentFileName}
+                            </a>
+                            <div className="whitespace-nowrap font-mono text-xs text-muted-foreground">
+                              {invRow.packingList.totalBundleCount} crates · {invRow.packingList.totalSlabCount} slabs
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
                       </td>
                       <td className={td + " font-mono font-semibold"}>{invRow.vendorInvoiceNumber}</td>
                       <td className={td + " font-mono text-xs"}>{invRow.containerNumber}</td>

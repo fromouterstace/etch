@@ -1,10 +1,11 @@
 import { Router, type IRouter } from "express";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import {
   db,
   suppliersTable,
   supplierContactsTable,
   supplierInvoicesTable,
+  supplierPackingListsTable,
   birthstonesTable,
   containersTable,
   bundlesTable,
@@ -406,6 +407,19 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
           .orderBy(desc(supplierContactsTable.isPrimary), asc(supplierContactsTable.createdAt)),
       ]);
 
+    const ingestedPackingLists = ingestedInvoices.length
+      ? await db
+          .select()
+          .from(supplierPackingListsTable)
+          .where(inArray(
+            supplierPackingListsTable.supplierInvoiceId,
+            ingestedInvoices.map((invoice) => invoice.id),
+          ))
+      : [];
+    const packingListByInvoiceId = new Map(
+      ingestedPackingLists.map((packingList) => [packingList.supplierInvoiceId, packingList]),
+    );
+
     const bsIds = new Set(birthstones.map((b) => b.id));
     const bsMap = new Map(birthstones.map((b) => [b.id, b]));
     const quoteMap = new Map(allQuotes.map((q) => [q.id, q]));
@@ -496,6 +510,7 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
         totalAmount: null,
         ingestedBy: "OPS_KD_MGR",
         createdAt: c.createdAt.toISOString(),
+        packingList: null,
       }));
 
     const invoices = [
@@ -517,6 +532,22 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
         totalAmount: i.totalAmount ?? null,
         ingestedBy: i.ingestedBy,
         createdAt: i.createdAt.toISOString(),
+        packingList: (() => {
+          const packingList = packingListByInvoiceId.get(i.id);
+          return packingList
+            ? {
+                id: packingList.id,
+                packingListNumber: packingList.packingListNumber ?? null,
+                documentUrl: `/api/storage/packing-lists/${packingList.id}/document`,
+                documentFileName: packingList.documentFileName,
+                totalBundleCount: packingList.totalBundleCount,
+                totalSlabCount: packingList.totalSlabCount,
+                summary: packingList.summary,
+                ingestedBy: packingList.ingestedBy,
+                createdAt: packingList.createdAt.toISOString(),
+              }
+            : null;
+        })(),
       })),
       ...derivedContainerInvoices,
     ];

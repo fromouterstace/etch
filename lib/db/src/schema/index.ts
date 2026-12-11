@@ -1,4 +1,5 @@
 export * from "./birthstones";
+export * from "./supplier-packing-lists";
 export * from "./supplier-contacts";
 export * from "./inventory";
 export * from "./movements";

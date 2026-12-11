@@ -64,6 +64,19 @@ export interface SupplierInput {
   notes?: string;
 }
 
+export interface SupplierPackingListSummary {
+  id: number;
+  /** @nullable */
+  packingListNumber: string | null;
+  documentUrl: string;
+  documentFileName: string;
+  totalBundleCount: number;
+  totalSlabCount: number;
+  summary: string;
+  ingestedBy: string;
+  createdAt: string;
+}
+
 export interface SupplierInvoiceSummary {
   id: number;
   /** @nullable */
@@ -83,6 +96,83 @@ export interface SupplierInvoiceSummary {
   currency: string;
   /** @nullable */
   totalAmount?: number | null;
+  ingestedBy: string;
+  createdAt: string;
+  packingList: SupplierPackingListSummary | null;
+}
+
+export interface PackingListMaterialCounts {
+  materialOrderCode: string;
+  materialDescription: string;
+  /** @minimum 0 */
+  bundleCount: number;
+  /** @minimum 0 */
+  slabCount: number;
+  supplierBundleCodes: string[];
+}
+
+export interface PackingListCounts {
+  /** @minimum 0 */
+  bundleCount: number;
+  /** @minimum 0 */
+  slabCount: number;
+}
+
+export interface PackingListIngestInput {
+  /** @minimum 1 */
+  supplierInvoiceId: number;
+  /** @minLength 1 */
+  fileName: string;
+  /** @minLength 1 */
+  mimeType: string;
+  /** @minLength 1 */
+  fileBase64: string;
+}
+
+export interface PackingListIngestResult {
+  supplierInvoiceId: number;
+  invoiceNumber: string;
+  containerNumber: string;
+  /** @nullable */
+  packingListNumber: string | null;
+  summary: string;
+  expectedTotals: PackingListCounts;
+  reportedTotals: PackingListCounts;
+  lineItems: PackingListMaterialCounts[];
+  identityMatches: boolean;
+  countsMatch: boolean;
+  mismatches: string[];
+  /** @minLength 1 */
+  analysisToken: string;
+}
+
+export interface SupplierInvoiceDocumentInput {
+  /** @minLength 1 */
+  objectPath: string;
+  /** @minLength 1 */
+  fileName: string;
+  /** @minLength 1 */
+  contentType: string;
+  /** @minimum 1 */
+  size: number;
+}
+
+export interface PackingListCommitInput {
+  /** @minimum 1 */
+  supplierInvoiceId: number;
+  result: PackingListIngestResult;
+  document: SupplierInvoiceDocumentInput;
+  /** @minLength 1 */
+  performedBy: string;
+}
+
+export interface PackingListCommitResult {
+  id: number;
+  supplierInvoiceId: number;
+  documentUrl: string;
+  documentFileName: string;
+  totalBundleCount: number;
+  totalSlabCount: number;
   ingestedBy: string;
   createdAt: string;
 }
@@ -268,17 +358,6 @@ export interface InvoiceIngestResult {
   invoiceMeta: IngestedInvoiceMeta;
   lineItems: IngestedLineItem[];
   integrityPrompts: IntegrityPrompt[];
-}
-
-export interface SupplierInvoiceDocumentInput {
-  /** @minLength 1 */
-  objectPath: string;
-  /** @minLength 1 */
-  fileName: string;
-  /** @minLength 1 */
-  contentType: string;
-  /** @minimum 1 */
-  size: number;
 }
 
 export interface InvoiceCommitInput {
