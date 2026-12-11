@@ -150,6 +150,9 @@ async function buildQuoteDetail(quoteId: number) {
       totalAmount: quote.totalAmount,
       slabCount: slabIds.length,
       status: quote.status,
+      quotedAt: quote.quotedAt ? quote.quotedAt.toISOString() : null,
+      invoicedAt: quote.invoicedAt ? quote.invoicedAt.toISOString() : null,
+      cancelledAt: quote.cancelledAt ? quote.cancelledAt.toISOString() : null,
       paidAt: quote.paidAt ? quote.paidAt.toISOString() : null,
       createdAt: quote.createdAt.toISOString(),
     },
@@ -212,6 +215,9 @@ router.get("/quotes", async (req, res, next) => {
       totalAmount: q.totalAmount,
       slabCount: slabCountByQuote.get(q.id) ?? 0,
       status: q.status,
+      quotedAt: q.quotedAt ? q.quotedAt.toISOString() : null,
+      invoicedAt: q.invoicedAt ? q.invoicedAt.toISOString() : null,
+      cancelledAt: q.cancelledAt ? q.cancelledAt.toISOString() : null,
       paidAt: q.paidAt ? q.paidAt.toISOString() : null,
       createdAt: q.createdAt.toISOString(),
     }));
@@ -597,7 +603,10 @@ router.post("/quotes/:id/transition", async (req, res, next) => {
           notes,
         });
       }
-      await db.update(salesQuotesTable).set({ stage: 1 }).where(eq(salesQuotesTable.id, quote.id));
+      await db
+        .update(salesQuotesTable)
+        .set({ stage: 1, quotedAt: new Date() })
+        .where(eq(salesQuotesTable.id, quote.id));
     } else if (action === "finalize_invoice") {
       if (quote.stage !== 1) {
         res.status(400).json({ error: "Only an active Sales Quote (Stage 1) can be finalized into a Sales Invoice." });
@@ -634,7 +643,7 @@ router.post("/quotes/:id/transition", async (req, res, next) => {
       }
       await db
         .update(salesQuotesTable)
-        .set({ stage: 2, invoiceCode })
+        .set({ stage: 2, invoiceCode, invoicedAt: new Date() })
         .where(eq(salesQuotesTable.id, quote.id));
     } else if (action === "start_payment") {
       if (quote.stage !== 2) {
@@ -762,7 +771,10 @@ router.post("/quotes/:id/transition", async (req, res, next) => {
           notes,
         });
       }
-      await db.update(salesQuotesTable).set({ stage: 0 }).where(eq(salesQuotesTable.id, quote.id));
+      await db
+        .update(salesQuotesTable)
+        .set({ stage: 0, cancelledAt: new Date() })
+        .where(eq(salesQuotesTable.id, quote.id));
     }
 
     const detail = await buildQuoteDetail(quote.id);

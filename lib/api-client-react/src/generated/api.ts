@@ -66,9 +66,12 @@ import type {
   PackingListIngestResult,
   QuoteLineItemInput,
   QuoteTransitionInput,
+  SalesGoal,
+  SalesGoalInput,
   SalesQuote,
   SalesQuoteDetail,
   SalesQuoteInput,
+  SalesRepDashboard,
   Slab,
   SlabDetail,
   SoftDeleteInput,
@@ -3659,6 +3662,180 @@ export const useCreateQuote = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getCreateQuoteMutationOptions(options), queryClient);
+    }
+
+export const getGetSalesRepDashboardUrl = (username: string,) => {
+
+
+
+
+  return `/api/sales/${username}/dashboard`
+}
+
+/**
+ * @summary Get a sales representative dashboard and monthly performance metrics
+ */
+export const getSalesRepDashboard = async (username: string, options?: Parameters<typeof customFetch>[1]): Promise<SalesRepDashboard> => {
+
+  return customFetch<SalesRepDashboard>(getGetSalesRepDashboardUrl(username),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSalesRepDashboardQueryKey = (username: string,) => {
+    return [
+    `/api/sales/${username}/dashboard`
+    ] as const;
+    }
+
+
+export const getGetSalesRepDashboardQueryOptions = <TData = Awaited<ReturnType<typeof getSalesRepDashboard>>, TError = ErrorType<ErrorEnvelope>>(username: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSalesRepDashboard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSalesRepDashboardQueryKey(username);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSalesRepDashboard>>> = ({ signal }) => getSalesRepDashboard(username, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: username !== null && username !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSalesRepDashboard>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetSalesRepDashboardQueryResult = NonNullable<Awaited<ReturnType<typeof getSalesRepDashboard>>>
+export type GetSalesRepDashboardQueryError = ErrorType<ErrorEnvelope>
+
+
+/** @summary Get a sales representative dashboard and monthly performance metrics */
+export function useGetSalesRepDashboard<TData = Awaited<ReturnType<typeof getSalesRepDashboard>>, TError = ErrorType<ErrorEnvelope>>(
+ username: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSalesRepDashboard>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSalesRepDashboard>>,
+          TError,
+          Awaited<ReturnType<typeof getSalesRepDashboard>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get a sales representative dashboard and monthly performance metrics */
+export function useGetSalesRepDashboard<TData = Awaited<ReturnType<typeof getSalesRepDashboard>>, TError = ErrorType<ErrorEnvelope>>(
+ username: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSalesRepDashboard>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSalesRepDashboard>>,
+          TError,
+          Awaited<ReturnType<typeof getSalesRepDashboard>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get a sales representative dashboard and monthly performance metrics */
+export function useGetSalesRepDashboard<TData = Awaited<ReturnType<typeof getSalesRepDashboard>>, TError = ErrorType<ErrorEnvelope>>(
+ username: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSalesRepDashboard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get a sales representative dashboard and monthly performance metrics */
+export function useGetSalesRepDashboard<TData = Awaited<ReturnType<typeof getSalesRepDashboard>>, TError = ErrorType<ErrorEnvelope>>(
+ username: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSalesRepDashboard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetSalesRepDashboardQueryOptions(username,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSetSalesRepGoalUrl = (username: string,) => {
+
+
+
+
+  return `/api/sales/${username}/goal`
+}
+
+/**
+ * @summary Set a representative monthly goal as a Sales Leader or Director
+ */
+export const setSalesRepGoal = async (username: string,
+    salesGoalInput: SalesGoalInput, options?: Parameters<typeof customFetch>[1]): Promise<SalesGoal> => {
+
+  return customFetch<SalesGoal>(getSetSalesRepGoalUrl(username),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(salesGoalInput)
+  }
+);}
+
+
+
+
+
+export const getSetSalesRepGoalMutationKey = () => ['setSalesRepGoal'] as const;
+
+export const getSetSalesRepGoalMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setSalesRepGoal>>, TError,SetSalesRepGoalMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setSalesRepGoal>>, TError,SetSalesRepGoalMutationVariables, TContext> => {
+
+const mutationKey = getSetSalesRepGoalMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setSalesRepGoal>>, SetSalesRepGoalMutationVariables> = (props) => {
+          const {username,data} = props ?? {};
+
+          return  setSalesRepGoal(username,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetSalesRepGoalMutationResult = NonNullable<Awaited<ReturnType<typeof setSalesRepGoal>>>
+    export type SetSalesRepGoalMutationBody = BodyType<SalesGoalInput>
+    export type SetSalesRepGoalMutationError = ErrorType<ErrorEnvelope>
+    export type SetSalesRepGoalMutationVariables = {username: string;data: BodyType<SalesGoalInput>}
+
+    /** @summary Set a representative monthly goal as a Sales Leader or Director */
+export const useSetSalesRepGoal = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setSalesRepGoal>>, TError,SetSalesRepGoalMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof setSalesRepGoal>>,
+        TError,
+        SetSalesRepGoalMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSetSalesRepGoalMutationOptions(options), queryClient);
     }
 
 export const getGetQuoteUrl = (id: number,) => {

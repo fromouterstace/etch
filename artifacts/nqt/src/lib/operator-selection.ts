@@ -2,6 +2,16 @@ export function operatorStorageKey(authUserId: string | null): string {
   return `nqt-operator:${authUserId ?? "anonymous"}`;
 }
 
+export function salesProfileSlug(fullName: string): string {
+  return fullName
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
 export function resolveSavedOperatorCode(
   savedCode: string | null,
   users: Array<{ userCode: string }>,

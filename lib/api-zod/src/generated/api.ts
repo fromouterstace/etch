@@ -1584,6 +1584,9 @@ export const ListQuotesResponseItem = zod.object({
   "totalAmount": zod.number(),
   "slabCount": zod.int(),
   "status": zod.int(),
+  "quotedAt": zod.coerce.date().nullish(),
+  "invoicedAt": zod.coerce.date().nullish(),
+  "cancelledAt": zod.coerce.date().nullish(),
   "paidAt": zod.string().nullish(),
   "createdAt": zod.string()
 })
@@ -1629,6 +1632,9 @@ export const CreateQuoteResponse = zod.object({
   "totalAmount": zod.number(),
   "slabCount": zod.int(),
   "status": zod.int(),
+  "quotedAt": zod.coerce.date().nullish(),
+  "invoicedAt": zod.coerce.date().nullish(),
+  "cancelledAt": zod.coerce.date().nullish(),
   "paidAt": zod.string().nullish(),
   "createdAt": zod.string()
 }),
@@ -1665,6 +1671,96 @@ export const CreateQuoteResponse = zod.object({
 
 
 /**
+ * @summary Get a sales representative dashboard and monthly performance metrics
+ */
+export const GetSalesRepDashboardParams = zod.object({
+  "username": zod.coerce.string()
+})
+
+export const getSalesRepDashboardResponseMonthRegExp = new RegExp('^\\d{4}-\\d{2}$');
+export const getSalesRepDashboardResponseGoalOneMonthRegExp = new RegExp('^\\d{4}-\\d{2}$');
+export const getSalesRepDashboardResponseGoalOneAmountMin = 0;
+
+
+
+export const GetSalesRepDashboardResponse = zod.object({
+  "rep": zod.object({
+  "userCode": zod.string(),
+  "username": zod.string(),
+  "fullName": zod.string(),
+  "role": zod.string()
+}),
+  "month": zod.string().regex(getSalesRepDashboardResponseMonthRegExp),
+  "goal": zod.union([zod.object({
+  "month": zod.string().regex(getSalesRepDashboardResponseGoalOneMonthRegExp),
+  "amount": zod.number().min(getSalesRepDashboardResponseGoalOneAmountMin),
+  "setBy": zod.string(),
+  "updatedAt": zod.coerce.date()
+}),zod.null()]),
+  "metrics": zod.object({
+  "openQuoteCount": zod.int(),
+  "openQuoteValue": zod.number(),
+  "quotedRevenue": zod.number(),
+  "invoicedRevenue": zod.number(),
+  "closedRevenue": zod.number(),
+  "wonCount": zod.int(),
+  "lostCount": zod.int(),
+  "winPercentage": zod.number()
+}),
+  "quotes": zod.array(zod.object({
+  "id": zod.int(),
+  "quoteCode": zod.string(),
+  "invoiceCode": zod.string().nullish(),
+  "clientName": zod.string(),
+  "stage": zod.int(),
+  "stageLabel": zod.string(),
+  "subtotal": zod.number(),
+  "discountTotal": zod.number(),
+  "totalAmount": zod.number(),
+  "status": zod.int(),
+  "quotedAt": zod.coerce.date().nullish(),
+  "invoicedAt": zod.coerce.date().nullish(),
+  "cancelledAt": zod.coerce.date().nullish(),
+  "paidAt": zod.coerce.date().nullish(),
+  "createdAt": zod.coerce.date()
+}))
+})
+
+
+/**
+ * @summary Set a representative monthly goal as a Sales Leader or Director
+ */
+export const SetSalesRepGoalParams = zod.object({
+  "username": zod.coerce.string()
+})
+
+export const setSalesRepGoalBodyMonthRegExp = new RegExp('^\\d{4}-\\d{2}$');
+export const setSalesRepGoalBodyAmountMin = 0;
+
+export const setSalesRepGoalBodySetByMin = 1;
+
+
+
+export const SetSalesRepGoalBody = zod.object({
+  "month": zod.string().regex(setSalesRepGoalBodyMonthRegExp),
+  "amount": zod.number().min(setSalesRepGoalBodyAmountMin),
+  "setBy": zod.string().min(setSalesRepGoalBodySetByMin)
+})
+
+export const setSalesRepGoalResponseMonthRegExp = new RegExp('^\\d{4}-\\d{2}$');
+export const setSalesRepGoalResponseAmountMin = 0;
+
+
+
+export const SetSalesRepGoalResponse = zod.object({
+  "month": zod.string().regex(setSalesRepGoalResponseMonthRegExp),
+  "amount": zod.number().min(setSalesRepGoalResponseAmountMin),
+  "setBy": zod.string(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
  * @summary Get sales quote/invoice detail with odd/even line items and packing list memos
  */
 export const GetQuoteParams = zod.object({
@@ -1689,6 +1785,9 @@ export const GetQuoteResponse = zod.object({
   "totalAmount": zod.number(),
   "slabCount": zod.int(),
   "status": zod.int(),
+  "quotedAt": zod.coerce.date().nullish(),
+  "invoicedAt": zod.coerce.date().nullish(),
+  "cancelledAt": zod.coerce.date().nullish(),
   "paidAt": zod.string().nullish(),
   "createdAt": zod.string()
 }),
@@ -1757,6 +1856,9 @@ export const AddQuoteLineItemResponse = zod.object({
   "totalAmount": zod.number(),
   "slabCount": zod.int(),
   "status": zod.int(),
+  "quotedAt": zod.coerce.date().nullish(),
+  "invoicedAt": zod.coerce.date().nullish(),
+  "cancelledAt": zod.coerce.date().nullish(),
   "paidAt": zod.string().nullish(),
   "createdAt": zod.string()
 }),
@@ -1827,6 +1929,9 @@ export const TransitionQuoteStageResponse = zod.object({
   "totalAmount": zod.number(),
   "slabCount": zod.int(),
   "status": zod.int(),
+  "quotedAt": zod.coerce.date().nullish(),
+  "invoicedAt": zod.coerce.date().nullish(),
+  "cancelledAt": zod.coerce.date().nullish(),
   "paidAt": zod.string().nullish(),
   "createdAt": zod.string()
 }),

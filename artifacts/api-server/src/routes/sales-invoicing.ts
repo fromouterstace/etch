@@ -119,6 +119,9 @@ async function buildInvoiceQuoteDetail(quoteId: number) {
       totalAmount: quote.totalAmount,
       slabCount: slabIds.length,
       status: quote.status,
+      quotedAt: quote.quotedAt ? quote.quotedAt.toISOString() : null,
+      invoicedAt: quote.invoicedAt ? quote.invoicedAt.toISOString() : null,
+      cancelledAt: quote.cancelledAt ? quote.cancelledAt.toISOString() : null,
       paidAt: quote.paidAt ? quote.paidAt.toISOString() : null,
       createdAt: quote.createdAt.toISOString(),
     },
@@ -460,6 +463,7 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
       .set({
         invoiceCode,
         stage: 2,
+        invoicedAt: new Date(),
         subtotal: pricing.subtotal,
         discountTotal: pricing.discountAmount,
         totalAmount: pricing.totalAmount,

@@ -8,3 +8,4 @@ export * from "./governance";
 export * from "./auth";
 export * from "./clients";
 export * from "./settings";
+export * from "./sales-goals";

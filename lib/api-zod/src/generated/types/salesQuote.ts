@@ -28,6 +28,12 @@ export interface SalesQuote {
   slabCount: number;
   status: number;
   /** @nullable */
+  quotedAt?: Date | null;
+  /** @nullable */
+  invoicedAt?: Date | null;
+  /** @nullable */
+  cancelledAt?: Date | null;
+  /** @nullable */
   paidAt?: string | null;
   createdAt: string;
 }

@@ -644,8 +644,82 @@ export interface SalesQuote {
   slabCount: number;
   status: number;
   /** @nullable */
+  quotedAt?: string | null;
+  /** @nullable */
+  invoicedAt?: string | null;
+  /** @nullable */
+  cancelledAt?: string | null;
+  /** @nullable */
   paidAt?: string | null;
   createdAt: string;
+}
+
+export interface SalesRepQuote {
+  id: number;
+  quoteCode: string;
+  /** @nullable */
+  invoiceCode?: string | null;
+  clientName: string;
+  stage: number;
+  stageLabel: string;
+  subtotal: number;
+  discountTotal: number;
+  totalAmount: number;
+  status: number;
+  /** @nullable */
+  quotedAt?: string | null;
+  /** @nullable */
+  invoicedAt?: string | null;
+  /** @nullable */
+  cancelledAt?: string | null;
+  /** @nullable */
+  paidAt?: string | null;
+  createdAt: string;
+}
+
+export interface SalesGoal {
+  /** @pattern ^\d{4}-\d{2}$ */
+  month: string;
+  /** @minimum 0 */
+  amount: number;
+  setBy: string;
+  updatedAt: string;
+}
+
+export interface SalesGoalInput {
+  /** @pattern ^\d{4}-\d{2}$ */
+  month: string;
+  /** @minimum 0 */
+  amount: number;
+  /** @minLength 1 */
+  setBy: string;
+}
+
+export type SalesRepDashboardRep = {
+  userCode: string;
+  username: string;
+  fullName: string;
+  role: string;
+};
+
+export type SalesRepDashboardMetrics = {
+  openQuoteCount: number;
+  openQuoteValue: number;
+  quotedRevenue: number;
+  invoicedRevenue: number;
+  closedRevenue: number;
+  wonCount: number;
+  lostCount: number;
+  winPercentage: number;
+};
+
+export interface SalesRepDashboard {
+  rep: SalesRepDashboardRep;
+  /** @pattern ^\d{4}-\d{2}$ */
+  month: string;
+  goal: SalesGoal | null;
+  metrics: SalesRepDashboardMetrics;
+  quotes: SalesRepQuote[];
 }
 
 export type QuoteLineItemLineType = typeof QuoteLineItemLineType[keyof typeof QuoteLineItemLineType];

@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Boxes, Users, Mountain, Warehouse, Globe, FileText, Receipt, CreditCard, Menu, X, Settings } from "lucide-react";
 import { useOperator } from "@/lib/operator";
+import { salesProfileSlug } from "@/lib/operator-selection";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -54,16 +55,16 @@ function SidebarBody({ close }: { close: () => void }) {
       </div>
       <div className="px-3 space-y-0.5">
         {salesUsers.map((u) => (
-          <button
+          <Link
+            href={`/sales/${salesProfileSlug(u.fullName)}`}
             key={u.userCode}
-            data-testid={"button-sales-profile-" + u.userCode}
-            disabled={!salesProfileReady}
+            data-testid={"link-sales-profile-" + u.userCode}
             onClick={() => { setSalesRepCode(u.userCode); close(); }}
-            className={cn("w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left transition-colors disabled:opacity-50", u.userCode === salesRepCode ? "bg-sky-50 ring-1 ring-sky-100" : "hover:bg-secondary/70")}
+            className={cn("w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left transition-colors", u.userCode === salesRepCode ? "bg-sky-50 ring-1 ring-sky-100" : "hover:bg-secondary/70", !salesProfileReady && "pointer-events-none opacity-50")}
           >
             <span className="w-8 h-8 rounded-full bg-sky-100 text-sky-700 grid place-items-center text-[10.5px] font-semibold shrink-0">{u.initials || initials(u.fullName)}</span>
             <span className="min-w-0"><span className="block text-[13px] truncate">{u.fullName}</span><span className="block text-[11px] text-muted-foreground truncate">{u.role}</span></span>
-          </button>
+          </Link>
         ))}
         {salesProfileReady && salesUsers.length === 0 && (
           <div className="px-3 py-2 text-xs text-muted-foreground">No Sales Representative, Leader, or Director profiles are configured.</div>

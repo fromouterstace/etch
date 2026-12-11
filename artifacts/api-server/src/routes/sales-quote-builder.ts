@@ -201,6 +201,9 @@ async function buildBuilderDetail(quoteId: number) {
       totalAmount: quote.totalAmount,
       slabCount: slabIds.length,
       status: quote.status,
+      quotedAt: quote.quotedAt ? quote.quotedAt.toISOString() : null,
+      invoicedAt: quote.invoicedAt ? quote.invoicedAt.toISOString() : null,
+      cancelledAt: quote.cancelledAt ? quote.cancelledAt.toISOString() : null,
       paidAt: quote.paidAt ? quote.paidAt.toISOString() : null,
       createdAt: quote.createdAt.toISOString(),
     },
@@ -682,7 +685,7 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
 
     await db
       .update(salesQuotesTable)
-      .set({ stage: 1 })
+      .set({ stage: 1, quotedAt: new Date() })
       .where(eq(salesQuotesTable.id, quote.id));
 
     const detail = (await buildBuilderDetail(quote.id))!;

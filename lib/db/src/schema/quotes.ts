@@ -15,6 +15,9 @@ export const salesQuotesTable = pgTable("sales_quotes", {
   discountTotal: doublePrecision("discount_total").notNull().default(0),
   totalAmount: doublePrecision("total_amount").notNull().default(0),
   status: integer("status").notNull().default(1),
+  quotedAt: timestamp("quoted_at"),
+  invoicedAt: timestamp("invoiced_at"),
+  cancelledAt: timestamp("cancelled_at"),
   paidAt: timestamp("paid_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });

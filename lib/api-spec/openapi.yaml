@@ -884,6 +884,74 @@ paths:
               schema:
                 $ref: "#/components/schemas/SalesQuoteDetail"
 
+  /sales/{username}/dashboard:
+    get:
+      operationId: getSalesRepDashboard
+      tags: [quotes]
+      summary: Get a sales representative dashboard and monthly performance metrics
+      parameters:
+        - name: username
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Sales rep summary, monthly goal and complete quote history
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SalesRepDashboard"
+        "404":
+          description: Sales representative not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /sales/{username}/goal:
+    put:
+      operationId: setSalesRepGoal
+      tags: [quotes]
+      summary: Set a representative monthly goal as a Sales Leader or Director
+      parameters:
+        - name: username
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalesGoalInput"
+      responses:
+        "200":
+          description: Saved monthly sales goal
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SalesGoal"
+        "400":
+          description: Invalid goal
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Only Sales Leaders and Directors can set sales goals
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Sales representative not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
   /quotes/{id}:
     get:
       operationId: getQuote
@@ -1866,8 +1934,82 @@ components:
         totalAmount: { type: number }
         slabCount: { type: integer }
         status: { type: integer }
+        quotedAt: { type: ["string", "null"], format: date-time }
+        invoicedAt: { type: ["string", "null"], format: date-time }
+        cancelledAt: { type: ["string", "null"], format: date-time }
         paidAt: { type: ["string", "null"] }
         createdAt: { type: string }
+
+    SalesRepQuote:
+      type: object
+      required: [id, quoteCode, clientName, stage, stageLabel, subtotal, discountTotal, totalAmount, status, createdAt]
+      properties:
+        id: { type: integer }
+        quoteCode: { type: string }
+        invoiceCode: { type: ["string", "null"] }
+        clientName: { type: string }
+        stage: { type: integer }
+        stageLabel: { type: string }
+        subtotal: { type: number }
+        discountTotal: { type: number }
+        totalAmount: { type: number }
+        status: { type: integer }
+        quotedAt: { type: ["string", "null"], format: date-time }
+        invoicedAt: { type: ["string", "null"], format: date-time }
+        cancelledAt: { type: ["string", "null"], format: date-time }
+        paidAt: { type: ["string", "null"], format: date-time }
+        createdAt: { type: string, format: date-time }
+
+    SalesGoal:
+      type: object
+      required: [month, amount, setBy, updatedAt]
+      properties:
+        month: { type: string, pattern: "^\\d{4}-\\d{2}$" }
+        amount: { type: number, minimum: 0 }
+        setBy: { type: string }
+        updatedAt: { type: string, format: date-time }
+
+    SalesGoalInput:
+      type: object
+      required: [month, amount, setBy]
+      properties:
+        month: { type: string, pattern: "^\\d{4}-\\d{2}$" }
+        amount: { type: number, minimum: 0 }
+        setBy: { type: string, minLength: 1 }
+
+    SalesRepDashboard:
+      type: object
+      required: [rep, month, goal, metrics, quotes]
+      properties:
+        rep:
+          type: object
+          required: [userCode, username, fullName, role]
+          properties:
+            userCode: { type: string }
+            username: { type: string }
+            fullName: { type: string }
+            role: { type: string }
+        month: { type: string, pattern: "^\\d{4}-\\d{2}$" }
+        goal:
+          oneOf:
+            - $ref: "#/components/schemas/SalesGoal"
+            - type: "null"
+        metrics:
+          type: object
+          required: [openQuoteCount, openQuoteValue, quotedRevenue, invoicedRevenue, closedRevenue, wonCount, lostCount, winPercentage]
+          properties:
+            openQuoteCount: { type: integer }
+            openQuoteValue: { type: number }
+            quotedRevenue: { type: number }
+            invoicedRevenue: { type: number }
+            closedRevenue: { type: number }
+            wonCount: { type: integer }
+            lostCount: { type: integer }
+            winPercentage: { type: number }
+        quotes:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalesRepQuote"
 
     QuoteLineItem:
       type: object

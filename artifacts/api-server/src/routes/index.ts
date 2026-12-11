@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import healthRouter from "./health";
 import dashboardRouter from "./dashboard";
+import salesDashboardRouter from "./sales-dashboard";
 import birthstonesRouter from "./birthstones";
 import inventoryRouter from "./inventory";
 import quotesRouter from "./quotes";
@@ -36,5 +37,6 @@ router.use(quotesRouter);
 router.use(settingsRouter);
 router.use(squareOAuthRouter);
 router.use(governanceRouter);
+router.use(salesDashboardRouter);
 
 export default router;
