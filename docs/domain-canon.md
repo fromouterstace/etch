@@ -45,6 +45,7 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
 - **Den `1.0.2` (HOU-HOLD-IN):** Render **only** the bundles currently in `1.0.2` with their crate/block codes, nested packing-list slabs, and destination move controls. Never wrap Den `1.0.2` bundles inside parent order or material order cards. Display the badge count in `bundles`, not `orders`.
 - **Dens `1.(1-10).(0-9)`, `1.11`–`1.13`:** Group slabs by `bundleId` into bundle cards with nested clickable slabs sorted strictly by `slabSeq` ascending. Include the destination selector and **Move bundle** button (`1.0.2`, `1.(1-10).(0-9)`, `1.11.<bundle_id>`, `1.12.<bundle_id>`, `1.13.<bundle_id>`, `2.0.0`) on every bundle card in stages `7..11`.
 - **Den `2.0.0` (TCF-IN):** Render each bundle card with its nested slabs and an **Accept bundle & move to 2.0.1** button that advances the bundle and its nested slabs to stage `13` (`2.0.1` TCF-DELTA).
+- **Den `2.0.1` (TCF-DELTA):** Render a **Confirm bundle details with Claude** button that verifies the bundle and every nested slab against the linked supplier packing list and supplier invoice, allows confirming/adjusting each slab's `sales_quote_price`, and once verified unpacks the slabs into Den `2.0.2` (stage `14`, TCF-HOLD-IN).
 
 ---
 

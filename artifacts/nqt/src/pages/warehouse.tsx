@@ -4,6 +4,7 @@ import { Grid3x3, LayoutDashboard, BarChart3, RotateCw, Filter, Package, Search,
 import { useGetDenMap, getGetDenMapQueryKey, useListBirthstones, useGetDashboardSummary, useListSlabs, getListSlabsQueryKey, useListBundles, useAdvanceContainerStage, useAdvanceBundleStage, type DenSlotSummary } from "@workspace/api-client-react";
 import { PageHeader, Panel, Qbr, Den, Stage, Birth, ErrorState, TableSkeleton, Empty, th, td, rowCls } from "@/components/bits";
 import { SupplierPackingListIngestDialog } from "@/components/supplier-packing-list-ingest-dialog";
+import { TcfBundleConfirmDialog } from "@/components/tcf-bundle-confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -60,6 +61,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
   const [invoiceReviewed, setInvoiceReviewed] = useState<Record<number, boolean>>({});
   const [bundleTargets, setBundleTargets] = useState<Record<number, string>>({});
   const [packingListOrder, setPackingListOrder] = useState<DenSlotSummary["orders"][number] | null>(null);
+  const [confirmBundle, setConfirmBundle] = useState<{ id: number; qbrBundleId: string } | null>(null);
   const map = useMemo(() => {
     const m = new Map<string, DenSlotSummary>();
     (data?.slots ?? []).forEach((s) => { const slabs = supplier === "all" ? s.slabs : s.slabs.filter((x) => supplierCodes.has(x.birthstoneCode)); m.set(s.denCode, { ...s, slabs, slabCount: supplier === "all" ? s.slabCount : slabs.length }); });
@@ -258,7 +260,22 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
         </div>
       );
     }
-    if (bundle.movementStage > 12) return null;
+    if (bundle.movementStage === 13) {
+      return (
+        <div className="mt-2">
+          <Button
+            data-testid={`button-confirm-bundle-claude-${bundle.id}`}
+            size="sm"
+            className="w-full h-8"
+            onClick={() => setConfirmBundle({ id: bundle.id, qbrBundleId: bundle.qbrBundleId })}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Confirm bundle details with Claude
+          </Button>
+        </div>
+      );
+    }
+    if (bundle.movementStage > 13) return null;
     const specialDestinations = [
       { value: "1.0.2", label: "1.0.2 (HOU Hold-In)" },
       { value: `1.11.${bundle.qbrBundleId}`, label: `1.11.${bundle.qbrBundleId} (HOU Hold-Out)` },
@@ -598,6 +615,16 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
           if (saved.movedToDen) {
             setSel((current) => (current ? { ...current, denCode: saved.movedToDen! } : current));
           }
+        }}
+      />
+      <TcfBundleConfirmDialog
+        bundle={confirmBundle}
+        open={Boolean(confirmBundle)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmBundle(null);
+        }}
+        onUnpacked={(result) => {
+          setSel((current) => (current ? { ...current, denCode: result.movedToDen } : current));
         }}
       />
     </Panel>
