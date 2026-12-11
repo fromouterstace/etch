@@ -1982,7 +1982,12 @@ export const ListSystemUsersResponseItem = zod.object({
   "initials": zod.string(),
   "role": zod.string(),
   "canApproveDeletionKey": zod.enum(['none', 'finance_admin', 'owner']),
-  "createdBy": zod.string().nullable()
+  "createdBy": zod.string().nullable(),
+  "updatedBy": zod.string().nullable(),
+  "updatedAt": zod.coerce.date(),
+  "isActive": zod.boolean(),
+  "deactivatedBy": zod.string().nullable(),
+  "deactivatedAt": zod.coerce.date().nullable()
 })
 export const ListSystemUsersResponse = zod.array(ListSystemUsersResponseItem)
 
@@ -2026,7 +2031,136 @@ export const CreateSystemUserResponse = zod.object({
   "initials": zod.string(),
   "role": zod.string(),
   "canApproveDeletionKey": zod.enum(['none', 'finance_admin', 'owner']),
-  "createdBy": zod.string().nullable()
+  "createdBy": zod.string().nullable(),
+  "updatedBy": zod.string().nullable(),
+  "updatedAt": zod.coerce.date(),
+  "isActive": zod.boolean(),
+  "deactivatedBy": zod.string().nullable(),
+  "deactivatedAt": zod.coerce.date().nullable()
+})
+
+
+/**
+ * @summary Edit an internal system-user profile while preserving its audit code
+ */
+export const UpdateSystemUserParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const updateSystemUserBodyFirstNameMin = 1;
+export const updateSystemUserBodyFirstNameMax = 80;
+
+export const updateSystemUserBodyMiddleNameMax = 80;
+
+export const updateSystemUserBodyLastNameMin = 1;
+export const updateSystemUserBodyLastNameMax = 80;
+
+export const updateSystemUserBodyEmailMax = 254;
+
+export const updateSystemUserBodyUpdatedByMin = 1;
+
+
+
+export const UpdateSystemUserBody = zod.object({
+  "firstName": zod.string().min(updateSystemUserBodyFirstNameMin).max(updateSystemUserBodyFirstNameMax),
+  "middleName": zod.string().max(updateSystemUserBodyMiddleNameMax).nullable(),
+  "lastName": zod.string().min(updateSystemUserBodyLastNameMin).max(updateSystemUserBodyLastNameMax),
+  "email": zod.email().max(updateSystemUserBodyEmailMax).nullable(),
+  "team": zod.enum(['SALES', 'WH', 'OPS', 'FIN', 'EXEC']),
+  "role": zod.enum(['REP', 'LEAD', 'DIR', 'MGR', 'ADM', 'OWN']),
+  "updatedBy": zod.string().min(updateSystemUserBodyUpdatedByMin)
+})
+
+export const UpdateSystemUserResponse = zod.object({
+  "id": zod.int(),
+  "userCode": zod.string(),
+  "fullName": zod.string(),
+  "firstName": zod.string().nullable(),
+  "middleName": zod.string().nullable(),
+  "lastName": zod.string().nullable(),
+  "email": zod.email().nullable(),
+  "team": zod.string(),
+  "initials": zod.string(),
+  "role": zod.string(),
+  "canApproveDeletionKey": zod.enum(['none', 'finance_admin', 'owner']),
+  "createdBy": zod.string().nullable(),
+  "updatedBy": zod.string().nullable(),
+  "updatedAt": zod.coerce.date(),
+  "isActive": zod.boolean(),
+  "deactivatedBy": zod.string().nullable(),
+  "deactivatedAt": zod.coerce.date().nullable()
+})
+
+
+/**
+ * @summary Reversibly deactivate a profile while retaining its history
+ */
+export const DeactivateSystemUserParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const deactivateSystemUserBodyChangedByMin = 1;
+
+
+
+export const DeactivateSystemUserBody = zod.object({
+  "changedBy": zod.string().min(deactivateSystemUserBodyChangedByMin)
+})
+
+export const DeactivateSystemUserResponse = zod.object({
+  "id": zod.int(),
+  "userCode": zod.string(),
+  "fullName": zod.string(),
+  "firstName": zod.string().nullable(),
+  "middleName": zod.string().nullable(),
+  "lastName": zod.string().nullable(),
+  "email": zod.email().nullable(),
+  "team": zod.string(),
+  "initials": zod.string(),
+  "role": zod.string(),
+  "canApproveDeletionKey": zod.enum(['none', 'finance_admin', 'owner']),
+  "createdBy": zod.string().nullable(),
+  "updatedBy": zod.string().nullable(),
+  "updatedAt": zod.coerce.date(),
+  "isActive": zod.boolean(),
+  "deactivatedBy": zod.string().nullable(),
+  "deactivatedAt": zod.coerce.date().nullable()
+})
+
+
+/**
+ * @summary Reactivate a previously deactivated system-user profile
+ */
+export const ReactivateSystemUserParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const reactivateSystemUserBodyChangedByMin = 1;
+
+
+
+export const ReactivateSystemUserBody = zod.object({
+  "changedBy": zod.string().min(reactivateSystemUserBodyChangedByMin)
+})
+
+export const ReactivateSystemUserResponse = zod.object({
+  "id": zod.int(),
+  "userCode": zod.string(),
+  "fullName": zod.string(),
+  "firstName": zod.string().nullable(),
+  "middleName": zod.string().nullable(),
+  "lastName": zod.string().nullable(),
+  "email": zod.email().nullable(),
+  "team": zod.string(),
+  "initials": zod.string(),
+  "role": zod.string(),
+  "canApproveDeletionKey": zod.enum(['none', 'finance_admin', 'owner']),
+  "createdBy": zod.string().nullable(),
+  "updatedBy": zod.string().nullable(),
+  "updatedAt": zod.coerce.date(),
+  "isActive": zod.boolean(),
+  "deactivatedBy": zod.string().nullable(),
+  "deactivatedAt": zod.coerce.date().nullable()
 })
 
 

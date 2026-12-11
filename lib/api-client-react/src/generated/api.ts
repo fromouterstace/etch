@@ -84,6 +84,8 @@ import type {
   SupplierPocInput,
   SystemUser,
   SystemUserInput,
+  SystemUserStatusInput,
+  SystemUserUpdate,
   UploadUrlRequest,
   UploadUrlResponse
 } from './api.schemas';
@@ -4257,6 +4259,225 @@ export const useCreateSystemUser = <TError = ErrorType<ErrorEnvelope>,
         TContext
       > => {
       return useMutation(getCreateSystemUserMutationOptions(options), queryClient);
+    }
+
+export const getUpdateSystemUserUrl = (id: number,) => {
+
+
+
+
+  return `/api/governance/users/${id}`
+}
+
+/**
+ * @summary Edit an internal system-user profile while preserving its audit code
+ */
+export const updateSystemUser = async (id: number,
+    systemUserUpdate: SystemUserUpdate, options?: Parameters<typeof customFetch>[1]): Promise<SystemUser> => {
+
+  return customFetch<SystemUser>(getUpdateSystemUserUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(systemUserUpdate)
+  }
+);}
+
+
+
+
+
+export const getUpdateSystemUserMutationKey = () => ['updateSystemUser'] as const;
+
+export const getUpdateSystemUserMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateSystemUser>>, TError,UpdateSystemUserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateSystemUser>>, TError,UpdateSystemUserMutationVariables, TContext> => {
+
+const mutationKey = getUpdateSystemUserMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateSystemUser>>, UpdateSystemUserMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateSystemUser(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateSystemUserMutationResult = NonNullable<Awaited<ReturnType<typeof updateSystemUser>>>
+    export type UpdateSystemUserMutationBody = BodyType<SystemUserUpdate>
+    export type UpdateSystemUserMutationError = ErrorType<ErrorEnvelope>
+    export type UpdateSystemUserMutationVariables = {id: number;data: BodyType<SystemUserUpdate>}
+
+    /** @summary Edit an internal system-user profile while preserving its audit code */
+export const useUpdateSystemUser = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateSystemUser>>, TError,UpdateSystemUserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateSystemUser>>,
+        TError,
+        UpdateSystemUserMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateSystemUserMutationOptions(options), queryClient);
+    }
+
+export const getDeactivateSystemUserUrl = (id: number,) => {
+
+
+
+
+  return `/api/governance/users/${id}/deactivate`
+}
+
+/**
+ * @summary Reversibly deactivate a profile while retaining its history
+ */
+export const deactivateSystemUser = async (id: number,
+    systemUserStatusInput: SystemUserStatusInput, options?: Parameters<typeof customFetch>[1]): Promise<SystemUser> => {
+
+  return customFetch<SystemUser>(getDeactivateSystemUserUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(systemUserStatusInput)
+  }
+);}
+
+
+
+
+
+export const getDeactivateSystemUserMutationKey = () => ['deactivateSystemUser'] as const;
+
+export const getDeactivateSystemUserMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deactivateSystemUser>>, TError,DeactivateSystemUserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deactivateSystemUser>>, TError,DeactivateSystemUserMutationVariables, TContext> => {
+
+const mutationKey = getDeactivateSystemUserMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deactivateSystemUser>>, DeactivateSystemUserMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  deactivateSystemUser(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeactivateSystemUserMutationResult = NonNullable<Awaited<ReturnType<typeof deactivateSystemUser>>>
+    export type DeactivateSystemUserMutationBody = BodyType<SystemUserStatusInput>
+    export type DeactivateSystemUserMutationError = ErrorType<ErrorEnvelope>
+    export type DeactivateSystemUserMutationVariables = {id: number;data: BodyType<SystemUserStatusInput>}
+
+    /** @summary Reversibly deactivate a profile while retaining its history */
+export const useDeactivateSystemUser = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deactivateSystemUser>>, TError,DeactivateSystemUserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deactivateSystemUser>>,
+        TError,
+        DeactivateSystemUserMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeactivateSystemUserMutationOptions(options), queryClient);
+    }
+
+export const getReactivateSystemUserUrl = (id: number,) => {
+
+
+
+
+  return `/api/governance/users/${id}/reactivate`
+}
+
+/**
+ * @summary Reactivate a previously deactivated system-user profile
+ */
+export const reactivateSystemUser = async (id: number,
+    systemUserStatusInput: SystemUserStatusInput, options?: Parameters<typeof customFetch>[1]): Promise<SystemUser> => {
+
+  return customFetch<SystemUser>(getReactivateSystemUserUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(systemUserStatusInput)
+  }
+);}
+
+
+
+
+
+export const getReactivateSystemUserMutationKey = () => ['reactivateSystemUser'] as const;
+
+export const getReactivateSystemUserMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reactivateSystemUser>>, TError,ReactivateSystemUserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof reactivateSystemUser>>, TError,ReactivateSystemUserMutationVariables, TContext> => {
+
+const mutationKey = getReactivateSystemUserMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reactivateSystemUser>>, ReactivateSystemUserMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  reactivateSystemUser(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReactivateSystemUserMutationResult = NonNullable<Awaited<ReturnType<typeof reactivateSystemUser>>>
+    export type ReactivateSystemUserMutationBody = BodyType<SystemUserStatusInput>
+    export type ReactivateSystemUserMutationError = ErrorType<ErrorEnvelope>
+    export type ReactivateSystemUserMutationVariables = {id: number;data: BodyType<SystemUserStatusInput>}
+
+    /** @summary Reactivate a previously deactivated system-user profile */
+export const useReactivateSystemUser = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reactivateSystemUser>>, TError,ReactivateSystemUserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof reactivateSystemUser>>,
+        TError,
+        ReactivateSystemUserMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReactivateSystemUserMutationOptions(options), queryClient);
     }
 
 export const getListDeletionRequestsUrl = () => {

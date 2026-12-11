@@ -55,6 +55,46 @@ describe("API Contract — Internal System-User Seats", () => {
     assert.equal(response.status, 403);
     assert.match(result.error, /Sales Leaders and Directors/);
   });
+
+  it("keeps a seat active when an unauthorized operator tries to deactivate it", async () => {
+    const usersResponse = await fetch(`${baseUrl}/api/governance/users`);
+    const users = (await usersResponse.json()) as Array<{ id: number; team: string; isActive: boolean }>;
+    const salesSeat = users.find((user) => user.team === "SALES" && user.isActive);
+    assert.ok(salesSeat, "the seeded Sales seat is available for a non-mutating permission check");
+
+    const response = await fetch(`${baseUrl}/api/governance/users/${salesSeat.id}/deactivate`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ changedBy: "WH_JM_LEAD" }),
+    });
+    const seatsAfter = (await (await fetch(`${baseUrl}/api/governance/users`)).json()) as typeof users;
+
+    assert.equal(response.status, 403);
+    assert.equal(seatsAfter.find((user) => user.id === salesSeat.id)?.isActive, true);
+  });
+
+  it("rejects edits to a Sales seat from a Warehouse operator", async () => {
+    const usersResponse = await fetch(`${baseUrl}/api/governance/users`);
+    const users = (await usersResponse.json()) as Array<{ id: number; team: string; isActive: boolean }>;
+    const salesSeat = users.find((user) => user.team === "SALES" && user.isActive);
+    assert.ok(salesSeat, "the seeded Sales seat is available for a non-mutating permission check");
+
+    const response = await fetch(`${baseUrl}/api/governance/users/${salesSeat.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        firstName: "Changed",
+        middleName: null,
+        lastName: "Name",
+        email: "changed-name@example.com",
+        team: "SALES",
+        role: "REP",
+        updatedBy: "WH_JM_LEAD",
+      }),
+    });
+
+    assert.equal(response.status, 403);
+  });
 });
 
 describe("API Contract — Inventory SSOT & Den Parity Invariants", () => {

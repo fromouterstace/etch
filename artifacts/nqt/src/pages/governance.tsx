@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Link } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Trash2, Undo2, ChevronRight, Check, UserPlus, Mail, ShieldCheck, Users } from "lucide-react";
-import { useListMovementMemos, useListLifecycleStages, useListSystemUsers, useListDeletionRequests, useRequestSoftDelete, useApproveDeletionKey, useCreateSystemUser, getListSystemUsersQueryKey, type SoftDeleteInputEntityType, type SystemUserInput } from "@workspace/api-client-react";
+import { KeyRound, Trash2, Undo2, ChevronRight, Check, UserPlus, Mail, ShieldCheck, Users, Pencil, RotateCcw, CircleOff } from "lucide-react";
+import { useListMovementMemos, useListLifecycleStages, useListSystemUsers, useListDeletionRequests, useRequestSoftDelete, useApproveDeletionKey, useCreateSystemUser, useUpdateSystemUser, useDeactivateSystemUser, useReactivateSystemUser, getListSystemUsersQueryKey, type SoftDeleteInputEntityType, type SystemUser, type SystemUserInput, type SystemUserUpdate } from "@workspace/api-client-react";
 import { PageHeader, Panel, Empty, ErrorState, TableSkeleton, Den, th, td, rowCls } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,6 +24,9 @@ export default function Governance() {
   const req = useRequestSoftDelete();
   const appr = useApproveDeletionKey();
   const createUser = useCreateSystemUser();
+  const updateUser = useUpdateSystemUser();
+  const deactivateUser = useDeactivateSystemUser();
+  const reactivateUser = useReactivateSystemUser();
   const queryClient = useQueryClient();
   const { code, user } = useOperator();
   const { toast } = useToast();
@@ -31,6 +34,9 @@ export default function Governance() {
   const [open, setOpen] = useState(false);
   const [seatOpen, setSeatOpen] = useState(false);
   const [seatForm, setSeatForm] = useState({ firstName: "", middleName: "", lastName: "", email: "", roleKey: "" });
+  const [editingUser, setEditingUser] = useState<SystemUser | null>(null);
+  const [editForm, setEditForm] = useState({ firstName: "", middleName: "", lastName: "", email: "", roleKey: "" });
+  const [deactivatingUser, setDeactivatingUser] = useState<SystemUser | null>(null);
   const [df, setDf] = useState<{ entityType: SoftDeleteInputEntityType; entityId: string; reason: string }>({ entityType: "slab", entityId: "", reason: "" });
   const pending = (dels.data ?? []).filter((d) => d.status === "pending_keys").length;
   const canManageAllRoles = user?.canApproveDeletionKey === "finance_admin" || user?.canApproveDeletionKey === "owner";
@@ -50,6 +56,68 @@ export default function Governance() {
   const emailIsValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(seatForm.email.trim());
   const seatFormValid = Boolean(seatForm.firstName.trim() && seatForm.lastName.trim() && emailIsValid && selectedSeatRole && code);
   const resetSeatForm = () => setSeatForm({ firstName: "", middleName: "", lastName: "", email: "", roleKey: "" });
+  const canManageProfile = (profile: SystemUser) => Boolean(code && (canManageAllRoles || (isSalesManager && profile.team === "SALES")));
+  const editRoles = seatRoles.filter((choice) =>
+    choice.team === editingUser?.team && (canManageAllRoles || choice.team === "SALES"));
+  const selectedEditRole = editRoles.find((choice) => choice.key === editForm.roleKey);
+  const editEmailIsValid = !editForm.email.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(editForm.email.trim());
+  const editFormValid = Boolean(editingUser && code && editForm.firstName.trim() && editForm.lastName.trim() && editEmailIsValid && selectedEditRole);
+  const resetEditForm = () => {
+    setEditingUser(null);
+    setEditForm({ firstName: "", middleName: "", lastName: "", email: "", roleKey: "" });
+  };
+  const openEditor = (profile: SystemUser) => {
+    const currentRoleKey = profile.team + "/" + profile.role;
+    setEditingUser(profile);
+    setEditForm({
+      firstName: profile.firstName ?? "",
+      middleName: profile.middleName ?? "",
+      lastName: profile.lastName ?? "",
+      email: profile.email ?? "",
+      roleKey: currentRoleKey,
+    });
+  };
+  const saveProfile = () => {
+    if (!editingUser || !editFormValid || !selectedEditRole) return;
+    const data: SystemUserUpdate = {
+      firstName: editForm.firstName.trim(),
+      middleName: editForm.middleName.trim() || null,
+      lastName: editForm.lastName.trim(),
+      email: editForm.email.trim() ? editForm.email.trim().toLowerCase() : null,
+      team: selectedEditRole.team as SystemUserUpdate["team"],
+      role: selectedEditRole.role as SystemUserUpdate["role"],
+      updatedBy: code,
+    };
+    updateUser.mutate({ id: editingUser.id, data }, {
+      onSuccess: async () => {
+        await queryClient.invalidateQueries({ queryKey: getListSystemUsersQueryKey() });
+        resetEditForm();
+        toast({ title: "Profile updated", description: "The user code and historical quote and audit references were not changed." });
+      },
+      onError: (e) => toast({ title: "Could not update profile", description: errMsg(e), variant: "destructive" }),
+    });
+  };
+  const deactivateProfile = () => {
+    if (!deactivatingUser || !code || deactivatingUser.userCode === code) return;
+    deactivateUser.mutate({ id: deactivatingUser.id, data: { changedBy: code } }, {
+      onSuccess: async () => {
+        await queryClient.invalidateQueries({ queryKey: getListSystemUsersQueryKey() });
+        setDeactivatingUser(null);
+        toast({ title: "Profile deactivated", description: "It is removed from profile selectors. Quote and audit history remains available, and the profile can be reactivated." });
+      },
+      onError: (e) => toast({ title: "Could not deactivate profile", description: errMsg(e), variant: "destructive" }),
+    });
+  };
+  const reactivateProfile = (profile: SystemUser) => {
+    if (!code) return;
+    reactivateUser.mutate({ id: profile.id, data: { changedBy: code } }, {
+      onSuccess: async () => {
+        await queryClient.invalidateQueries({ queryKey: getListSystemUsersQueryKey() });
+        toast({ title: "Profile reactivated", description: "It is available in operator and sales-profile selectors again." });
+      },
+      onError: (e) => toast({ title: "Could not reactivate profile", description: errMsg(e), variant: "destructive" }),
+    });
+  };
   const submitSeat = () => {
     if (!seatFormValid || !selectedSeatRole) return;
     const data: SystemUserInput = {
@@ -179,10 +247,21 @@ export default function Governance() {
               {users.isError ? <ErrorState onRetry={() => users.refetch()} msg={errMsg(users.error)} /> : users.isLoading ? <TableSkeleton /> : !users.data?.length ? (
                 <Empty title="No system profiles yet" hint="Internal profiles added here are recorded for operations. Adding a seat does not send an invitation or enable sign-in." />
               ) : (
-                <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">{users.data.map((u) => (
-                  <Panel key={u.id} title={u.team || "Team not set"} meta={u.canApproveDeletionKey !== "none" ? <span className="inline-flex items-center gap-1 text-accent"><KeyRound className="w-3 h-3" />{u.canApproveDeletionKey.replaceAll("_", " ")}</span> : undefined} className={u.userCode === code ? "ring-1 ring-primary" : ""}>
-                    <div className="flex items-center gap-3"><div className="w-10 h-10 grid place-items-center bg-foreground text-background font-mono text-sm rounded-sm" aria-hidden="true">{u.initials || "—"}</div><div className="min-w-0"><div className="font-medium truncate" data-testid={"text-user-name-" + u.id}>{u.fullName || [u.firstName, u.middleName, u.lastName].filter(Boolean).join(" ") || "Name not provided"}</div><div className="font-mono text-[11px] text-primary" data-testid={"text-usercode-" + u.id}>{u.userCode}</div><div className="text-xs text-muted-foreground">{u.role || "Role not set"}</div>{u.email && <div className="text-[11px] text-muted-foreground truncate mt-1" data-testid={"text-user-email-" + u.id}>{u.email}</div>}</div></div>
-                  </Panel>))}</div>
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">{users.data.map((u) => {
+                  const profileEditable = canManageProfile(u);
+                  const isCurrentOperator = u.userCode === code;
+                  return (
+                  <Panel key={u.id} title={u.team || "Team not set"} meta={<div className="flex flex-col items-end gap-1">{u.canApproveDeletionKey !== "none" && <span className="inline-flex items-center gap-1 text-accent"><KeyRound className="w-3 h-3" />{u.canApproveDeletionKey.replaceAll("_", " ")}</span>}<span data-testid={"status-user-" + u.id} className={cn("inline-flex items-center gap-1 text-[10px] font-mono uppercase px-1.5 py-0.5 rounded-sm", u.isActive ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>{u.isActive ? "Active" : "Inactive"}</span></div>} className={cn(isCurrentOperator && "ring-1 ring-primary", !u.isActive && "opacity-75")}>
+                    <div className="flex items-center gap-3"><div className={cn("w-10 h-10 grid place-items-center font-mono text-sm rounded-sm shrink-0", u.isActive ? "bg-foreground text-background" : "bg-muted text-muted-foreground")} aria-hidden="true">{u.initials || "—"}</div><div className="min-w-0"><div className="font-medium truncate" data-testid={"text-user-name-" + u.id}>{u.fullName || [u.firstName, u.middleName, u.lastName].filter(Boolean).join(" ") || "Name not provided"}</div><div className="font-mono text-[11px] text-primary" data-testid={"text-usercode-" + u.id}>{u.userCode}</div><div className="text-xs text-muted-foreground">{u.role || "Role not set"}</div>{u.email && <div className="text-[11px] text-muted-foreground truncate mt-1" data-testid={"text-user-email-" + u.id}>{u.email}</div>}</div></div>
+                    {profileEditable && <div className="flex gap-2 mt-4 pt-3 border-t border-border/70">
+                      <Button data-testid={"button-edit-user-" + u.id} variant="outline" size="sm" className="rounded-sm flex-1" onClick={() => openEditor(u)}><Pencil className="w-3.5 h-3.5" />Edit profile</Button>
+                      {u.isActive
+                        ? <Button data-testid={"button-deactivate-user-" + u.id} variant="outline" size="sm" className="rounded-sm text-destructive border-destructive/30 hover:bg-destructive/5" disabled={isCurrentOperator || deactivateUser.isPending} title={isCurrentOperator ? "Select a different operator profile before deactivation." : undefined} onClick={() => setDeactivatingUser(u)}><CircleOff className="w-3.5 h-3.5" /><span className="sr-only sm:not-sr-only">Deactivate</span></Button>
+                        : <Button data-testid={"button-reactivate-user-" + u.id} variant="outline" size="sm" className="rounded-sm" disabled={reactivateUser.isPending} onClick={() => reactivateProfile(u)}><RotateCcw className="w-3.5 h-3.5" />Reactivate</Button>}
+                    </div>}
+                  </Panel>
+                  );
+                })}</div>
               )}
             </div>
           </section>
@@ -247,6 +326,69 @@ export default function Governance() {
               <Button type="submit" data-testid="button-submit-seat" className="rounded-sm" disabled={!seatFormValid || createUser.isPending}>{createUser.isPending ? "Adding profile…" : "Add profile seat"}</Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={Boolean(editingUser)} onOpenChange={(next) => { if (!next && !updateUser.isPending) resetEditForm(); }}>
+        <DialogContent className="rounded-sm max-w-lg max-h-[90dvh] overflow-y-auto" data-testid="dialog-edit-profile">
+          <DialogHeader>
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 grid place-items-center bg-primary/10 text-primary rounded-sm"><Pencil className="w-5 h-5" /></div>
+              <div><DialogTitle className="font-display text-2xl">Edit profile seat</DialogTitle><p className="text-xs text-muted-foreground mt-1">Reference {editingUser?.userCode} remains stable across quote and audit history.</p></div>
+            </div>
+          </DialogHeader>
+          {editingUser && <form onSubmit={(event) => { event.preventDefault(); saveProfile(); }} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <Label htmlFor="edit-seat-first-name" className="text-[10px] font-mono uppercase">First name <span className="text-destructive">*</span></Label>
+                <Input id="edit-seat-first-name" data-testid="input-edit-seat-first-name" autoComplete="given-name" required maxLength={80} className="rounded-sm mt-1" value={editForm.firstName} onChange={(e) => setEditForm({ ...editForm, firstName: e.target.value })} />
+              </div>
+              <div>
+                <Label htmlFor="edit-seat-middle-name" className="text-[10px] font-mono uppercase">Middle name <span className="text-muted-foreground normal-case">(optional)</span></Label>
+                <Input id="edit-seat-middle-name" data-testid="input-edit-seat-middle-name" autoComplete="additional-name" maxLength={80} className="rounded-sm mt-1" value={editForm.middleName} onChange={(e) => setEditForm({ ...editForm, middleName: e.target.value })} />
+              </div>
+              <div>
+                <Label htmlFor="edit-seat-last-name" className="text-[10px] font-mono uppercase">Last name <span className="text-destructive">*</span></Label>
+                <Input id="edit-seat-last-name" data-testid="input-edit-seat-last-name" autoComplete="family-name" required maxLength={80} className="rounded-sm mt-1" value={editForm.lastName} onChange={(e) => setEditForm({ ...editForm, lastName: e.target.value })} />
+              </div>
+              <div className="sm:col-span-2">
+                <Label htmlFor="edit-seat-email" className="text-[10px] font-mono uppercase">Email <span className="text-muted-foreground normal-case">(optional for existing profiles)</span></Label>
+                <div className="relative mt-1"><Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" /><Input id="edit-seat-email" data-testid="input-edit-seat-email" type="email" autoComplete="email" maxLength={254} className="rounded-sm pl-9" value={editForm.email} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} aria-describedby="edit-seat-email-note" /></div>
+                <p id="edit-seat-email-note" className="text-[11px] text-muted-foreground mt-1">Profile detail only. No invitation or sign-in changes.</p>
+              </div>
+            </div>
+            <div>
+              <Label htmlFor="edit-seat-role" className="text-[10px] font-mono uppercase">Assigned role <span className="text-destructive">*</span></Label>
+              <Select value={editForm.roleKey} onValueChange={(value) => setEditForm({ ...editForm, roleKey: value })}>
+                <SelectTrigger id="edit-seat-role" data-testid="select-edit-seat-role" className="rounded-sm mt-1"><SelectValue placeholder="Choose a team and role" /></SelectTrigger>
+                <SelectContent>{editRoles.map((choice) => <SelectItem key={choice.key} value={choice.key}>{choice.team}/{choice.role} — {choice.label}</SelectItem>)}</SelectContent>
+              </Select>
+              {!canManageAllRoles && <p className="text-[11px] text-muted-foreground mt-1">Sales Leaders and Directors can assign Sales roles only.</p>}
+            </div>
+            <div className="flex items-start gap-2.5 border border-primary/20 bg-primary/[0.04] p-3 rounded-sm">
+              <ShieldCheck className="w-4 h-4 text-primary mt-0.5 shrink-0" />
+              <p className="text-xs text-muted-foreground">Changes update this internal profile only. Its team and stable user code stay fixed; its role can change within that team. Quote and audit records are preserved.</p>
+            </div>
+            <DialogFooter className="gap-2 sm:gap-2">
+              <Button type="button" data-testid="button-cancel-edit-profile" variant="outline" className="rounded-sm" disabled={updateUser.isPending} onClick={resetEditForm}>Cancel</Button>
+              <Button type="submit" data-testid="button-save-edit-profile" className="rounded-sm" disabled={!editFormValid || updateUser.isPending}>{updateUser.isPending ? "Saving changes…" : "Save profile"}</Button>
+            </DialogFooter>
+          </form>}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={Boolean(deactivatingUser)} onOpenChange={(next) => { if (!next && !deactivateUser.isPending) setDeactivatingUser(null); }}>
+        <DialogContent className="rounded-sm max-w-md" data-testid="dialog-confirm-deactivation">
+          <DialogHeader><DialogTitle className="font-display text-2xl">Deactivate this profile?</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            <p className="text-sm text-foreground"><span className="font-semibold">{deactivatingUser?.fullName || deactivatingUser?.userCode}</span> will no longer appear in operator or sales-profile selectors.</p>
+            <div className="border border-accent/30 bg-accent/[0.06] p-3 rounded-sm">
+              <p className="text-xs text-muted-foreground">This is reversible deactivation, not permanent deletion. Quote and audit history remains unchanged. An authorized operator can reactivate the profile later.</p>
+            </div>
+            <p className="text-xs text-muted-foreground">Confirm deactivation as <span className="font-mono text-foreground">{code}</span>.</p>
+          </div>
+          <DialogFooter>
+            <Button data-testid="button-cancel-deactivation" variant="outline" className="rounded-sm" disabled={deactivateUser.isPending} onClick={() => setDeactivatingUser(null)}>Keep active</Button>
+            <Button data-testid="button-confirm-deactivation" variant="destructive" className="rounded-sm" disabled={!deactivatingUser || deactivateUser.isPending || deactivatingUser.userCode === code} onClick={deactivateProfile}>{deactivateUser.isPending ? "Deactivating…" : "Confirm deactivation"}</Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

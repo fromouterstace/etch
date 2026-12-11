@@ -14,10 +14,10 @@ export function salesProfileSlug(fullName: string): string {
 
 export function resolveSavedOperatorCode(
   savedCode: string | null,
-  users: Array<{ userCode: string }>,
+  users: Array<{ userCode: string; isActive?: boolean }>,
 ): string {
-  if (savedCode && users.some((user) => user.userCode === savedCode)) return savedCode;
-  return users[0]?.userCode ?? "";
+  if (savedCode && users.some((user) => user.userCode === savedCode && user.isActive !== false)) return savedCode;
+  return users.find((user) => user.isActive !== false)?.userCode ?? "";
 }
 
 const SALES_ROLES = new Set([
@@ -30,7 +30,8 @@ const SALES_ROLES = new Set([
   "SALES DIRECTOR",
 ]);
 
-export function isSalesProfile(user: { team: string; role: string }): boolean {
+export function isSalesProfile(user: { team: string; role: string; isActive?: boolean }): boolean {
+  if (user.isActive === false) return false;
   const role = user.role.trim().toUpperCase();
   return SALES_ROLES.has(role) &&
     (user.team.trim().toUpperCase() === "SALES" || role.startsWith("SALES "));
@@ -38,7 +39,7 @@ export function isSalesProfile(user: { team: string; role: string }): boolean {
 
 export function resolveSavedSalesProfileCode(
   savedCode: string | null,
-  users: Array<{ userCode: string; team: string; role: string }>,
+  users: Array<{ userCode: string; team: string; role: string; isActive?: boolean }>,
 ): string {
   return savedCode && users.some((user) => user.userCode === savedCode && isSalesProfile(user))
     ? savedCode

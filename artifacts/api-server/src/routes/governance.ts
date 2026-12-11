@@ -15,6 +15,15 @@ import {
   ApproveDeletionKeyParams,
   ApproveDeletionKeyBody,
   CreateSystemUserBody,
+  UpdateSystemUserParams,
+  UpdateSystemUserBody,
+  UpdateSystemUserResponse,
+  DeactivateSystemUserParams,
+  DeactivateSystemUserBody,
+  DeactivateSystemUserResponse,
+  ReactivateSystemUserParams,
+  ReactivateSystemUserBody,
+  ReactivateSystemUserResponse,
   ListSystemUsersResponse,
   CreateSystemUserResponse,
 } from "@workspace/api-zod";
@@ -45,7 +54,36 @@ function mapSystemUser(u: typeof systemUsersTable.$inferSelect) {
     role: u.role,
     canApproveDeletionKey: u.canApproveDeletionKey as "none" | "finance_admin" | "owner",
     createdBy: u.createdBy ?? null,
+    updatedBy: u.updatedBy ?? null,
+    updatedAt: u.updatedAt.toISOString(),
+    isActive: u.isActive,
+    deactivatedBy: u.deactivatedBy ?? null,
+    deactivatedAt: u.deactivatedAt?.toISOString() ?? null,
   };
+}
+
+function isSystemAdmin(user: typeof systemUsersTable.$inferSelect): boolean {
+  return user.isActive &&
+    (user.canApproveDeletionKey === "owner" || user.canApproveDeletionKey === "finance_admin");
+}
+
+function canManageSeat(
+  actor: typeof systemUsersTable.$inferSelect,
+  seatTeam: string,
+  destinationTeam = seatTeam,
+): boolean {
+  if (!actor.isActive) return false;
+  if (isSystemAdmin(actor)) return true;
+  return actor.team === "SALES" &&
+    (actor.role === "LEAD" || actor.role === "DIR") &&
+    seatTeam === "SALES" &&
+    destinationTeam === "SALES";
+}
+
+function deletionKeyForAssignment(team: string, role: string): "none" | "finance_admin" | "owner" {
+  if (team === "FIN" && role === "ADM") return "finance_admin";
+  if (team === "EXEC" && role === "OWN") return "owner";
+  return "none";
 }
 
 function mapDeletionRow(r: typeof deletionRequestsTable.$inferSelect) {
@@ -104,12 +142,7 @@ router.post("/governance/users", async (req, res, next): Promise<void> => {
       return;
     }
 
-    const isSystemAdmin =
-      creator.canApproveDeletionKey === "owner" ||
-      creator.canApproveDeletionKey === "finance_admin";
-    const isSalesManager =
-      creator.team === "SALES" && (creator.role === "LEAD" || creator.role === "DIR");
-    if (!isSystemAdmin && (!isSalesManager || input.team !== "SALES")) {
+    if (!canManageSeat(creator, input.team)) {
       res.status(403).json({ error: "Only system admins or Sales Leaders and Directors can add this seat." });
       return;
     }
@@ -128,12 +161,7 @@ router.post("/governance/users", async (req, res, next): Promise<void> => {
         team: input.team,
         initials,
         role: input.role,
-        canApproveDeletionKey:
-          input.team === "FIN" && input.role === "ADM"
-            ? "finance_admin"
-            : input.team === "EXEC" && input.role === "OWN"
-              ? "owner"
-              : "none",
+        canApproveDeletionKey: deletionKeyForAssignment(input.team, input.role),
         createdBy: creator.userCode,
       })
       .onConflictDoNothing()
@@ -145,6 +173,188 @@ router.post("/governance/users", async (req, res, next): Promise<void> => {
     }
 
     res.status(201).json(CreateSystemUserResponse.parse(mapSystemUser(created)));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch("/governance/users/:id", async (req, res, next): Promise<void> => {
+  try {
+    const params = UpdateSystemUserParams.safeParse(req.params);
+    const parsed = UpdateSystemUserBody.safeParse(req.body);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+    const input = parsed.data;
+    const firstName = input.firstName.trim();
+    const middleName = input.middleName?.trim() || null;
+    const lastName = input.lastName.trim();
+    const email = input.email?.trim().toLowerCase() || null;
+    if (!firstName || !lastName || !SYSTEM_USER_ASSIGNMENTS.has(`${input.team}:${input.role}`)) {
+      res.status(400).json({ error: "Provide a valid name and supported team/role assignment." });
+      return;
+    }
+
+    const [seat] = await db
+      .select()
+      .from(systemUsersTable)
+      .where(eq(systemUsersTable.id, params.data.id))
+      .limit(1);
+    if (!seat) {
+      res.status(404).json({ error: "System-user profile not found." });
+      return;
+    }
+    if (input.team !== seat.team) {
+      res.status(400).json({ error: "A seat's team cannot be changed; create a new profile and deactivate the old one." });
+      return;
+    }
+    const [actor] = await db
+      .select()
+      .from(systemUsersTable)
+      .where(eq(systemUsersTable.userCode, input.updatedBy))
+      .limit(1);
+    if (!actor || !canManageSeat(actor, seat.team, input.team)) {
+      res.status(403).json({ error: "You cannot edit this seat or assign that role." });
+      return;
+    }
+
+    const [emailOwner] = email
+      ? await db
+          .select({ id: systemUsersTable.id })
+          .from(systemUsersTable)
+          .where(and(eq(systemUsersTable.email, email), ne(systemUsersTable.id, seat.id)))
+          .limit(1)
+      : [];
+    if (emailOwner) {
+      res.status(409).json({ error: "That email already belongs to another system-user profile." });
+      return;
+    }
+
+    const initials = `${firstName[0]}${lastName[0]}`
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toUpperCase();
+    const [updated] = await db
+      .update(systemUsersTable)
+      .set({
+        firstName,
+        middleName,
+        lastName,
+        fullName: [firstName, middleName, lastName].filter(Boolean).join(" "),
+        email,
+        team: input.team,
+        role: input.role,
+        initials,
+        canApproveDeletionKey: deletionKeyForAssignment(input.team, input.role),
+        updatedBy: actor.userCode,
+        updatedAt: new Date(),
+      })
+      .where(eq(systemUsersTable.id, seat.id))
+      .returning();
+
+    res.json(UpdateSystemUserResponse.parse(mapSystemUser(updated!)));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/governance/users/:id/deactivate", async (req, res, next): Promise<void> => {
+  try {
+    const params = DeactivateSystemUserParams.safeParse(req.params);
+    const parsed = DeactivateSystemUserBody.safeParse(req.body);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+    const [seat] = await db
+      .select()
+      .from(systemUsersTable)
+      .where(eq(systemUsersTable.id, params.data.id))
+      .limit(1);
+    if (!seat) {
+      res.status(404).json({ error: "System-user profile not found." });
+      return;
+    }
+    const [actor] = await db
+      .select()
+      .from(systemUsersTable)
+      .where(eq(systemUsersTable.userCode, parsed.data.changedBy))
+      .limit(1);
+    if (!actor || actor.userCode === seat.userCode || !canManageSeat(actor, seat.team)) {
+      res.status(403).json({ error: "You cannot deactivate this seat." });
+      return;
+    }
+
+    const now = new Date();
+    const [updated] = await db
+      .update(systemUsersTable)
+      .set({
+        isActive: false,
+        deactivatedBy: actor.userCode,
+        deactivatedAt: now,
+        updatedBy: actor.userCode,
+        updatedAt: now,
+      })
+      .where(eq(systemUsersTable.id, seat.id))
+      .returning();
+    res.json(DeactivateSystemUserResponse.parse(mapSystemUser(updated!)));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/governance/users/:id/reactivate", async (req, res, next): Promise<void> => {
+  try {
+    const params = ReactivateSystemUserParams.safeParse(req.params);
+    const parsed = ReactivateSystemUserBody.safeParse(req.body);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+    const [seat] = await db
+      .select()
+      .from(systemUsersTable)
+      .where(eq(systemUsersTable.id, params.data.id))
+      .limit(1);
+    if (!seat) {
+      res.status(404).json({ error: "System-user profile not found." });
+      return;
+    }
+    const [actor] = await db
+      .select()
+      .from(systemUsersTable)
+      .where(eq(systemUsersTable.userCode, parsed.data.changedBy))
+      .limit(1);
+    if (!actor || !canManageSeat(actor, seat.team)) {
+      res.status(403).json({ error: "You cannot reactivate this seat." });
+      return;
+    }
+
+    const [updated] = await db
+      .update(systemUsersTable)
+      .set({
+        isActive: true,
+        deactivatedBy: null,
+        deactivatedAt: null,
+        updatedBy: actor.userCode,
+        updatedAt: new Date(),
+      })
+      .where(eq(systemUsersTable.id, seat.id))
+      .returning();
+    res.json(ReactivateSystemUserResponse.parse(mapSystemUser(updated!)));
   } catch (err) {
     next(err);
   }

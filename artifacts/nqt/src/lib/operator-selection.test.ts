@@ -34,4 +34,14 @@ describe("sales profile selection", () => {
     assert.equal(resolveSavedSalesProfileCode("WH_JM_LEAD", users), "");
     assert.equal(resolveSavedOperatorCode(null, users), "SALES_SB_DIR");
   });
+
+  it("excludes deactivated profiles from operator and sales selections", () => {
+    const users = [
+      { userCode: "OPS_KD_MGR", team: "OPS", role: "MGR", isActive: true },
+      { userCode: "SALES_JR_REP", team: "SALES", role: "REP", isActive: false },
+    ];
+
+    assert.equal(resolveSavedOperatorCode("SALES_JR_REP", users), "OPS_KD_MGR");
+    assert.equal(resolveSavedSalesProfileCode("SALES_JR_REP", users), "");
+  });
 });

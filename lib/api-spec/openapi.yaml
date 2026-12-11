@@ -1071,6 +1071,129 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
 
+  /governance/users/{id}:
+    patch:
+      operationId: updateSystemUser
+      tags: [governance]
+      summary: Edit an internal system-user profile while preserving its audit code
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SystemUserUpdate"
+      responses:
+        "200":
+          description: Updated system-user profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemUser"
+        "400":
+          description: Invalid name, email, team, or role assignment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Current operator cannot edit this role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: System-user profile not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Email already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /governance/users/{id}/deactivate:
+    post:
+      operationId: deactivateSystemUser
+      tags: [governance]
+      summary: Reversibly deactivate a profile while retaining its history
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SystemUserStatusInput"
+      responses:
+        "200":
+          description: Deactivated system-user profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemUser"
+        "403":
+          description: Current operator cannot deactivate this role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: System-user profile not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /governance/users/{id}/reactivate:
+    post:
+      operationId: reactivateSystemUser
+      tags: [governance]
+      summary: Reactivate a previously deactivated system-user profile
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SystemUserStatusInput"
+      responses:
+        "200":
+          description: Reactivated system-user profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemUser"
+        "403":
+          description: Current operator cannot reactivate this role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: System-user profile not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
   /governance/deletions:
     get:
       operationId: listDeletionRequests
@@ -2126,7 +2249,7 @@ components:
 
     SystemUser:
       type: object
-      required: [id, userCode, fullName, firstName, middleName, lastName, email, team, initials, role, canApproveDeletionKey, createdBy]
+      required: [id, userCode, fullName, firstName, middleName, lastName, email, team, initials, role, canApproveDeletionKey, createdBy, updatedBy, updatedAt, isActive, deactivatedBy, deactivatedAt]
       properties:
         id: { type: integer }
         userCode: { type: string }
@@ -2140,6 +2263,11 @@ components:
         role: { type: string }
         canApproveDeletionKey: { type: string, enum: [none, finance_admin, owner] }
         createdBy: { type: ["string", "null"] }
+        updatedBy: { type: ["string", "null"] }
+        updatedAt: { type: string, format: date-time }
+        isActive: { type: boolean }
+        deactivatedBy: { type: ["string", "null"] }
+        deactivatedAt: { type: ["string", "null"], format: date-time }
 
     SystemUserInput:
       type: object
@@ -2152,6 +2280,24 @@ components:
         team: { type: string, enum: [SALES, WH, OPS, FIN, EXEC] }
         role: { type: string, enum: [REP, LEAD, DIR, MGR, ADM, OWN] }
         createdBy: { type: string, minLength: 1 }
+
+    SystemUserUpdate:
+      type: object
+      required: [firstName, middleName, lastName, email, team, role, updatedBy]
+      properties:
+        firstName: { type: string, minLength: 1, maxLength: 80 }
+        middleName: { type: ["string", "null"], maxLength: 80 }
+        lastName: { type: string, minLength: 1, maxLength: 80 }
+        email: { type: ["string", "null"], format: email, maxLength: 254 }
+        team: { type: string, enum: [SALES, WH, OPS, FIN, EXEC] }
+        role: { type: string, enum: [REP, LEAD, DIR, MGR, ADM, OWN] }
+        updatedBy: { type: string, minLength: 1 }
+
+    SystemUserStatusInput:
+      type: object
+      required: [changedBy]
+      properties:
+        changedBy: { type: string, minLength: 1 }
 
     DeletionRequest:
       type: object

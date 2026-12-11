@@ -25,4 +25,12 @@ export interface SystemUser {
   canApproveDeletionKey: SystemUserCanApproveDeletionKey;
   /** @nullable */
   createdBy: string | null;
+  /** @nullable */
+  updatedBy: string | null;
+  updatedAt: Date;
+  isActive: boolean;
+  /** @nullable */
+  deactivatedBy: string | null;
+  /** @nullable */
+  deactivatedAt: Date | null;
 }

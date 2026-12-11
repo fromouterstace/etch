@@ -1,4 +1,4 @@
-import { pgTable, serial, integer, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, timestamp, uniqueIndex, boolean } from "drizzle-orm/pg-core";
 
 export const systemUsersTable = pgTable(
   "system_users",
@@ -16,6 +16,11 @@ export const systemUsersTable = pgTable(
     canApproveDeletionKey: text("can_approve_deletion_key").notNull().default("none"), // none | finance_admin | owner
     createdBy: text("created_by"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedBy: text("updated_by"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    deactivatedBy: text("deactivated_by"),
+    deactivatedAt: timestamp("deactivated_at"),
   },
   (table) => [uniqueIndex("system_users_email_unique").on(table.email)],
 );

@@ -827,6 +827,14 @@ export interface SystemUser {
   canApproveDeletionKey: SystemUserCanApproveDeletionKey;
   /** @nullable */
   createdBy: string | null;
+  /** @nullable */
+  updatedBy: string | null;
+  updatedAt: string;
+  isActive: boolean;
+  /** @nullable */
+  deactivatedBy: string | null;
+  /** @nullable */
+  deactivatedAt: string | null;
 }
 
 export type SystemUserInputTeam = typeof SystemUserInputTeam[keyof typeof SystemUserInputTeam];
@@ -871,6 +879,61 @@ export interface SystemUserInput {
   role: SystemUserInputRole;
   /** @minLength 1 */
   createdBy: string;
+}
+
+export type SystemUserUpdateTeam = typeof SystemUserUpdateTeam[keyof typeof SystemUserUpdateTeam];
+
+
+export const SystemUserUpdateTeam = {
+  SALES: 'SALES',
+  WH: 'WH',
+  OPS: 'OPS',
+  FIN: 'FIN',
+  EXEC: 'EXEC',
+} as const;
+
+export type SystemUserUpdateRole = typeof SystemUserUpdateRole[keyof typeof SystemUserUpdateRole];
+
+
+export const SystemUserUpdateRole = {
+  REP: 'REP',
+  LEAD: 'LEAD',
+  DIR: 'DIR',
+  MGR: 'MGR',
+  ADM: 'ADM',
+  OWN: 'OWN',
+} as const;
+
+export interface SystemUserUpdate {
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  firstName: string;
+  /**
+     * @maxLength 80
+     * @nullable
+     */
+  middleName: string | null;
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  lastName: string;
+  /**
+     * @maxLength 254
+     * @nullable
+     */
+  email: string | null;
+  team: SystemUserUpdateTeam;
+  role: SystemUserUpdateRole;
+  /** @minLength 1 */
+  updatedBy: string;
+}
+
+export interface SystemUserStatusInput {
+  /** @minLength 1 */
+  changedBy: string;
 }
 
 export type DeletionRequestEntityType = typeof DeletionRequestEntityType[keyof typeof DeletionRequestEntityType];

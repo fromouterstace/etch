@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   useGetCurrentAuthUser,
   useListSystemUsers,
@@ -37,7 +37,8 @@ const OperatorCtx = createContext<Ctx>({
 });
 
 export function OperatorProvider({ children }: { children: ReactNode }) {
-  const { data: users = [], isSuccess: usersLoaded } = useListSystemUsers();
+  const { data: allUsers = [], isSuccess: usersLoaded } = useListSystemUsers();
+  const users = useMemo(() => allUsers.filter((user) => user.isActive), [allUsers]);
   const auth = useGetCurrentAuthUser();
   const storageKey =
     auth.isSuccess
@@ -52,10 +53,16 @@ export function OperatorProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!usersLoaded || !storageKey) return;
-    setCodeState(resolveSavedOperatorCode(localStorage.getItem(`${storageKey}:operator`), users));
-    setSalesRepCodeState(
-      resolveSavedSalesProfileCode(localStorage.getItem(`${storageKey}:sales`), users),
-    );
+    const savedOperator = localStorage.getItem(`${storageKey}:operator`);
+    const nextOperator = resolveSavedOperatorCode(savedOperator, users);
+    const savedSalesProfile = localStorage.getItem(`${storageKey}:sales`);
+    const nextSalesProfile = resolveSavedSalesProfileCode(savedSalesProfile, users);
+    setCodeState(nextOperator);
+    setSalesRepCodeState(nextSalesProfile);
+    if (nextOperator) localStorage.setItem(`${storageKey}:operator`, nextOperator);
+    else localStorage.removeItem(`${storageKey}:operator`);
+    if (nextSalesProfile) localStorage.setItem(`${storageKey}:sales`, nextSalesProfile);
+    else localStorage.removeItem(`${storageKey}:sales`);
     setSelectionReady(true);
     setSalesProfileReady(true);
   }, [storageKey, users, usersLoaded]);
