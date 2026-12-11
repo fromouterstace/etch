@@ -122,8 +122,8 @@ export function EtchLandingSurface({ mode = "home" }: { mode?: EtchLandingMode }
                     >
                       <LogIn className="h-4 w-4" />
                       {mode === "trial"
-                        ? "Continue with Replit — Start Freeish Trial"
-                        : "Continue with Replit"}
+                        ? "Start your Organization's Freeish Trial"
+                        : "Log In"}
                     </button>
                   )}
                 </div>
