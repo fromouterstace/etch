@@ -1,45 +1,74 @@
-# [Project name]
+# etch (NaturalQuoteTracker)
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+End-to-end natural stone inventory, warehouse Den tracking, 21-stage Movement Memo lifecycle, Claude supplier invoice/packing-list ingestion, and reservation-locked sales quoting and invoicing OS for Texas Counter Fitters (TCF).
 
 ## Run & Operate
 
-- `pnpm --filter @workspace/api-server run dev` — run the API server (port 5000)
-- `pnpm run typecheck` — full typecheck across all packages
-- `pnpm run build` — typecheck + build all packages
-- `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
-- `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
-- Required env: `DATABASE_URL` — Postgres connection string
+- `pnpm --filter @workspace/api-server run dev` — build and run API server (port `8080`)
+- `pnpm --filter @workspace/nqt run dev` — run web app (port `25843`, `BASE_PATH=/`)
+- `pnpm run typecheck` — full TypeScript check across libs, artifacts, and scripts
+- `pnpm run test` — run unit and in-process API contract tests (`node:test` + `tsx`)
+- `pnpm run smoke` — run live smoke checks against running API (`8080`) and web (`25843`) servers
+- `PORT=25843 BASE_PATH=/ pnpm --filter @workspace/nqt run build` — production web build
+- `pnpm --filter @workspace/api-server run build` — production API bundle (`esbuild`)
+- `pnpm --filter @workspace/api-spec run codegen` — regenerate OpenAPI Zod schemas and React Query hooks
+- `pnpm --filter @workspace/db run push` — push Drizzle schema changes to dev Postgres
+- Required env: `DATABASE_URL`, `SESSION_SECRET`, `AI_INTEGRATIONS_ANTHROPIC_API_KEY`, `AI_INTEGRATIONS_ANTHROPIC_BASE_URL`, `DEFAULT_OBJECT_STORAGE_BUCKET_ID`
 
 ## Stack
 
-- pnpm workspaces, Node.js 24, TypeScript 5.9
-- API: Express 5
-- DB: PostgreSQL + Drizzle ORM
-- Validation: Zod (`zod/v4`), `drizzle-zod`
-- API codegen: Orval (from OpenAPI spec)
-- Build: esbuild (CJS bundle)
+- pnpm monorepo, Node.js 24, TypeScript 5.9
+- API: Express 5, Pino logging, Replit Auth (OIDC + session cookie), Anthropic Claude SDK
+- DB: PostgreSQL + Drizzle ORM (`lib/db`)
+- Validation & API Contract: OpenAPI 3.1 (`lib/api-spec/openapi.yaml`), Zod v4 (`lib/api-zod`), Orval React Query client (`lib/api-client-react`)
+- Web: React + Vite + Tailwind CSS + shadcn/ui + wouter (`artifacts/nqt`)
+- Tests & Gates: Node built-in `node:test` + `tsx`, registered validation gates (`typecheck`, `test`, `smoke`, `build`)
 
 ## Where things live
 
-_Populate as you build — short repo map plus pointers to the source-of-truth file for DB schema, API contracts, theme files, etc._
+- `docs/domain-canon.md` — authoritative NQT/etch ID formats, 21-stage Den taxonomy, SSOT invariants, and UI/API guardrails
+- `docs/testing-canon.md` — testing standards, size limits, and invariant checklist
+- `lib/db/src/schema/` — Postgres schema (`inventory.ts`, `birthstones.ts`, `supplier-packing-lists.ts`, `sales.ts`, `auth.ts`)
+- `lib/api-spec/openapi.yaml` — OpenAPI source of truth (always run `codegen` after edits)
+- `artifacts/api-server/src/lib/nqt-standards.ts` — Birthstone, QBR, 23-stage (`-2..20`), and Den resolution canon
+- `artifacts/api-server/src/routes/inventory.ts` — containers, bundles (`POST /api/bundles/:id/advance`), slabs, and Movement Memos
+- `artifacts/api-server/src/routes/invoice-ingest.ts` — Claude supplier invoice ingestion and commit
+- `artifacts/api-server/src/routes/packing-list-ingest.ts` — Claude packing-list ingestion, deterministic slab mapping, and signed commit revalidation
+- `artifacts/api-server/src/routes/birthstones.ts` — suppliers, POCs, Birthstones, and supplier performance (`supplierInvoiceRef`, `supplierPackingListRef`)
+- `artifacts/api-server/src/routes/dashboard.ts` — `/api/dens/map` and `/api/dashboard/summary`
+- `artifacts/nqt/src/pages/warehouse.tsx` — Interactive Warehouse Grid and Den drawers
+- `artifacts/nqt/src/pages/inventory.tsx` — Natural Stone Inventory (Slabs, Bundles, Material Orders, Containers)
+- `artifacts/nqt/src/pages/supplier-detail.tsx` — Supplier detail ledger (Site breakdown, Birthstones, Containers, Invoices, Packing Lists, Slabs)
+- `scripts/src/smoke.ts` — live API + Web + SSOT invariant smoke script
 
 ## Architecture decisions
 
-_Populate as you build — non-obvious choices a reader couldn't infer from the code (3-5 bullets)._
+- **Single Source of Truth (SSOT) via 1-3-7 Double Play Movement Memos:** Every container, bundle, and slab transition writes an auditable Movement Memo and keeps `whId` strictly equal to the leading integer of `denCode`.
+- **Physical Container vs. Material Order Separation:** Because `containers` stores one row per Birthstone line item (with `-1..-N` suffixes on `container_number` for DB uniqueness), UI views (`/inventory`, `/suppliers/:name`) group rows by normalized physical container (`FCIU6384095`) and display Material Orders separately.
+- **Deterministic Signed Packing-List Commit:** Claude packing-list analysis returns a 30-minute HMAC-signed token; `commit-packing-list` revalidates identity, counts, and row-sorted `comparePackingList` hashes before writing `supplier_packing_list_items` and advancing from `1.0.1` to `1.0.2`.
+- **Direct Bundle Moves (`targetStage`):** `POST /api/bundles/:id/advance` defaults to `+1` stage when `targetStage` is omitted and supports direct moves across stages `7..15` (`1.0.2`, `1.(1-10).(0-9)`, `1.11.<bundle_id>`, `1.12.<bundle_id>`, `1.13.<bundle_id>`, `2.0.0`).
+- **Soft-Delete Hierarchy:** Records are soft-deleted via `status = -1` (never hard-deleted), and parent rows must never remain active (`status = 1`) with 0 active children.
 
 ## Product
 
-_Describe the high-level user-facing capabilities of this app once they exist._
+- **Brand:** `etch` — unified landing/login experience on `/`, `/login`, and `/login?mode=trial` with top-right "Log In" and "Start your Organization's Freeish Trial" actions.
+- **Core Workflows:** Supplier onboarding & Claude invoice ingest -> OTW transit (`0.0.0–0.0.6`) -> HOU arrival review (`1.0.0`) -> Claude packing-list ingest & ID assignment (`1.0.1`) -> HOU bundle slotting (`1.0.2` -> `1.1.0–1.10.9`) -> HOU outbound transfer (`1.11–1.13.<bundle_id>`) -> TCF intake (`2.0.0–2.0.2`) -> Showroom & Quote Builder (`2.1.0–2.10.9`, `2.11–2.13`) -> Sold/Closed (`3.0.0–3.0.1`).
 
 ## User preferences
 
-_Populate as you build — explicit user instructions worth remembering across sessions._
+- Follow `docs/testing-canon.md` for all tests: single business rule per test, `<=50` lines and zero I/O for unit tests, seeded clocks, canonical NQT fixtures, and explicit SSOT invariant assertions.
+- Never mention internal authentication provider names in user-facing UI copy.
 
 ## Gotchas
 
-_Populate as you build — sharp edges, "always run X before Y" rules._
+- **OpenAPI Codegen Required:** Any change to `lib/api-spec/openapi.yaml` must be followed by `pnpm --filter @workspace/api-spec run codegen` before typechecking.
+- **CORS Credentials:** Keep `cors({ credentials: true, origin: true })` in `artifacts/api-server/src/app.ts` so session cookies work across preview origins.
+- **Packing-List Revalidation Order:** Always preserve and sort by `rowNumber` before revalidating `slabItems` in `commit-packing-list`, or regrouped rows will fail the assignment hash check with HTTP 409.
+- **Site TCF Slab Count:** Count all slabs with `whId === 2` (including intake stages 12–14 at `2.0.0–2.0.2`), not just showroom + quoted slabs.
+- **Build Env Vars:** Building `@workspace/nqt` from the shell requires `PORT=25843 BASE_PATH=/`.
 
 ## Pointers
 
-- See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details
+- Domain Canon & Guardrails: `docs/domain-canon.md`
+- Testing Canon: `docs/testing-canon.md`
+- Foundational Standards PDF: `attached_assets/etch_Foundational_Standards_1796954323805.pdf`

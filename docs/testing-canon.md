@@ -21,10 +21,23 @@ Distilled standards for writing meaningful, fast, deterministic tests across the
 ### Quick Checklist
 - [ ] One act per test (split if a test name needs "and")
 - [ ] <= 3 assertions expressing one business rule + invariants
+- [ ] <= 1 mock/stub per external edge (prefer none)
 - [ ] Minimal canonical fixture (one item focus)
 - [ ] Zero I/O in unit tests
 - [ ] Seeded clock / deterministic inputs
+- [ ] Deterministic IDs round-trip where applicable
 - [ ] Failure messages state which business rule broke and why
+
+## Mandatory NQT / etch Invariants Under Test
+
+Every contract test, regression test, and smoke run must protect these codified invariants (see `docs/domain-canon.md`):
+
+1. **No Orphaned Active Parents:** Zero active (`status = 1`) bundles with `0` active slabs.
+2. **Warehouse / Den Parity:** Every active slab satisfies `whId === Number(denCode.split(".")[0])`.
+3. **Site Count Completeness:** `OTW (0) + HOU (1) + TCF (2, including intake 2.0.0-2.0.2) + SOLD (3) === Total Slabs`.
+4. **Canonical Document IDs:** `supplierInvoiceRef` (`<CONTAINER>_<ORD>.<N>.<SUP>`) and `supplierPackingListRef` (`<CONTAINER>_<ORD>.<N+1>.<SUP>`) are deterministic and non-null for ingested orders.
+5. **Packing-List Revalidation Determinism:** Revalidating regrouped `slabItems` sorted by `rowNumber` produces an identical `hashJson` to initial ingestion.
+6. **Den Resolution Canon:** Stages `7..17` resolve deterministically to `1.0.2`, `1.(1-10).(0-9)`, `1.11/1.12/1.13.<bundle_ID>`, `2.0.0`, `2.(1-10).(0-9)`, `2.11.<quote>`, and `2.12.<invoice>`.
 
 ## Commands & Validation Gates
 
