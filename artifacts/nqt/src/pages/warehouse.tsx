@@ -66,6 +66,34 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
     return m;
   }, [data, supplier, supplierCodes]);
   const selected = sel ? map.get(sel.denCode) ?? sel : null;
+  const bundleById = useMemo(
+    () => new Map((bundles.data ?? []).map((bundle) => [bundle.id, bundle])),
+    [bundles.data],
+  );
+  const selectedBundleGroups = useMemo(() => {
+    if (!selected?.slabs.length) return [];
+    const groups = new Map<number, DenSlotSummary["slabs"]>();
+    for (const slab of selected.slabs) {
+      const list = groups.get(slab.bundleId) ?? [];
+      list.push(slab);
+      groups.set(slab.bundleId, list);
+    }
+    return Array.from(groups.entries())
+      .map(([bundleId, slabs]) => {
+        const bundle = bundleById.get(bundleId) ?? null;
+        const sortedSlabs = slabs.slice().sort((a, b) => a.slabSeq - b.slabSeq || a.id - b.id);
+        const totalSqFt = sortedSlabs.reduce((sum, s) => sum + s.sqFt, 0);
+        const supplierSlabById = new Map(
+          (bundle?.packingListAssignments ?? []).map((item) => [item.slabId, item.supplierSlabNumber ?? String(item.rowNumber)]),
+        );
+        return { bundleId, bundle, slabs: sortedSlabs, totalSqFt, supplierSlabById };
+      })
+      .sort((a, b) => {
+        const left = a.bundle?.qbrBundleId ?? a.slabs[0]?.qbrSlabId ?? "";
+        const right = b.bundle?.qbrBundleId ?? b.slabs[0]?.qbrSlabId ?? "";
+        return left.localeCompare(right);
+      });
+  }, [selected, bundleById]);
   const den102Bundles = useMemo(
     () =>
       (bundles.data ?? [])
@@ -165,7 +193,13 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
             <p className="text-sm text-muted-foreground">
               {selected?.denCode === "1.0.2"
                 ? `HOU-HOLD-IN: Bundles & nested slabs awaiting HOU Den assignment · physical · ${den102Bundles.length} ${den102Bundles.length === 1 ? "bundle" : "bundles"}`
-                : `${selected?.label} · ${selected?.isVirtual ? "virtual" : "physical"} · ${selected?.orderCount ? `${selected.orderCount} ${selected.orderCount === 1 ? "order" : "orders"}` : `${selected?.slabCount ?? 0} slabs`}`}
+                : `${selected?.label} · ${selected?.isVirtual ? "virtual" : "physical"} · ${
+                    selected?.orderCount
+                      ? `${selected.orderCount} ${selected.orderCount === 1 ? "order" : "orders"}`
+                      : selectedBundleGroups.length > 0
+                        ? `${selectedBundleGroups.length} ${selectedBundleGroups.length === 1 ? "bundle" : "bundles"} · ${selected?.slabCount ?? 0} ${selected?.slabCount === 1 ? "slab" : "slabs"}`
+                        : `${selected?.slabCount ?? 0} slabs`
+                  }`}
             </p>
           </SheetHeader>
           <div className="mt-4 space-y-2 overflow-y-auto max-h-[80vh]">
@@ -369,13 +403,55 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                     </div>
                   </div>
                 ))}
-                {!selected?.orders.length && !selected?.slabs.length ? <Empty title="Den is empty" hint="No orders or slabs are assigned to this coordinate." /> : null}
-                {selected?.slabs.map((s) => (
-                  <Link key={s.id} href={"/slabs/" + s.id} data-testid={"link-den-slab-" + s.id} className="block border border-border rounded-lg p-3 hover:bg-secondary transition-colors">
-                    <Qbr value={s.qbrSlabId} /><div className="text-xs text-muted-foreground flex justify-between mt-1"><span>{s.speciesName} · {s.finishName}</span><span className="tnum">{s.sqFt.toFixed(1)} ft²</span></div>
-                    <div className="mt-1.5"><Stage n={s.movementStage} label={s.stageLabel} /></div>
-                  </Link>
-                ))}
+                {!selected?.orders.length && !selected?.slabs.length ? <Empty title="Den is empty" hint="No orders or bundles are assigned to this coordinate." /> : null}
+                {selectedBundleGroups.map(({ bundleId, bundle, slabs: bundleSlabs, totalSqFt, supplierSlabById }) => {
+                  const first = bundleSlabs[0];
+                  const fallbackBundleId = first?.qbrSlabId.replace(/\.[^.]+$/, "") ?? `Bundle #${bundleId}`;
+                  return (
+                    <div key={`bundle-${bundleId}`} data-testid={`den-bundle-${bundleId}`} className="border border-border rounded-lg bg-card p-3 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-mono font-semibold text-sm">{bundle?.qbrBundleId ?? fallbackBundleId}</div>
+                          {first && (
+                            <div className="text-xs text-muted-foreground">
+                              {first.speciesName} · {first.finishName}
+                            </div>
+                          )}
+                          {bundle?.supplierBundleCode && (
+                            <div className="font-mono text-[11px] text-muted-foreground">
+                              Crate {bundle.supplierBundleCode}
+                              {bundle.supplierBlockCode ? ` · Block ${bundle.supplierBlockCode}` : ""}
+                            </div>
+                          )}
+                        </div>
+                        <div className="text-right text-xs">
+                          <div className="font-medium">{bundleSlabs.length} nested {bundleSlabs.length === 1 ? "slab" : "slabs"}</div>
+                          <div className="tnum text-muted-foreground">{totalSqFt.toFixed(1)} ft²</div>
+                        </div>
+                      </div>
+                      {first && <Stage n={first.movementStage} label={first.stageLabel} />}
+                      <div className="rounded-md border border-border/80 bg-secondary/40 divide-y divide-border/60">
+                        {bundleSlabs.map((s) => {
+                          const supplierSlabNo = supplierSlabById.get(s.id);
+                          return (
+                            <Link
+                              key={s.id}
+                              href={"/slabs/" + s.id}
+                              data-testid={"link-den-slab-" + s.id}
+                              className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs hover:bg-secondary transition-colors first:rounded-t-md last:rounded-b-md"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                {supplierSlabNo && <span className="font-mono text-[11px] text-muted-foreground">#{supplierSlabNo}</span>}
+                                <Qbr value={s.qbrSlabId} />
+                              </div>
+                              <span className="tnum text-muted-foreground shrink-0">{s.sqFt.toFixed(1)} ft²</span>
+                            </Link>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
               </>
             )}
           </div>
