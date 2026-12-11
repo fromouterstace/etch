@@ -78,6 +78,7 @@ export function SupplierPackingListIngestDialog({
   const [step, setStep] = useState<Step>("upload");
   const [supplierCode, setSupplierCode] = useState("");
   const [supplierInvoiceId, setSupplierInvoiceId] = useState<number | null>(null);
+  const [mappedPhotoInvoiceId, setMappedPhotoInvoiceId] = useState<number | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileBase64, setFileBase64] = useState("");
   const [analysis, setAnalysis] = useState<PackingListIngestResult | null>(null);
@@ -89,9 +90,17 @@ export function SupplierPackingListIngestDialog({
   const performanceQuery = useGetSupplierPerformance(selectedSupplier?.name ?? "", {
     query: { enabled: !lockedInvoice && Boolean(selectedSupplier) },
   });
-  const availableInvoices = (performanceQuery.data?.invoices ?? []).filter(
-    (invoice) => invoice.id > 0 && (!invoice.packingList || invoice.packingList.mappedSlabCount === 0),
+  const allSupplierInvoices = (performanceQuery.data?.invoices ?? []).filter((invoice) => invoice.id > 0);
+  const availableInvoices = allSupplierInvoices.filter(
+    (invoice) => !invoice.packingList || invoice.packingList.mappedSlabCount === 0,
   );
+  const mappedInvoices = allSupplierInvoices.filter(
+    (invoice) => Boolean(invoice.packingList && invoice.packingList.mappedSlabCount > 0),
+  );
+  const activeMappedPhotoInvoiceId =
+    mappedPhotoInvoiceId && mappedInvoices.some((inv) => inv.id === mappedPhotoInvoiceId)
+      ? mappedPhotoInvoiceId
+      : (mappedInvoices[0]?.id ?? null);
   const effectiveInvoiceId = lockedInvoice ? lockedInvoice.supplierInvoiceId : supplierInvoiceId;
   const selectedInvoice = lockedInvoice
     ? {
@@ -110,6 +119,7 @@ export function SupplierPackingListIngestDialog({
     setStep("upload");
     setSupplierCode("");
     setSupplierInvoiceId(null);
+    setMappedPhotoInvoiceId(null);
     setSelectedFile(null);
     setFileBase64("");
     setAnalysis(null);
@@ -248,7 +258,7 @@ export function SupplierPackingListIngestDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-2xl rounded-xl">
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-xl font-bold">
             {step === "done" ? <CheckCircle2 className="h-5 w-5 text-emerald-600" /> : <Sparkles className="h-5 w-5 text-blue-600" />}
@@ -284,6 +294,7 @@ export function SupplierPackingListIngestDialog({
                       onChange={(event) => {
                         setSupplierCode(event.target.value);
                         setSupplierInvoiceId(null);
+                        setMappedPhotoInvoiceId(null);
                         setAnalysis(null);
                         setStep("upload");
                       }}
@@ -324,10 +335,40 @@ export function SupplierPackingListIngestDialog({
                 </div>
 
                 {selectedSupplier && !performanceQuery.isLoading && availableInvoices.length === 0 && (
-                  <div className="rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
-                    {performanceQuery.isError
-                      ? "Could not load this supplier's invoices."
-                      : "No saved invoices without a mapped packing list are available for this supplier."}
+                  <div className="space-y-3 rounded-lg border bg-muted/40 p-3 text-sm">
+                    <p className="text-muted-foreground">
+                      {performanceQuery.isError
+                        ? "Could not load this supplier's invoices."
+                        : "All saved invoices for this supplier already have a mapped packing list."}
+                    </p>
+                    {mappedInvoices.length > 0 && (
+                      <div className="space-y-3">
+                        <div className="space-y-1.5">
+                          <Label htmlFor="mapped-invoice-photos" className="text-xs">
+                            Manage bundle photos for a mapped invoice
+                          </Label>
+                          <select
+                            id="mapped-invoice-photos"
+                            data-testid="select-mapped-invoice-photos"
+                            className="h-9 w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm"
+                            value={activeMappedPhotoInvoiceId ?? ""}
+                            onChange={(event) =>
+                              setMappedPhotoInvoiceId(event.target.value ? Number(event.target.value) : null)
+                            }
+                          >
+                            {mappedInvoices.map((invoice) => (
+                              <option key={invoice.id} value={invoice.id}>
+                                {invoice.vendorInvoiceNumber} · {invoice.containerNumber}
+                                {invoice.orderCode ? ` · ${invoice.orderCode}` : ""}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        {activeMappedPhotoInvoiceId && (
+                          <BundlePhotoAssignment invoiceId={activeMappedPhotoInvoiceId} />
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -342,6 +383,10 @@ export function SupplierPackingListIngestDialog({
                   </div>
                 )}
               </>
+            )}
+
+            {effectiveInvoiceId && (
+              <BundlePhotoAssignment invoiceId={effectiveInvoiceId} />
             )}
 
             <div className="space-y-2">

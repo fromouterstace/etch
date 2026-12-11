@@ -326,11 +326,34 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
 
   const updateLineItem = (idx: number, patch: Partial<IngestedLineItem>) => {
     setLineItems((prev) => prev.map((item, i) => (i === idx ? { ...item, ...patch } : item)));
+    if (patch.bundleCount != null) {
+      const maxBundles = patch.bundleCount;
+      setStagedBundlePhotos((prev) => {
+        const next: Record<string, File[]> = {};
+        for (const [key, files] of Object.entries(prev)) {
+          const [lineStr, seqStr] = key.split(":");
+          if (Number(lineStr) === idx && Number(seqStr) > maxBundles) continue;
+          next[key] = files;
+        }
+        return next;
+      });
+    }
     setItemsConfirmed(false);
   };
 
   const removeLineItem = (idx: number) => {
     setLineItems((prev) => prev.filter((_, i) => i !== idx));
+    setStagedBundlePhotos((prev) => {
+      const next: Record<string, File[]> = {};
+      for (const [key, files] of Object.entries(prev)) {
+        const [lineStr, seqStr] = key.split(":");
+        const lineNum = Number(lineStr);
+        if (lineNum === idx) continue;
+        const shiftedLine = lineNum > idx ? lineNum - 1 : lineNum;
+        next[`${shiftedLine}:${seqStr}`] = files;
+      }
+      return next;
+    });
     setItemsConfirmed(false);
   };
 
@@ -374,14 +397,28 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
     invoiceMeta.containerNumber.trim().length >= 1 &&
     lineItems.length > 0;
 
+  const inferPhotoContentType = (file: File): "image/jpeg" | "image/png" | "image/webp" | null => {
+    const mime = file.type.toLowerCase();
+    if (mime === "image/jpg" || mime === "image/jpeg") return "image/jpeg";
+    if (mime === "image/png") return "image/png";
+    if (mime === "image/webp") return "image/webp";
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+    if (lower.endsWith(".png")) return "image/png";
+    if (lower.endsWith(".webp")) return "image/webp";
+    return null;
+  };
+
   const handleCommit = async () => {
-    if (!canCommit || isUploadingDocument || commitMutation.isPending) return;
-    if (selectedFile && !auth.isAuthenticated) {
+    if (!canCommit || isUploadingDocument || isSavingStagedPhotos || commitMutation.isPending) return;
+    if ((selectedFile || stagedPhotoCount > 0) && !auth.isAuthenticated) {
       auth.login(window.location.pathname);
       return;
     }
 
     setIsUploadingDocument(true);
+    setStagedPhotoError("");
+    setStagedPhotoProgress("");
     try {
       let document = uploadedDocument;
       if (selectedFile && !document) {
@@ -420,12 +457,77 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
           ...(document ? { document } : {}),
         },
       });
+
+      const stagedUploads: Array<{ bundleId: number; file: File }> = [];
+      for (const created of res.createdBundles) {
+        const key = `${created.lineItemIndex}:${created.bundleSeq}`;
+        const files = stagedBundlePhotos[key] ?? [];
+        for (const file of files) {
+          stagedUploads.push({ bundleId: created.bundleId, file });
+        }
+      }
+
+      let failedPhotos = 0;
+      let lastPhotoError = "";
+      if (stagedUploads.length > 0) {
+        setIsSavingStagedPhotos(true);
+        for (const [index, entry] of stagedUploads.entries()) {
+          setStagedPhotoProgress(`Uploading bundle photo ${index + 1} of ${stagedUploads.length}...`);
+          try {
+            const contentType = inferPhotoContentType(entry.file);
+            if (!contentType) {
+              throw new Error(`${entry.file.name} is not a JPEG, PNG, or WEBP image.`);
+            }
+            const upload = await uploadUrlMutation.mutateAsync({
+              data: {
+                name: entry.file.name,
+                size: entry.file.size,
+                contentType,
+              },
+            });
+            const putResponse = await fetch(upload.uploadURL, {
+              method: "PUT",
+              headers: { "Content-Type": contentType },
+              body: entry.file,
+            });
+            if (!putResponse.ok) {
+              throw new Error(`Could not upload ${entry.file.name} to private storage.`);
+            }
+            await addBundlePhotoMutation.mutateAsync({
+              bundleId: entry.bundleId,
+              data: {
+                objectPath: upload.objectPath,
+                fileName: entry.file.name.slice(0, 255),
+                contentType,
+                size: entry.file.size,
+              },
+            });
+          } catch (photoErr) {
+            failedPhotos += 1;
+            lastPhotoError = errMsg(photoErr);
+          }
+        }
+        setIsSavingStagedPhotos(false);
+        setStagedPhotoProgress("");
+      }
+
+      if (failedPhotos > 0) {
+        setStagedPhotoError(
+          `${failedPhotos} staged bundle photo(s) could not be saved (${lastPhotoError}). You can retry uploading them below.`,
+        );
+      } else {
+        setStagedBundlePhotos({});
+      }
+
       inv();
       setCommitResult(res);
       setStep("done");
       toast({
         title: "Supplier invoice committed",
-        description: `${res.orderCode} · ${lineItems.length} material orders / ${res.slabsCreated} slabs at Den ${res.denCode}`,
+        description:
+          stagedUploads.length > 0 && failedPhotos === 0
+            ? `${res.orderCode} · ${lineItems.length} material orders / ${res.slabsCreated} slabs · ${stagedUploads.length} bundle photo(s) attached`
+            : `${res.orderCode} · ${lineItems.length} material orders / ${res.slabsCreated} slabs at Den ${res.denCode}`,
       });
     } catch (error) {
       toast({
@@ -435,6 +537,8 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
       });
     } finally {
       setIsUploadingDocument(false);
+      setIsSavingStagedPhotos(false);
+      setStagedPhotoProgress("");
     }
   };
 
@@ -558,7 +662,7 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
             </div>
 
             <p className="text-xs text-muted-foreground">
-              This is the invoice document Claude reads. Bundle IDs are created when you commit, and you can attach photos to each bundle in the next step.
+              Upload the invoice document Claude will read. In the next step (Data Integrity Review), you can assign photos to each extracted bundle before committing.
             </p>
 
             <div>
@@ -1160,6 +1264,14 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
               </div>
             )}
 
+            {/* SECTION 5: BUNDLE PHOTOS (OPTIONAL BEFORE COMMIT) */}
+            <StagedBundlePhotoAssignment
+              targets={stagedPhotoTargets}
+              onFilesChange={(key, files) =>
+                setStagedBundlePhotos((prev) => ({ ...prev, [key]: files }))
+              }
+            />
+
             <DialogFooter className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <Button variant="outline" className="rounded-lg" onClick={() => setStep("upload")}>
                 Back to Upload
@@ -1173,18 +1285,21 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
                 <Button
                   data-testid="button-commit-invoice"
                   className="rounded-lg"
-                  disabled={!canCommit || commitMutation.isPending || isUploadingDocument}
+                  disabled={!canCommit || commitMutation.isPending || isUploadingDocument || isSavingStagedPhotos}
                   onClick={handleCommit}
                 >
-                  {isUploadingDocument || commitMutation.isPending ? (
+                  {isUploadingDocument || isSavingStagedPhotos || commitMutation.isPending ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      {selectedFile && !uploadedDocument ? "Uploading document..." : "Committing..."}
+                      {stagedPhotoProgress ||
+                        (selectedFile && !uploadedDocument ? "Uploading document..." : "Committing...")}
                     </>
                   ) : (
                     <>
                       <ShieldCheck className="w-4 h-4" />
-                      Commit Verified Invoice
+                      {stagedPhotoCount > 0
+                        ? `Commit Invoice & Upload ${stagedPhotoCount} Photo${stagedPhotoCount === 1 ? "" : "s"}`
+                        : "Commit Verified Invoice"}
                     </>
                   )}
                 </Button>
@@ -1240,6 +1355,12 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
                 </div>
               )}
             </div>
+
+            {stagedPhotoError && (
+              <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
+                {stagedPhotoError}
+              </p>
+            )}
 
             <BundlePhotoAssignment
               invoiceId={commitResult.invoiceId}
