@@ -1,4 +1,5 @@
-import { pgTable, serial, integer, text, timestamp, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, timestamp, jsonb, uniqueIndex } from "drizzle-orm/pg-core";
+import { organizationsTable } from "./organizations";
 
 export const CLIENT_TAGS = [
   "architect",
@@ -11,16 +12,24 @@ export const CLIENT_TAGS = [
 
 export type ClientTag = (typeof CLIENT_TAGS)[number];
 
-export const clientsTable = pgTable("clients", {
-  id: serial("id").primaryKey(),
-  nameKey: text("name_key").notNull().unique(),
-  name: text("name").notNull(),
-  email: text("email"),
-  phone: text("phone"),
-  tags: jsonb("tags").$type<ClientTag[]>().notNull().default([]),
-  status: integer("status").notNull().default(1),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull().$onUpdate(() => new Date()),
-});
+export const clientsTable = pgTable(
+  "clients",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .default(1)
+      .references(() => organizationsTable.id),
+    nameKey: text("name_key").notNull(),
+    name: text("name").notNull(),
+    email: text("email"),
+    phone: text("phone"),
+    tags: jsonb("tags").$type<ClientTag[]>().notNull().default([]),
+    status: integer("status").notNull().default(1),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull().$onUpdate(() => new Date()),
+  },
+  (table) => [uniqueIndex("clients_org_name_key_unique").on(table.organizationId, table.nameKey)],
+);
 
 export type ClientRow = typeof clientsTable.$inferSelect;

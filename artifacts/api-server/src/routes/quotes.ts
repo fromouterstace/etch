@@ -31,6 +31,7 @@ import {
 import { mapMemoRow } from "./dashboard";
 import { loadDecryptedPaymentProvider } from "./settings";
 import { PAYMENT_PROVIDER_REGISTRY } from "../lib/payment-providers";
+import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 
 const router: IRouter = Router();
 
@@ -101,11 +102,15 @@ async function recalculateQuoteTotals(quoteId: number) {
     .where(eq(salesQuotesTable.id, quoteId));
 }
 
-async function buildQuoteDetail(quoteId: number) {
+async function buildQuoteDetail(quoteId: number, organizationId?: number) {
   const [quote] = await db
     .select()
     .from(salesQuotesTable)
-    .where(eq(salesQuotesTable.id, quoteId));
+    .where(
+      organizationId !== undefined
+        ? and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, organizationId))
+        : eq(salesQuotesTable.id, quoteId),
+    );
   if (!quote) return null;
 
   const items = await db
@@ -188,11 +193,17 @@ router.get("/quotes", async (req, res, next) => {
       return;
     }
 
+    const organizationId = getTenantOrgId(req);
     const [quotes, items] = await Promise.all([
       db
         .select()
         .from(salesQuotesTable)
-        .where(eq(salesQuotesTable.status, 1))
+        .where(
+          and(
+            eq(salesQuotesTable.organizationId, organizationId),
+            eq(salesQuotesTable.status, 1),
+          ),
+        )
         .orderBy(desc(salesQuotesTable.createdAt)),
       db.select().from(quoteLineItemsTable),
     ]);
@@ -379,7 +390,7 @@ router.get("/quotes/:id", async (req, res, next) => {
       return;
     }
 
-    const detail = await buildQuoteDetail(params.data.id);
+    const detail = await buildQuoteDetail(params.data.id, getTenantOrgId(req));
     if (!detail) {
       res.status(404).json({ error: "Quote not found" });
       return;
@@ -685,7 +696,11 @@ router.post("/quotes/:id/transition", async (req, res, next) => {
       await db.update(salesQuotesTable).set({ stage: 3 }).where(eq(salesQuotesTable.id, quote.id));
       if (!quote.paymentUrl) {
         try {
-          await generateAndPersistPaymentLink(quote.id);
+          await generateAndPersistPaymentLink(
+            quote.id,
+            req.tenant!.organizationId,
+            req.tenant!.organizationSlug,
+          );
         } catch {
           // Stage transition succeeds even if external payment provider is unavailable.
         }
@@ -799,11 +814,20 @@ router.post("/quotes/:id/transition", async (req, res, next) => {
   }
 });
 
-async function generateAndPersistPaymentLink(quoteId: number) {
+async function generateAndPersistPaymentLink(
+  quoteId: number,
+  organizationId: number,
+  organizationSlug: string,
+) {
   const [quote] = await db
     .select()
     .from(salesQuotesTable)
-    .where(eq(salesQuotesTable.id, quoteId));
+    .where(
+      and(
+        eq(salesQuotesTable.id, quoteId),
+        eq(salesQuotesTable.organizationId, organizationId),
+      ),
+    );
   if (!quote) return null;
 
   const items = await db
@@ -820,7 +844,7 @@ async function generateAndPersistPaymentLink(quoteId: number) {
       ? Math.round((quote.totalAmount - feeItem.amount) * 100) / 100
       : quote.totalAmount;
 
-  const providerConfig = await loadDecryptedPaymentProvider();
+  const providerConfig = await loadDecryptedPaymentProvider(organizationSlug, organizationId);
   const adapter = PAYMENT_PROVIDER_REGISTRY[providerConfig.provider];
 
   if (!providerConfig.enabled) {
@@ -852,7 +876,12 @@ async function generateAndPersistPaymentLink(quoteId: number) {
         paymentUrl: result.paymentUrl,
         paymentProviderName: result.providerName,
       })
-      .where(eq(salesQuotesTable.id, quote.id));
+      .where(
+        and(
+          eq(salesQuotesTable.id, quote.id),
+          eq(salesQuotesTable.organizationId, organizationId),
+        ),
+      );
   }
 
   return result;
@@ -866,7 +895,11 @@ router.post("/quotes/:id/payment-link", async (req, res, next) => {
       return;
     }
 
-    const result = await generateAndPersistPaymentLink(params.data.id);
+    const result = await generateAndPersistPaymentLink(
+      params.data.id,
+      req.tenant!.organizationId,
+      req.tenant!.organizationSlug,
+    );
     if (!result) {
       res.status(404).json({ error: "Quote not found." });
       return;

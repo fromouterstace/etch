@@ -113,7 +113,10 @@ router.get("/oauth/square/start", (req, res) => {
   }
 
   const mode: ProviderMode = req.query.mode === "live" ? "live" : "sandbox";
-  const state = signSquareOAuthState({ organizationKey: "default", mode });
+  const state = signSquareOAuthState({
+    organizationKey: req.tenant!.organizationSlug,
+    mode,
+  });
   const redirectUri = resolveCallbackUrl(req);
   const authorizeUrl = buildSquareAuthorizeUrl({ clientId, redirectUri, mode, state });
   res.redirect(302, authorizeUrl);
@@ -235,9 +238,11 @@ router.get("/oauth/square/callback", async (req, res) => {
   }
 });
 
-router.post("/oauth/square/disconnect", async (_req, res, next) => {
+router.post("/oauth/square/disconnect", async (req, res, next) => {
   try {
-    await getOrCreatePaymentProviderConfig("default");
+    const orgSlug = req.tenant!.organizationSlug;
+    const orgId = req.tenant!.organizationId;
+    await getOrCreatePaymentProviderConfig(orgSlug, orgId);
     await db
       .update(paymentProviderConfigsTable)
       .set({
@@ -246,10 +251,10 @@ router.post("/oauth/square/disconnect", async (_req, res, next) => {
         accountId: null,
         encryptedCredentials: null,
         credentialHint: null,
-        updatedBy: "DISCONNECTED",
+        updatedBy: req.tenant!.userCode,
         updatedAt: new Date(),
       })
-      .where(eq(paymentProviderConfigsTable.organizationKey, "default"));
+      .where(eq(paymentProviderConfigsTable.organizationKey, orgSlug));
 
     res.json({ disconnected: true });
   } catch (err) {

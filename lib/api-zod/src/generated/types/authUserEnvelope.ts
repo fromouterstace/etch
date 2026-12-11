@@ -5,8 +5,12 @@
  * Texas Counter Fitters NaturalQuoteTracker (NQT) API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { AuthMembership } from './authMembership';
+import type { AuthOrganization } from './authOrganization';
 import type { AuthUser } from './authUser';
 
 export interface AuthUserEnvelope {
   user: AuthUser | null;
+  organization?: AuthOrganization | null;
+  membership?: AuthMembership | null;
 }

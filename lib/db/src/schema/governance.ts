@@ -1,10 +1,15 @@
 import { pgTable, serial, integer, text, timestamp, uniqueIndex, boolean } from "drizzle-orm/pg-core";
+import { organizationsTable } from "./organizations";
 
 export const systemUsersTable = pgTable(
   "system_users",
   {
     id: serial("id").primaryKey(),
-    userCode: text("user_code").notNull().unique(), // (TEAM)_(INITIALS)_(ROLE)
+    organizationId: integer("organization_id")
+      .notNull()
+      .default(1)
+      .references(() => organizationsTable.id),
+    userCode: text("user_code").notNull(), // (TEAM)_(INITIALS)_(ROLE)
     fullName: text("full_name").notNull(),
     firstName: text("first_name"),
     middleName: text("middle_name"),
@@ -22,11 +27,18 @@ export const systemUsersTable = pgTable(
     deactivatedBy: text("deactivated_by"),
     deactivatedAt: timestamp("deactivated_at"),
   },
-  (table) => [uniqueIndex("system_users_email_unique").on(table.email)],
+  (table) => [
+    uniqueIndex("system_users_org_code_unique").on(table.organizationId, table.userCode),
+    uniqueIndex("system_users_org_email_unique").on(table.organizationId, table.email),
+  ],
 );
 
 export const deletionRequestsTable = pgTable("deletion_requests", {
   id: serial("id").primaryKey(),
+  organizationId: integer("organization_id")
+    .notNull()
+    .default(1)
+    .references(() => organizationsTable.id),
   entityType: text("entity_type").notNull(), // container | bundle | slab | quote
   entityId: integer("entity_id").notNull(),
   entityRef: text("entity_ref").notNull(),

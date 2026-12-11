@@ -1,14 +1,22 @@
 const API_BASE = process.env.SMOKE_API_URL ?? "http://127.0.0.1:8080";
 const WEB_BASE = process.env.SMOKE_WEB_URL ?? "http://127.0.0.1:25843";
 
-const CANONICAL_CLIENT_TAGS = new Set([
-  "architect",
-  "fabricator",
-  "home owner",
-  "designer",
-  "contractor",
-  "realtor",
-]);
+const PROTECTED_API_ROUTES = [
+  "/api/birthstones",
+  "/api/containers",
+  "/api/bundles",
+  "/api/slabs",
+  "/api/dens/map",
+  "/api/suppliers",
+  "/api/procurement/plans",
+  "/api/dashboard/summary",
+  "/api/clients",
+  "/api/quotes",
+  "/api/settings",
+  "/api/settings/payment-provider",
+  "/api/governance/users",
+  "/api/movements",
+];
 
 const CORE_WEB_ROUTES = [
   "/",
@@ -59,93 +67,28 @@ async function main() {
   });
 
   await check("API auth boundary", async () => {
-    const { data } = await fetchJson<{ user: unknown }>(`${API_BASE}/api/auth/user`);
+    const { data } = await fetchJson<{
+      user: unknown;
+      organization?: unknown;
+      membership?: unknown;
+    }>(`${API_BASE}/api/auth/user`);
     if (!("user" in data)) throw new Error("Missing user key in /api/auth/user response");
-    return `user=${data.user === null ? "null" : "present"}`;
+    if (data.user !== null) throw new Error("Expected user=null without session cookie");
+    return "user=null, organization=null, membership=null";
   });
 
-  await check("API read endpoints & SSOT invariants", async () => {
-    const [birthstones, containers, bundles, slabs, denMap, suppliers, procurementPlans, summary, memos] =
-      await Promise.all([
-        fetchJson<Array<{ id: number }>>(`${API_BASE}/api/birthstones`),
-        fetchJson<Array<{ id: number }>>(`${API_BASE}/api/containers`),
-        fetchJson<Array<{ id: number; qbrBundleId: string; slabCount: number }>>(`${API_BASE}/api/bundles`),
-        fetchJson<Array<{ id: number; qbrSlabId: string; whId: number; denCode: string }>>(`${API_BASE}/api/slabs`),
-        fetchJson<{ slots: unknown[] }>(`${API_BASE}/api/dens/map`),
-        fetchJson<Array<{ supplierCode: string }>>(`${API_BASE}/api/suppliers`),
-        fetchJson<Array<{ status: string; denCode: string; movementStage: number }>>(`${API_BASE}/api/procurement/plans`),
-        fetchJson<{ totalSlabs?: number }>(`${API_BASE}/api/dashboard/summary`),
-        fetchJson<Array<{ id: number; entityRef: string }>>(`${API_BASE}/api/movements`),
-      ]);
-
-    const orphanBundles = bundles.data.filter((b) => b.slabCount === 0);
-    if (orphanBundles.length > 0) {
-      throw new Error(
-        `Found ${orphanBundles.length} orphaned 0-slab active bundle(s): ${orphanBundles.map((b) => b.qbrBundleId).join(", ")}`,
-      );
-    }
-
-    const denMismatch = slabs.data.filter((s) => Number(s.denCode.split(".")[0]) !== s.whId);
-    if (denMismatch.length > 0) {
-      throw new Error(`Found ${denMismatch.length} slab(s) with whId/denCode mismatch`);
-    }
-
-    const siteTotals = [0, 1, 2, 3].reduce(
-      (sum, wh) => sum + slabs.data.filter((s) => s.whId === wh).length,
-      0,
-    );
-    if (siteTotals !== slabs.data.length) {
-      throw new Error(`Site Count Completeness failed: OTW+HOU+TCF+SOLD=${siteTotals} vs total=${slabs.data.length}`);
-    }
-
-    const invalidPlan = procurementPlans.data.find(
-      (plan) =>
-        (plan.status === "draft" && (plan.denCode !== "0.0.0" || plan.movementStage !== -2)) ||
-        (plan.status === "approved" && (plan.denCode !== "0.0.1" || plan.movementStage !== -1)),
-    );
-    if (invalidPlan) {
-      throw new Error(`Procurement plan at ${invalidPlan.denCode} does not match its ${invalidPlan.status} status`);
-    }
-
-    return `${birthstones.data.length} birthstones, ${containers.data.length} material orders, ${bundles.data.length} bundles, ${slabs.data.length} slabs (sites=${siteTotals}), ${denMap.data.slots.length} active dens, ${suppliers.data.length} suppliers, ${procurementPlans.data.length} plans, ${memos.data.length} memos (summary=${summary.status})`;
-  });
-
-  await check("Clients, Quotes, Settings & Governance contracts", async () => {
-    const [clients, quotes, settings, provider, users] = await Promise.all([
-      fetchJson<{ clients: Array<{ name: string; tags?: string[] }> }>(`${API_BASE}/api/clients`),
-      fetchJson<Array<{ quoteCode: string; subtotal: number; totalAmount: number }>>(`${API_BASE}/api/quotes`),
-      fetchJson<{ salesTaxRatePercent: number; paymentProcessingFeePercent: number }>(`${API_BASE}/api/settings`),
-      fetchJson<{ config: Record<string, unknown> }>(`${API_BASE}/api/settings/payment-provider`),
-      fetchJson<Array<{ id: number }>>(`${API_BASE}/api/governance/users`),
-    ]);
-
-    for (const c of clients.data.clients) {
-      for (const tag of c.tags ?? []) {
-        if (!CANONICAL_CLIENT_TAGS.has(tag)) {
-          throw new Error(`Client "${c.name}" contains non-canonical tag "${tag}"`);
-        }
+  await check("Protected API auth & tenant lock-down", async () => {
+    const failures: string[] = [];
+    for (const path of PROTECTED_API_ROUTES) {
+      const res = await fetch(`${API_BASE}${path}`);
+      if (res.status !== 401) {
+        failures.push(`${path} returned HTTP ${res.status} (expected 401)`);
       }
     }
-
-    const badQuote = quotes.data.find((q) => q.subtotal < 0 || q.totalAmount < 0);
-    if (badQuote) {
-      throw new Error(`Quote ${badQuote.quoteCode} has negative monetary totals`);
+    if (failures.length > 0) {
+      throw new Error(`Unauthenticated access allowed: ${failures.join("; ")}`);
     }
-
-    if (
-      settings.data.salesTaxRatePercent < 0 ||
-      settings.data.salesTaxRatePercent > 100 ||
-      settings.data.paymentProcessingFeePercent < 0 ||
-      settings.data.paymentProcessingFeePercent > 100
-    ) {
-      throw new Error(`Settings rates out of bounds: ${JSON.stringify(settings.data)}`);
-    }
-
-    if ("encryptedCredentials" in provider.data.config || "credentials" in provider.data.config) {
-      throw new Error("Payment provider endpoint leaked encrypted or raw credentials");
-    }
-
-    return `${clients.data.clients.length} client(s), ${quotes.data.length} quote(s), tax=${settings.data.salesTaxRatePercent}%, fee=${settings.data.paymentProcessingFeePercent}%, ${users.data.length} seat(s)`;
+    return `${PROTECTED_API_ROUTES.length}/${PROTECTED_API_ROUTES.length} protected routes enforce HTTP 401`;
   });
 
   await check("Public onsite-inventory API & page", async () => {

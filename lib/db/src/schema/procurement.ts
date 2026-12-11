@@ -8,9 +8,14 @@ import {
   timestamp,
 } from "drizzle-orm/pg-core";
 import { birthstonesTable, suppliersTable } from "./birthstones";
+import { organizationsTable } from "./organizations";
 
 export const procurementPlansTable = pgTable("procurement_plans", {
   id: serial("id").primaryKey(),
+  organizationId: integer("organization_id")
+    .notNull()
+    .default(1)
+    .references(() => organizationsTable.id),
   supplierCode: text("supplier_code")
     .notNull()
     .references(() => suppliersTable.supplierCode),

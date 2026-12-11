@@ -19,6 +19,7 @@ import {
   SESSION_TTL,
   type SessionData,
 } from '../lib/auth';
+import { resolveTenantContextForUser } from '../middlewares/tenantMiddleware';
 
 const OIDC_COOKIE_TTL = 10 * 60 * 1000;
 
@@ -122,12 +123,46 @@ async function upsertUser(claims: Record<string, unknown>) {
   return user;
 }
 
-router.get('/auth/user', (req: Request, res: Response) => {
-  res.json(
-    GetCurrentAuthUserResponse.parse({
-      user: req.isAuthenticated() ? req.user : null,
-    }),
-  );
+router.get('/auth/user', async (req: Request, res: Response, next) => {
+  try {
+    if (!req.isAuthenticated() || !req.user?.id) {
+      res.json(
+        GetCurrentAuthUserResponse.parse({
+          user: null,
+          organization: null,
+          membership: null,
+        }),
+      );
+      return;
+    }
+
+    const tenant = await resolveTenantContextForUser(req.user.id);
+    res.json(
+      GetCurrentAuthUserResponse.parse({
+        user: req.user,
+        organization: tenant
+          ? {
+              id: tenant.organizationId,
+              slug: tenant.organizationSlug,
+              name: tenant.organizationName,
+              websiteUrl: tenant.organizationWebsiteUrl,
+            }
+          : null,
+        membership: tenant
+          ? {
+              role: tenant.role,
+              systemUserId: tenant.systemUserId,
+              userCode: tenant.userCode,
+              fullName: tenant.fullName,
+              team: tenant.team,
+              seatRole: tenant.seatRole,
+            }
+          : null,
+      }),
+    );
+  } catch (err) {
+    next(err);
+  }
 });
 
 router.get('/login', async (req: Request, res: Response) => {

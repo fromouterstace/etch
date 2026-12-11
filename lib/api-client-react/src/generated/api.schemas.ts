@@ -1134,8 +1134,28 @@ export interface AuthUser {
   profileImageUrl: string | null;
 }
 
+export interface AuthOrganization {
+  id: number;
+  slug: string;
+  name: string;
+  /** @nullable */
+  websiteUrl?: string | null;
+}
+
+export interface AuthMembership {
+  role: string;
+  /** @nullable */
+  systemUserId?: number | null;
+  userCode: string;
+  fullName: string;
+  team: string;
+  seatRole: string;
+}
+
 export interface AuthUserEnvelope {
   user: AuthUser | null;
+  organization?: AuthOrganization | null;
+  membership?: AuthMembership | null;
 }
 
 export interface MobileTokenExchangeRequest {

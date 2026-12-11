@@ -1,7 +1,12 @@
 import { pgTable, serial, integer, text, doublePrecision, timestamp } from "drizzle-orm/pg-core";
+import { organizationsTable } from "./organizations";
 
 export const salesQuotesTable = pgTable("sales_quotes", {
   id: serial("id").primaryKey(),
+  organizationId: integer("organization_id")
+    .notNull()
+    .default(1)
+    .references(() => organizationsTable.id),
   quoteCode: text("quote_code").notNull().unique(),
   invoiceCode: text("invoice_code"),
   transactionId: text("transaction_id"),

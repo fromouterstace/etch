@@ -589,7 +589,7 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
       .where(and(eq(quoteLineItemsTable.quoteId, quote.id), eq(quoteLineItemsTable.lineType, "inventory")));
     const inventorySubtotal = inventoryItems.reduce((sum, i) => sum + i.amount, 0);
 
-    const settings = await getOrCreateAppSettings();
+    const settings = await getOrCreateAppSettings(req.tenant!.organizationId);
     const discountMode = body.discountMode === "percent" ? "percent" : "amount";
     const discountValue =
       body.discountValue !== undefined ? Number(body.discountValue) : Number(body.discountAmount ?? 0);
@@ -691,7 +691,10 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
     const detail = (await buildBuilderDetail(quote.id))!;
     const rep = await resolveRepProfile(quote.salesRepUserId);
 
-    const providerConfig = await loadDecryptedPaymentProvider();
+    const providerConfig = await loadDecryptedPaymentProvider(
+      req.tenant!.organizationSlug,
+      req.tenant!.organizationId,
+    );
     const adapter = PAYMENT_PROVIDER_REGISTRY[providerConfig.provider];
     const paymentLink = providerConfig.enabled
       ? await adapter.createInvoicePaymentLink(providerConfig, {

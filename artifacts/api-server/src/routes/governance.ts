@@ -126,9 +126,12 @@ function mapDeletionRow(r: typeof deletionRequestsTable.$inferSelect) {
   };
 }
 
-router.get("/governance/users", async (_req, res, next) => {
+router.get("/governance/users", async (req, res, next) => {
   try {
-    const users = await db.select().from(systemUsersTable);
+    const users = await db
+      .select()
+      .from(systemUsersTable)
+      .where(eq(systemUsersTable.organizationId, req.tenant!.organizationId));
     res.json(ListSystemUsersResponse.parse(users.map(mapSystemUser)));
   } catch (err) {
     next(err);

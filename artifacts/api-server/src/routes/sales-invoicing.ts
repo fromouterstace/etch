@@ -374,7 +374,7 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
       .where(and(eq(quoteLineItemsTable.quoteId, quote.id), eq(quoteLineItemsTable.lineType, "inventory")));
     const inventorySubtotal = inventoryItems.reduce((sum, i) => sum + i.amount, 0);
 
-    const settings = await getOrCreateAppSettings();
+    const settings = await getOrCreateAppSettings(req.tenant!.organizationId);
     const discountMode = body.discountMode === "percent" ? "percent" : "amount";
     const discountValue =
       body.discountValue !== undefined ? Number(body.discountValue) : quote.discountTotal;
@@ -472,7 +472,10 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
 
     const detail = (await buildInvoiceQuoteDetail(quote.id))!;
 
-    const providerConfig = await loadDecryptedPaymentProvider();
+    const providerConfig = await loadDecryptedPaymentProvider(
+      req.tenant!.organizationSlug,
+      req.tenant!.organizationId,
+    );
     const adapter = PAYMENT_PROVIDER_REGISTRY[providerConfig.provider];
     const paymentLink = providerConfig.enabled
       ? await adapter.createInvoicePaymentLink(providerConfig, {

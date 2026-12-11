@@ -7,6 +7,8 @@ export * from "./movements";
 export * from "./quotes";
 export * from "./governance";
 export * from "./auth";
+export * from "./organizations";
+export * from "./memberships";
 export * from "./clients";
 export * from "./settings";
 export * from "./sales-goals";

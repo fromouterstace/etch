@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
@@ -22,12 +22,49 @@ import Governance from '@/pages/governance';
 import SettingsPage from '@/pages/settings';
 import Procurement from '@/pages/procurement';
 import { Shell } from '@/components/shell';
-import { OperatorProvider } from '@/lib/operator';
+import { OperatorProvider, useOperator } from '@/lib/operator';
 import { Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: false } } });
 
 function WorkspaceRoutes() {
+  const [location, setLocation] = useLocation();
+  const { authLoading, isAuthenticated, hasTenantAccess } = useOperator();
+
+  useEffect(() => {
+    if (!authLoading && !isAuthenticated) {
+      const returnTo = encodeURIComponent(location || '/inventory');
+      setLocation(`/login?returnTo=${returnTo}`);
+    }
+  }, [authLoading, isAuthenticated, location, setLocation]);
+
+  if (authLoading || !isAuthenticated) {
+    return (
+      <div className="min-h-[100dvh] grid place-items-center bg-background text-sm text-muted-foreground">
+        Verifying session…
+      </div>
+    );
+  }
+
+  if (!hasTenantAccess) {
+    return (
+      <div className="min-h-[100dvh] grid place-items-center bg-background p-6">
+        <div className="max-w-md rounded-xl border border-border bg-card p-6 text-center space-y-3">
+          <h1 className="text-lg font-semibold">Organization Access Required</h1>
+          <p className="text-sm text-muted-foreground">
+            Your account is signed in, but it does not belong to an active organization yet. Ask your organization Owner to add your membership.
+          </p>
+          <a
+            href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/api/logout`}
+            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-xs font-medium text-primary-foreground"
+          >
+            Sign out
+          </a>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <Shell>
       <RoutedErrorBoundary>

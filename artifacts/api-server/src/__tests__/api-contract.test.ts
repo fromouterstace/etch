@@ -3,24 +3,39 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import app from "../app.js";
+import { createTestSession, type TestSessionHandle } from "./helpers/test-auth.js";
 
 let server: http.Server;
 let baseUrl = "";
+let session: TestSessionHandle;
+
+const nativeFetch = globalThis.fetch;
+function authedFetch(url: string, init?: RequestInit) {
+  return nativeFetch(url, {
+    ...init,
+    headers: {
+      ...session.headers,
+      ...(init?.headers as Record<string, string> | undefined),
+    },
+  });
+}
 
 before(async () => {
   server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const addr = server.address() as AddressInfo;
   baseUrl = `http://127.0.0.1:${addr.port}`;
+  session = await createTestSession({ organizationId: 1, role: "owner", systemUserId: 1 });
 });
 
 after(async () => {
+  await session.cleanup();
   await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
 });
 
 describe("API Contract — Health & Auth Boundaries", () => {
   it("reports healthy status from GET /api/healthz", async () => {
-    const res = await fetch(`${baseUrl}/api/healthz`);
+    const res = await nativeFetch(`${baseUrl}/api/healthz`);
     const body = (await res.json()) as { status: string };
 
     assert.equal(res.status, 200);
@@ -28,13 +43,15 @@ describe("API Contract — Health & Auth Boundaries", () => {
   });
 
   it("returns unauthenticated null user from GET /api/auth/user without session cookie", async () => {
-    const res = await fetch(`${baseUrl}/api/auth/user`);
+    const res = await nativeFetch(`${baseUrl}/api/auth/user`);
     const body = (await res.json()) as { user: unknown };
 
     assert.equal(res.status, 200);
     assert.equal(body.user, null);
   });
 });
+
+const fetch = authedFetch;
 
 describe("API Contract — Internal System-User Seats", () => {
   it("prevents Warehouse and Operations operators from creating system-user seats", async () => {

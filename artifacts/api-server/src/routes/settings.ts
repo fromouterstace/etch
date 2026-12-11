@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
-import { eq } from "drizzle-orm";
-import { db, appSettingsTable, paymentProviderConfigsTable } from "@workspace/db";
+import { and, eq } from "drizzle-orm";
+import { db, appSettingsTable, paymentProviderConfigsTable, DEFAULT_ORG_SLUG } from "@workspace/db";
+import { getTenantActorCode, getTenantOrgId } from "../middlewares/tenantMiddleware";
 import {
   PAYMENT_PROVIDER_REGISTRY,
   decryptCredentials,
@@ -18,16 +19,22 @@ const router: IRouter = Router();
 export const DEFAULT_SALES_TAX_RATE_PERCENT = 8.25;
 export const DEFAULT_PROCESSING_FEE_PERCENT = 3.0;
 
-export async function getOrCreateAppSettings() {
+export async function getOrCreateAppSettings(organizationId = 1) {
   const [existing] = await db
     .select()
     .from(appSettingsTable)
-    .where(eq(appSettingsTable.key, "default"));
+    .where(
+      and(
+        eq(appSettingsTable.organizationId, organizationId),
+        eq(appSettingsTable.key, "default"),
+      ),
+    );
   if (existing) return existing;
 
   const [created] = await db
     .insert(appSettingsTable)
     .values({
+      organizationId,
       key: "default",
       salesTaxRatePercent: DEFAULT_SALES_TAX_RATE_PERCENT,
       paymentProcessingFeePercent: DEFAULT_PROCESSING_FEE_PERCENT,
@@ -40,13 +47,18 @@ export async function getOrCreateAppSettings() {
   const [reloaded] = await db
     .select()
     .from(appSettingsTable)
-    .where(eq(appSettingsTable.key, "default"));
+    .where(
+      and(
+        eq(appSettingsTable.organizationId, organizationId),
+        eq(appSettingsTable.key, "default"),
+      ),
+    );
   return reloaded!;
 }
 
-router.get("/settings", async (_req, res, next) => {
+router.get("/settings", async (req, res, next) => {
   try {
-    const row = await getOrCreateAppSettings();
+    const row = await getOrCreateAppSettings(getTenantOrgId(req));
     res.json({
       salesTaxRatePercent: row.salesTaxRatePercent,
       paymentProcessingFeePercent: row.paymentProcessingFeePercent,
@@ -60,13 +72,14 @@ router.get("/settings", async (_req, res, next) => {
 
 router.patch("/settings", async (req, res, next) => {
   try {
+    const organizationId = getTenantOrgId(req);
     const body = req.body as {
       salesTaxRatePercent?: unknown;
       paymentProcessingFeePercent?: unknown;
       updatedBy?: unknown;
     };
 
-    const current = await getOrCreateAppSettings();
+    const current = await getOrCreateAppSettings(organizationId);
     const nextTax =
       body.salesTaxRatePercent !== undefined
         ? Number(body.salesTaxRatePercent)
@@ -85,8 +98,7 @@ router.patch("/settings", async (req, res, next) => {
       return;
     }
 
-    const updatedBy =
-      typeof body.updatedBy === "string" && body.updatedBy.trim() ? body.updatedBy.trim() : null;
+    const updatedBy = getTenantActorCode(req);
 
     const [updated] = await db
       .update(appSettingsTable)
@@ -96,7 +108,12 @@ router.patch("/settings", async (req, res, next) => {
         updatedBy,
         updatedAt: new Date(),
       })
-      .where(eq(appSettingsTable.key, "default"))
+      .where(
+        and(
+          eq(appSettingsTable.organizationId, organizationId),
+          eq(appSettingsTable.key, "default"),
+        ),
+      )
       .returning();
 
     res.json({
@@ -110,7 +127,10 @@ router.patch("/settings", async (req, res, next) => {
   }
 });
 
-export async function getOrCreatePaymentProviderConfig(organizationKey = "default") {
+export async function getOrCreatePaymentProviderConfig(
+  organizationKey = DEFAULT_ORG_SLUG,
+  organizationId = 1,
+) {
   const [existing] = await db
     .select()
     .from(paymentProviderConfigsTable)
@@ -120,6 +140,7 @@ export async function getOrCreatePaymentProviderConfig(organizationKey = "defaul
   const [created] = await db
     .insert(paymentProviderConfigsTable)
     .values({
+      organizationId,
       organizationKey,
       provider: "manual_cash",
       mode: "sandbox",
@@ -139,9 +160,10 @@ export async function getOrCreatePaymentProviderConfig(organizationKey = "defaul
 }
 
 export async function loadDecryptedPaymentProvider(
-  organizationKey = "default",
+  organizationKey = DEFAULT_ORG_SLUG,
+  organizationId = 1,
 ): Promise<DecryptedProviderConfig> {
-  const row = await getOrCreatePaymentProviderConfig(organizationKey);
+  const row = await getOrCreatePaymentProviderConfig(organizationKey, organizationId);
   const provider: PaymentProviderId = isValidPaymentProviderId(row.provider)
     ? row.provider
     : "manual_cash";
@@ -180,9 +202,11 @@ function serializeProviderConfig(row: typeof paymentProviderConfigsTable.$inferS
   };
 }
 
-router.get("/settings/payment-provider", async (_req, res, next) => {
+router.get("/settings/payment-provider", async (req, res, next) => {
   try {
-    const row = await getOrCreatePaymentProviderConfig();
+    const orgSlug = req.tenant!.organizationSlug;
+    const orgId = req.tenant!.organizationId;
+    const row = await getOrCreatePaymentProviderConfig(orgSlug, orgId);
     res.json({
       config: serializeProviderConfig(row),
       catalog: listPaymentProviderCatalog(),
@@ -194,6 +218,8 @@ router.get("/settings/payment-provider", async (_req, res, next) => {
 
 router.put("/settings/payment-provider", async (req, res, next) => {
   try {
+    const orgSlug = req.tenant!.organizationSlug;
+    const orgId = req.tenant!.organizationId;
     const body = req.body as {
       provider?: unknown;
       mode?: unknown;
@@ -211,7 +237,7 @@ router.put("/settings/payment-provider", async (req, res, next) => {
     }
 
     const mode: ProviderMode = body.mode === "live" ? "live" : "sandbox";
-    const current = await getOrCreatePaymentProviderConfig();
+    const current = await getOrCreatePaymentProviderConfig(orgSlug, orgId);
 
     let existingCreds: Record<string, string> = {};
     if (current.provider === providerRaw && current.encryptedCredentials) {
@@ -245,8 +271,7 @@ router.put("/settings/payment-provider", async (req, res, next) => {
     const accountId =
       typeof body.accountId === "string" && body.accountId.trim() ? body.accountId.trim() : null;
     const enabled = body.enabled !== false;
-    const updatedBy =
-      typeof body.updatedBy === "string" && body.updatedBy.trim() ? body.updatedBy.trim() : null;
+    const updatedBy = getTenantActorCode(req);
 
     const [updated] = await db
       .update(paymentProviderConfigsTable)
@@ -261,7 +286,7 @@ router.put("/settings/payment-provider", async (req, res, next) => {
         updatedBy,
         updatedAt: new Date(),
       })
-      .where(eq(paymentProviderConfigsTable.organizationKey, "default"))
+      .where(eq(paymentProviderConfigsTable.organizationKey, orgSlug))
       .returning();
 
     res.json({
@@ -273,9 +298,12 @@ router.put("/settings/payment-provider", async (req, res, next) => {
   }
 });
 
-router.post("/settings/payment-provider/test", async (_req, res, next) => {
+router.post("/settings/payment-provider/test", async (req, res, next) => {
   try {
-    const decrypted = await loadDecryptedPaymentProvider();
+    const decrypted = await loadDecryptedPaymentProvider(
+      req.tenant!.organizationSlug,
+      req.tenant!.organizationId,
+    );
     const adapter = PAYMENT_PROVIDER_REGISTRY[decrypted.provider];
     const result = await adapter.testConnection(decrypted);
     res.json({

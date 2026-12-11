@@ -4,9 +4,11 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import app from "../app.js";
 import { computeQuotePricing } from "../routes/sales-quote-builder.js";
+import { createTestSession, type TestSessionHandle } from "./helpers/test-auth.js";
 
 let server: Server;
 let baseUrl = "";
+let session: TestSessionHandle;
 
 before(async () => {
   server = await new Promise<Server>((resolve) => {
@@ -14,9 +16,11 @@ before(async () => {
   });
   const addr = server.address() as AddressInfo;
   baseUrl = `http://127.0.0.1:${addr.port}`;
+  session = await createTestSession({ organizationId: 1, role: "owner", systemUserId: 1 });
 });
 
 after(async () => {
+  await session.cleanup();
   await new Promise<void>((resolve, reject) => {
     server.close((err) => (err ? reject(err) : resolve()));
   });
@@ -56,15 +60,23 @@ describe("Quote Pricing Regression — Post-Discount Tax & Fee Math", () => {
 
 describe("API Contract — Quotes, Settings, Secret Masking & Observability", () => {
   it("rejects invalid quote IDs with 400 and missing quotes with 404 on POST /api/quotes/:id/payment-link", async () => {
-    const badRes = await fetch(`${baseUrl}/api/quotes/abc/payment-link`, { method: "POST" });
-    const missingRes = await fetch(`${baseUrl}/api/quotes/999999/payment-link`, { method: "POST" });
+    const badRes = await fetch(`${baseUrl}/api/quotes/abc/payment-link`, {
+      method: "POST",
+      headers: session.headers,
+    });
+    const missingRes = await fetch(`${baseUrl}/api/quotes/999999/payment-link`, {
+      method: "POST",
+      headers: session.headers,
+    });
 
     assert.equal(badRes.status, 400);
     assert.equal(missingRes.status, 404);
   });
 
   it("never exposes encryptedCredentials or raw tokens from GET /api/settings/payment-provider", async () => {
-    const res = await fetch(`${baseUrl}/api/settings/payment-provider`);
+    const res = await fetch(`${baseUrl}/api/settings/payment-provider`, {
+      headers: session.headers,
+    });
     const body = (await res.json()) as { config: Record<string, unknown>; catalog: unknown[] };
 
     assert.equal(res.status, 200);
@@ -75,12 +87,12 @@ describe("API Contract — Quotes, Settings, Secret Masking & Observability", ()
   it("rejects out-of-range tax and processing fee rates on PATCH /api/settings", async () => {
     const negRes = await fetch(`${baseUrl}/api/settings`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...session.headers, "Content-Type": "application/json" },
       body: JSON.stringify({ salesTaxRatePercent: -1 }),
     });
     const overRes = await fetch(`${baseUrl}/api/settings`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...session.headers, "Content-Type": "application/json" },
       body: JSON.stringify({ paymentProcessingFeePercent: 120 }),
     });
 
@@ -90,8 +102,8 @@ describe("API Contract — Quotes, Settings, Secret Masking & Observability", ()
 
   it("preserves Site Count Completeness (OTW+HOU+TCF+SOLD === total) and emits movement memos", async () => {
     const [slabsRes, memosRes] = await Promise.all([
-      fetch(`${baseUrl}/api/slabs`),
-      fetch(`${baseUrl}/api/movements`),
+      fetch(`${baseUrl}/api/slabs`, { headers: session.headers }),
+      fetch(`${baseUrl}/api/movements`, { headers: session.headers }),
     ]);
     const slabs = (await slabsRes.json()) as Array<{ whId: number }>;
     const memos = (await memosRes.json()) as Array<{ entityRef: string; eventLabel: string }>;

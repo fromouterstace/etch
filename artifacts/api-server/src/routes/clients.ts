@@ -11,6 +11,7 @@ import {
   UpdateClientParams,
   UpdateClientResponse,
 } from "@workspace/api-zod";
+import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 
 const router: IRouter = Router();
 const VALID_TAG_SET = new Set<string>(CLIENT_TAGS);
@@ -45,10 +46,14 @@ function clientResponse(row: typeof clientsTable.$inferSelect) {
 }
 
 async function syncQuotesForRenamedClient(
+  organizationId: number,
   oldNameKey: string,
   next: { name: string; email: string | null; phone: string | null },
 ) {
-  const quotes = await db.select().from(salesQuotesTable);
+  const quotes = await db
+    .select()
+    .from(salesQuotesTable)
+    .where(eq(salesQuotesTable.organizationId, organizationId));
   const matchingIds = quotes
     .filter((q) => normalizeClientName(q.clientName) === oldNameKey)
     .map((q) => q.id);
@@ -61,13 +66,22 @@ async function syncQuotesForRenamedClient(
         clientEmail: next.email,
         clientPhone: next.phone,
       })
-      .where(eq(salesQuotesTable.id, quoteId));
+      .where(
+        and(
+          eq(salesQuotesTable.id, quoteId),
+          eq(salesQuotesTable.organizationId, organizationId),
+        ),
+      );
   }
 }
 
-router.get("/clients", async (_req, res, next) => {
+router.get("/clients", async (req, res, next) => {
   try {
-    const rows = await db.select().from(clientsTable);
+    const organizationId = getTenantOrgId(req);
+    const rows = await db
+      .select()
+      .from(clientsTable)
+      .where(eq(clientsTable.organizationId, organizationId));
     res.json(
       ListClientsResponse.parse({
         clients: rows.filter((row) => row.status === 1).map(clientResponse),
@@ -83,6 +97,7 @@ router.get("/clients", async (_req, res, next) => {
 
 router.post("/clients", async (req, res, next) => {
   try {
+    const organizationId = getTenantOrgId(req);
     const parsed = CreateClientBody.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.message });
@@ -105,9 +120,9 @@ router.post("/clients", async (req, res, next) => {
 
     const [row] = await db
       .insert(clientsTable)
-      .values({ nameKey, name, email, phone, tags, status: 1 })
+      .values({ organizationId, nameKey, name, email, phone, tags, status: 1 })
       .onConflictDoUpdate({
-        target: clientsTable.nameKey,
+        target: [clientsTable.organizationId, clientsTable.nameKey],
         set: {
           name,
           status: 1,
@@ -120,7 +135,7 @@ router.post("/clients", async (req, res, next) => {
       .returning();
 
     if (previousNameKey && previousNameKey !== nameKey) {
-      await syncQuotesForRenamedClient(previousNameKey, { name, email, phone });
+      await syncQuotesForRenamedClient(organizationId, previousNameKey, { name, email, phone });
     }
 
     res.status(201).json(CreateClientResponse.parse(clientResponse(row!)));
@@ -131,6 +146,7 @@ router.post("/clients", async (req, res, next) => {
 
 router.patch("/clients/:id", async (req, res, next) => {
   try {
+    const organizationId = getTenantOrgId(req);
     const params = UpdateClientParams.safeParse({ id: Number(req.params.id) });
     if (!params.success || params.data.id <= 0) {
       res.status(400).json({ error: "Invalid client ID." });
@@ -146,7 +162,12 @@ router.patch("/clients/:id", async (req, res, next) => {
     const [existing] = await db
       .select()
       .from(clientsTable)
-      .where(eq(clientsTable.id, params.data.id))
+      .where(
+        and(
+          eq(clientsTable.id, params.data.id),
+          eq(clientsTable.organizationId, organizationId),
+        ),
+      )
       .limit(1);
 
     if (!existing) {
@@ -165,7 +186,13 @@ router.patch("/clients/:id", async (req, res, next) => {
       const [conflict] = await db
         .select({ id: clientsTable.id, status: clientsTable.status })
         .from(clientsTable)
-        .where(and(eq(clientsTable.nameKey, nameKey), ne(clientsTable.id, existing.id)))
+        .where(
+          and(
+            eq(clientsTable.organizationId, organizationId),
+            eq(clientsTable.nameKey, nameKey),
+            ne(clientsTable.id, existing.id),
+          ),
+        )
         .limit(1);
 
       if (conflict) {
@@ -191,11 +218,16 @@ router.patch("/clients/:id", async (req, res, next) => {
         tags,
         updatedAt: new Date(),
       })
-      .where(eq(clientsTable.id, existing.id))
+      .where(
+        and(
+          eq(clientsTable.id, existing.id),
+          eq(clientsTable.organizationId, organizationId),
+        ),
+      )
       .returning();
 
     if (nameKey !== existing.nameKey) {
-      await syncQuotesForRenamedClient(existing.nameKey, { name, email, phone });
+      await syncQuotesForRenamedClient(organizationId, existing.nameKey, { name, email, phone });
     }
 
     res.json(UpdateClientResponse.parse(clientResponse(updated!)));
@@ -206,6 +238,7 @@ router.patch("/clients/:id", async (req, res, next) => {
 
 router.post("/clients/archive", async (req, res, next) => {
   try {
+    const organizationId = getTenantOrgId(req);
     const parsed = ArchiveClientBody.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.message });
@@ -221,9 +254,9 @@ router.post("/clients/archive", async (req, res, next) => {
 
     const [row] = await db
       .insert(clientsTable)
-      .values({ nameKey, name, status: 0 })
+      .values({ organizationId, nameKey, name, status: 0 })
       .onConflictDoUpdate({
-        target: clientsTable.nameKey,
+        target: [clientsTable.organizationId, clientsTable.nameKey],
         set: { status: 0, updatedAt: new Date() },
       })
       .returning();

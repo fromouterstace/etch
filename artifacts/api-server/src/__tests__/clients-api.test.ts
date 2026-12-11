@@ -5,9 +5,11 @@ import type { AddressInfo } from "node:net";
 import { eq } from "drizzle-orm";
 import { clientsTable, db } from "@workspace/db";
 import app from "../app.js";
+import { createTestSession, type TestSessionHandle } from "./helpers/test-auth.js";
 
 let server: Server;
 let baseUrl = "";
+let session: TestSessionHandle;
 const createdIds: number[] = [];
 
 before(async () => {
@@ -16,12 +18,14 @@ before(async () => {
   });
   const addr = server.address() as AddressInfo;
   baseUrl = `http://127.0.0.1:${addr.port}`;
+  session = await createTestSession({ organizationId: 1, role: "owner", systemUserId: 1 });
 });
 
 after(async () => {
   for (const id of createdIds) {
     await db.delete(clientsTable).where(eq(clientsTable.id, id));
   }
+  await session.cleanup();
   await new Promise<void>((resolve, reject) => {
     server.close((err) => (err ? reject(err) : resolve()));
   });
@@ -32,7 +36,7 @@ describe("API Contract — Clients CRUD, Tags & Conflicts", () => {
     const uniqueName = `Canon Test Client ${Date.now()}`;
     const createRes = await fetch(`${baseUrl}/api/clients`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...session.headers, "Content-Type": "application/json" },
       body: JSON.stringify({
         name: uniqueName,
         email: "canon@example.com",
@@ -47,7 +51,7 @@ describe("API Contract — Clients CRUD, Tags & Conflicts", () => {
 
     const patchRes = await fetch(`${baseUrl}/api/clients/${created.id}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...session.headers, "Content-Type": "application/json" },
       body: JSON.stringify({
         name: uniqueName,
         email: "updated@example.com",
@@ -62,7 +66,7 @@ describe("API Contract — Clients CRUD, Tags & Conflicts", () => {
 
     const archiveRes = await fetch(`${baseUrl}/api/clients/archive`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...session.headers, "Content-Type": "application/json" },
       body: JSON.stringify({ name: uniqueName }),
     });
     assert.equal(archiveRes.status, 200);
@@ -71,12 +75,12 @@ describe("API Contract — Clients CRUD, Tags & Conflicts", () => {
   it("rejects invalid client IDs with 400 and missing clients with 404 on PATCH /api/clients/:id", async () => {
     const badRes = await fetch(`${baseUrl}/api/clients/not-a-number`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...session.headers, "Content-Type": "application/json" },
       body: JSON.stringify({ name: "Any" }),
     });
     const missingRes = await fetch(`${baseUrl}/api/clients/999999`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...session.headers, "Content-Type": "application/json" },
       body: JSON.stringify({ name: "Any" }),
     });
 

@@ -1,7 +1,12 @@
 import { pgTable, serial, integer, text, doublePrecision, timestamp } from "drizzle-orm/pg-core";
+import { organizationsTable } from "./organizations";
 
 export const suppliersTable = pgTable("suppliers", {
   id: serial("id").primaryKey(),
+  organizationId: integer("organization_id")
+    .notNull()
+    .default(1)
+    .references(() => organizationsTable.id),
   supplierCode: text("supplier_code").notNull().unique(),
   name: text("name").notNull(),
   country: text("country"),
@@ -17,6 +22,10 @@ export type NewSupplierRow = typeof suppliersTable.$inferInsert;
 
 export const supplierInvoicesTable = pgTable("supplier_invoices", {
   id: serial("id").primaryKey(),
+  organizationId: integer("organization_id")
+    .notNull()
+    .default(1)
+    .references(() => organizationsTable.id),
   orderCode: text("order_code"),
   supplierCode: text("supplier_code").notNull(),
   supplierName: text("supplier_name").notNull(),
@@ -40,6 +49,10 @@ export type SupplierInvoiceRow = typeof supplierInvoicesTable.$inferSelect;
 
 export const birthstonesTable = pgTable("birthstones", {
   id: serial("id").primaryKey(),
+  organizationId: integer("organization_id")
+    .notNull()
+    .default(1)
+    .references(() => organizationsTable.id),
   supplierId: text("supplier_id").notNull(),
   supplierName: text("supplier_name").notNull(),
   stoneClassId: text("stone_class_id").notNull(),

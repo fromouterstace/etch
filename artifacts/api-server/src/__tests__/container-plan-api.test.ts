@@ -10,17 +10,32 @@ import {
   procurementPlansTable,
 } from "@workspace/db";
 import app from "../app.js";
+import { createTestSession, type TestSessionHandle } from "./helpers/test-auth.js";
 
 let server: http.Server;
 let baseUrl = "";
+let session: TestSessionHandle;
+
+const nativeFetch = globalThis.fetch;
+function fetch(url: string, init?: RequestInit) {
+  return nativeFetch(url, {
+    ...init,
+    headers: {
+      ...session.headers,
+      ...(init?.headers as Record<string, string> | undefined),
+    },
+  });
+}
 
 before(async () => {
   server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
+  session = await createTestSession({ organizationId: 1, role: "owner", systemUserId: 1 });
 });
 
 after(async () => {
+  await session.cleanup();
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
 });
 

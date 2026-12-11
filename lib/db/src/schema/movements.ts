@@ -1,7 +1,12 @@
 import { pgTable, serial, integer, text, boolean, timestamp } from "drizzle-orm/pg-core";
+import { organizationsTable } from "./organizations";
 
 export const movementMemosTable = pgTable("movement_memos", {
   id: serial("id").primaryKey(),
+  organizationId: integer("organization_id")
+    .notNull()
+    .default(1)
+    .references(() => organizationsTable.id),
   entityType: text("entity_type").notNull(), // container | bundle | slab | procurement_plan
   entityId: integer("entity_id").notNull(),
   entityRef: text("entity_ref").notNull(),

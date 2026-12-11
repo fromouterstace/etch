@@ -171,11 +171,12 @@ async function appendPlanMemo(input: {
   });
 }
 
-router.get("/procurement/plans", async (_req, res, next): Promise<void> => {
+router.get("/procurement/plans", async (req, res, next): Promise<void> => {
   try {
     const plans = await db
       .select()
       .from(procurementPlansTable)
+      .where(eq(procurementPlansTable.organizationId, req.tenant!.organizationId))
       .orderBy(desc(procurementPlansTable.createdAt), desc(procurementPlansTable.id));
     const responses = await Promise.all(
       plans.map((plan) => getPlanResponse(plan.id)),

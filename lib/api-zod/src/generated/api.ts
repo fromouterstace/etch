@@ -456,7 +456,21 @@ export const GetCurrentAuthUserResponse = zod.object({
   "firstName": zod.string().nullable(),
   "lastName": zod.string().nullable(),
   "profileImageUrl": zod.string().nullable()
-}),zod.null()])
+}),zod.null()]),
+  "organization": zod.union([zod.object({
+  "id": zod.int(),
+  "slug": zod.string(),
+  "name": zod.string(),
+  "websiteUrl": zod.string().nullish()
+}),zod.null()]).optional(),
+  "membership": zod.union([zod.object({
+  "role": zod.string(),
+  "systemUserId": zod.int().nullish(),
+  "userCode": zod.string(),
+  "fullName": zod.string(),
+  "team": zod.string(),
+  "seatRole": zod.string()
+}),zod.null()]).optional()
 })
 
 

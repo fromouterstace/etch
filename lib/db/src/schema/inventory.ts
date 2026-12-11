@@ -1,8 +1,13 @@
 import { pgTable, serial, integer, text, doublePrecision, timestamp } from "drizzle-orm/pg-core";
 import { birthstonesTable, supplierInvoicesTable } from "./birthstones";
+import { organizationsTable } from "./organizations";
 
 export const containersTable = pgTable("containers", {
   id: serial("id").primaryKey(),
+  organizationId: integer("organization_id")
+    .notNull()
+    .default(1)
+    .references(() => organizationsTable.id),
   containerNumber: text("container_number").notNull().unique(),
   vendorInvoiceNumber: text("vendor_invoice_number").notNull(),
   supplierInvoiceId: integer("supplier_invoice_id").references(() => supplierInvoicesTable.id),
@@ -20,6 +25,10 @@ export const containersTable = pgTable("containers", {
 
 export const bundlesTable = pgTable("bundles", {
   id: serial("id").primaryKey(),
+  organizationId: integer("organization_id")
+    .notNull()
+    .default(1)
+    .references(() => organizationsTable.id),
   containerId: integer("container_id")
     .notNull()
     .references(() => containersTable.id),
@@ -39,6 +48,10 @@ export const bundlesTable = pgTable("bundles", {
 
 export const slabsTable = pgTable("slabs", {
   id: serial("id").primaryKey(),
+  organizationId: integer("organization_id")
+    .notNull()
+    .default(1)
+    .references(() => organizationsTable.id),
   bundleId: integer("bundle_id")
     .notNull()
     .references(() => bundlesTable.id),

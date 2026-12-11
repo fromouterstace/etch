@@ -1042,10 +1042,14 @@ router.get("/slabs", async (req, res, next) => {
       return;
     }
 
+    const orgId = req.tenant!.organizationId;
     const [slabs, birthstones, quotes] = await Promise.all([
-      db.select().from(slabsTable).where(eq(slabsTable.status, 1)),
-      db.select().from(birthstonesTable),
-      db.select().from(salesQuotesTable),
+      db
+        .select()
+        .from(slabsTable)
+        .where(and(eq(slabsTable.organizationId, orgId), eq(slabsTable.status, 1))),
+      db.select().from(birthstonesTable).where(eq(birthstonesTable.organizationId, orgId)),
+      db.select().from(salesQuotesTable).where(eq(salesQuotesTable.organizationId, orgId)),
     ]);
 
     const bsMap = new Map(birthstones.map((b) => [b.id, b]));
@@ -1309,6 +1313,7 @@ router.get("/movements", async (req, res, next) => {
       return;
     }
 
+    const orgId = req.tenant!.organizationId;
     const limit = parsed.data.limit ?? 50;
     const rows = parsed.data.slabId
       ? await db
@@ -1316,6 +1321,7 @@ router.get("/movements", async (req, res, next) => {
           .from(movementMemosTable)
           .where(
             and(
+              eq(movementMemosTable.organizationId, orgId),
               eq(movementMemosTable.entityType, "slab"),
               eq(movementMemosTable.entityId, parsed.data.slabId),
             ),
@@ -1325,6 +1331,7 @@ router.get("/movements", async (req, res, next) => {
       : await db
           .select()
           .from(movementMemosTable)
+          .where(eq(movementMemosTable.organizationId, orgId))
           .orderBy(desc(movementMemosTable.createdAt), desc(movementMemosTable.id))
           .limit(limit);
 

@@ -5,6 +5,7 @@ import { comparePackingList, hashJson } from "../routes/packing-list-ingest.js";
 function makeCanonicalInvoice() {
   return {
     id: 1,
+    organizationId: 1,
     orderCode: "126.7.THR",
     supplierCode: "THR",
     supplierName: "Thor Granitos e Marmores Ltda",

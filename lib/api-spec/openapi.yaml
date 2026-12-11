@@ -2714,6 +2714,26 @@ components:
         lastName: { type: ["string", "null"] }
         profileImageUrl: { type: ["string", "null"] }
 
+    AuthOrganization:
+      type: object
+      required: [id, slug, name]
+      properties:
+        id: { type: integer }
+        slug: { type: string }
+        name: { type: string }
+        websiteUrl: { type: ["string", "null"] }
+
+    AuthMembership:
+      type: object
+      required: [role, userCode, fullName, team, seatRole]
+      properties:
+        role: { type: string }
+        systemUserId: { type: ["integer", "null"] }
+        userCode: { type: string }
+        fullName: { type: string }
+        team: { type: string }
+        seatRole: { type: string }
+
     AuthUserEnvelope:
       type: object
       required: [user]
@@ -2721,6 +2741,14 @@ components:
         user:
           oneOf:
             - $ref: "#/components/schemas/AuthUser"
+            - type: "null"
+        organization:
+          oneOf:
+            - $ref: "#/components/schemas/AuthOrganization"
+            - type: "null"
+        membership:
+          oneOf:
+            - $ref: "#/components/schemas/AuthMembership"
             - type: "null"
 
     MobileTokenExchangeRequest:

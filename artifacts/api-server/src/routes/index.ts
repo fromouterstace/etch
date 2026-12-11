@@ -18,12 +18,25 @@ import authRouter from "./auth";
 import storageRouter from "./storage";
 import clientsRouter from "./clients";
 import procurementRouter from "./procurement";
+import { requireAuth, requireTenant } from "../middlewares/tenantMiddleware";
 
 const router: IRouter = Router();
 
+// Public routes (health, public showroom, OIDC auth handshake, Square OAuth callback)
 router.use(healthRouter);
 router.use(publicInventoryRouter);
 router.use(authRouter);
+router.use((req, res, next) => {
+  if (req.method === "GET" && req.path === "/oauth/square/callback") {
+    squareOAuthRouter(req, res, next);
+    return;
+  }
+  next();
+});
+
+// All operational API routes require an authenticated session and active tenant membership
+router.use(requireAuth, requireTenant);
+
 router.use(storageRouter);
 router.use(clientsRouter);
 router.use(procurementRouter);

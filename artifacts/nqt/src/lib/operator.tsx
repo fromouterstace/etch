@@ -1,20 +1,22 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import {
   useGetCurrentAuthUser,
   useListSystemUsers,
+  type AuthMembership,
+  type AuthOrganization,
   type SystemUser,
 } from "@workspace/api-client-react";
-import {
-  isSalesProfile,
-  operatorStorageKey,
-  resolveSavedOperatorCode,
-  resolveSavedSalesProfileCode,
-} from "./operator-selection";
+import { isSalesProfile } from "./operator-selection";
 
 type Ctx = {
   code: string;
   user: SystemUser | undefined;
   users: SystemUser[];
+  organization: AuthOrganization | null;
+  membership: AuthMembership | null;
+  authLoading: boolean;
+  isAuthenticated: boolean;
+  hasTenantAccess: boolean;
   salesRepCode: string;
   salesRepUser: SystemUser | undefined;
   salesUsers: SystemUser[];
@@ -23,10 +25,16 @@ type Ctx = {
   setCode: (c: string) => void;
   setSalesRepCode: (c: string) => void;
 };
+
 const OperatorCtx = createContext<Ctx>({
   code: "",
   user: undefined,
   users: [],
+  organization: null,
+  membership: null,
+  authLoading: true,
+  isAuthenticated: false,
+  hasTenantAccess: false,
   salesRepCode: "",
   salesRepUser: undefined,
   salesUsers: [],
@@ -37,59 +45,95 @@ const OperatorCtx = createContext<Ctx>({
 });
 
 export function OperatorProvider({ children }: { children: ReactNode }) {
-  const { data: allUsers = [], isSuccess: usersLoaded } = useListSystemUsers();
-  const users = useMemo(() => allUsers.filter((user) => user.isActive), [allUsers]);
   const auth = useGetCurrentAuthUser();
-  const storageKey =
-    auth.isSuccess
-      ? operatorStorageKey(auth.data.user?.id ?? null)
-      : auth.isError
-        ? operatorStorageKey(null)
-        : null;
-  const [code, setCodeState] = useState("");
-  const [salesRepCode, setSalesRepCodeState] = useState("");
-  const [selectionReady, setSelectionReady] = useState(false);
-  const [salesProfileReady, setSalesProfileReady] = useState(false);
+  const isAuthenticated = Boolean(auth.data?.user);
+  const organization = auth.data?.organization ?? null;
+  const membership = auth.data?.membership ?? null;
+  const hasTenantAccess = isAuthenticated && Boolean(organization && membership);
 
-  useEffect(() => {
-    if (!usersLoaded || !storageKey) return;
-    const savedOperator = localStorage.getItem(`${storageKey}:operator`);
-    const nextOperator = resolveSavedOperatorCode(savedOperator, users);
-    const savedSalesProfile = localStorage.getItem(`${storageKey}:sales`);
-    const nextSalesProfile = resolveSavedSalesProfileCode(savedSalesProfile, users);
-    setCodeState(nextOperator);
-    setSalesRepCodeState(nextSalesProfile);
-    if (nextOperator) localStorage.setItem(`${storageKey}:operator`, nextOperator);
-    else localStorage.removeItem(`${storageKey}:operator`);
-    if (nextSalesProfile) localStorage.setItem(`${storageKey}:sales`, nextSalesProfile);
-    else localStorage.removeItem(`${storageKey}:sales`);
-    setSelectionReady(true);
-    setSalesProfileReady(true);
-  }, [storageKey, users, usersLoaded]);
+  const { data: allUsers = [], isSuccess: usersLoaded } = useListSystemUsers({
+    query: { enabled: hasTenantAccess },
+  });
+  const users = useMemo(() => allUsers.filter((u) => u.isActive), [allUsers]);
+  const salesUsers = useMemo(() => users.filter(isSalesProfile), [users]);
 
-  const setCode = (nextCode: string) => {
-    if (!storageKey || !users.some((user) => user.userCode === nextCode)) return;
-    localStorage.setItem(`${storageKey}:operator`, nextCode);
-    setCodeState(nextCode);
-  };
+  const code = membership?.userCode ?? "";
+  const sessionUser = useMemo<SystemUser | undefined>(() => {
+    if (!membership) return undefined;
+    const matched = users.find(
+      (u) =>
+        (membership.systemUserId != null && u.id === membership.systemUserId) ||
+        u.userCode === membership.userCode,
+    );
+    if (matched) return matched;
+    const initials =
+      membership.fullName
+        .split(/\s+/)
+        .map((w) => w[0]?.toUpperCase() ?? "")
+        .join("")
+        .slice(0, 3) || "USR";
+    return {
+      id: membership.systemUserId ?? 0,
+      userCode: membership.userCode,
+      fullName: membership.fullName,
+      firstName: auth.data?.user?.firstName ?? null,
+      middleName: null,
+      lastName: auth.data?.user?.lastName ?? null,
+      email: auth.data?.user?.email ?? null,
+      team: membership.team,
+      initials,
+      role: membership.seatRole,
+      canApproveDeletionKey:
+        membership.role === "owner"
+          ? "owner"
+          : membership.role === "admin"
+            ? "finance_admin"
+            : "none",
+      createdBy: null,
+      createdAt: "",
+      updatedBy: null,
+      updatedAt: "",
+      isActive: true,
+      deactivatedBy: null,
+      deactivatedAt: null,
+    };
+  }, [membership, users]);
+
+  const [selectedSalesRepCode, setSelectedSalesRepCode] = useState("");
+  const salesRepCode = useMemo(() => {
+    if (selectedSalesRepCode && salesUsers.some((u) => u.userCode === selectedSalesRepCode)) {
+      return selectedSalesRepCode;
+    }
+    if (sessionUser && isSalesProfile(sessionUser)) {
+      return sessionUser.userCode;
+    }
+    return salesUsers[0]?.userCode ?? "";
+  }, [salesUsers, selectedSalesRepCode, sessionUser]);
+
   const setSalesRepCode = (nextCode: string) => {
-    if (!storageKey || !users.some((user) => user.userCode === nextCode && isSalesProfile(user))) return;
-    localStorage.setItem(`${storageKey}:sales`, nextCode);
-    setSalesRepCodeState(nextCode);
+    if (salesUsers.some((u) => u.userCode === nextCode)) {
+      setSelectedSalesRepCode(nextCode);
+    }
   };
 
   return (
     <OperatorCtx.Provider
       value={{
         code,
-        user: users.find((user) => user.userCode === code),
+        user: sessionUser,
         users,
+        organization,
+        membership,
+        authLoading: auth.isLoading,
+        isAuthenticated,
+        hasTenantAccess,
         salesRepCode,
-        salesRepUser: users.find((user) => user.userCode === salesRepCode),
-        salesUsers: users.filter(isSalesProfile),
-        selectionReady,
-        salesProfileReady,
-        setCode,
+        salesRepUser: salesUsers.find((u) => u.userCode === salesRepCode),
+        salesUsers,
+        selectionReady: !auth.isLoading && (!hasTenantAccess || usersLoaded || Boolean(sessionUser)),
+        salesProfileReady: !auth.isLoading && (!hasTenantAccess || usersLoaded),
+        // Operator identity is strictly session-derived; client-side switching is disabled.
+        setCode: () => {},
         setSalesRepCode,
       }}
     >
@@ -97,4 +141,5 @@ export function OperatorProvider({ children }: { children: ReactNode }) {
     </OperatorCtx.Provider>
   );
 }
+
 export const useOperator = () => useContext(OperatorCtx);
