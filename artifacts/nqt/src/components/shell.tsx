@@ -9,6 +9,7 @@ import {
   FileText,
   Receipt,
   CreditCard,
+  BarChart3,
   Menu,
   X,
   Settings,
@@ -30,6 +31,7 @@ const NAV = [
   { href: "/sales-quote-builder", label: "Sales Quote Builder", icon: FileText, match: ["/sales-quote-builder", "/quotes"] },
   { href: "/sales-invoicing", label: "Sales Invoicing", icon: Receipt, match: ["/sales-invoicing"] },
   { href: "/payments", label: "Payments", icon: CreditCard, match: ["/payments"] },
+  { href: "/reporting", label: "Reporting", icon: BarChart3, match: ["/reporting"] },
   { href: "/settings", label: "Settings", icon: Settings, match: ["/settings"] },
 ];
 

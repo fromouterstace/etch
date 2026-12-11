@@ -24,6 +24,7 @@ import Governance from '@/pages/governance';
 import SettingsPage from '@/pages/settings';
 import SuperAdminPage from '@/pages/super-admin';
 import Procurement from '@/pages/procurement';
+import ReportingPage from '@/pages/reporting';
 import { Shell } from '@/components/shell';
 import { OperatorProvider, useOperator } from '@/lib/operator';
 import { Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
@@ -61,6 +62,7 @@ function WorkspaceRoutes() {
           <Route path="/procurement" component={Procurement} />
           <Route path="/warehouse" component={Warehouse} />
           <Route path="/payments" component={Payments} />
+          <Route path="/reporting" component={ReportingPage} />
           <Route path="/clients" component={Clients} />
           <Route path="/slabs/:id" component={SlabDetail} />
           <Route path="/dens" component={Warehouse} />

@@ -22,6 +22,7 @@ import authRouter from "./auth";
 import storageRouter from "./storage";
 import clientsRouter from "./clients";
 import procurementRouter from "./procurement";
+import reportingRouter from "./reporting";
 import { requireAuth, requireTenant } from "../middlewares/tenantMiddleware";
 import { requireActiveTrialForWrites } from "../middlewares/trialEnforcementMiddleware";
 
@@ -65,5 +66,6 @@ router.use(invitationsRouter);
 router.use(squareOAuthRouter);
 router.use(governanceRouter);
 router.use(salesDashboardRouter);
+router.use(reportingRouter);
 
 export default router;

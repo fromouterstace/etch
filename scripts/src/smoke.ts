@@ -25,6 +25,8 @@ const PROTECTED_API_ROUTES = [
   "/api/super-admin/seo-audits",
   "/api/governance/users",
   "/api/movements",
+  "/api/reporting/overview",
+  "/api/reporting/export",
 ];
 
 const CORE_WEB_ROUTES = [
@@ -39,6 +41,7 @@ const CORE_WEB_ROUTES = [
   "/sales-quote-builder",
   "/sales-invoicing",
   "/payments",
+  "/reporting",
   "/governance",
   "/settings",
   "/super-admin",
