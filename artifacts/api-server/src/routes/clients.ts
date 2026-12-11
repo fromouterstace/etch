@@ -47,6 +47,7 @@ function clientResponse(row: typeof clientsTable.$inferSelect) {
 
 async function syncQuotesForRenamedClient(
   organizationId: number,
+  clientId: number,
   oldNameKey: string,
   next: { name: string; email: string | null; phone: string | null },
 ) {
@@ -55,13 +56,18 @@ async function syncQuotesForRenamedClient(
     .from(salesQuotesTable)
     .where(eq(salesQuotesTable.organizationId, organizationId));
   const matchingIds = quotes
-    .filter((q) => normalizeClientName(q.clientName) === oldNameKey)
+    .filter(
+      (q) =>
+        q.stage < 2 &&
+        (q.clientId === clientId || normalizeClientName(q.clientName) === oldNameKey),
+    )
     .map((q) => q.id);
 
   for (const quoteId of matchingIds) {
     await db
       .update(salesQuotesTable)
       .set({
+        clientId,
         clientName: next.name,
         clientEmail: next.email,
         clientPhone: next.phone,
@@ -117,7 +123,6 @@ router.post("/clients", async (req, res, next) => {
     const previousNameKey = parsed.data.previousName
       ? normalizeClientName(parsed.data.previousName)
       : null;
-
     const [row] = await db
       .insert(clientsTable)
       .values({ organizationId, nameKey, name, email, phone, tags, status: 1 })
@@ -135,7 +140,7 @@ router.post("/clients", async (req, res, next) => {
       .returning();
 
     if (previousNameKey && previousNameKey !== nameKey) {
-      await syncQuotesForRenamedClient(organizationId, previousNameKey, { name, email, phone });
+      await syncQuotesForRenamedClient(organizationId, row!.id, previousNameKey, { name, email, phone });
     }
 
     res.status(201).json(CreateClientResponse.parse(clientResponse(row!)));
@@ -226,9 +231,7 @@ router.patch("/clients/:id", async (req, res, next) => {
       )
       .returning();
 
-    if (nameKey !== existing.nameKey) {
-      await syncQuotesForRenamedClient(organizationId, existing.nameKey, { name, email, phone });
-    }
+    await syncQuotesForRenamedClient(organizationId, updated!.id, existing.nameKey, { name, email, phone });
 
     res.json(UpdateClientResponse.parse(clientResponse(updated!)));
   } catch (err) {

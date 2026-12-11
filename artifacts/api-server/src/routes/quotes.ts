@@ -7,6 +7,7 @@ import {
   salesQuotesTable,
   clientsTable,
   quoteLineItemsTable,
+  salesInvoicesTable,
   movementMemosTable,
   deletionRequestsTable,
 } from "@workspace/db";
@@ -74,11 +75,16 @@ async function recordSlabMemo(input: {
   });
 }
 
-async function recalculateQuoteTotals(quoteId: number) {
+async function recalculateQuoteTotals(quoteId: number, organizationId: number) {
   const items = await db
     .select()
     .from(quoteLineItemsTable)
-    .where(eq(quoteLineItemsTable.quoteId, quoteId));
+    .where(
+      and(
+        eq(quoteLineItemsTable.quoteId, quoteId),
+        eq(quoteLineItemsTable.organizationId, organizationId),
+      ),
+    );
 
   let subtotal = 0;
   let discountTotal = 0;
@@ -101,7 +107,7 @@ async function recalculateQuoteTotals(quoteId: number) {
       discountTotal: Math.round(discountTotal * 100) / 100,
       totalAmount,
     })
-    .where(eq(salesQuotesTable.id, quoteId));
+    .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, organizationId)));
 }
 
 async function buildQuoteDetail(quoteId: number, organizationId?: number) {
@@ -118,14 +124,27 @@ async function buildQuoteDetail(quoteId: number, organizationId?: number) {
   const items = await db
     .select()
     .from(quoteLineItemsTable)
-    .where(eq(quoteLineItemsTable.quoteId, quoteId));
+    .where(
+      and(
+        eq(quoteLineItemsTable.quoteId, quoteId),
+        eq(quoteLineItemsTable.organizationId, quote.organizationId),
+      ),
+    );
 
   items.sort((a, b) => a.lineNumber - b.lineNumber);
 
   const slabIds = items.map((i) => i.slabId).filter((id): id is number => id != null);
   const slabs =
     slabIds.length > 0
-      ? await db.select().from(slabsTable).where(inArray(slabsTable.id, slabIds))
+      ? await db
+          .select()
+          .from(slabsTable)
+          .where(
+            and(
+              eq(slabsTable.organizationId, quote.organizationId),
+              inArray(slabsTable.id, slabIds),
+            ),
+          )
       : [];
   const slabMap = new Map(slabs.map((s) => [s.id, s]));
 
@@ -136,6 +155,7 @@ async function buildQuoteDetail(quoteId: number, organizationId?: number) {
           .from(movementMemosTable)
           .where(
             and(
+              eq(movementMemosTable.organizationId, quote.organizationId),
               eq(movementMemosTable.entityType, "slab"),
               inArray(movementMemosTable.entityId, slabIds),
             ),
@@ -207,7 +227,10 @@ router.get("/quotes", async (req, res, next) => {
           ),
         )
         .orderBy(desc(salesQuotesTable.createdAt)),
-      db.select().from(quoteLineItemsTable),
+      db
+        .select()
+        .from(quoteLineItemsTable)
+        .where(eq(quoteLineItemsTable.organizationId, organizationId)),
     ]);
 
     const slabCountByQuote = new Map<number, number>();
@@ -283,13 +306,17 @@ router.post("/quotes", async (req, res, next) => {
     }
 
     const initials = extractInitialsFromUserCode(d.salesRepUserId);
-    const existingQuotes = await db.select().from(salesQuotesTable);
+    const existingQuotes = await db
+      .select({ id: salesQuotesTable.id })
+      .from(salesQuotesTable)
+      .where(eq(salesQuotesTable.organizationId, organizationId));
     const dailySeq = existingQuotes.length + 1;
     const quoteCode = buildQuoteCode(initials, dailySeq);
     const clientName = d.clientName.trim().replace(/\s+/g, " ");
-    await db
+    const [client] = await db
       .insert(clientsTable)
       .values({
+        organizationId,
         nameKey: clientName.normalize("NFKC").toLowerCase(),
         name: clientName,
         email: d.clientEmail?.trim() || null,
@@ -297,7 +324,7 @@ router.post("/quotes", async (req, res, next) => {
         status: 1,
       })
       .onConflictDoUpdate({
-        target: clientsTable.nameKey,
+        target: [clientsTable.organizationId, clientsTable.nameKey],
         set: {
           name: clientName,
           status: 1,
@@ -305,12 +332,15 @@ router.post("/quotes", async (req, res, next) => {
           ...(d.clientPhone?.trim() ? { phone: d.clientPhone.trim() } : {}),
           updatedAt: new Date(),
         },
-      });
+      })
+      .returning({ id: clientsTable.id });
 
     const [created] = await db
       .insert(salesQuotesTable)
       .values({
+        organizationId,
         quoteCode,
+        clientId: client!.id,
         clientName: d.clientName,
         clientEmail: d.clientEmail ?? null,
         clientPhone: d.clientPhone ?? null,
@@ -330,6 +360,7 @@ router.post("/quotes", async (req, res, next) => {
       const bs = bsMap.get(s.birthstoneId);
       const price = s.salesQuotePrice ?? Math.round((bs?.defaultPricePerSqFt ?? 100) * s.sqFt);
       await db.insert(quoteLineItemsTable).values({
+        organizationId,
         quoteId: created!.id,
         lineNumber: oddLine,
         lineType: "inventory",
@@ -367,6 +398,7 @@ router.post("/quotes", async (req, res, next) => {
     // Optional EVEN line item for discount / sales metadata (line 2)
     if (d.discountAmount && d.discountAmount !== 0) {
       await db.insert(quoteLineItemsTable).values({
+        organizationId,
         quoteId: created!.id,
         lineNumber: 2,
         lineType: "sales_metadata",
@@ -376,7 +408,7 @@ router.post("/quotes", async (req, res, next) => {
       });
     }
 
-    await recalculateQuoteTotals(created!.id);
+    await recalculateQuoteTotals(created!.id, organizationId);
     const detail = await buildQuoteDetail(created!.id);
     res.status(201).json(detail);
   } catch (err) {
@@ -428,7 +460,7 @@ router.post("/quotes/:id/line-items", async (req, res, next) => {
     const existingItems = await db
       .select()
       .from(quoteLineItemsTable)
-      .where(eq(quoteLineItemsTable.quoteId, quote.id));
+      .where(and(eq(quoteLineItemsTable.quoteId, quote.id), eq(quoteLineItemsTable.organizationId, quote.organizationId)));
 
     if (body.data.lineType === "inventory") {
       if (!body.data.slabId) {
@@ -458,6 +490,7 @@ router.post("/quotes/:id/line-items", async (req, res, next) => {
         Math.round((bs?.defaultPricePerSqFt ?? 100) * slab.sqFt);
 
       await db.insert(quoteLineItemsTable).values({
+        organizationId: quote.organizationId,
         quoteId: quote.id,
         lineNumber: nextOdd,
         lineType: "inventory",
@@ -497,6 +530,7 @@ router.post("/quotes/:id/line-items", async (req, res, next) => {
       const nextEven = maxEven + 2;
 
       await db.insert(quoteLineItemsTable).values({
+        organizationId: quote.organizationId,
         quoteId: quote.id,
         lineNumber: nextEven,
         lineType: "sales_metadata",
@@ -506,7 +540,7 @@ router.post("/quotes/:id/line-items", async (req, res, next) => {
       });
     }
 
-    await recalculateQuoteTotals(quote.id);
+    await recalculateQuoteTotals(quote.id, quote.organizationId);
     const detail = await buildQuoteDetail(quote.id);
     res.status(201).json(detail);
   } catch (err) {
@@ -856,7 +890,7 @@ async function generateAndPersistPaymentLink(
   const items = await db
     .select()
     .from(quoteLineItemsTable)
-    .where(eq(quoteLineItemsTable.quoteId, quote.id));
+    .where(and(eq(quoteLineItemsTable.quoteId, quote.id), eq(quoteLineItemsTable.organizationId, quote.organizationId)));
 
   const feeItem = items.find(
     (li) => li.lineType === "sales_metadata" && li.description.toLowerCase().includes("processing fee"),

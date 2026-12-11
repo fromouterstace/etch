@@ -1,6 +1,8 @@
 import { serial, integer, text, doublePrecision, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { organizationsTable } from "./organizations";
 import { salesSchema } from "./schemas";
+import { clientsTable } from "./clients";
+import { slabsTable } from "./inventory";
 
 export const salesQuotesTable = salesSchema.table(
   "sales_quotes",
@@ -11,6 +13,7 @@ export const salesQuotesTable = salesSchema.table(
       .default(1)
       .references(() => organizationsTable.id),
     quoteCode: text("quote_code").notNull(),
+    clientId: integer("client_id").references(() => clientsTable.id),
     invoiceCode: text("invoice_code"),
     transactionId: text("transaction_id"),
     paymentUrl: text("payment_url"),
@@ -47,7 +50,7 @@ export const quoteLineItemsTable = salesSchema.table("quote_line_items", {
     .references(() => salesQuotesTable.id, { onDelete: "cascade" }),
   lineNumber: integer("line_number").notNull(), // ODD = inventory, EVEN = sales_metadata
   lineType: text("line_type").notNull(), // inventory | sales_metadata
-  slabId: integer("slab_id"),
+  slabId: integer("slab_id").references(() => slabsTable.id),
   description: text("description").notNull(),
   amount: doublePrecision("amount").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),

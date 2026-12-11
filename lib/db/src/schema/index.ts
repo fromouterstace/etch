@@ -6,6 +6,7 @@ export * from "./inventory";
 export * from "./container-plans";
 export * from "./movements";
 export * from "./quotes";
+export * from "./sales-invoices";
 export * from "./governance";
 export * from "./auth";
 export * from "./organizations";

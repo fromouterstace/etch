@@ -1,6 +1,7 @@
 import { doublePrecision, integer, serial, text, timestamp } from "drizzle-orm/pg-core";
 import { organizationsTable } from "./organizations";
 import { salesQuotesTable } from "./quotes";
+import { salesInvoicesTable } from "./sales-invoices";
 import { paymentsSchema } from "./schemas";
 
 export const paymentTransactionsTable = paymentsSchema.table("payment_transactions", {
@@ -9,9 +10,8 @@ export const paymentTransactionsTable = paymentsSchema.table("payment_transactio
     .notNull()
     .default(1)
     .references(() => organizationsTable.id),
-  salesQuoteId: integer("sales_quote_id")
-    .notNull()
-    .references(() => salesQuotesTable.id),
+  salesQuoteId: integer("sales_quote_id").references(() => salesQuotesTable.id),
+  salesInvoiceId: integer("sales_invoice_id").references(() => salesInvoicesTable.id),
   provider: text("provider").notNull(),
   paymentMethod: text("payment_method").notNull(),
   status: text("status").notNull().default("pending"),

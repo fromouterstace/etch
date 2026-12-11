@@ -1,5 +1,6 @@
-import { pgTable, serial, integer, text, timestamp, jsonb, uniqueIndex } from "drizzle-orm/pg-core";
+import { serial, integer, text, timestamp, jsonb, uniqueIndex } from "drizzle-orm/pg-core";
 import { organizationsTable } from "./organizations";
+import { communitySchema } from "./schemas";
 
 export const CLIENT_TAGS = [
   "architect",
@@ -12,7 +13,7 @@ export const CLIENT_TAGS = [
 
 export type ClientTag = (typeof CLIENT_TAGS)[number];
 
-export const clientsTable = pgTable(
+export const clientsTable = communitySchema.table(
   "clients",
   {
     id: serial("id").primaryKey(),

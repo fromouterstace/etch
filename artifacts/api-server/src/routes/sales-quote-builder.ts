@@ -143,11 +143,16 @@ async function recordSlabMemo(input: {
   });
 }
 
-async function recalculateTotals(quoteId: number) {
+async function recalculateTotals(quoteId: number, organizationId: number) {
   const items = await db
     .select()
     .from(quoteLineItemsTable)
-    .where(eq(quoteLineItemsTable.quoteId, quoteId));
+    .where(
+      and(
+        eq(quoteLineItemsTable.quoteId, quoteId),
+        eq(quoteLineItemsTable.organizationId, organizationId),
+      ),
+    );
 
   let subtotal = 0;
   let discountTotal = 0;
@@ -168,21 +173,35 @@ async function recalculateTotals(quoteId: number) {
       discountTotal: Math.round(discountTotal * 100) / 100,
       totalAmount,
     })
-    .where(eq(salesQuotesTable.id, quoteId));
+    .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, organizationId)));
 }
 
-async function buildBuilderDetail(quoteId: number) {
-  const [quote] = await db.select().from(salesQuotesTable).where(eq(salesQuotesTable.id, quoteId));
+async function buildBuilderDetail(quoteId: number, organizationId: number) {
+  const [quote] = await db
+    .select()
+    .from(salesQuotesTable)
+    .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, organizationId)));
   if (!quote) return null;
 
   const items = await db
     .select()
     .from(quoteLineItemsTable)
-    .where(eq(quoteLineItemsTable.quoteId, quoteId));
+    .where(
+      and(
+        eq(quoteLineItemsTable.quoteId, quoteId),
+        eq(quoteLineItemsTable.organizationId, organizationId),
+      ),
+    );
   items.sort((a, b) => a.lineNumber - b.lineNumber);
 
   const slabIds = items.map((i) => i.slabId).filter((id): id is number => id != null);
-  const slabs = slabIds.length > 0 ? await db.select().from(slabsTable).where(inArray(slabsTable.id, slabIds)) : [];
+  const slabs =
+    slabIds.length > 0
+      ? await db
+          .select()
+          .from(slabsTable)
+          .where(and(eq(slabsTable.organizationId, organizationId), inArray(slabsTable.id, slabIds)))
+      : [];
   const slabMap = new Map(slabs.map((s) => [s.id, s]));
 
   return {
@@ -241,7 +260,10 @@ router.post("/quotes/draft", async (req, res, next) => {
     }
 
     const rep = await resolveRepProfile(salesRepUserId);
-    const existing = await db.select({ quoteCode: salesQuotesTable.quoteCode }).from(salesQuotesTable);
+    const existing = await db
+      .select({ quoteCode: salesQuotesTable.quoteCode })
+      .from(salesQuotesTable)
+      .where(eq(salesQuotesTable.organizationId, req.tenant!.organizationId));
     const seq = nextQuoteSequenceForRepDate(
       existing.map((q) => q.quoteCode),
       rep.initials,
@@ -251,6 +273,7 @@ router.post("/quotes/draft", async (req, res, next) => {
     const [created] = await db
       .insert(salesQuotesTable)
       .values({
+        organizationId: req.tenant!.organizationId,
         quoteCode,
         clientName: "Pending Contact",
         clientEmail: null,
@@ -262,7 +285,7 @@ router.post("/quotes/draft", async (req, res, next) => {
       })
       .returning();
 
-    res.status(201).json(await buildBuilderDetail(created!.id));
+    res.status(201).json(await buildBuilderDetail(created!.id, req.tenant!.organizationId));
   } catch (err) {
     next(err);
   }
@@ -286,18 +309,28 @@ router.patch("/quotes/:id/contact", async (req, res, next) => {
     const clientEmail = typeof body.clientEmail === "string" && body.clientEmail.trim() ? body.clientEmail.trim() : null;
     const clientPhone = typeof body.clientPhone === "string" && body.clientPhone.trim() ? body.clientPhone.trim() : null;
 
-    const [quote] = await db.select().from(salesQuotesTable).where(eq(salesQuotesTable.id, quoteId));
+    const [quote] = await db
+      .select()
+      .from(salesQuotesTable)
+      .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, req.tenant!.organizationId)));
     if (!quote || quote.status !== 1) {
       res.status(404).json({ error: "Draft quote not found." });
       return;
     }
 
     const nameKey = clientName.normalize("NFKC").toLowerCase();
-    await db
+    const [client] = await db
       .insert(clientsTable)
-      .values({ nameKey, name: clientName, email: clientEmail, phone: clientPhone, status: 1 })
+      .values({
+        organizationId: req.tenant!.organizationId,
+        nameKey,
+        name: clientName,
+        email: clientEmail,
+        phone: clientPhone,
+        status: 1,
+      })
       .onConflictDoUpdate({
-        target: clientsTable.nameKey,
+        target: [clientsTable.organizationId, clientsTable.nameKey],
         set: {
           name: clientName,
           status: 1,
@@ -305,14 +338,20 @@ router.patch("/quotes/:id/contact", async (req, res, next) => {
           ...(clientPhone !== null ? { phone: clientPhone } : {}),
           updatedAt: new Date(),
         },
-      });
+      })
+      .returning({ id: clientsTable.id });
 
     await db
       .update(salesQuotesTable)
-      .set({ clientName, clientEmail, clientPhone })
-      .where(eq(salesQuotesTable.id, quoteId));
+      .set({ clientId: client!.id, clientName, clientEmail, clientPhone })
+      .where(
+        and(
+          eq(salesQuotesTable.id, quoteId),
+          eq(salesQuotesTable.organizationId, req.tenant!.organizationId),
+        ),
+      );
 
-    res.json(await buildBuilderDetail(quoteId));
+    res.json(await buildBuilderDetail(quoteId, req.tenant!.organizationId));
   } catch (err) {
     next(err);
   }
@@ -331,13 +370,19 @@ router.post("/quotes/:id/attach-slab", async (req, res, next) => {
       return;
     }
 
-    const [quote] = await db.select().from(salesQuotesTable).where(eq(salesQuotesTable.id, quoteId));
+    const [quote] = await db
+      .select()
+      .from(salesQuotesTable)
+      .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, req.tenant!.organizationId)));
     if (!quote || quote.status !== 1 || quote.stage !== -1) {
       res.status(400).json({ error: "Slabs can only be attached to an Open Sales Draft." });
       return;
     }
 
-    const [slab] = await db.select().from(slabsTable).where(eq(slabsTable.id, slabId));
+    const [slab] = await db
+      .select()
+      .from(slabsTable)
+      .where(and(eq(slabsTable.id, slabId), eq(slabsTable.organizationId, req.tenant!.organizationId)));
     if (!slab || slab.status !== 1) {
       res.status(404).json({ error: "Slab not found." });
       return;
@@ -363,7 +408,7 @@ router.post("/quotes/:id/attach-slab", async (req, res, next) => {
     const existingItems = await db
       .select()
       .from(quoteLineItemsTable)
-      .where(eq(quoteLineItemsTable.quoteId, quote.id));
+      .where(and(eq(quoteLineItemsTable.quoteId, quote.id), eq(quoteLineItemsTable.organizationId, quote.organizationId)));
     const oddNums = existingItems.filter((i) => i.lineType === "inventory").map((i) => i.lineNumber);
     const nextOddLine = oddNums.length > 0 ? Math.max(...oddNums) + 2 : 1;
 
@@ -382,6 +427,7 @@ router.post("/quotes/:id/attach-slab", async (req, res, next) => {
       .where(eq(slabsTable.id, slab.id));
 
     await db.insert(quoteLineItemsTable).values({
+      organizationId: quote.organizationId,
       quoteId: quote.id,
       lineNumber: nextOddLine,
       lineType: "inventory",
@@ -402,8 +448,8 @@ router.post("/quotes/:id/attach-slab", async (req, res, next) => {
       notes: `Removed from ${slab.denCode} and public /onsite-inventory while draft ${quote.quoteCode} is open.`,
     });
 
-    await recalculateTotals(quote.id);
-    res.json(await buildBuilderDetail(quote.id));
+    await recalculateTotals(quote.id, quote.organizationId);
+    res.json(await buildBuilderDetail(quote.id, quote.organizationId));
   } catch (err) {
     next(err);
   }
@@ -423,7 +469,10 @@ router.delete("/quotes/:id/attach-slab/:slabId", async (req, res, next) => {
       return;
     }
 
-    const [quote] = await db.select().from(salesQuotesTable).where(eq(salesQuotesTable.id, quoteId));
+    const [quote] = await db
+      .select()
+      .from(salesQuotesTable)
+      .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, req.tenant!.organizationId)));
     if (!quote || quote.stage !== -1) {
       res.status(400).json({ error: "Slabs can only be removed from an Open Sales Draft." });
       return;
@@ -432,7 +481,13 @@ router.delete("/quotes/:id/attach-slab/:slabId", async (req, res, next) => {
     const [slab] = await db
       .select()
       .from(slabsTable)
-      .where(and(eq(slabsTable.id, slabId), eq(slabsTable.activeQuoteId, quoteId)));
+      .where(
+        and(
+          eq(slabsTable.id, slabId),
+          eq(slabsTable.organizationId, req.tenant!.organizationId),
+          eq(slabsTable.activeQuoteId, quoteId),
+        ),
+      );
     if (!slab) {
       res.status(404).json({ error: "Slab is not attached to this draft quote." });
       return;
@@ -453,7 +508,13 @@ router.delete("/quotes/:id/attach-slab/:slabId", async (req, res, next) => {
 
     await db
       .delete(quoteLineItemsTable)
-      .where(and(eq(quoteLineItemsTable.quoteId, quoteId), eq(quoteLineItemsTable.slabId, slab.id)));
+      .where(
+        and(
+          eq(quoteLineItemsTable.quoteId, quoteId),
+          eq(quoteLineItemsTable.organizationId, quote.organizationId),
+          eq(quoteLineItemsTable.slabId, slab.id),
+        ),
+      );
 
     await recordSlabMemo({
       slabId: slab.id,
@@ -467,8 +528,8 @@ router.delete("/quotes/:id/attach-slab/:slabId", async (req, res, next) => {
       notes: `Returned to original TCF Showroom Den ${restored.denCode}.`,
     });
 
-    await recalculateTotals(quoteId);
-    res.json(await buildBuilderDetail(quoteId));
+    await recalculateTotals(quoteId, quote.organizationId);
+    res.json(await buildBuilderDetail(quoteId, quote.organizationId));
   } catch (err) {
     next(err);
   }
@@ -486,7 +547,10 @@ router.post("/quotes/:id/cancel-draft", async (req, res, next) => {
       return;
     }
 
-    const [quote] = await db.select().from(salesQuotesTable).where(eq(salesQuotesTable.id, quoteId));
+    const [quote] = await db
+      .select()
+      .from(salesQuotesTable)
+      .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, req.tenant!.organizationId)));
     if (!quote) {
       res.status(404).json({ error: "Draft quote not found." });
       return;
@@ -499,7 +563,12 @@ router.post("/quotes/:id/cancel-draft", async (req, res, next) => {
     const heldSlabs = await db
       .select()
       .from(slabsTable)
-      .where(eq(slabsTable.activeQuoteId, quote.id));
+      .where(
+        and(
+          eq(slabsTable.organizationId, quote.organizationId),
+          eq(slabsTable.activeQuoteId, quote.id),
+        ),
+      );
 
     const releasedSlabs: Array<{ slabId: number; qbrSlabId: string; restoredDen: string }> = [];
     for (const slab of heldSlabs) {
@@ -566,7 +635,10 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
       return;
     }
 
-    const [quote] = await db.select().from(salesQuotesTable).where(eq(salesQuotesTable.id, quoteId));
+    const [quote] = await db
+      .select()
+      .from(salesQuotesTable)
+      .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, req.tenant!.organizationId)));
     if (!quote || quote.status !== 1 || quote.stage !== -1) {
       res.status(400).json({ error: "Only an Open Sales Draft can be finalized." });
       return;
@@ -579,7 +651,12 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
     const heldSlabs = await db
       .select()
       .from(slabsTable)
-      .where(eq(slabsTable.activeQuoteId, quote.id));
+      .where(
+        and(
+          eq(slabsTable.organizationId, quote.organizationId),
+          eq(slabsTable.activeQuoteId, quote.id),
+        ),
+      );
     if (heldSlabs.length === 0) {
       res.status(400).json({ error: "Attach at least one available showroom slab before finalizing." });
       return;
@@ -588,7 +665,13 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
     const inventoryItems = await db
       .select()
       .from(quoteLineItemsTable)
-      .where(and(eq(quoteLineItemsTable.quoteId, quote.id), eq(quoteLineItemsTable.lineType, "inventory")));
+      .where(
+        and(
+          eq(quoteLineItemsTable.organizationId, quote.organizationId),
+          eq(quoteLineItemsTable.quoteId, quote.id),
+          eq(quoteLineItemsTable.lineType, "inventory"),
+        ),
+      );
     const inventorySubtotal = inventoryItems.reduce((sum, i) => sum + i.amount, 0);
 
     const settings = await getOrCreateAppSettings(req.tenant!.organizationId);
@@ -611,7 +694,13 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
     // Replace any prior sales_metadata rows (discount, tax, fee) with finalized calculations
     await db
       .delete(quoteLineItemsTable)
-      .where(and(eq(quoteLineItemsTable.quoteId, quote.id), eq(quoteLineItemsTable.lineType, "sales_metadata")));
+      .where(
+        and(
+          eq(quoteLineItemsTable.organizationId, quote.organizationId),
+          eq(quoteLineItemsTable.quoteId, quote.id),
+          eq(quoteLineItemsTable.lineType, "sales_metadata"),
+        ),
+      );
 
     if (pricing.discountAmount > 0) {
       const label =
@@ -619,6 +708,7 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
           ? `${discountDescription} (${pricing.discountPercent}%)`
           : discountDescription;
       await db.insert(quoteLineItemsTable).values({
+        organizationId: quote.organizationId,
         quoteId: quote.id,
         lineNumber: 2,
         lineType: "sales_metadata",
@@ -630,6 +720,7 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
 
     if (pricing.salesTaxAmount > 0) {
       await db.insert(quoteLineItemsTable).values({
+        organizationId: quote.organizationId,
         quoteId: quote.id,
         lineNumber: 4,
         lineType: "sales_metadata",
@@ -641,6 +732,7 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
 
     if (pricing.processingFeeAmount > 0) {
       await db.insert(quoteLineItemsTable).values({
+        organizationId: quote.organizationId,
         quoteId: quote.id,
         lineNumber: 6,
         lineType: "sales_metadata",
@@ -698,7 +790,7 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
       .set({ stage: 1, quotedAt: new Date() })
       .where(eq(salesQuotesTable.id, quote.id));
 
-    const detail = (await buildBuilderDetail(quote.id))!;
+    const detail = (await buildBuilderDetail(quote.id, quote.organizationId))!;
     const rep = await resolveRepProfile(quote.salesRepUserId);
 
     const providerConfig = await loadDecryptedPaymentProvider(

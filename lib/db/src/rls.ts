@@ -5,7 +5,7 @@ export const TENANT_RLS_TABLES = [
   // public (core tenant & master catalogs)
   "public.suppliers",
   "public.birthstones",
-  "public.clients",
+  "community.clients",
   "public.system_users",
   "public.deletion_requests",
   "public.app_settings",
@@ -29,6 +29,8 @@ export const TENANT_RLS_TABLES = [
   // sales
   "sales.sales_quotes",
   "sales.quote_line_items",
+  "sales.sales_invoices",
+  "sales.sales_invoice_items",
   "sales.sales_goals",
   // operations
   "operations.movement_memos",
