@@ -36,6 +36,7 @@ import { hashInviteToken, slugifyOrganizationName } from "../lib/invitations";
 import { buildBirthstoneCode } from "../lib/nqt-standards";
 import {
   extractPageTextForAudit,
+  isEmptyDynamicInventoryShell,
   mergeAuditedInventoryItems,
   normalizeAuditedInventoryItems,
   splitInventoryAuditText,
@@ -541,6 +542,14 @@ router.post(
         } finally {
           clearTimeout(timeout);
         }
+      }
+
+      if (isEmptyDynamicInventoryShell(html)) {
+        res.status(422).json({
+          error: "This page source only contains inventory filters; its live slab list loads separately in the browser. Upload a SlabWare inventory CSV/export or paste the rendered slab rows instead.",
+          code: "INVENTORY_SOURCE_IS_DYNAMIC_SHELL",
+        });
+        return;
       }
 
       const { pageTitle, text } = extractPageTextForAudit(html);

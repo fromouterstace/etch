@@ -15,6 +15,7 @@ import {
 import app from "../app.js";
 import {
   extractPageTextForAudit,
+  isEmptyDynamicInventoryShell,
   mergeAuditedInventoryItems,
   normalizeAuditedInventoryItems,
   splitInventoryAuditText,
@@ -50,6 +51,12 @@ describe("Onboarding Public Inventory Audit — Pure Unit Rules", () => {
     const csv = "Material,Finish,Slab ID,Length,Width,Price\nTaj Mahal,Polished,TM-001,120,74,3200";
     const extracted = extractPageTextForAudit(csv);
     assert.match(extracted.text, /Taj Mahal,Polished,TM-001,120,74,3200/);
+  });
+
+  it("recognizes an empty SlabWare inventory shell that loads rows dynamically", () => {
+    const shell = '<div id="divPagina" class="FullInventory"></div><script>obterListaBundles()</script>';
+    assert.equal(isEmptyDynamicInventoryShell(shell), true);
+    assert.equal(isEmptyDynamicInventoryShell('<div id="divPagina"><article>Taj Mahal</article></div>'), false);
   });
 
   it("splits long inventory text without losing any characters", () => {
@@ -111,6 +118,17 @@ describe("API Contract — Onboarding Public Inventory Seed into Den 2.0.2", () 
         body: JSON.stringify({}),
       });
       assert.equal(missingSourceRes.status, 400);
+
+      const dynamicShellRes = await fetch(`${baseUrl}/api/onboarding/audit-public-inventory`, {
+        method: "POST",
+        headers: { ...session.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          content: '<div id="divPagina" class="FullInventory"></div><script>obterListaBundles()</script>',
+        }),
+      });
+      assert.equal(dynamicShellRes.status, 422);
+      const dynamicShellBody = (await dynamicShellRes.json()) as { code?: string };
+      assert.equal(dynamicShellBody.code, "INVENTORY_SOURCE_IS_DYNAMIC_SHELL");
 
       const seedRes = await fetch(`${baseUrl}/api/onboarding/seed-inventory`, {
         method: "POST",

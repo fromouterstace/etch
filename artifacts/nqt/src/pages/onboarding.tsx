@@ -234,6 +234,8 @@ export default function OnboardingPage() {
     }
     setAuditing(true);
     setAuditError(null);
+    setAuditSummary(null);
+    setAuditedItems([]);
     try {
       const res = await fetch(apiUrl("/api/onboarding/audit-public-inventory"), {
         method: "POST",
@@ -768,7 +770,12 @@ export default function OnboardingPage() {
                     <Globe className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
                     <Input
                       value={inventoryUrl}
-                      onChange={(e) => setInventoryUrl(e.target.value)}
+                      onChange={(e) => {
+                        setInventoryUrl(e.target.value);
+                        setAuditSummary(null);
+                        setAuditedItems([]);
+                        setAuditError(null);
+                      }}
                       placeholder="https://yourcompany.com/live-inventory"
                       className="pl-9 font-mono text-xs"
                       data-testid="input-onboarding-inventory-url"
@@ -823,6 +830,8 @@ export default function OnboardingPage() {
                         setInventoryContent(e.target.value);
                         setInventorySourceName("");
                         setAuditError(null);
+                        setAuditSummary(null);
+                        setAuditedItems([]);
                       }}
                       placeholder={"Material,Finish,Slab ID,Length,Width,Price\nTaj Mahal,Polished,TM-001,120,74,3200"}
                       rows={5}

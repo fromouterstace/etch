@@ -98,6 +98,14 @@ export function extractPageTextForAudit(html: string): {
   };
 }
 
+export function isEmptyDynamicInventoryShell(html: string): boolean {
+  const emptyResultsPanel =
+    /<div\b[^>]*\bid=["']divPagina["'][^>]*>\s*<\/div>/i.test(html);
+  const loadsInventoryAfterPageRender =
+    /obterListaBundles\s*\(/i.test(html) || /slabware_loadbundles\.js/i.test(html);
+  return emptyResultsPanel && loadsInventoryAfterPageRender;
+}
+
 export function splitInventoryAuditText(text: string, maxChars = 30000): string[] {
   if (!text.trim()) return [];
   const chunkSize = Math.max(1, Math.floor(maxChars));
