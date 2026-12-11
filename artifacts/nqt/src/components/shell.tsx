@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 const NAV = [
   { href: "/suppliers", label: "Suppliers", icon: Boxes, match: ["/suppliers", "/birthstones"] },
   { href: "/clients", label: "Clients", icon: Users, match: ["/clients"] },
-  { href: "/inventory", label: "Natural Stone Inventory", icon: Mountain, match: ["/inventory", "/slabs"], root: true },
+  { href: "/inventory", label: "Natural Stone Inventory", icon: Mountain, match: ["/inventory", "/slabs"] },
   { href: "/warehouse", label: "Warehouse", icon: Warehouse, match: ["/warehouse", "/dens"] },
   { href: "/quotes", label: "Quote Builder", icon: FileText, match: ["/quotes"] },
   { href: "/payments", label: "Payments", icon: CreditCard, match: ["/payments"] },
@@ -21,12 +21,14 @@ function SidebarBody({ close }: { close: () => void }) {
   return (
     <div className="flex flex-col h-full">
       <div className="flex items-center gap-3 px-4 py-4 border-b border-border">
-        <div className="w-11 h-11 rounded-lg bg-[#111827] text-white grid place-items-center font-extrabold text-[13px] tracking-tight">TCF</div>
-        <div><div className="font-bold text-[15px] leading-tight">Texas Counter Fitters</div><div className="text-xs text-muted-foreground">CRM System</div></div>
+        <Link href="/" onClick={close} className="w-11 h-11 rounded-lg bg-[#141414] text-white grid place-items-center font-extrabold text-[15px] tracking-[-0.04em]" style={{ fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif" }}>
+          <span><span className="text-[#DF3E2E]">e</span>tch</span>
+        </Link>
+        <div><div className="font-bold text-[15px] leading-tight">Texas Counter Fitters</div><div className="text-xs text-muted-foreground">etch · Lifecycle Manager</div></div>
       </div>
       <nav className="px-3 py-4 space-y-1">
         {NAV.map((n) => {
-          const active = n.match.some((m) => loc.startsWith(m)) || (n.root && loc === "/");
+          const active = n.match.some((m) => loc.startsWith(m));
           return (
             <Link key={n.href} href={n.href} onClick={close} data-testid={"link-nav-" + n.href.slice(1)}
               className={cn("flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors", active ? "bg-secondary font-medium text-foreground" : "text-foreground/75 hover:bg-secondary/70 hover:text-foreground")}>
@@ -59,7 +61,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <aside className="hidden lg:block w-[232px] shrink-0 bg-sidebar border-r border-border sticky top-0 h-[100dvh]"><SidebarBody close={() => {}} /></aside>
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="lg:hidden bg-card border-b border-border flex items-center justify-between px-4 py-3 sticky top-0 z-40">
-          <div className="flex items-center gap-2"><div className="w-8 h-8 rounded-md bg-[#111827] text-white grid place-items-center font-bold text-[10px]">TCF</div><span className="font-bold text-sm">Texas Counter Fitters</span></div>
+          <div className="flex items-center gap-2"><Link href="/" className="w-8 h-8 rounded-md bg-[#141414] text-white grid place-items-center font-bold text-[11px] tracking-[-0.04em]"><span><span className="text-[#DF3E2E]">e</span>tch</span></Link><span className="font-bold text-sm">Texas Counter Fitters</span></div>
           <button data-testid="button-menu" onClick={() => setOpen(!open)} className="p-1">{open ? <X /> : <Menu />}</button>
         </header>
         {open && <div className="lg:hidden fixed inset-0 z-50 flex"><div className="w-[260px] bg-card h-full shadow-xl"><SidebarBody close={() => setOpen(false)} /></div><div className="flex-1 bg-black/20" onClick={() => setOpen(false)} /></div>}

@@ -4,6 +4,8 @@ import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
+import Home from '@/pages/home';
+import Login from '@/pages/login';
 import StoneInventory from '@/pages/stone-inventory';
 import Warehouse from '@/pages/warehouse';
 import Payments from '@/pages/payments';
@@ -20,12 +22,11 @@ import { Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: false } } });
 
-function Router() {
+function WorkspaceRoutes() {
   return (
     <Shell>
       <RoutedErrorBoundary>
         <Switch>
-          <Route path="/" component={StoneInventory} />
           <Route path="/inventory" component={StoneInventory} />
           <Route path="/warehouse" component={Warehouse} />
           <Route path="/payments" component={Payments} />
@@ -42,6 +43,16 @@ function Router() {
         </Switch>
       </RoutedErrorBoundary>
     </Shell>
+  );
+}
+
+function Router() {
+  return (
+    <Switch>
+      <Route path="/" component={Home} />
+      <Route path="/login" component={Login} />
+      <Route>{() => <WorkspaceRoutes />}</Route>
+    </Switch>
   );
 }
 

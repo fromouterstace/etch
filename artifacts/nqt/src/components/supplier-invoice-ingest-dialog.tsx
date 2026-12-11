@@ -1163,7 +1163,7 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
             <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-5 space-y-3">
               <div className="flex items-center gap-2 text-emerald-800 font-bold text-base">
                 <CheckCircle2 className="w-5 h-5" />
-                Invoice Ingested & Verified in NaturalQuoteTracker
+                Invoice Ingested & Verified in etch
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 <div className="bg-white rounded-lg p-3 border border-emerald-100">
