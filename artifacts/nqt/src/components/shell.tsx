@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { Boxes, Users, Mountain, Warehouse, FileText, CreditCard, Menu, X, Settings } from "lucide-react";
+import { Boxes, Users, Mountain, Warehouse, Globe, FileText, CreditCard, Menu, X, Settings } from "lucide-react";
 import { useOperator } from "@/lib/operator";
 import { cn } from "@/lib/utils";
 
@@ -9,6 +9,7 @@ const NAV = [
   { href: "/clients", label: "Clients", icon: Users, match: ["/clients"] },
   { href: "/inventory", label: "Natural Stone Inventory", icon: Mountain, match: ["/inventory", "/slabs"] },
   { href: "/warehouse", label: "Warehouse", icon: Warehouse, match: ["/warehouse", "/dens"] },
+  { href: "/onsite-inventory", label: "On-Site Inventory", icon: Globe, match: ["/onsite-inventory"] },
   { href: "/quotes", label: "Quote Builder", icon: FileText, match: ["/quotes"] },
   { href: "/payments", label: "Payments", icon: CreditCard, match: ["/payments"] },
 ];
