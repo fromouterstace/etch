@@ -13,6 +13,7 @@ import Payments from '@/pages/payments';
 import Clients from '@/pages/clients';
 import SlabDetail from '@/pages/slab-detail';
 import SalesQuoteBuilder from '@/pages/sales-quote-builder';
+import SalesInvoicing from '@/pages/sales-invoicing';
 import QuoteDetail from '@/pages/quote-detail';
 import Birthstones from '@/pages/birthstones';
 import SupplierDetail from '@/pages/supplier-detail';
@@ -36,6 +37,7 @@ function WorkspaceRoutes() {
           <Route path="/slabs/:id" component={SlabDetail} />
           <Route path="/dens" component={Warehouse} />
           <Route path="/sales-quote-builder" component={SalesQuoteBuilder} />
+          <Route path="/sales-invoicing" component={SalesInvoicing} />
           <Route path="/quotes" component={SalesQuoteBuilder} />
           <Route path="/quotes/:id" component={QuoteDetail} />
           <Route path="/suppliers" component={Birthstones} />
