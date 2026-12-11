@@ -1072,6 +1072,9 @@ export default function Home() {
             <a href="#faq" className="transition-colors hover:text-white">
               FAQ
             </a>
+            <Link href="/own-your-data" className="transition-colors hover:text-white">
+              Own Your Data
+            </Link>
           </div>
           <p>© 2026 etch · Solutions Lifecycle Manager</p>
         </div>
