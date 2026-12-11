@@ -17,9 +17,11 @@ Authoritative engineering reference translating the **NQT Foundational Standards
 | Material Order ID (`material_order_id`) | `<N-one>.<N-two>.<SUP><material_code>` (`N-two` = bundles of that material) | `226.1.THRQTEBELPOL` | `buildMaterialOrderCode` in `procurement.ts` / `invoice-ingest.ts` |
 | Bundle ID (`bundle_id`) | `<material_order_id>.<N-three>` (`N-three` = bundle number) | `226.1.THRQTEBELPOL.1` | `invoice-ingest.ts` / `buildBundleQbr` |
 | Slab ID (`slab_id`) | `<bundle_id>.<N-four>` (`N-four` = slab number within bundle) | `226.1.THRQTEBELPOL.1.1` | `invoice-ingest.ts` / `buildSlabQbr` |
-| Sales Quote ID | `<INITIALS>_MMDDYY_<dailySeq>` | `SB_040126_1` | `buildQuoteCode` |
-| Sales Invoice ID | `<dailySeq>_MMDDYY_<INITIALS>` | `1_040126_SB` | `buildInvoiceCode` |
-| Transaction ID | `<Sales_Invoice_ID>_MMDDYY_HHMMSS` | `1_040126_SB_040126_153045` | `buildTransactionId` |
+| Sales Quote ID (`sales_quote_id`) | `<ABC><MMDDYYYY><N>` (3-letter rep initials + 8-digit date + daily seq) | `SBR040120261` | `buildQuoteCode` in `nqt-standards.ts` |
+| Sales Invoice ID (`sales_invoice_id`) | `<N><MMDDYYYY><ABC>` (daily seq + 8-digit date + 3-letter rep initials) | `104012026SBR` | `buildInvoiceCode` in `nqt-standards.ts` |
+| Transaction ID | `<sales_invoice_id>_<MMDDYY>_<HHMMSS>` | `104012026SBR_040126_153045` | `buildTransactionId` in `nqt-standards.ts` |
+
+- **Database vs. API/UI Naming Symmetry:** PostgreSQL columns use `snake_case` (`order_ordinal`, `den_code`, `organization_id`); OpenAPI/JSON payloads and React state use `camelCase` (`orderOrdinal`, `denCode`, `organizationId`).
 
 ---
 
@@ -30,8 +32,8 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
 | Facility (`whId`) | Role & Visibility | Physical Dens | Virtual / Dynamic Dens | Stages |
 | --- | --- | --- | --- | --- |
 | **OTW (`0`)** | In-Transit / Procurement (virtual) | — | `0.0.0` – `0.0.6` (Procurement and transit milestones) | `-2` – `4` |
-| **Site 1 (`1`, e.g. `HOU`)** | **Nonpublic-facing warehouse** (never exposed on public showroom) | `1.0.0` (IN), `1.0.1` (DELTA), `1.0.2` (HOLD-IN), `1.(1-zoneCount).(0-baysPerZone-1)` | `1.(zoneCount+1).<bundle_id>` (HOLD-OUT), `1.(zoneCount+2).<bundle_id>` (OUT), `1.(zoneCount+3).<bundle_id>` (En Route to Site 2) | `5` – `11` |
-| **Site 2 (`2`, e.g. `TCF`)** | **Public-facing retail storefront** (powers `/showroom/:slug`) | `2.0.0` (IN), `2.0.1` (DELTA), `2.0.2` (HOLD-IN), `2.(1-zoneCount).(0-baysPerZone-1)` | `2.(zoneCount+1).<sales_quote_id>`, `2.(zoneCount+2).<sales_invoice_id>`, `2.(zoneCount+3)` (In Payment) | `12` – `18` |
+| **Site 1 (`1`, e.g. `HOU`)** | **Nonpublic-facing warehouse** (never exposed on public showroom) | `1.0.0` (IN), `1.0.1` (DELTA), `1.0.2` (HOLD-IN), `1.0.3` (expands `1.(1-zoneCount).(0-baysPerZone-1)`) | `1.0.4.<bundle_id>` (HOLD-OUT), `1.0.5.<bundle_id>` (OUT), `1.0.6.<bundle_id>` (En Route to Site 2) | `5` – `11` |
+| **Site 2 (`2`, e.g. `TCF`)** | **Public-facing retail storefront** (powers `/showroom/:slug`) | `2.0.0` (IN), `2.0.1` (DELTA), `2.0.2` (HOLD-IN), `2.0.3` (expands `2.(1-zoneCount).(0-baysPerZone-1)`) | `2.0.4.<sales_quote_id>` (HOLD-OUT), `2.0.5.<sales_invoice_id>` (OUT), `2.0.6` (In Payment) | `12` – `18` |
 | **SOLD (`3`)** | Sold / Closed (virtual) | — | `3.0.0` (Sold), `3.0.1` (Closed / Final) | `19` – `20` |
 
 ### Mandatory Grid & Site Reporting Rules
@@ -44,14 +46,14 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
 ### Procurement Den Milestones
 - **Den `0.0.0`, stage `-2` — “Open; Ordered”:** This is the first supplier-order lifecycle milestone. A plan saved from the Procurement page is an internal planning record only; saving it does not send an order or create inventory.
 - **Den `0.0.1`, stage `-1` — “Approved Material Orders; Awaiting Export”:** This is the next supplier-order milestone. Approving a saved plan is an internal action only; it does not contact the supplier or create inventory. In the Procurement flow, the verified supplier invoice workflow remains the point where operational records for the shipment are created.
-- **Dens `0.0.2`–`0.0.6`, stages `0`–`4`:** Track actual shipment progress from en route to the port of unloading through en route to Houston.
+- **Dens `0.0.2`–`0.0.6`, stages `0`–`4`:** Track actual shipment progress from en route to the port of unloading through en route to Site 1.
 - Keep `0.0.0` and `0.0.1` distinct from physical warehouse locations. They are virtual supplier-order milestones under facility `0` (OTW).
 
 ---
 
 ## 3. Warehouse Den Drawer Guardrails
 
-- **Procurement page:** Show plans at `0.0.0` and `0.0.1` separately from inventory-backed supplier orders. Plan save/approval must not create active containers, bundles, or slabs; the Den map continues to report operational inventory-backed orders.
+- **Procurement page & Den Map `0.0.0`/`0.0.1`:** Show plans at `0.0.0` (draft) and `0.0.1` (approved) separately from inventory-backed supplier orders. Plan save/approval must not create active containers, bundles, or slabs, while `/api/dens/map` surfaces tenant `procurement_plans` in `0.0.0`/`0.0.1` for pipeline visibility without creating received slab records.
 - **Operational supplier orders at `0.0.1`–`0.0.6`, `1.0.0`, and `1.0.1`:** Render parent Supplier Order cards with nested Material Orders and stage-advance / Claude packing-list ingest actions.
 - **Den `1.0.2` (HOU-HOLD-IN):** Render **only** the bundles currently in `1.0.2` with their crate/block codes, nested packing-list slabs, and destination move controls. Never wrap Den `1.0.2` bundles inside parent order or material order cards. Display the badge count in `bundles`, not `orders`.
 - **Dens `1.(1-N).(0-M)` (under `1.0.3`), `1.0.4`–`1.0.6`:** Group slabs by `bundleId` into bundle cards with nested clickable slabs sorted strictly by `slabSeq` ascending. Include the destination selector and **Move bundle** button (`1.0.2`, `1.(1-N).(0-M)`, `1.0.4.<bundle_id>`, `1.0.5.<bundle_id>`, `1.0.6.<bundle_id>`, `2.0.0`) on every bundle card in stages `7..11`.
@@ -92,6 +94,7 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
 - Keep `cors({ credentials: true, origin: true })` in `artifacts/api-server/src/app.ts`.
 - Keep `/`, `/login`, and `/login?mode=trial` aligned to the `etch` landing/login design with top-right "Log In" and "Start your Organization's Freeish Trial" buttons.
 - Never display internal authentication provider names in user-facing UI text.
+- **Direct OAuth Login:** `GET /api/auth/providers` returns only boolean capability flags (`{ google, microsoft }`) and never exposes client secrets; OAuth callbacks validate PKCE/state cookies and issue standard `httpOnly` session cookies.
 
 ---
 
@@ -108,7 +111,7 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
 ## 8. Usage Metering, Plan Quotas & Trial Expiration
 
 - **Plan Tiers (`organizations.plan_tier`):** `trial` (14-day Freeish Trial: 5 seats, 250 slabs, 20 monthly AI ingests), `starter` (15 seats, 2,500 slabs, 150 monthly AI ingests), `pro` (100 seats, 25,000 slabs, 1,000 monthly AI ingests), and `enterprise` (unlimited).
-- **Quota Enforcement:** Seat creation (`POST /api/system-users`, `POST /api/invitations`), slab creation (`POST /api/containers/commit-invoice`), and Claude AI operations (`analyze-invoice`, `packing-lists/analyze`, `confirm-intake`) check `usageQuotas.ts`, record monthly AI units in `organization_usage_events`, and return HTTP `402` with structured codes (`SEAT_LIMIT_REACHED`, `SLAB_LIMIT_REACHED`, `AI_INGEST_LIMIT_REACHED`).
+- **Quota Enforcement:** Seat creation (`POST /api/governance/users`, `POST /api/invitations`), slab creation (`POST /api/suppliers/commit-invoice`), and Claude AI operations (`POST /api/suppliers/ingest-invoice`, `POST /api/suppliers/ingest-packing-list`, `POST /api/bundles/:id/confirm-intake`) check `usageQuotas.ts`, record monthly AI units in `organization_usage_events`, and return HTTP `402` with structured codes (`SEAT_LIMIT_REACHED`, `SLAB_LIMIT_REACHED`, `AI_INGEST_LIMIT_REACHED`).
 - **Trial Expiration:** When `trial_ends_at` passes without an active Stripe subscription, `requireActiveTrialForWrites` puts the workspace into read-only mode (HTTP `402 TRIAL_EXPIRED` on mutating operational routes) while keeping `GET` reads, `/api/billing/*`, and `/api/settings/*` accessible so the tenant can upgrade via Stripe Checkout.
 
 ---
@@ -119,3 +122,10 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
 - **Engagement & Carts:** `user_activity_events` records daily distinct user activity per organization to compute overall and per-tenant **DAU / WAU / MAU**. Active unpaid, uncancelled `sales_quotes` (`stage < 4`) older than 24 hours are reported as **Abandoned Carts** (count and USD value).
 - **Tenant Lifecycle Support:** Super-admins can suspend/reactivate delinquent organizations, export full tenant JSON compliance archives, and permanently delete non-anchor organizations with typed-slug confirmation (`tcf` anchor deletion is blocked).
 - **SEO & AEO / GEO Monitoring:** `seoAeoGeoAudit.ts` runs deterministic HTML/metadata/structured-data/`robots.txt`/`sitemap.xml`/`llms.txt` checks plus Claude (`claude-sonnet-5-5`) citation-readiness analysis, persisting scorecards in `super_admin_seo_audits`.
+
+---
+
+## 10. Business Reporting Suite (`/reporting`)
+
+- **Strict Tenant Scoping:** `GET /api/reporting/overview` and `GET /api/reporting/export` (CSV) filter every query (`slabs`, `bundles`, `sales_quotes`, `clients`, `suppliers`, `supplier_invoices`, `movement_memos`, `birthstones`) by `getTenantOrgId(req)` and read Site 1 / Site 2 labels dynamically from `organization_facilities`.
+- **Operational Accuracy:** Inventory valuation, pipeline/revenue totals, supplier lead times, and sales rep performance are derived strictly from active (`status = 1`) tenant records — never mocked or cross-tenant aggregated.

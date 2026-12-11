@@ -27,7 +27,7 @@ Multi-tenant SaaS natural stone inventory, warehouse Den tracking, 23-stage Move
 
 ## Where things live
 
-- `docs/domain-canon.md` — authoritative NQT/etch ID formats, 21-stage Den taxonomy, SSOT invariants, and UI/API guardrails
+- `docs/domain-canon.md` — authoritative NQT/etch ID formats, 23-stage Zone 0 Den taxonomy, SSOT invariants, and UI/API guardrails
 - `docs/testing-canon.md` — testing standards, size limits, and invariant checklist
 - `lib/db/src/schema/` — Postgres schema (`inventory.ts`, `birthstones.ts`, `supplier-packing-lists.ts`, `sales.ts`, `auth.ts`)
 - `lib/api-spec/openapi.yaml` — OpenAPI source of truth (always run `codegen` after edits)
@@ -47,7 +47,7 @@ Multi-tenant SaaS natural stone inventory, warehouse Den tracking, 23-stage Move
 - **Single Source of Truth (SSOT) via 1-3-7 Double Play Movement Memos:** Every container, bundle, and slab transition writes an auditable Movement Memo and keeps `whId` strictly equal to the leading integer of `denCode`.
 - **Physical Container vs. Material Order Separation:** Because `containers` stores one row per Birthstone line item (with `-1..-N` suffixes on `container_number` for DB uniqueness), UI views (`/inventory`, `/suppliers/:name`) group rows by normalized physical container (`FCIU6384095`) and display Material Orders separately.
 - **Deterministic Signed Packing-List Commit:** Claude packing-list analysis returns a 30-minute HMAC-signed token; `commit-packing-list` revalidates identity, counts, and row-sorted `comparePackingList` hashes before writing `supplier_packing_list_items` and advancing from `1.0.1` to `1.0.2`.
-- **Direct Bundle Moves (`targetStage`):** `POST /api/bundles/:id/advance` defaults to `+1` stage when `targetStage` is omitted and supports direct moves across stages `7..15` (`1.0.2`, `1.(1-10).(0-9)`, `1.11.<bundle_id>`, `1.12.<bundle_id>`, `1.13.<bundle_id>`, `2.0.0`).
+- **Direct Bundle Moves (`targetStage`):** `POST /api/bundles/:id/advance` defaults to `+1` stage when `targetStage` is omitted and supports direct moves across stages `7..15` (`1.0.2`, `1.(1-N).(0-M)`, `1.0.4.<bundle_id>`, `1.0.5.<bundle_id>`, `1.0.6.<bundle_id>`, `2.0.0`).
 - **Soft-Delete Hierarchy:** Records are soft-deleted via `status = -1` (never hard-deleted), and parent rows must never remain active (`status = 1`) with 0 active children.
 - **Multi-Tenant Isolation & RLS:** Operational routes enforce `requireAuth, requireTenant, requireActiveTrialForWrites`, explicit `organization_id` filters, composite per-tenant unique indexes, and PostgreSQL RLS across all `TENANT_RLS_TABLES`. Site 1 (`wh_id = 1`) is a nonpublic-facing warehouse; Site 2 (`wh_id = 2`) is a public-facing retail storefront powering `/showroom/:slug`.
 - **SaaS Billing, Quotas & Super-Admin:** Organizations have `plan_tier` (`trial`, `starter`, `pro`, `enterprise`) and `trial_ends_at` enforcing active seat, active slab, and monthly AI-ingest limits (HTTP `402`) plus read-only expired-trial enforcement. Super-admin (`etch.rocks@gmail.com`) accesses `/super-admin` for DAU/WAU/MAU, abandoned carts, tenant suspension/export/deletion, and Claude-powered SEO/AEO/GEO monitoring.
@@ -55,7 +55,7 @@ Multi-tenant SaaS natural stone inventory, warehouse Den tracking, 23-stage Move
 ## Product
 
 - **Brand:** `etch` — unified landing/login experience on `/`, `/login`, and `/login?mode=trial` with top-right "Log In" and "Start your Organization's Freeish Trial" actions.
-- **Core Workflows:** Supplier onboarding & Claude invoice ingest -> OTW transit (`0.0.0–0.0.6`) -> HOU arrival review (`1.0.0`) -> Claude packing-list ingest & ID assignment (`1.0.1`) -> HOU bundle slotting (`1.0.2` -> `1.1.0–1.10.9`) -> HOU outbound transfer (`1.11–1.13.<bundle_id>`) -> TCF intake (`2.0.0–2.0.2`) -> Showroom & Quote Builder (`2.1.0–2.10.9`, `2.11–2.13`) -> Sold/Closed (`3.0.0–3.0.1`).
+- **Core Workflows:** Procurement planning (`0.0.0–0.0.1`) & Claude invoice ingest -> OTW transit (`0.0.2–0.0.6`) -> Site 1 arrival review (`1.0.0`) -> Claude packing-list ingest & ID assignment (`1.0.1`) -> Site 1 bundle slotting (`1.0.2` -> `1.0.3` / `1.(1-N).(0-M)`) -> Site 1 outbound transfer (`1.0.4–1.0.6.<bundle_id>`) -> Site 2 intake (`2.0.0–2.0.2`) -> Showroom & Quote Builder (`2.0.3` / `2.(1-N).(0-M)`, `2.0.4–2.0.6`) -> Sold/Closed (`3.0.0–3.0.1`) -> Business Reporting Suite (`/reporting`).
 
 ## User preferences
 

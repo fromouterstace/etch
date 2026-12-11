@@ -9,6 +9,7 @@ const SECRET_PATTERNS: Array<{ label: string; regex: RegExp }> = [
   { label: "Square access token", regex: /\bEAAAl[A-Za-z0-9_-]{24,}\b/ },
   { label: "Anthropic API key", regex: /\bsk-ant-[A-Za-z0-9_-]{20,}\b/ },
   { label: "Resend API key", regex: /\bre_[A-Za-z0-9]{24,}\b/ },
+  { label: "Google OAuth client secret", regex: /\bGOCSPX-[A-Za-z0-9_-]{20,}\b/ },
 ];
 
 const TEST_FOCUS_PATTERN = /\b(it|describe|test)\.(only|skip)\s*\(/;
@@ -34,12 +35,21 @@ const PUBLIC_AUTH_UI_FILES = [
 
 const REQUIRED_RLS_TABLES = [
   "suppliers",
+  "supplier_invoices",
   "birthstones",
   "containers",
   "bundles",
   "slabs",
-  "sales_quotes",
+  "movement_memos",
   "clients",
+  "sales_quotes",
+  "sales_goals",
+  "procurement_plans",
+  "system_users",
+  "deletion_requests",
+  "app_settings",
+  "payment_provider_configs",
+  "email_provider_configs",
   "organization_facilities",
   "organization_invitations",
   "organization_usage_events",
@@ -131,6 +141,35 @@ const routeFiles = readdirSync(join(ROOT, "artifacts/api-server/src/routes"))
 for (const routeName of routeFiles) {
   if (!routesIndexContent.includes(`./${routeName}`)) {
     failures.push(`Unmounted route module: artifacts/api-server/src/routes/${routeName}.ts is not imported in routes/index.ts`);
+  }
+}
+
+// Guardrail: Zone 0 canonical Den resolution in nqt-standards.ts (no legacy 1.11-1.13 / 2.11-2.13 regressions)
+const standardsContent = readFileSync(join(ROOT, "artifacts/api-server/src/lib/nqt-standards.ts"), "utf8");
+for (const requiredPattern of [
+  "1.0.4.<bundle_ID>",
+  "1.0.5.<bundle_ID>",
+  "1.0.6.<bundle_ID>",
+  "2.0.4.<sales_quote_ID>",
+  "2.0.5.<sales_invoice_ID>",
+  '"2.0.6"',
+]) {
+  if (!standardsContent.includes(requiredPattern)) {
+    failures.push(`Zone 0 Den canon violation: ${requiredPattern} missing from artifacts/api-server/src/lib/nqt-standards.ts`);
+  }
+}
+if (/\b(1|2)\.(11|12|13)\b/.test(standardsContent)) {
+  failures.push("Zone 0 Den canon violation: legacy 1.11-1.13 or 2.11-2.13 Den reference found in nqt-standards.ts");
+}
+
+// Guardrail: procurement and reporting routes must enforce tenant organizationId scoping
+for (const tenantRouteRel of [
+  "artifacts/api-server/src/routes/procurement.ts",
+  "artifacts/api-server/src/routes/reporting.ts",
+]) {
+  const tenantRouteContent = readFileSync(join(ROOT, tenantRouteRel), "utf8");
+  if (!/organizationId/.test(tenantRouteContent)) {
+    failures.push(`Tenant scoping violation: ${tenantRouteRel} must scope queries by organizationId`);
   }
 }
 

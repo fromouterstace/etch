@@ -42,6 +42,8 @@ Every contract test, regression test, and smoke run must protect these codified 
 8. **Multi-Org Switching Security:** `POST /api/auth/switch-organization` returns HTTP `403` for non-member organizations, and suspended organizations lose operational access.
 9. **Usage Quotas & Trial Expiration:** Seat, slab, and monthly AI-ingest limits plus expired trials return HTTP `402` with structured codes while keeping reads and `/api/billing/*` open.
 10. **Super-Admin Guard & Analytics:** Non-super-admins receive HTTP `403` on `/api/super-admin/*`; DAU/WAU/MAU, abandoned carts, and SEO/AEO/GEO scoring are deterministic under seeded clocks.
+11. **Yearly Order Ordinals & Material Order IDs:** `N-one = <orderSeqInYear><YY>` increments yearly (`126 -> 226 -> 1026`), `material_order_id = <N-one>.<N-two>.<SUP><material_code>`, and procurement mutations enforce `organization_id` isolation.
+12. **Tenant Reporting Accuracy & Isolation:** `/api/reporting/overview` and `/api/reporting/export` aggregate only active records for the authenticated organization with dynamic facility labels.
 
 ## Commands & Validation Gates
 

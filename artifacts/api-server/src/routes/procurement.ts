@@ -99,6 +99,7 @@ async function getPlanResponse(id: number) {
 }
 
 async function resolveSupplierLines(
+  orgId: number,
   supplierCode: string,
   inputLines: Array<{
     birthstoneId: number;
@@ -110,7 +111,7 @@ async function resolveSupplierLines(
   const [supplier] = await db
     .select()
     .from(suppliersTable)
-    .where(eq(suppliersTable.supplierCode, supplierCode));
+    .where(and(eq(suppliersTable.organizationId, orgId), eq(suppliersTable.supplierCode, supplierCode)));
   if (!supplier) return { error: "Supplier not found" as const };
 
   const ids = inputLines.map((line) => line.birthstoneId);
@@ -120,7 +121,7 @@ async function resolveSupplierLines(
   const stones = await db
     .select()
     .from(birthstonesTable)
-    .where(inArray(birthstonesTable.id, ids));
+    .where(and(eq(birthstonesTable.organizationId, orgId), inArray(birthstonesTable.id, ids)));
   const stoneById = new Map(stones.map((stone) => [stone.id, stone]));
   const resolved = inputLines.map((line) => {
     const stone = stoneById.get(line.birthstoneId);
@@ -146,6 +147,7 @@ async function resolveSupplierLines(
 
 async function appendPlanMemo(input: {
   tx: Parameters<Parameters<typeof db.transaction>[0]>[0];
+  orgId: number;
   planId: number;
   planCode: string;
   fromDen: string;
@@ -161,6 +163,7 @@ async function appendPlanMemo(input: {
     .from(movementMemosTable)
     .where(
       and(
+        eq(movementMemosTable.organizationId, input.orgId),
         eq(movementMemosTable.entityType, "procurement_plan"),
         eq(movementMemosTable.entityId, input.planId),
       ),
@@ -168,6 +171,7 @@ async function appendPlanMemo(input: {
     .orderBy(desc(movementMemosTable.version))
     .limit(1);
   await input.tx.insert(movementMemosTable).values({
+    organizationId: input.orgId,
     entityType: "procurement_plan",
     entityId: input.planId,
     entityRef: input.planCode,
@@ -206,15 +210,15 @@ router.post("/procurement/plans", async (req, res, next): Promise<void> => {
       return;
     }
     const input = parsed.data;
+    const orgId = req.tenant!.organizationId;
     const supplierCode = input.supplierCode.trim().toUpperCase();
-    const resolved = await resolveSupplierLines(supplierCode, input.lines);
+    const resolved = await resolveSupplierLines(orgId, supplierCode, input.lines);
     if ("error" in resolved) {
       const status = resolved.error === "Supplier not found" ? 404 : 400;
       res.status(status).json({ error: resolved.error });
       return;
     }
     const stage = getProcurementStage("draft");
-    const orgId = req.tenant!.organizationId;
     const [existingInvoices, existingPlans] = await Promise.all([
       db
         .select({ orderCode: supplierInvoicesTable.orderCode })
@@ -257,6 +261,7 @@ router.post("/procurement/plans", async (req, res, next): Promise<void> => {
       );
       await appendPlanMemo({
         tx,
+        orgId,
         planId: plan!.id,
         planCode,
         fromDen: stage.denCode,
@@ -292,10 +297,11 @@ router.patch(
         res.status(400).json({ error: parsed.error.message });
         return;
       }
+      const orgId = req.tenant!.organizationId;
       const [current] = await db
         .select()
         .from(procurementPlansTable)
-        .where(eq(procurementPlansTable.id, params.data.id));
+        .where(and(eq(procurementPlansTable.organizationId, orgId), eq(procurementPlansTable.id, params.data.id)));
       if (!current) {
         res.status(404).json({ error: "Procurement plan not found" });
         return;
@@ -306,7 +312,7 @@ router.patch(
       }
       const input = parsed.data;
       const supplierCode = input.supplierCode.trim().toUpperCase();
-      const resolved = await resolveSupplierLines(supplierCode, input.lines);
+      const resolved = await resolveSupplierLines(orgId, supplierCode, input.lines);
       if ("error" in resolved) {
         const status = resolved.error === "Supplier not found" ? 404 : 400;
         res.status(status).json({ error: resolved.error });
@@ -343,6 +349,7 @@ router.patch(
         const orderOrdinal = plan.orderOrdinal ?? buildOrderOrdinal(plan.id, plan.createdAt);
         await appendPlanMemo({
           tx,
+          orgId,
           planId: plan.id,
           planCode: buildProcurementPlanCode({
             orderOrdinal,
@@ -387,10 +394,11 @@ router.post(
         res.status(400).json({ error: parsed.error.message });
         return;
       }
+      const orgId = req.tenant!.organizationId;
       const [current] = await db
         .select()
         .from(procurementPlansTable)
-        .where(eq(procurementPlansTable.id, params.data.id));
+        .where(and(eq(procurementPlansTable.organizationId, orgId), eq(procurementPlansTable.id, params.data.id)));
       if (!current) {
         res.status(404).json({ error: "Procurement plan not found" });
         return;
@@ -427,6 +435,7 @@ router.post(
         const orderOrdinal = plan.orderOrdinal ?? buildOrderOrdinal(plan.id, plan.createdAt);
         await appendPlanMemo({
           tx,
+          orgId,
           planId: plan.id,
           planCode: buildProcurementPlanCode({
             orderOrdinal,
