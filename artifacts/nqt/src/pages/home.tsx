@@ -337,60 +337,41 @@ export function EtchLandingSurface({ mode = "home" }: { mode?: EtchLandingMode }
 const WHY_ETCH_CARDS = [
   {
     num: "01",
-    title: "One source of truth",
-    body: "Every container, order, bundle and slab carries a deterministic ID — Birthstone material codes and Quarter-Birthstone-Record (QBR) IDs — with an immutable Movement Memo trail.",
+    title: "Granular inventory & Movement Memos",
+    body: "Inventory isn't just expensive — it's 4.3 billion years in the making. Track every slab's exact dimensions, weight, Den, and auditable QOS Movement Memo from quarry to closed sale.",
   },
   {
     num: "02",
-    title: "Zero double-selling",
-    body: "The moment a rep attaches a slab to a draft quote, it's locked and pulled from showroom availability — and restored automatically if removed or cancelled.",
+    title: "Automated data entry with Claude",
+    body: "Upload supplier commercial invoices and packing lists as PDFs or photos. Claude extracts every material line, crate, and slab automatically — eliminating manual spreadsheet entry.",
   },
   {
     num: "03",
-    title: "Faster receiving",
-    body: "AI reads supplier invoices and packing lists, checks counts and identities, and verifies bundles arriving at the showroom against the original paperwork.",
+    title: "NIGEL oversight & fraud prevention",
+    body: "Baked-in data integrity with NIGEL safeguards (No Immutable Goods Erroneously Lost). Inventory is never hard-deleted, and voids or deletions require dual-key approval.",
   },
   {
     num: "04",
-    title: "Safeguards built in",
-    body: "Inventory is never hard-deleted. Deletions and paid-sale voids need two keys — Finance Admin and Owner — and every move is logged.",
+    title: "Scale every warehouse & showroom",
+    body: "Scale naturally with repeatable processes that give leadership live visibility and insights across all of your retail showrooms and warehouse locations.",
   },
 ] as const;
 
-const FACILITIES = [
+const LIFECYCLE_PILLARS = [
   {
-    kicker: "FACILITY 0",
-    code: "OTW",
-    body: "On the water. Virtual transit milestones 0.0.0–0.0.6, from open order to arrival.",
+    kicker: "ACE PROCUREMENT",
+    code: "Pre-Export",
+    body: "Actionable Containers for Export. Stay organized by building and pricing containers ahead of export without polluting live warehouse stock.",
   },
   {
-    kicker: "FACILITY 1",
-    code: "HOU",
-    body: "Warehouse intake, delta and hold, 10 storage zones (1.1.0–1.10.9) and outbound transfer Dens.",
+    kicker: "AUTOMATED WITH CLAUDE",
+    code: "Receiving",
+    body: "Claude reads supplier invoices and packing lists automatically, matching every crate and individual slab with exact measurements and weights.",
   },
   {
-    kicker: "FACILITY 2",
-    code: "TCF",
-    body: "Showroom intake, 10 showroom zones, and sales Dens for each quote, invoice and payment.",
-  },
-] as const;
-
-const PROCUREMENT_CARDS = [
-  {
-    title: "Pre-invoice container planning",
-    body: "Draft multi-material container plans priced from your supplier's Birthstone rates. Approval writes an audit memo — but never creates live stock. Only a verified supplier invoice does.",
-  },
-  {
-    title: "Birthstone catalog",
-    body: "12-character material codes combining Supplier, Stone Class, Species and Finish, each with a default price per square foot.",
-  },
-  {
-    title: "Verified packing lists",
-    body: "Every slab and bundle is matched and counted using a 30-minute signed verification token before the order moves into hold.",
-  },
-  {
-    title: "Supplier ledgers",
-    body: "Contacts, sites, Birthstones, containers, invoices, packing lists and slabs for each supplier — in one place.",
+    kicker: "REPEATABLE PROCESSES",
+    code: "Multi-Site",
+    body: "Standardized Den workflows connect every nonpublic warehouse and public retail location so teams scale cleanly as you add sites.",
   },
 ] as const;
 
@@ -407,109 +388,109 @@ const GRID_CELLS: Array<{ code: string; state: "available" | "locked" | "empty" 
   { code: "2.2.4", state: "empty" },
 ];
 
-const SHOWROOM_SAMPLES = [
+const THEATRE_SAMPLES = [
   {
-    species: "[Species name]",
-    meta: "Polished · Den 2.3.1",
+    species: "Bellagio Quartzite",
+    meta: "Polished · 130 × 76 in · Den 2.3.1",
     bg: "linear-gradient(135deg, #DEDCD5 0%, #ECEBE6 46%, #F6F5F1 52%, #E2E0D8 100%)",
   },
   {
-    species: "[Species name]",
-    meta: "Honed · Den 2.5.4",
+    species: "Black Diamond Granite",
+    meta: "Leathered · 128 × 75 in · Den 2.5.4",
     bg: "linear-gradient(135deg, #3A3835 0%, #524F4A 46%, #45423E 52%, #292725 100%)",
   },
   {
-    species: "[Species name]",
-    meta: "Leathered · Den 2.8.0",
+    species: "Taj Mahal Quartzite",
+    meta: "Honed · 129 × 77 in · Den 2.8.0",
     bg: "linear-gradient(135deg, #F0EDE5 0%, #F4F1EA 46%, #D7CBB9 52%, #C4B59E 100%)",
   },
 ] as const;
 
 const SALES_CARDS = [
   {
-    title: "Quote Builder",
-    body: "Link or create a client, attach available showroom slabs (held instantly), apply dollar or percent discounts, and show both card and cash totals with your tax and processing fee.",
+    title: "Mobile quoting & invoicing",
+    body: "Sales reps generate quotes and invoices right from their Android or iOS phones on the showroom floor — locking slabs the instant they're attached so nothing is double-sold.",
     bullets: [
-      "Itemized HTML quote sent via Gmail",
-      "Hosted payment link when a processor is connected",
+      "Built for iOS and Android browsers",
+      "Instant slab hold and auto-release if cancelled",
     ],
   },
   {
-    title: "Sales Invoicing",
-    body: "Turn an open quote into a finalized invoice with canonical numbering. Add or remove slabs before finalizing, then email it with a pay button.",
+    title: "Sales tracking",
+    body: "Track quoted, invoiced, and closed revenue, open pipeline, win rate, and monthly rep goals across every retail location in real time.",
     bullets: [
-      "Printable client packing list",
-      "Clear stages: send, finalize, in payment, paid, closed",
+      "Per-rep personal dashboards and goals",
+      "Full client directory with linked quotes",
     ],
   },
   {
-    title: "Rep dashboards",
-    body: "Each rep sees quoted, invoiced and closed revenue, open pipeline, won/lost and win rate for the month — against a goal their Sales Leader or Director sets.",
+    title: "Native checkouts & BYOPP",
+    body: "Open an additional payment channel with native checkouts powered by your partnered payment processor and etch. — showing card and cash totals clearly.",
     bullets: [
-      "Filterable open and closed quote history",
-      "Client directory with linked quotes",
+      "Embedded pay links in every invoice email",
+      "Keep your existing processor rates and relationship",
     ],
   },
   {
-    title: "Payment analytics",
-    body: "Invoices, success rate, average payment, in-flight and cancelled counts, average invoice age and month-to-date totals — by month, year or all time.",
+    title: "Financial reporting",
+    body: "Real-time inventory valuation, per-slab cost basis, margin tracking, invoice aging, payment success rates, and CSV exports built for owners and finance teams.",
     bullets: [
-      "CSV export",
-      "Invoice count and revenue goals",
+      "Multi-location revenue and stock rollups",
+      "Exportable ledgers for month-end close",
     ],
   },
 ] as const;
 
-const WORKSPACE_ROLES = [
+const NIGEL_SAFEGUARDS = [
   {
-    team: "Sales",
-    detail: "Representative, Leader and Director — quotes, invoices, KPIs and monthly goals",
+    label: "Auditable QOS",
+    detail: "Every container, bundle, and slab transition writes an immutable Movement Memo — full chain of custody for stone 4.3 billion years in the making.",
   },
   {
-    team: "Warehouse",
-    detail: "Lead — receiving, slotting and transfers between Houston and the showroom",
+    label: "Dual-Key Approval",
+    detail: "Inventory is never hard-deleted. Deletions and paid-sale voids wait in a governance queue until both Finance Admin and Owner approve.",
   },
   {
-    team: "Operations",
-    detail: "Manager — container orders and receiving oversight",
+    label: "Zero Double-Selling",
+    detail: "Attaching a slab to a draft quote immediately locks it from other reps and removes it from your public THEATRE showroom.",
   },
   {
-    team: "Finance",
-    detail: "Admin — holds the Finance Admin deletion and void key",
+    label: "Claude Verification",
+    detail: "Supplier invoices, packing lists, and bundle arrivals are cross-checked for identity, exact counts, dimensions, and weights before advancing.",
   },
   {
-    team: "Executive",
-    detail: "Owner — holds the Owner deletion and void key",
+    label: "Role-Based Access",
+    detail: "Dedicated permissions for Sales, Warehouse, Operations, Finance Admin, and Executive Owners across every site.",
   },
 ] as const;
 
 const LIVE_INTEGRATIONS = [
   {
-    name: "Anthropic Claude",
-    body: "Invoice and packing-list parsing, slab mapping, bundle verification.",
+    name: "BYOPP · Your Payment Processor",
+    body: "Bring your own payment processor (Stripe, Square, and more) for native checkouts without giving up your partnered rates.",
   },
   {
-    name: "Square",
-    body: "Connection test, hosted payment links and one-click OAuth connect.",
+    name: "Claude AI Automation",
+    body: "Automated data entry for supplier invoices, packing lists, exact slab dimensions and weights, and showroom bundle verification.",
   },
   {
-    name: "Stripe & Connect",
-    body: "Connection test and hosted Stripe Checkout links.",
+    name: "THEATRE · AI-Crawlable Showroom",
+    body: "Live public inventory showcase engineered so search engines and AI assistants can crawl your stock for stronger AEO/GEO.",
   },
   {
-    name: "Gmail",
-    body: "Itemized HTML quotes and invoices with embedded pay buttons.",
+    name: "Branded Email Delivery",
+    body: "Itemized HTML quotes and invoices sent directly from your workspace with native checkout pay links attached.",
   },
 ] as const;
 
 const COMING_SOON_INTEGRATIONS = [
   {
-    name: "QuickBooks Payments & Authorize.Net",
-    body: "Credentials can be stored today; live payment links are on the roadmap.",
+    name: "QuickBooks & Quicken Integration",
+    body: "Automated accounting sync connecting etch. sales invoices, native checkout payments, cost basis, and financial reporting straight to your books.",
   },
   {
-    name: "Automatic payment sync",
-    body: "Webhooks that mark invoices paid the moment a buyer pays.",
+    name: "DocuSign Integration",
+    body: "Automated signature workflows for customer quotes, slab hold authorizations, and final delivery sign-offs without chasing paper.",
   },
 ] as const;
 
@@ -535,17 +516,20 @@ export default function Home() {
             <a href="#platform" className="transition-colors hover:text-white">
               Platform
             </a>
-            <a href="#warehouse" className="transition-colors hover:text-white">
-              Warehouse
+            <a href="#procurement" className="transition-colors hover:text-white">
+              ACE Procurement
+            </a>
+            <a href="#theatre" className="transition-colors hover:text-white">
+              THEATRE
             </a>
             <a href="#sales" className="transition-colors hover:text-white">
               Sales
             </a>
-            <a href="#governance" className="transition-colors hover:text-white">
-              Governance
+            <a href="#nigel" className="transition-colors hover:text-white">
+              NIGEL
             </a>
             <a href="#integrations" className="transition-colors hover:text-white">
-              Integrations
+              BYOPP
             </a>
           </nav>
 
@@ -562,7 +546,7 @@ export default function Home() {
               data-testid="button-landing-trial"
               className="inline-flex items-center justify-center rounded-full bg-[#E13D2A] px-4 sm:px-5 py-1.5 text-[12.5px] sm:text-[13px] font-medium text-white transition-colors hover:bg-[#CA3322]"
             >
-              Start your org&apos;s free trial
+              Start your Organization&apos;s Freeish Trial
             </Link>
           </div>
         </div>
@@ -573,7 +557,7 @@ export default function Home() {
         <section className="relative overflow-hidden bg-[#FBFAF6] py-16 sm:py-24">
           <HeroPattern />
           <div className="relative z-10 mx-auto max-w-[1060px] px-5 sm:px-8">
-            <div className="max-w-[780px] rounded-2xl bg-[#F5F4EF] px-7 py-9 sm:px-12 sm:py-12">
+            <div className="max-w-[800px] rounded-2xl bg-[#F5F4EF] px-7 py-9 sm:px-12 sm:py-12">
               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
                 SOLUTIONS LIFECYCLE MANAGER
               </p>
@@ -589,23 +573,24 @@ export default function Home() {
               <p className="mt-5 text-[21px] sm:text-[26px] font-semibold tracking-[-0.015em] text-[#C83E2B]">
                 The first OS for the natural stone industry.
               </p>
-              <p className="mt-4 max-w-[530px] text-[14.5px] sm:text-[15px] leading-[1.6] text-[#353430]">
-                One chain of custody from quarry to paid sale. Plan containers, read supplier
-                paperwork with AI, track every slab through a 23-stage Den lifecycle, quote
-                without double-selling, and get paid — in one system.
+              <p className="mt-4 max-w-[580px] text-[14.5px] sm:text-[15.5px] leading-[1.62] text-[#353430]">
+                Inventory isn&apos;t just expensive — it&apos;s 4.3 billion years in the making.
+                Build export containers with ACE Procurement, automate data entry with Claude,
+                protect every slab under NIGEL oversight, showcase AI-crawlable stock in THEATRE,
+                and quote or get paid from any phone with BYOPP native checkouts.
               </p>
               <div className="mt-7 flex flex-wrap items-center gap-3">
                 <Link
                   href="/login?mode=trial"
                   className="inline-flex items-center justify-center rounded-full bg-[#E13D2A] px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#CA3322]"
                 >
-                  Start your org&apos;s free trial
+                  Start your Organization&apos;s Freeish Trial
                 </Link>
                 <a
-                  href="#quarry-to-paid"
+                  href="#platform"
                   className="inline-flex items-center justify-center rounded-full border border-[#161616] px-6 py-2.5 text-[13.5px] font-medium text-[#161616] transition-colors hover:bg-[#161616]/5"
                 >
-                  See how it works
+                  Explore the platform
                 </a>
               </div>
             </div>
@@ -616,13 +601,13 @@ export default function Home() {
         <section id="platform" className="bg-[#F5F4EF] py-20 sm:py-24">
           <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
             <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
-              WHY ETCH
+              BUILT FOR STONE OPERATORS
             </p>
             <h2
-              className="mt-3 max-w-[680px] text-[32px] sm:text-[44px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
+              className="mt-3 max-w-[700px] text-[32px] sm:text-[44px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
               style={DISPLAY_FONT}
             >
-              Stop losing margin between spreadsheets, PDFs, yard tags and quoting tools.
+              Granular inventory tracking, AI automation, and fraud-proof governance in one OS.
             </h2>
 
             <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -649,40 +634,41 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Quarry to paid */}
-        <section id="quarry-to-paid" className="bg-[#161616] py-20 sm:py-24 text-white">
+        {/* ACE Procurement & Multi-Site Lifecycle */}
+        <section id="procurement" className="bg-[#161616] py-20 sm:py-24 text-white">
           <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
             <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#E13D2A]">
-              QUARRY TO PAID
+              ACE PROCUREMENT &amp; MULTI-LOCATION SCALE
             </p>
             <h2
-              className="mt-3 max-w-[660px] text-[32px] sm:text-[44px] font-bold leading-[1.08] tracking-[-0.03em] text-white"
+              className="mt-3 max-w-[720px] text-[32px] sm:text-[44px] font-bold leading-[1.08] tracking-[-0.03em] text-white"
               style={DISPLAY_FONT}
             >
-              Four facilities. 23 stages. Every slab accounted for.
+              Actionable Containers for Export — organized before the ship ever sails.
             </h2>
-            <p className="mt-4 max-w-[590px] text-[14.5px] leading-[1.6] text-white/75">
-              etch maps your whole operation into Dens — numbered locations that a slab moves
-              through, from virtual transit to closed sale. Every move writes a Movement Memo.
+            <p className="mt-4 max-w-[630px] text-[14.5px] leading-[1.62] text-white/75">
+              Plan multi-material export containers ahead of shipment with ACE Procurement, let
+              Claude handle supplier invoice and packing-list data entry on arrival, and scale
+              naturally with repeatable processes across every warehouse and retail location.
             </p>
 
             <div className="mt-10 grid grid-cols-1 gap-4 md:grid-cols-3">
-              {FACILITIES.map((facility) => (
+              {LIFECYCLE_PILLARS.map((pillar) => (
                 <div
-                  key={facility.code}
+                  key={pillar.code}
                   className="rounded-xl border border-white/20 bg-[#161616] p-6"
                 >
                   <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-[#E13D2A]">
-                    {facility.kicker}
+                    {pillar.kicker}
                   </p>
                   <h3
                     className="mt-1.5 text-[28px] font-bold leading-none tracking-[-0.02em] text-white"
                     style={DISPLAY_FONT}
                   >
-                    {facility.code}
+                    {pillar.code}
                   </h3>
-                  <p className="mt-3 text-[13px] leading-[1.55] text-white/70">
-                    {facility.body}
+                  <p className="mt-3 text-[13px] leading-[1.58] text-white/75">
+                    {pillar.body}
                   </p>
                 </div>
               ))}
@@ -690,64 +676,24 @@ export default function Home() {
 
             <div className="mt-4 rounded-xl bg-[#E23D2A] p-6">
               <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-black/65">
-                FACILITY 3
+                AUDITABLE QOS · MOVEMENT MEMOS
               </p>
               <h3
-                className="mt-1.5 text-[28px] font-bold leading-none tracking-[-0.02em] text-white"
+                className="mt-1.5 text-[24px] sm:text-[28px] font-bold leading-tight tracking-[-0.02em] text-white"
                 style={DISPLAY_FONT}
               >
-                SOLD
+                Every move, every bay, every slab — permanently recorded.
               </h3>
               <p className="mt-2.5 text-[13.5px] leading-[1.55] text-white/95">
-                Sold (3.0.0) and Closed/Final (3.0.1). The end of the chain, with the full history attached.
+                From pre-export container plans to warehouse slotting, showroom intake, quote
+                holds, and paid sales, every transition writes a timestamped Movement Memo.
               </p>
             </div>
           </div>
         </section>
 
-        {/* Procurement & intake */}
-        <section className="bg-[#F5F4EF] py-20 sm:py-24">
-          <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
-            <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-start">
-              <div className="lg:col-span-5">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
-                  PROCUREMENT &amp; INTAKE
-                </p>
-                <h2
-                  className="mt-3 text-[32px] sm:text-[42px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
-                  style={DISPLAY_FONT}
-                >
-                  Let AI read the paperwork.
-                </h2>
-                <p className="mt-4 text-[14.5px] leading-[1.62] text-[#45443F]">
-                  Upload a supplier commercial invoice or packing list as a PDF, image or pasted
-                  text. Claude extracts the metadata and material lines, maps every bundle and
-                  slab, and commits them into the lifecycle — with the original document stored
-                  privately and linked from every ledger.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-7">
-                {PROCUREMENT_CARDS.map((card) => (
-                  <div
-                    key={card.title}
-                    className="rounded-xl border border-[#161616] bg-white p-5 sm:p-6"
-                  >
-                    <h3 className="text-[15px] font-bold leading-snug text-[#161616]">
-                      {card.title}
-                    </h3>
-                    <p className="mt-2.5 text-[13px] leading-[1.58] text-[#4A4945]">
-                      {card.body}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Warehouse & Den system */}
-        <section id="warehouse" className="bg-[#F5F4EF] py-16 sm:py-24">
+        {/* Granular Inventory & Multi-Location Grid */}
+        <section id="warehouse" className="bg-[#F5F4EF] py-20 sm:py-24">
           <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
             <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-center">
               <div className="lg:col-span-6">
@@ -757,10 +703,10 @@ export default function Home() {
                       className="text-[15px] font-bold tracking-[-0.01em] text-white"
                       style={DISPLAY_FONT}
                     >
-                      Interactive Grid
+                      Live Den Grid
                     </span>
                     <span className="rounded-full bg-[#2A2927] px-3 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-white/75">
-                      REFRESHES EVERY 20S
+                      REAL-TIME MULTI-SITE
                     </span>
                   </div>
 
@@ -792,7 +738,7 @@ export default function Home() {
                     </span>
                     <span className="inline-flex items-center gap-1.5">
                       <span className="h-2.5 w-2.5 rounded-[2px] bg-[#2A2927] ring-1 ring-white/15" />
-                      Empty
+                      Empty bay
                     </span>
                   </div>
                 </div>
@@ -800,39 +746,43 @@ export default function Home() {
 
               <div className="lg:col-span-6">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
-                  WAREHOUSE &amp; DEN SYSTEM
+                  GRANULAR INVENTORY TRACKING
                 </p>
                 <h2
                   className="mt-3 text-[32px] sm:text-[42px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
                   style={DISPLAY_FONT}
                 >
-                  See every slab, in every zone, right now.
+                  See every slab, in every location, right now.
                 </h2>
                 <p className="mt-4 text-[14.5px] leading-[1.6] text-[#45443F]">
-                  A live operations hub with KPIs, a filterable interactive grid, and a QBR
-                  dashboard. Guided drawers walk your team through each gate:
+                  Scale naturally with repeatable processes that empower real-time insights across
+                  all of your warehouse and retail locations:
                 </p>
                 <ul className="mt-4 space-y-2.5 text-[13.5px] leading-[1.55] text-[#45443F]">
                   <li className="flex gap-2.5">
                     <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
-                    <span>Invoice review before unpacking, packing-list gate before hold</span>
-                  </li>
-                  <li className="flex gap-2.5">
-                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
-                    <span>Bundle moves between Houston storage, transfer and the showroom</span>
-                  </li>
-                  <li className="flex gap-2.5">
-                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
                     <span>
-                      AI Bundle Confirmation at the showroom, with per-slab cost beside editable
-                      quote prices
+                      Exact per-slab width, height, thickness, sq ft, sq m, net/gross kg, bundle
+                      code, block code, and cost basis straight from supplier packing lists
                     </span>
                   </li>
                   <li className="flex gap-2.5">
                     <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
                     <span>
-                      Slab detail pages with stage advance, manager-approved rollback and full
-                      history
+                      Automated Claude verification at receiving and showroom intake — zero manual
+                      spreadsheet re-entry
+                    </span>
+                  </li>
+                  <li className="flex gap-2.5">
+                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
+                    <span>
+                      Guided transfers between nonpublic warehouses and public retail showrooms
+                    </span>
+                  </li>
+                  <li className="flex gap-2.5">
+                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
+                    <span>
+                      Full Movement Memo chain of custody on every slab detail page
                     </span>
                   </li>
                 </ul>
@@ -841,45 +791,46 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Public showroom catalog */}
-        <section className="bg-[#F5F4EF] py-16 sm:py-24">
+        {/* THEATRE Public Showroom & AEO/GEO */}
+        <section id="theatre" className="bg-[#F5F4EF] py-16 sm:py-24 border-t border-black/10">
           <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
             <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-center">
               <div className="lg:col-span-5">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
-                  PUBLIC SHOWROOM CATALOG
+                  THEATRE · PUBLIC SHOWROOM &amp; AEO / GEO
                 </p>
                 <h2
                   className="mt-3 text-[32px] sm:text-[42px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
                   style={DISPLAY_FONT}
                 >
-                  Put live inventory on your website.
+                  Showcase your inventory to the public — and let AI recommend it.
                 </h2>
                 <p className="mt-4 text-[14.5px] leading-[1.62] text-[#45443F]">
-                  A public storefront shows only slabs that are truly on your showroom floor and
-                  unheld. Buyers search by species, material, finish, slab ID or Den. Supplier
-                  costs and customer details are never exposed — and one copyable embed snippet
-                  drops it onto your marketing site.
+                  Publish live, unheld showroom slabs to buyers, designers, and fabricators with{" "}
+                  <strong className="font-semibold text-[#161616]">THEATRE</strong>. Unlike our
+                  competitors, AI can crawl your THEATRE for stronger AEO and GEO — turning live
+                  slab availability into organic discovery while keeping supplier costs and client
+                  records strictly private.
                 </p>
               </div>
 
               <div className="lg:col-span-7">
                 <div className="rounded-2xl border border-[#161616] bg-white p-5 sm:p-6">
-                  <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
                     <div className="flex-1 min-w-[180px] rounded-full border border-[#D4D2CA] px-4 py-2 text-[12px] text-[#7D7B75]">
                       Search species, finish, slab ID...
                     </div>
-                    <span className="rounded-full bg-[#161616] px-3.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-white">
-                      QUARTZITE
+                    <span className="rounded-full bg-[#E13D2A] px-3.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-white">
+                      AI-CRAWLABLE · AEO / GEO
                     </span>
-                    <span className="rounded-full bg-[#F1F0EA] px-3.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#161616]">
-                      POLISHED
+                    <span className="rounded-full bg-[#161616] px-3.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-white">
+                      LIVE THEATRE
                     </span>
                   </div>
 
                   <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-                    {SHOWROOM_SAMPLES.map((sample) => (
-                      <div key={sample.meta}>
+                    {THEATRE_SAMPLES.map((sample) => (
+                      <div key={sample.species}>
                         <div
                           className="aspect-[1.28/1] w-full rounded-lg border border-black/5"
                           style={{ background: sample.bg }}
@@ -897,17 +848,17 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Sales */}
-        <section id="sales" className="bg-[#F5F4EF] py-20 sm:py-24">
+        {/* Sales, Mobile Quoting & Financial Reporting */}
+        <section id="sales" className="bg-[#F5F4EF] py-20 sm:py-24 border-t border-black/10">
           <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
             <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
-              SALES
+              SALES, MOBILE QUOTING &amp; FINANCIAL REPORTING
             </p>
             <h2
-              className="mt-3 max-w-[660px] text-[32px] sm:text-[44px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
+              className="mt-3 max-w-[700px] text-[32px] sm:text-[44px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
               style={DISPLAY_FONT}
             >
-              Quote it, lock it, invoice it, get paid.
+              Quote from iOS or Android, get paid natively, and know your numbers.
             </h2>
 
             <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -936,42 +887,43 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Governance */}
-        <section id="governance" className="bg-[#E23D2A] py-20 sm:py-24 text-white">
+        {/* NIGEL Oversight & Fraud Prevention */}
+        <section id="nigel" className="bg-[#E23D2A] py-20 sm:py-24 text-white">
           <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
             <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-center">
               <div className="lg:col-span-5">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-black/65">
-                  GOVERNANCE
+                  NIGEL OVERSIGHT &amp; SAFEGUARDS
                 </p>
                 <h2
                   className="mt-3 text-[34px] sm:text-[44px] font-bold leading-[1.06] tracking-[-0.03em] text-white"
                   style={DISPLAY_FONT}
                 >
-                  Two keys to delete. Nothing disappears quietly.
+                  No Immutable Goods Erroneously Lost.
                 </h2>
                 <p className="mt-5 text-[14.5px] leading-[1.6] text-white/95">
-                  Soft-deletes of containers, bundles, slabs and quotes — and voids of paid
-                  sales — wait in a queue until both a Finance Admin and the Owner approve.
-                  Every transition lands in an immutable audit log.
+                  Baked-in data integrity and fraud prevention are part of the core operating
+                  system — not an afterthought. Every slab move writes an auditable QOS Movement
+                  Memo, and deletions or paid-sale voids require both Finance Admin and Owner
+                  approval.
                 </p>
               </div>
 
               <div className="lg:col-span-7">
                 <div className="rounded-2xl bg-white p-6 sm:p-8 text-[#161616]">
                   <h3 className="text-[15.5px] font-bold text-[#161616]">
-                    Seven roles, one workspace
+                    How NIGEL protects your inventory &amp; revenue
                   </h3>
                   <dl className="mt-4 divide-y divide-[#EBEAE4]">
-                    {WORKSPACE_ROLES.map((item) => (
+                    {NIGEL_SAFEGUARDS.map((item) => (
                       <div
-                        key={item.team}
+                        key={item.label}
                         className="grid grid-cols-1 gap-1 py-3.5 sm:grid-cols-12 sm:gap-4"
                       >
-                        <dt className="text-[13px] font-bold text-[#161616] sm:col-span-3">
-                          {item.team}
+                        <dt className="text-[13px] font-bold text-[#161616] sm:col-span-4">
+                          {item.label}
                         </dt>
-                        <dd className="text-[13px] leading-[1.5] text-[#4A4945] sm:col-span-9">
+                        <dd className="text-[13px] leading-[1.5] text-[#4A4945] sm:col-span-8">
                           {item.detail}
                         </dd>
                       </div>
@@ -983,21 +935,23 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Integrations & Under the hood */}
+        {/* BYOPP & Integrations */}
         <section id="integrations" className="bg-[#F5F4EF] py-20 sm:py-24">
           <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
             <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
-              INTEGRATIONS
+              BYOPP &amp; INTEGRATIONS
             </p>
             <h2
-              className="mt-3 max-w-[660px] text-[32px] sm:text-[44px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
+              className="mt-3 max-w-[700px] text-[32px] sm:text-[44px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
               style={DISPLAY_FONT}
             >
-              Bring your own processor. Keep your tools.
+              Bring your own payment processor. Unlock native checkouts.
             </h2>
-            <p className="mt-4 max-w-[560px] text-[14.5px] leading-[1.6] text-[#45443F]">
-              Processor credentials are encrypted at rest with AES-256-GCM. Prefer offline?
-              Cash, check and wire work with no credentials at all.
+            <p className="mt-4 max-w-[620px] text-[14.5px] leading-[1.6] text-[#45443F]">
+              With <strong className="font-semibold text-[#161616]">BYOPP</strong>, companies
+              continue using their partnered payment processor while adding a native checkout
+              channel powered by etch. Credentials are encrypted at rest with AES-256-GCM, and
+              cash, check, or wire work with no credentials at all.
             </p>
 
             <div className="mt-9 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -1037,30 +991,6 @@ export default function Home() {
                 </div>
               ))}
             </div>
-
-            {/* Under the hood */}
-            <div className="mt-14 rounded-2xl border border-[#161616] bg-white p-7 sm:p-9">
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
-                <div className="lg:col-span-5">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
-                    UNDER THE HOOD
-                  </p>
-                  <h3
-                    className="mt-2 text-[22px] sm:text-[26px] font-bold leading-[1.2] tracking-[-0.02em] text-[#161616]"
-                    style={DISPLAY_FONT}
-                  >
-                    Typed end to end, tested where it counts.
-                  </h3>
-                </div>
-                <p className="text-[13.5px] leading-[1.65] text-[#4A4945] lg:col-span-7">
-                  TypeScript monorepo with an Express API, PostgreSQL and Drizzle, and an
-                  OpenAPI 3.1 contract that generates validators and React Query hooks. 11
-                  backend test suites cover packing-list validation, bundle confirmation,
-                  quoting, invoicing, payment providers, the public catalog and API contracts —
-                  plus a live end-to-end smoke test.
-                </p>
-              </div>
-            </div>
           </div>
         </section>
 
@@ -1074,22 +1004,22 @@ export default function Home() {
             >
               Run your yard on <span className="text-[#E13D2A]">e</span>tch.
             </h2>
-            <p className="mx-auto mt-4 max-w-[460px] text-[14.5px] sm:text-[15.5px] leading-[1.6] text-white/75">
-              From the container on the water to the slab on the truck — one system, one
-              record, one source of truth.
+            <p className="mx-auto mt-4 max-w-[520px] text-[14.5px] sm:text-[15.5px] leading-[1.6] text-white/75">
+              Inventory isn&apos;t just expensive — it&apos;s 4.3 billion years in the making.
+              Give every container, bundle, and slab one auditable operating system.
             </p>
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
               <Link
                 href="/login?mode=trial"
                 className="inline-flex items-center justify-center rounded-full bg-[#E13D2A] px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#CA3322]"
               >
-                Start your org&apos;s free trial
+                Start your Organization&apos;s Freeish Trial
               </Link>
               <Link
-                href="/login?mode=trial"
+                href="/login"
                 className="inline-flex items-center justify-center rounded-full border border-white/80 px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-white/10"
               >
-                Book a demo
+                Log in
               </Link>
             </div>
           </div>
@@ -1108,7 +1038,7 @@ export default function Home() {
             <span className="text-white">tch</span>
           </a>
           <p>The first OS for the natural stone industry.</p>
-          <p>© 2026 etch · [YOUR CONTACT EMAIL]</p>
+          <p>© 2026 etch · Solutions Lifecycle Manager</p>
         </div>
       </footer>
     </div>
