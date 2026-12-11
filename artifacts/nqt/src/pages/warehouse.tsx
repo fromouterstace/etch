@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
-import { Grid3x3, LayoutDashboard, BarChart3, RotateCw, Filter, Package, Search, ArrowRight, FileText } from "lucide-react";
+import { Grid3x3, LayoutDashboard, BarChart3, RotateCw, Filter, Package, Search, ArrowRight, FileText, Sparkles } from "lucide-react";
 import { useGetDenMap, getGetDenMapQueryKey, useListBirthstones, useGetDashboardSummary, useListSlabs, getListSlabsQueryKey, useListBundles, useAdvanceContainerStage, useAdvanceBundleStage, type DenSlotSummary } from "@workspace/api-client-react";
 import { PageHeader, Panel, Qbr, Den, Stage, Birth, ErrorState, TableSkeleton, Empty, th, td, rowCls } from "@/components/bits";
+import { SupplierPackingListIngestDialog } from "@/components/supplier-packing-list-ingest-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -58,6 +59,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
   const [sel, setSel] = useState<DenSlotSummary | null>(null);
   const [invoiceReviewed, setInvoiceReviewed] = useState<Record<number, boolean>>({});
   const [bundleTargets, setBundleTargets] = useState<Record<number, string>>({});
+  const [packingListOrder, setPackingListOrder] = useState<DenSlotSummary["orders"][number] | null>(null);
   const map = useMemo(() => {
     const m = new Map<string, DenSlotSummary>();
     (data?.slots ?? []).forEach((s) => { const slabs = supplier === "all" ? s.slabs : s.slabs.filter((x) => supplierCodes.has(x.birthstoneCode)); m.set(s.denCode, { ...s, slabs, slabCount: supplier === "all" ? s.slabCount : slabs.length }); });
@@ -180,26 +182,40 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                         <span>I reviewed the supplier invoice and confirmed it matches these material orders.</span>
                       </label>
                     )}
-                    <Button
-                      data-testid={`button-advance-order-${order.id}`}
-                      size="sm"
-                      className="w-full"
-                      disabled={advanceContainer.isPending || (order.stage === 5 && !invoiceReviewed[order.id])}
-                      onClick={() => advanceOrder(order)}
-                    >
-                      <ArrowRight className="w-4 h-4" />
-                      {order.stage === 5
-                        ? "Approve invoice & unpack to 1.0.1"
-                        : order.stage === 6
-                          ? "Advance grouped orders to 1.0.2"
-                        : `Advance entire order to ${nextDenForStage(order.stage)}`}
-                    </Button>
+                    {order.stage === 6 && order.id > 0 && !order.packingListMapped ? (
+                      <Button
+                        data-testid={`button-ingest-packing-list-${order.id}`}
+                        size="sm"
+                        className="w-full"
+                        onClick={() => setPackingListOrder(order)}
+                      >
+                        <Sparkles className="w-4 h-4" />
+                        Ingest Supplier Packing List with Claude
+                      </Button>
+                    ) : (
+                      <Button
+                        data-testid={`button-advance-order-${order.id}`}
+                        size="sm"
+                        className="w-full"
+                        disabled={advanceContainer.isPending || (order.stage === 5 && !invoiceReviewed[order.id])}
+                        onClick={() => advanceOrder(order)}
+                      >
+                        <ArrowRight className="w-4 h-4" />
+                        {order.stage === 5
+                          ? "Approve invoice & unpack to 1.0.1"
+                          : order.stage === 6
+                            ? "Advance mapped bundles to 1.0.2"
+                          : `Advance entire order to ${nextDenForStage(order.stage)}`}
+                      </Button>
+                    )}
                     <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
                       {order.stage === 5
                         ? "Approval moves the supplier order and four material orders to Den 1.0.1; each material's bundles and slabs stay nested."
-                        : order.stage === 6
-                          ? "Moves the order and its four material lines to Den 1.0.2; bundles and slabs remain nested until HOU unpacking."
-                          : `Moves the parent order, all ${order.materials.length} material orders, and their nested crates and slabs one stage. ${Math.max(0, 5 - order.stage)} ${5 - order.stage === 1 ? "step" : "steps"} to 1.0.0.`}
+                        : order.stage === 6 && order.id > 0 && !order.packingListMapped
+                          ? "Ingest the supplier packing list with Claude to assign bundle_id and slab_id to each item, then report the unpacked bundles and nested slabs in Den 1.0.2."
+                          : order.stage === 6
+                            ? "Packing-list bundle_id and slab_id assignments are saved. Advance to report the unpacked bundles and nested slabs in Den 1.0.2."
+                            : `Moves the parent order, all ${order.materials.length} material orders, and their nested crates and slabs one stage. ${Math.max(0, 5 - order.stage)} ${5 - order.stage === 1 ? "step" : "steps"} to 1.0.0.`}
                     </p>
                   </div>
                 )}
@@ -226,9 +242,32 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                             .map((bundle) => (
                               <div key={bundle.id} className="rounded-md border border-amber-200 bg-amber-50/70 p-2">
                                 <div className="flex items-center justify-between gap-2">
-                                  <span className="font-mono font-medium">{bundle.qbrBundleId}</span>
+                                  <div>
+                                    <span className="font-mono font-medium">{bundle.qbrBundleId}</span>
+                                    {bundle.supplierBundleCode && (
+                                      <div className="font-mono text-[11px] text-muted-foreground">
+                                        Crate {bundle.supplierBundleCode}
+                                        {bundle.supplierBlockCode ? ` · Block ${bundle.supplierBlockCode}` : ""}
+                                      </div>
+                                    )}
+                                  </div>
                                   <span className="text-muted-foreground">{bundle.slabCount} nested slabs</span>
                                 </div>
+                                {(bundle.packingListAssignments?.length ?? 0) > 0 && (
+                                  <div className="mt-1.5 rounded border border-amber-200/80 bg-white/80 px-2 py-1.5 font-mono text-[10.5px]">
+                                    <div className="mb-1 font-sans text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                                      Assigned Packing-List Slabs
+                                    </div>
+                                    <div className="max-h-28 space-y-0.5 overflow-y-auto">
+                                      {bundle.packingListAssignments!.map((item) => (
+                                        <div key={`${item.rowNumber}-${item.slabId}`} className="flex items-center justify-between gap-2">
+                                          <span className="text-muted-foreground">#{item.supplierSlabNumber ?? item.rowNumber}</span>
+                                          <span className="truncate">{item.slabQbrId}</span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
                                 <div className="mt-2 grid grid-cols-[1fr_auto] gap-2">
                                   <Select
                                     value={bundleTargets[bundle.id] ?? ""}
@@ -310,6 +349,31 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
           </div>
         </SheetContent>
       </Sheet>
+      <SupplierPackingListIngestDialog
+        open={Boolean(packingListOrder)}
+        onOpenChange={(open) => {
+          if (!open) setPackingListOrder(null);
+        }}
+        existingSuppliers={[]}
+        lockedInvoice={
+          packingListOrder
+            ? {
+                supplierInvoiceId: packingListOrder.id,
+                supplierCode: packingListOrder.supplierCode,
+                supplierName: packingListOrder.supplierName,
+                vendorInvoiceNumber: packingListOrder.vendorInvoiceNumber,
+                containerNumber: packingListOrder.containerNumber,
+                orderCode: packingListOrder.orderCode,
+              }
+            : null
+        }
+        advanceToDen102
+        onCommitted={(saved) => {
+          if (saved.movedToDen) {
+            setSel((current) => (current ? { ...current, denCode: saved.movedToDen! } : current));
+          }
+        }}
+      />
     </Panel>
   );
 }

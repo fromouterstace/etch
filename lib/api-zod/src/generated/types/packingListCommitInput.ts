@@ -15,4 +15,5 @@ export interface PackingListCommitInput {
   document: SupplierInvoiceDocumentInput;
   /** @minLength 1 */
   performedBy: string;
+  advanceToDen102: boolean;
 }

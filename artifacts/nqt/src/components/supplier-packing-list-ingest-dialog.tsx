@@ -26,10 +26,22 @@ import { useOperator } from "@/lib/operator";
 import { useInvalidateAll } from "@/lib/invalidate";
 import { errMsg } from "@/lib/fmt";
 
+export interface LockedPackingListInvoice {
+  supplierInvoiceId: number;
+  supplierCode: string;
+  supplierName: string;
+  vendorInvoiceNumber: string;
+  containerNumber: string;
+  orderCode: string;
+}
+
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   existingSuppliers: Supplier[];
+  lockedInvoice?: LockedPackingListInvoice | null;
+  advanceToDen102?: boolean;
+  onCommitted?: (result: PackingListCommitResult) => void;
 }
 
 type Step = "upload" | "review" | "done";
@@ -53,6 +65,9 @@ export function SupplierPackingListIngestDialog({
   open,
   onOpenChange,
   existingSuppliers,
+  lockedInvoice = null,
+  advanceToDen102 = false,
+  onCommitted,
 }: Props) {
   const auth = useAuth();
   const { code: operatorCode } = useOperator();
@@ -70,12 +85,20 @@ export function SupplierPackingListIngestDialog({
 
   const selectedSupplier = existingSuppliers.find((supplier) => supplier.supplierCode === supplierCode);
   const performanceQuery = useGetSupplierPerformance(selectedSupplier?.name ?? "", {
-    query: { enabled: Boolean(selectedSupplier) },
+    query: { enabled: !lockedInvoice && Boolean(selectedSupplier) },
   });
   const availableInvoices = (performanceQuery.data?.invoices ?? []).filter(
-    (invoice) => invoice.id > 0 && !invoice.packingList,
+    (invoice) => invoice.id > 0 && (!invoice.packingList || invoice.packingList.mappedSlabCount === 0),
   );
-  const selectedInvoice = availableInvoices.find((invoice) => invoice.id === supplierInvoiceId);
+  const effectiveInvoiceId = lockedInvoice ? lockedInvoice.supplierInvoiceId : supplierInvoiceId;
+  const selectedInvoice = lockedInvoice
+    ? {
+        id: lockedInvoice.supplierInvoiceId,
+        vendorInvoiceNumber: lockedInvoice.vendorInvoiceNumber,
+        containerNumber: lockedInvoice.containerNumber,
+        orderCode: lockedInvoice.orderCode,
+      }
+    : availableInvoices.find((invoice) => invoice.id === supplierInvoiceId);
 
   const ingestMutation = useIngestSupplierPackingList();
   const commitMutation = useCommitSupplierPackingList();
@@ -118,7 +141,7 @@ export function SupplierPackingListIngestDialog({
   };
 
   const analyze = async () => {
-    if (!supplierInvoiceId || !selectedFile || !fileBase64) {
+    if (!effectiveInvoiceId || !selectedFile || !fileBase64) {
       setError("Select an existing supplier invoice and upload its packing list.");
       return;
     }
@@ -126,7 +149,7 @@ export function SupplierPackingListIngestDialog({
     try {
       const result = await ingestMutation.mutateAsync({
         data: {
-          supplierInvoiceId,
+          supplierInvoiceId: effectiveInvoiceId,
           fileName: selectedFile.name,
           mimeType: inferMimeType(selectedFile),
           fileBase64,
@@ -140,7 +163,7 @@ export function SupplierPackingListIngestDialog({
   };
 
   const savePackingList = async () => {
-    if (!analysis || !selectedFile || !supplierInvoiceId) return;
+    if (!analysis || !selectedFile || !effectiveInvoiceId) return;
     if (!analysis.identityMatches || !analysis.countsMatch) return;
     if (!auth.isAuthenticated) {
       auth.login(window.location.pathname);
@@ -168,7 +191,7 @@ export function SupplierPackingListIngestDialog({
 
       const saved = await commitMutation.mutateAsync({
         data: {
-          supplierInvoiceId,
+          supplierInvoiceId: effectiveInvoiceId,
           result: analysis,
           document: {
             objectPath: upload.objectPath,
@@ -177,14 +200,20 @@ export function SupplierPackingListIngestDialog({
             size: selectedFile.size,
           },
           performedBy: operatorCode || "OPS_KD_MGR",
+          advanceToDen102,
         },
       });
       setSavedPackingList(saved);
       setStep("done");
       invalidate();
+      onCommitted?.(saved);
       toast({
-        title: "Supplier packing list saved",
-        description: `${saved.totalBundleCount} crates and ${saved.totalSlabCount} slabs linked to ${selectedInvoice?.vendorInvoiceNumber ?? "the invoice"}.`,
+        title: saved.movedToDen
+          ? `Packing list assigned & moved to ${saved.movedToDen}`
+          : "Supplier packing list saved",
+        description: saved.movedToDen
+          ? `${saved.mappedBundleCount} bundles and ${saved.mappedSlabCount} slabs assigned and moved to Den ${saved.movedToDen}.`
+          : `${saved.mappedBundleCount} bundles and ${saved.mappedSlabCount} slabs linked to ${selectedInvoice?.vendorInvoiceNumber ?? "the invoice"}.`,
       });
     } catch (caught) {
       setError(errMsg(caught));
@@ -206,76 +235,89 @@ export function SupplierPackingListIngestDialog({
         {step === "upload" && (
           <div className="space-y-5">
             <p className="text-sm text-muted-foreground">
-              Select the invoice this packing list belongs to. Claude will compare the printed invoice and container references, plus crate and slab counts for every material order.
+              {advanceToDen102
+                ? "Upload the supplier packing list for this order. Claude will read every slab row, assign each item to its saved bundle_id and slab_id, and move the unpacked bundles and nested slabs to Den 1.0.2."
+                : "Select the invoice this packing list belongs to. Claude will compare the printed invoice and container references, verify every crate and slab count, and map each item to its saved bundle_id and slab_id."}
             </p>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="packing-list-supplier">Supplier</Label>
-                <select
-                  id="packing-list-supplier"
-                  data-testid="select-packing-list-supplier"
-                  className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  value={supplierCode}
-                  onChange={(event) => {
-                    setSupplierCode(event.target.value);
-                    setSupplierInvoiceId(null);
-                    setAnalysis(null);
-                    setStep("upload");
-                  }}
-                >
-                  <option value="">Choose a supplier</option>
-                  {existingSuppliers.map((supplier) => (
-                    <option key={supplier.supplierCode} value={supplier.supplierCode}>
-                      {supplier.supplierCode} — {supplier.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="packing-list-invoice">Supplier invoice</Label>
-                <select
-                  id="packing-list-invoice"
-                  data-testid="select-packing-list-invoice"
-                  className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  value={supplierInvoiceId ?? ""}
-                  disabled={!selectedSupplier || performanceQuery.isLoading}
-                  onChange={(event) => {
-                    setSupplierInvoiceId(event.target.value ? Number(event.target.value) : null);
-                    setAnalysis(null);
-                    setStep("upload");
-                  }}
-                >
-                  <option value="">
-                    {performanceQuery.isLoading ? "Loading invoices…" : "Choose an invoice"}
-                  </option>
-                  {availableInvoices.map((invoice) => (
-                    <option key={invoice.id} value={invoice.id}>
-                      {invoice.vendorInvoiceNumber} · {invoice.containerNumber}
-                      {invoice.orderCode ? ` · ${invoice.orderCode}` : ""}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {selectedSupplier && !performanceQuery.isLoading && availableInvoices.length === 0 && (
-              <div className="rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
-                {performanceQuery.isError
-                  ? "Could not load this supplier's invoices."
-                  : "No saved invoices without a packing list are available for this supplier."}
-              </div>
-            )}
-
-            {selectedInvoice && (
+            {lockedInvoice ? (
               <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-3 text-sm dark:border-blue-900 dark:bg-blue-950/30">
-                <div className="font-semibold">
-                  {selectedInvoice.vendorInvoiceNumber} · {selectedInvoice.containerNumber}
-                </div>
-                <div className="mt-1 text-muted-foreground">
-                  The packing list will be stored against this invoice record.
+                <div className="font-mono font-semibold">{lockedInvoice.orderCode}</div>
+                <div className="mt-0.5 text-muted-foreground">
+                  {lockedInvoice.supplierName} · Invoice {lockedInvoice.vendorInvoiceNumber} · Container {lockedInvoice.containerNumber}
                 </div>
               </div>
+            ) : (
+              <>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="packing-list-supplier">Supplier</Label>
+                    <select
+                      id="packing-list-supplier"
+                      data-testid="select-packing-list-supplier"
+                      className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                      value={supplierCode}
+                      onChange={(event) => {
+                        setSupplierCode(event.target.value);
+                        setSupplierInvoiceId(null);
+                        setAnalysis(null);
+                        setStep("upload");
+                      }}
+                    >
+                      <option value="">Choose a supplier</option>
+                      {existingSuppliers.map((supplier) => (
+                        <option key={supplier.supplierCode} value={supplier.supplierCode}>
+                          {supplier.supplierCode} — {supplier.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="packing-list-invoice">Supplier invoice</Label>
+                    <select
+                      id="packing-list-invoice"
+                      data-testid="select-packing-list-invoice"
+                      className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                      value={supplierInvoiceId ?? ""}
+                      disabled={!selectedSupplier || performanceQuery.isLoading}
+                      onChange={(event) => {
+                        setSupplierInvoiceId(event.target.value ? Number(event.target.value) : null);
+                        setAnalysis(null);
+                        setStep("upload");
+                      }}
+                    >
+                      <option value="">
+                        {performanceQuery.isLoading ? "Loading invoices…" : "Choose an invoice"}
+                      </option>
+                      {availableInvoices.map((invoice) => (
+                        <option key={invoice.id} value={invoice.id}>
+                          {invoice.vendorInvoiceNumber} · {invoice.containerNumber}
+                          {invoice.orderCode ? ` · ${invoice.orderCode}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {selectedSupplier && !performanceQuery.isLoading && availableInvoices.length === 0 && (
+                  <div className="rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
+                    {performanceQuery.isError
+                      ? "Could not load this supplier's invoices."
+                      : "No saved invoices without a mapped packing list are available for this supplier."}
+                  </div>
+                )}
+
+                {selectedInvoice && (
+                  <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-3 text-sm dark:border-blue-900 dark:bg-blue-950/30">
+                    <div className="font-semibold">
+                      {selectedInvoice.vendorInvoiceNumber} · {selectedInvoice.containerNumber}
+                    </div>
+                    <div className="mt-1 text-muted-foreground">
+                      The packing list will be stored against this invoice record and mapped to its saved bundles and slabs.
+                    </div>
+                  </div>
+                )}
+              </>
             )}
 
             <div className="space-y-2">
@@ -344,11 +386,48 @@ export function SupplierPackingListIngestDialog({
                   <div>
                     <div className="font-mono font-semibold">{line.materialOrderCode || "Unmatched material"}</div>
                     <div className="text-muted-foreground">{line.materialDescription || "No description extracted"}</div>
+                    {line.supplierBundleCodes.length > 0 && (
+                      <div className="mt-1 font-mono text-xs text-muted-foreground">
+                        Supplier crates: {line.supplierBundleCodes.join(", ")}
+                      </div>
+                    )}
                   </div>
                   <div className="text-right font-mono">{line.bundleCount} crates · {line.slabCount} slabs</div>
                 </div>
               ))}
             </div>
+
+            {analysis.slabItems.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Audit Assignment Preview ({analysis.slabItems.length} slab rows mapped)
+                </div>
+                <div className="max-h-56 overflow-auto rounded-lg border">
+                  <table className="w-full text-left text-xs">
+                    <thead className="sticky top-0 bg-muted/90 font-medium text-muted-foreground">
+                      <tr>
+                        <th className="px-2.5 py-1.5">Row</th>
+                        <th className="px-2.5 py-1.5">Supplier Slab</th>
+                        <th className="px-2.5 py-1.5">Supplier Crate</th>
+                        <th className="px-2.5 py-1.5">Assigned Bundle ID</th>
+                        <th className="px-2.5 py-1.5">Assigned Slab ID</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y font-mono">
+                      {analysis.slabItems.map((item) => (
+                        <tr key={`${item.rowNumber}-${item.slabId}`}>
+                          <td className="px-2.5 py-1.5 text-muted-foreground">{item.rowNumber}</td>
+                          <td className="px-2.5 py-1.5">{item.supplierSlabNumber ?? "—"}</td>
+                          <td className="px-2.5 py-1.5">{item.supplierBundleCode}</td>
+                          <td className="px-2.5 py-1.5">{item.bundleQbrId}</td>
+                          <td className="px-2.5 py-1.5">{item.slabQbrId}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
 
             {analysis.mismatches.length > 0 && (
               <ul className="list-disc space-y-1 rounded-lg border border-amber-200 bg-amber-50/60 p-4 pl-8 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
@@ -363,7 +442,8 @@ export function SupplierPackingListIngestDialog({
             <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900 dark:bg-emerald-950/30">
               <div className="font-semibold">{analysis?.invoiceNumber ?? "Linked invoice"}</div>
               <div className="mt-1 text-sm text-muted-foreground">
-                {savedPackingList.totalBundleCount} crates · {savedPackingList.totalSlabCount} slabs
+                {savedPackingList.mappedBundleCount} bundles · {savedPackingList.mappedSlabCount} slabs assigned
+                {savedPackingList.movedToDen ? ` · Moved to Den ${savedPackingList.movedToDen}` : ""}
               </div>
             </div>
             <a
@@ -377,7 +457,9 @@ export function SupplierPackingListIngestDialog({
               Open {savedPackingList.documentFileName}
             </a>
             <p className="text-sm text-muted-foreground">
-              The saved document now appears beside its invoice on the supplier detail page.
+              {savedPackingList.movedToDen
+                ? `The unpacked bundles and nested slabs now report in Den ${savedPackingList.movedToDen}, and the document is stored on the supplier detail page.`
+                : "The saved document now appears beside its invoice on the supplier detail page with every bundle_id and slab_id assigned."}
             </p>
           </div>
         )}
@@ -389,7 +471,7 @@ export function SupplierPackingListIngestDialog({
             <Button
               data-testid="button-analyze-packing-list"
               onClick={analyze}
-              disabled={!supplierInvoiceId || !selectedFile || !fileBase64 || busy}
+              disabled={!effectiveInvoiceId || !selectedFile || !fileBase64 || busy}
               className="rounded-lg"
             >
               {ingestMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
@@ -409,7 +491,7 @@ export function SupplierPackingListIngestDialog({
                 className="rounded-lg"
               >
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
-                Save Packing List
+                {advanceToDen102 ? "Assign IDs & Move to 1.0.2" : "Save & Assign IDs"}
               </Button>
             </>
           )}

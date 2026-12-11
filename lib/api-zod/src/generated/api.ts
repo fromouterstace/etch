@@ -124,6 +124,8 @@ export const GetDenMapResponse = zod.object({
   "totalCrates": zod.int(),
   "totalSlabs": zod.int(),
   "invoiceDocumentUrl": zod.string().nullable(),
+  "packingListId": zod.int().nullable(),
+  "packingListMapped": zod.boolean(),
   "materials": zod.array(zod.object({
   "id": zod.int(),
   "materialOrderCode": zod.string(),
@@ -297,6 +299,8 @@ export const GetSupplierPerformanceResponse = zod.object({
   "documentFileName": zod.string(),
   "totalBundleCount": zod.int(),
   "totalSlabCount": zod.int(),
+  "mappedBundleCount": zod.int(),
+  "mappedSlabCount": zod.int(),
   "summary": zod.string(),
   "ingestedBy": zod.string(),
   "createdAt": zod.string()
@@ -714,6 +718,8 @@ export const ingestSupplierPackingListResponseLineItemsItemBundleCountMin = 0;
 
 export const ingestSupplierPackingListResponseLineItemsItemSlabCountMin = 0;
 
+export const ingestSupplierPackingListResponseSlabItemsItemRowNumberMin = 1;
+
 export const ingestSupplierPackingListResponseAnalysisTokenMin = 1;
 
 
@@ -739,6 +745,18 @@ export const IngestSupplierPackingListResponse = zod.object({
   "slabCount": zod.int().min(ingestSupplierPackingListResponseLineItemsItemSlabCountMin),
   "supplierBundleCodes": zod.array(zod.string())
 })),
+  "slabItems": zod.array(zod.object({
+  "rowNumber": zod.int().min(ingestSupplierPackingListResponseSlabItemsItemRowNumberMin),
+  "supplierSlabNumber": zod.string().nullable(),
+  "materialOrderCode": zod.string(),
+  "supplierBundleCode": zod.string(),
+  "supplierBlockCode": zod.string().nullable(),
+  "productDescription": zod.string(),
+  "bundleId": zod.int(),
+  "bundleQbrId": zod.string(),
+  "slabId": zod.int(),
+  "slabQbrId": zod.string()
+})),
   "identityMatches": zod.boolean(),
   "countsMatch": zod.boolean(),
   "mismatches": zod.array(zod.string()),
@@ -762,6 +780,8 @@ export const commitSupplierPackingListBodyResultReportedTotalsSlabCountMin = 0;
 export const commitSupplierPackingListBodyResultLineItemsItemBundleCountMin = 0;
 
 export const commitSupplierPackingListBodyResultLineItemsItemSlabCountMin = 0;
+
+export const commitSupplierPackingListBodyResultSlabItemsItemRowNumberMin = 1;
 
 export const commitSupplierPackingListBodyResultAnalysisTokenMin = 1;
 
@@ -800,6 +820,18 @@ export const CommitSupplierPackingListBody = zod.object({
   "slabCount": zod.int().min(commitSupplierPackingListBodyResultLineItemsItemSlabCountMin),
   "supplierBundleCodes": zod.array(zod.string())
 })),
+  "slabItems": zod.array(zod.object({
+  "rowNumber": zod.int().min(commitSupplierPackingListBodyResultSlabItemsItemRowNumberMin),
+  "supplierSlabNumber": zod.string().nullable(),
+  "materialOrderCode": zod.string(),
+  "supplierBundleCode": zod.string(),
+  "supplierBlockCode": zod.string().nullable(),
+  "productDescription": zod.string(),
+  "bundleId": zod.int(),
+  "bundleQbrId": zod.string(),
+  "slabId": zod.int(),
+  "slabQbrId": zod.string()
+})),
   "identityMatches": zod.boolean(),
   "countsMatch": zod.boolean(),
   "mismatches": zod.array(zod.string()),
@@ -811,8 +843,13 @@ export const CommitSupplierPackingListBody = zod.object({
   "contentType": zod.string().min(commitSupplierPackingListBodyDocumentContentTypeMin),
   "size": zod.int().min(commitSupplierPackingListBodyDocumentSizeMin)
 }),
-  "performedBy": zod.string().min(commitSupplierPackingListBodyPerformedByMin)
+  "performedBy": zod.string().min(commitSupplierPackingListBodyPerformedByMin),
+  "advanceToDen102": zod.boolean()
 })
+
+export const commitSupplierPackingListResponseSlabItemsItemRowNumberMin = 1;
+
+
 
 export const CommitSupplierPackingListResponse = zod.object({
   "id": zod.int(),
@@ -821,6 +858,22 @@ export const CommitSupplierPackingListResponse = zod.object({
   "documentFileName": zod.string(),
   "totalBundleCount": zod.int(),
   "totalSlabCount": zod.int(),
+  "mappedBundleCount": zod.int(),
+  "mappedSlabCount": zod.int(),
+  "movedToDen": zod.string().nullable(),
+  "movementStage": zod.int().nullable(),
+  "slabItems": zod.array(zod.object({
+  "rowNumber": zod.int().min(commitSupplierPackingListResponseSlabItemsItemRowNumberMin),
+  "supplierSlabNumber": zod.string().nullable(),
+  "materialOrderCode": zod.string(),
+  "supplierBundleCode": zod.string(),
+  "supplierBlockCode": zod.string().nullable(),
+  "productDescription": zod.string(),
+  "bundleId": zod.int(),
+  "bundleQbrId": zod.string(),
+  "slabId": zod.int(),
+  "slabQbrId": zod.string()
+})),
   "ingestedBy": zod.string(),
   "createdAt": zod.string()
 })
@@ -1034,6 +1087,10 @@ export const ListBundlesQueryParams = zod.object({
   "warehouseId": zod.coerce.number().int().optional()
 })
 
+export const listBundlesResponsePackingListAssignmentsItemRowNumberMin = 1;
+
+
+
 export const ListBundlesResponseItem = zod.object({
   "id": zod.int(),
   "containerId": zod.int(),
@@ -1043,6 +1100,18 @@ export const ListBundlesResponseItem = zod.object({
   "birthstoneCode": zod.string(),
   "supplierBundleCode": zod.string().nullish(),
   "supplierBlockCode": zod.string().nullish(),
+  "packingListAssignments": zod.array(zod.object({
+  "rowNumber": zod.int().min(listBundlesResponsePackingListAssignmentsItemRowNumberMin),
+  "supplierSlabNumber": zod.string().nullable(),
+  "materialOrderCode": zod.string(),
+  "supplierBundleCode": zod.string(),
+  "supplierBlockCode": zod.string().nullable(),
+  "productDescription": zod.string(),
+  "bundleId": zod.int(),
+  "bundleQbrId": zod.string(),
+  "slabId": zod.int(),
+  "slabQbrId": zod.string()
+})).optional(),
   "whId": zod.int(),
   "denCode": zod.string(),
   "movementStage": zod.int(),
@@ -1069,6 +1138,10 @@ export const CreateBundleBody = zod.object({
   "performedBy": zod.string().optional()
 })
 
+export const createBundleResponsePackingListAssignmentsItemRowNumberMin = 1;
+
+
+
 export const CreateBundleResponse = zod.object({
   "id": zod.int(),
   "containerId": zod.int(),
@@ -1078,6 +1151,18 @@ export const CreateBundleResponse = zod.object({
   "birthstoneCode": zod.string(),
   "supplierBundleCode": zod.string().nullish(),
   "supplierBlockCode": zod.string().nullish(),
+  "packingListAssignments": zod.array(zod.object({
+  "rowNumber": zod.int().min(createBundleResponsePackingListAssignmentsItemRowNumberMin),
+  "supplierSlabNumber": zod.string().nullable(),
+  "materialOrderCode": zod.string(),
+  "supplierBundleCode": zod.string(),
+  "supplierBlockCode": zod.string().nullable(),
+  "productDescription": zod.string(),
+  "bundleId": zod.int(),
+  "bundleQbrId": zod.string(),
+  "slabId": zod.int(),
+  "slabQbrId": zod.string()
+})).optional(),
   "whId": zod.int(),
   "denCode": zod.string(),
   "movementStage": zod.int(),
@@ -1117,6 +1202,10 @@ export const AdvanceBundleStageBody = zod.object({
   "invoiceReviewConfirmed": zod.boolean().optional()
 })
 
+export const advanceBundleStageResponsePackingListAssignmentsItemRowNumberMin = 1;
+
+
+
 export const AdvanceBundleStageResponse = zod.object({
   "id": zod.int(),
   "containerId": zod.int(),
@@ -1126,6 +1215,18 @@ export const AdvanceBundleStageResponse = zod.object({
   "birthstoneCode": zod.string(),
   "supplierBundleCode": zod.string().nullish(),
   "supplierBlockCode": zod.string().nullish(),
+  "packingListAssignments": zod.array(zod.object({
+  "rowNumber": zod.int().min(advanceBundleStageResponsePackingListAssignmentsItemRowNumberMin),
+  "supplierSlabNumber": zod.string().nullable(),
+  "materialOrderCode": zod.string(),
+  "supplierBundleCode": zod.string(),
+  "supplierBlockCode": zod.string().nullable(),
+  "productDescription": zod.string(),
+  "bundleId": zod.int(),
+  "bundleQbrId": zod.string(),
+  "slabId": zod.int(),
+  "slabQbrId": zod.string()
+})).optional(),
   "whId": zod.int(),
   "denCode": zod.string(),
   "movementStage": zod.int(),

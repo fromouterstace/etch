@@ -622,6 +622,9 @@ export default function SupplierDetail() {
                             </a>
                             <div className="whitespace-nowrap font-mono text-xs text-muted-foreground">
                               {invRow.packingList.totalBundleCount} crates · {invRow.packingList.totalSlabCount} slabs
+                              {invRow.packingList.mappedSlabCount > 0
+                                ? ` · ${invRow.packingList.mappedBundleCount} bundles / ${invRow.packingList.mappedSlabCount} slabs mapped`
+                                : ""}
                             </div>
                           </div>
                         ) : (

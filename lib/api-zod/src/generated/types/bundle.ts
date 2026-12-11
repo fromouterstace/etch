@@ -5,6 +5,7 @@
  * Texas Counter Fitters NaturalQuoteTracker (NQT) API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { PackingListSlabAssignment } from './packingListSlabAssignment';
 
 export interface Bundle {
   id: number;
@@ -17,6 +18,7 @@ export interface Bundle {
   supplierBundleCode?: string | null;
   /** @nullable */
   supplierBlockCode?: string | null;
+  packingListAssignments?: PackingListSlabAssignment[];
   whId: number;
   denCode: string;
   movementStage: number;

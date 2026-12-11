@@ -14,6 +14,8 @@ export interface SupplierPackingListSummary {
   documentFileName: string;
   totalBundleCount: number;
   totalSlabCount: number;
+  mappedBundleCount: number;
+  mappedSlabCount: number;
   summary: string;
   ingestedBy: string;
   createdAt: string;

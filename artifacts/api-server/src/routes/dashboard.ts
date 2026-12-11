@@ -4,6 +4,8 @@ import {
   db,
   birthstonesTable,
   supplierInvoicesTable,
+  supplierPackingListsTable,
+  supplierPackingListItemsTable,
   containersTable,
   bundlesTable,
   slabsTable,
@@ -127,17 +129,29 @@ router.get("/dens/map", async (req, res, next) => {
       return;
     }
 
-    const [allSlabs, birthstones, quotes, invoices, containers, bundles] = await Promise.all([
+    const [allSlabs, birthstones, quotes, invoices, containers, bundles, packingLists, packingListItems] = await Promise.all([
       db.select().from(slabsTable).where(eq(slabsTable.status, 1)),
       db.select().from(birthstonesTable),
       db.select().from(salesQuotesTable),
       db.select().from(supplierInvoicesTable),
       db.select().from(containersTable).where(eq(containersTable.status, 1)),
       db.select().from(bundlesTable).where(eq(bundlesTable.status, 1)),
+      db.select().from(supplierPackingListsTable),
+      db.select().from(supplierPackingListItemsTable),
     ]);
 
     const bsMap = new Map(birthstones.map((b) => [b.id, b]));
     const quoteMap = new Map(quotes.map((q) => [q.id, q]));
+    const packingListByInvoiceId = new Map(
+      packingLists.map((pl) => [pl.supplierInvoiceId, pl]),
+    );
+    const mappedSlabCountByPackingListId = new Map<number, number>();
+    for (const item of packingListItems) {
+      mappedSlabCountByPackingListId.set(
+        item.supplierPackingListId,
+        (mappedSlabCountByPackingListId.get(item.supplierPackingListId) ?? 0) + 1,
+      );
+    }
     const bundlesByContainer = new Map<number, typeof bundles>();
     for (const bundle of bundles) {
       const list = bundlesByContainer.get(bundle.containerId) ?? [];
@@ -167,6 +181,8 @@ router.get("/dens/map", async (req, res, next) => {
       totalCrates: number;
       totalSlabs: number;
       invoiceDocumentUrl: string | null;
+      packingListId: number | null;
+      packingListMapped: boolean;
       materials: Array<{
         id: number;
         materialOrderCode: string;
@@ -195,6 +211,10 @@ router.get("/dens/map", async (req, res, next) => {
         };
       });
       const stageDef = getStageDef(invoice.movementStage);
+      const totalCrates = materials.reduce((sum, material) => sum + material.crateCount, 0);
+      const totalSlabs = materials.reduce((sum, material) => sum + material.slabCount, 0);
+      const packingList = packingListByInvoiceId.get(invoice.id) ?? null;
+      const mappedSlabs = packingList ? (mappedSlabCountByPackingListId.get(packingList.id) ?? 0) : 0;
       orderRows.push({
         id: invoice.id,
         orderCode: invoice.orderCode!,
@@ -205,11 +225,13 @@ router.get("/dens/map", async (req, res, next) => {
         denCode: invoice.denCode,
         stage: invoice.movementStage,
         stageLabel: stageDef.warehouseEvent,
-        totalCrates: materials.reduce((sum, material) => sum + material.crateCount, 0),
-        totalSlabs: materials.reduce((sum, material) => sum + material.slabCount, 0),
+        totalCrates,
+        totalSlabs,
         invoiceDocumentUrl: invoice.documentObjectPath
           ? `/api/storage/invoices/${invoice.id}/document`
           : null,
+        packingListId: packingList?.id ?? null,
+        packingListMapped: Boolean(packingList && totalSlabs > 0 && mappedSlabs === totalSlabs),
         materials,
       });
     }
@@ -243,6 +265,8 @@ router.get("/dens/map", async (req, res, next) => {
         totalCrates: crateCount,
         totalSlabs: slabCount,
         invoiceDocumentUrl: null,
+        packingListId: null,
+        packingListMapped: false,
         materials: [{
           id: container.id,
           materialOrderCode: container.qbrContainerId,

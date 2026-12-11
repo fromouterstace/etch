@@ -21,5 +21,8 @@ export interface SupplierOrderSummary {
   totalSlabs: number;
   /** @nullable */
   invoiceDocumentUrl: string | null;
+  /** @nullable */
+  packingListId: number | null;
+  packingListMapped: boolean;
   materials: SupplierOrderMaterial[];
 }

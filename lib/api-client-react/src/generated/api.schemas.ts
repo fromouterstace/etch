@@ -72,6 +72,8 @@ export interface SupplierPackingListSummary {
   documentFileName: string;
   totalBundleCount: number;
   totalSlabCount: number;
+  mappedBundleCount: number;
+  mappedSlabCount: number;
   summary: string;
   ingestedBy: string;
   createdAt: string;
@@ -111,6 +113,22 @@ export interface PackingListMaterialCounts {
   supplierBundleCodes: string[];
 }
 
+export interface PackingListSlabAssignment {
+  /** @minimum 1 */
+  rowNumber: number;
+  /** @nullable */
+  supplierSlabNumber: string | null;
+  materialOrderCode: string;
+  supplierBundleCode: string;
+  /** @nullable */
+  supplierBlockCode: string | null;
+  productDescription: string;
+  bundleId: number;
+  bundleQbrId: string;
+  slabId: number;
+  slabQbrId: string;
+}
+
 export interface PackingListCounts {
   /** @minimum 0 */
   bundleCount: number;
@@ -139,6 +157,7 @@ export interface PackingListIngestResult {
   expectedTotals: PackingListCounts;
   reportedTotals: PackingListCounts;
   lineItems: PackingListMaterialCounts[];
+  slabItems: PackingListSlabAssignment[];
   identityMatches: boolean;
   countsMatch: boolean;
   mismatches: string[];
@@ -164,6 +183,7 @@ export interface PackingListCommitInput {
   document: SupplierInvoiceDocumentInput;
   /** @minLength 1 */
   performedBy: string;
+  advanceToDen102: boolean;
 }
 
 export interface PackingListCommitResult {
@@ -173,6 +193,13 @@ export interface PackingListCommitResult {
   documentFileName: string;
   totalBundleCount: number;
   totalSlabCount: number;
+  mappedBundleCount: number;
+  mappedSlabCount: number;
+  /** @nullable */
+  movedToDen: string | null;
+  /** @nullable */
+  movementStage: number | null;
+  slabItems: PackingListSlabAssignment[];
   ingestedBy: string;
   createdAt: string;
 }
@@ -448,6 +475,7 @@ export interface Bundle {
   supplierBundleCode?: string | null;
   /** @nullable */
   supplierBlockCode?: string | null;
+  packingListAssignments?: PackingListSlabAssignment[];
   whId: number;
   denCode: string;
   movementStage: number;
@@ -793,6 +821,9 @@ export interface SupplierOrderSummary {
   totalSlabs: number;
   /** @nullable */
   invoiceDocumentUrl: string | null;
+  /** @nullable */
+  packingListId: number | null;
+  packingListMapped: boolean;
   materials: SupplierOrderMaterial[];
 }
 

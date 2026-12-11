@@ -9,6 +9,8 @@ import {
   movementMemosTable,
   salesQuotesTable,
   supplierInvoicesTable,
+  supplierPackingListsTable,
+  supplierPackingListItemsTable,
 } from "@workspace/db";
 import {
   ListContainersQueryParams,
@@ -345,6 +347,24 @@ router.post("/containers/:id/advance", async (req, res, next) => {
       });
       return;
     }
+    if (container.movementStage === 6 && container.supplierInvoiceId != null) {
+      const [packingList] = await db
+        .select({ id: supplierPackingListsTable.id })
+        .from(supplierPackingListsTable)
+        .where(eq(supplierPackingListsTable.supplierInvoiceId, container.supplierInvoiceId));
+      const mappedItems = packingList
+        ? await db
+            .select({ id: supplierPackingListItemsTable.id })
+            .from(supplierPackingListItemsTable)
+            .where(eq(supplierPackingListItemsTable.supplierPackingListId, packingList.id))
+        : [];
+      if (!packingList || mappedItems.length === 0) {
+        res.status(409).json({
+          error: "Ingest the supplier packing list with Claude first to assign bundle_id and slab_id to every item before moving to Den 1.0.2.",
+        });
+        return;
+      }
+    }
     if (
       container.movementStage === 7 &&
       container.supplierInvoiceId != null
@@ -638,11 +658,12 @@ router.get("/bundles", async (req, res, next) => {
       return;
     }
 
-    const [bundles, containers, birthstones, slabs] = await Promise.all([
+    const [bundles, containers, birthstones, slabs, packingListItems] = await Promise.all([
       db.select().from(bundlesTable).where(eq(bundlesTable.status, 1)),
       db.select().from(containersTable),
       db.select().from(birthstonesTable),
       db.select().from(slabsTable).where(eq(slabsTable.status, 1)),
+      db.select().from(supplierPackingListItemsTable),
     ]);
 
     const cMap = new Map(containers.map((c) => [c.id, c]));
@@ -651,10 +672,31 @@ router.get("/bundles", async (req, res, next) => {
     for (const s of slabs) {
       slabCountByBundle.set(s.bundleId, (slabCountByBundle.get(s.bundleId) ?? 0) + 1);
     }
+    const assignmentsByBundle = new Map<number, typeof packingListItems>();
+    for (const item of packingListItems) {
+      const list = assignmentsByBundle.get(item.bundleId) ?? [];
+      list.push(item);
+      assignmentsByBundle.set(item.bundleId, list);
+    }
 
     let result = bundles.map((b) => {
       const c = cMap.get(b.containerId);
       const bs = c ? bsMap.get(c.birthstoneId) : undefined;
+      const assignments = (assignmentsByBundle.get(b.id) ?? [])
+        .slice()
+        .sort((left, right) => left.rowNumber - right.rowNumber)
+        .map((item) => ({
+          rowNumber: item.rowNumber,
+          supplierSlabNumber: item.supplierSlabNumber ?? null,
+          materialOrderCode: item.materialOrderCode,
+          supplierBundleCode: item.supplierBundleCode,
+          supplierBlockCode: item.supplierBlockCode ?? null,
+          productDescription: item.productDescription,
+          bundleId: item.bundleId,
+          bundleQbrId: item.bundleQbrId,
+          slabId: item.slabId,
+          slabQbrId: item.slabQbrId,
+        }));
       return {
         id: b.id,
         containerId: b.containerId,
@@ -664,6 +706,7 @@ router.get("/bundles", async (req, res, next) => {
         birthstoneCode: bs?.birthstoneCode ?? "",
         supplierBundleCode: b.supplierBundleCode ?? null,
         supplierBlockCode: b.supplierBlockCode ?? null,
+        packingListAssignments: assignments,
         whId: b.whId,
         denCode: b.denCode,
         movementStage: b.movementStage,

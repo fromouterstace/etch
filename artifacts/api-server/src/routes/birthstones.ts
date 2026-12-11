@@ -6,6 +6,7 @@ import {
   supplierContactsTable,
   supplierInvoicesTable,
   supplierPackingListsTable,
+  supplierPackingListItemsTable,
   birthstonesTable,
   containersTable,
   bundlesTable,
@@ -416,6 +417,29 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
             ingestedInvoices.map((invoice) => invoice.id),
           ))
       : [];
+    const packingListItems = ingestedPackingLists.length
+      ? await db
+          .select({
+            supplierPackingListId: supplierPackingListItemsTable.supplierPackingListId,
+            bundleId: supplierPackingListItemsTable.bundleId,
+            slabId: supplierPackingListItemsTable.slabId,
+          })
+          .from(supplierPackingListItemsTable)
+          .where(inArray(
+            supplierPackingListItemsTable.supplierPackingListId,
+            ingestedPackingLists.map((packingList) => packingList.id),
+          ))
+      : [];
+    const mappedCountsByPackingListId = new Map<number, { bundles: Set<number>; slabs: Set<number> }>();
+    for (const item of packingListItems) {
+      const counts = mappedCountsByPackingListId.get(item.supplierPackingListId) ?? {
+        bundles: new Set<number>(),
+        slabs: new Set<number>(),
+      };
+      counts.bundles.add(item.bundleId);
+      counts.slabs.add(item.slabId);
+      mappedCountsByPackingListId.set(item.supplierPackingListId, counts);
+    }
     const packingListByInvoiceId = new Map(
       ingestedPackingLists.map((packingList) => [packingList.supplierInvoiceId, packingList]),
     );
@@ -534,6 +558,7 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
         createdAt: i.createdAt.toISOString(),
         packingList: (() => {
           const packingList = packingListByInvoiceId.get(i.id);
+          const mappedCounts = packingList ? mappedCountsByPackingListId.get(packingList.id) : undefined;
           return packingList
             ? {
                 id: packingList.id,
@@ -542,6 +567,8 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
                 documentFileName: packingList.documentFileName,
                 totalBundleCount: packingList.totalBundleCount,
                 totalSlabCount: packingList.totalSlabCount,
+                mappedBundleCount: mappedCounts?.bundles.size ?? 0,
+                mappedSlabCount: mappedCounts?.slabs.size ?? 0,
                 summary: packingList.summary,
                 ingestedBy: packingList.ingestedBy,
                 createdAt: packingList.createdAt.toISOString(),

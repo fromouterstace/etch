@@ -7,6 +7,7 @@
  */
 import type { PackingListCounts } from './packingListCounts';
 import type { PackingListMaterialCounts } from './packingListMaterialCounts';
+import type { PackingListSlabAssignment } from './packingListSlabAssignment';
 
 export interface PackingListIngestResult {
   supplierInvoiceId: number;
@@ -18,6 +19,7 @@ export interface PackingListIngestResult {
   expectedTotals: PackingListCounts;
   reportedTotals: PackingListCounts;
   lineItems: PackingListMaterialCounts[];
+  slabItems: PackingListSlabAssignment[];
   identityMatches: boolean;
   countsMatch: boolean;
   mismatches: string[];

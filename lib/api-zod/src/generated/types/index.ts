@@ -63,6 +63,7 @@ export * from './packingListCounts';
 export * from './packingListIngestInput';
 export * from './packingListIngestResult';
 export * from './packingListMaterialCounts';
+export * from './packingListSlabAssignment';
 export * from './quoteLineItem';
 export * from './quoteLineItemInput';
 export * from './quoteLineItemInputLineType';
