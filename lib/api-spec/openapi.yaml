@@ -1119,6 +1119,49 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
+    delete:
+      operationId: permanentlyDeleteSystemUser
+      tags: [governance]
+      summary: Permanently remove an inactive profile with no historical references
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SystemUserDeleteInput"
+      responses:
+        "204":
+          description: Profile permanently deleted
+        "400":
+          description: Confirmation code does not match the profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Current operator cannot permanently delete profiles
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: System-user profile not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Profile is active or has quote, goal, audit, or attribution references
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
 
   /governance/users/{id}/deactivate:
     post:
@@ -2298,6 +2341,13 @@ components:
       required: [changedBy]
       properties:
         changedBy: { type: string, minLength: 1 }
+
+    SystemUserDeleteInput:
+      type: object
+      required: [deletedBy, confirmUserCode]
+      properties:
+        deletedBy: { type: string, minLength: 1 }
+        confirmUserCode: { type: string, minLength: 1, maxLength: 80 }
 
     DeletionRequest:
       type: object

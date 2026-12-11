@@ -9,8 +9,8 @@ Add Seats creates an internal system-user profile only. It does not create a log
 
 **How to apply:** Store the person's name, email, and assigned role as an internal profile. Do not create authentication records or send invitations unless the user separately requests that capability.
 
-Removing a seat means reversible deactivation, not permanent deletion. Inactive profiles disappear from operator and sales selectors, while their quote and audit references remain intact and authorized users can reactivate them. A seat's team stays fixed; create a new profile and deactivate the old one to move teams.
+Seat removal supports reversible deactivation and permanent deletion. Deactivation removes the profile from operator and sales selectors while retaining its history. Permanent deletion is restricted to inactive profiles with no quote, goal, audit, approval, or settings references; otherwise the profile must remain deactivated. A seat's team stays fixed; create a new profile and deactivate the old one to move teams.
 
-**Why:** Quote ownership and audit rows refer to stable system-user codes, and the project keeps history rather than hard-deleting operational records.
+**Why:** Quote ownership and audit rows refer to stable system-user codes, and the project keeps history rather than hard-deleting operational records. The user explicitly wants both deactivation and permanent removal options.
 
-**How to apply:** Keep user codes stable, permit role changes only within the existing team, and preserve inactive profile rows for historical attribution.
+**How to apply:** Keep user codes stable, permit role changes only within the existing team, and preserve inactive profile rows for historical attribution. For permanent removal, require Finance Admin or Owner authority and explicit user-code confirmation, then block deletion if any known reference exists.

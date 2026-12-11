@@ -98,6 +98,7 @@ export * from './supplierPoc';
 export * from './supplierPocInput';
 export * from './systemUser';
 export * from './systemUserCanApproveDeletionKey';
+export * from './systemUserDeleteInput';
 export * from './systemUserInput';
 export * from './systemUserInputRole';
 export * from './systemUserInputTeam';

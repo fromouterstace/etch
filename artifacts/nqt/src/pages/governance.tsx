@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Trash2, Undo2, ChevronRight, Check, UserPlus, Mail, ShieldCheck, Users, Pencil, RotateCcw, CircleOff } from "lucide-react";
-import { useListMovementMemos, useListLifecycleStages, useListSystemUsers, useListDeletionRequests, useRequestSoftDelete, useApproveDeletionKey, useCreateSystemUser, useUpdateSystemUser, useDeactivateSystemUser, useReactivateSystemUser, getListSystemUsersQueryKey, type SoftDeleteInputEntityType, type SystemUser, type SystemUserInput, type SystemUserUpdate } from "@workspace/api-client-react";
+import { useListMovementMemos, useListLifecycleStages, useListSystemUsers, useListDeletionRequests, useRequestSoftDelete, useApproveDeletionKey, useCreateSystemUser, useUpdateSystemUser, useDeactivateSystemUser, useReactivateSystemUser, usePermanentlyDeleteSystemUser, getListSystemUsersQueryKey, type SoftDeleteInputEntityType, type SystemUser, type SystemUserInput, type SystemUserUpdate } from "@workspace/api-client-react";
 import { PageHeader, Panel, Empty, ErrorState, TableSkeleton, Den, th, td, rowCls } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,6 +27,7 @@ export default function Governance() {
   const updateUser = useUpdateSystemUser();
   const deactivateUser = useDeactivateSystemUser();
   const reactivateUser = useReactivateSystemUser();
+  const permanentlyDeleteUser = usePermanentlyDeleteSystemUser();
   const queryClient = useQueryClient();
   const { code, user } = useOperator();
   const { toast } = useToast();
@@ -37,6 +38,8 @@ export default function Governance() {
   const [editingUser, setEditingUser] = useState<SystemUser | null>(null);
   const [editForm, setEditForm] = useState({ firstName: "", middleName: "", lastName: "", email: "", roleKey: "" });
   const [deactivatingUser, setDeactivatingUser] = useState<SystemUser | null>(null);
+  const [permanentlyDeletingUser, setPermanentlyDeletingUser] = useState<SystemUser | null>(null);
+  const [deleteConfirmationCode, setDeleteConfirmationCode] = useState("");
   const [df, setDf] = useState<{ entityType: SoftDeleteInputEntityType; entityId: string; reason: string }>({ entityType: "slab", entityId: "", reason: "" });
   const pending = (dels.data ?? []).filter((d) => d.status === "pending_keys").length;
   const canManageAllRoles = user?.canApproveDeletionKey === "finance_admin" || user?.canApproveDeletionKey === "owner";
@@ -116,6 +119,28 @@ export default function Governance() {
         toast({ title: "Profile reactivated", description: "It is available in operator and sales-profile selectors again." });
       },
       onError: (e) => toast({ title: "Could not reactivate profile", description: errMsg(e), variant: "destructive" }),
+    });
+  };
+  const permanentlyDeleteProfile = () => {
+    if (
+      !permanentlyDeletingUser ||
+      !code ||
+      !canManageAllRoles ||
+      permanentlyDeletingUser.isActive ||
+      permanentlyDeletingUser.userCode === code ||
+      deleteConfirmationCode !== permanentlyDeletingUser.userCode
+    ) return;
+    permanentlyDeleteUser.mutate({
+      id: permanentlyDeletingUser.id,
+      data: { deletedBy: code, confirmUserCode: deleteConfirmationCode },
+    }, {
+      onSuccess: async () => {
+        await queryClient.invalidateQueries({ queryKey: getListSystemUsersQueryKey() });
+        setPermanentlyDeletingUser(null);
+        setDeleteConfirmationCode("");
+        toast({ title: "Profile permanently deleted", description: "The unused profile record and its personal details were removed." });
+      },
+      onError: (e) => toast({ title: "Could not permanently delete profile", description: errMsg(e), variant: "destructive" }),
     });
   };
   const submitSeat = () => {
@@ -253,11 +278,18 @@ export default function Governance() {
                   return (
                   <Panel key={u.id} title={u.team || "Team not set"} meta={<div className="flex flex-col items-end gap-1">{u.canApproveDeletionKey !== "none" && <span className="inline-flex items-center gap-1 text-accent"><KeyRound className="w-3 h-3" />{u.canApproveDeletionKey.replaceAll("_", " ")}</span>}<span data-testid={"status-user-" + u.id} className={cn("inline-flex items-center gap-1 text-[10px] font-mono uppercase px-1.5 py-0.5 rounded-sm", u.isActive ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>{u.isActive ? "Active" : "Inactive"}</span></div>} className={cn(isCurrentOperator && "ring-1 ring-primary", !u.isActive && "opacity-75")}>
                     <div className="flex items-center gap-3"><div className={cn("w-10 h-10 grid place-items-center font-mono text-sm rounded-sm shrink-0", u.isActive ? "bg-foreground text-background" : "bg-muted text-muted-foreground")} aria-hidden="true">{u.initials || "—"}</div><div className="min-w-0"><div className="font-medium truncate" data-testid={"text-user-name-" + u.id}>{u.fullName || [u.firstName, u.middleName, u.lastName].filter(Boolean).join(" ") || "Name not provided"}</div><div className="font-mono text-[11px] text-primary" data-testid={"text-usercode-" + u.id}>{u.userCode}</div><div className="text-xs text-muted-foreground">{u.role || "Role not set"}</div>{u.email && <div className="text-[11px] text-muted-foreground truncate mt-1" data-testid={"text-user-email-" + u.id}>{u.email}</div>}</div></div>
-                    {profileEditable && <div className="flex gap-2 mt-4 pt-3 border-t border-border/70">
-                      <Button data-testid={"button-edit-user-" + u.id} variant="outline" size="sm" className="rounded-sm flex-1" onClick={() => openEditor(u)}><Pencil className="w-3.5 h-3.5" />Edit profile</Button>
-                      {u.isActive
-                        ? <Button data-testid={"button-deactivate-user-" + u.id} variant="outline" size="sm" className="rounded-sm text-destructive border-destructive/30 hover:bg-destructive/5" disabled={isCurrentOperator || deactivateUser.isPending} title={isCurrentOperator ? "Select a different operator profile before deactivation." : undefined} onClick={() => setDeactivatingUser(u)}><CircleOff className="w-3.5 h-3.5" /><span className="sr-only sm:not-sr-only">Deactivate</span></Button>
-                        : <Button data-testid={"button-reactivate-user-" + u.id} variant="outline" size="sm" className="rounded-sm" disabled={reactivateUser.isPending} onClick={() => reactivateProfile(u)}><RotateCcw className="w-3.5 h-3.5" />Reactivate</Button>}
+                    {profileEditable && <div className="mt-4 pt-3 border-t border-border/70 space-y-2">
+                      <div className="flex gap-2">
+                        <Button data-testid={"button-edit-user-" + u.id} variant="outline" size="sm" className="rounded-sm flex-1" onClick={() => openEditor(u)}><Pencil className="w-3.5 h-3.5" />Edit profile</Button>
+                        {u.isActive
+                          ? <Button data-testid={"button-deactivate-user-" + u.id} variant="outline" size="sm" className="rounded-sm text-destructive border-destructive/30 hover:bg-destructive/5" disabled={isCurrentOperator || deactivateUser.isPending} title={isCurrentOperator ? "Select a different operator profile before deactivation." : undefined} onClick={() => setDeactivatingUser(u)}><CircleOff className="w-3.5 h-3.5" /><span className="sr-only sm:not-sr-only">Deactivate</span></Button>
+                          : <Button data-testid={"button-reactivate-user-" + u.id} variant="outline" size="sm" className="rounded-sm" disabled={reactivateUser.isPending} onClick={() => reactivateProfile(u)}><RotateCcw className="w-3.5 h-3.5" />Reactivate</Button>}
+                      </div>
+                      {canManageAllRoles && !u.isActive && !isCurrentOperator && (
+                        <Button data-testid={"button-permanently-delete-user-" + u.id} variant="outline" size="sm" className="w-full rounded-sm text-destructive border-destructive/30 hover:bg-destructive/5" onClick={() => { setPermanentlyDeletingUser(u); setDeleteConfirmationCode(""); }}>
+                          <Trash2 className="w-3.5 h-3.5" />Permanently delete
+                        </Button>
+                      )}
                     </div>}
                   </Panel>
                   );
@@ -388,6 +420,30 @@ export default function Governance() {
           <DialogFooter>
             <Button data-testid="button-cancel-deactivation" variant="outline" className="rounded-sm" disabled={deactivateUser.isPending} onClick={() => setDeactivatingUser(null)}>Keep active</Button>
             <Button data-testid="button-confirm-deactivation" variant="destructive" className="rounded-sm" disabled={!deactivatingUser || deactivateUser.isPending || deactivatingUser.userCode === code} onClick={deactivateProfile}>{deactivateUser.isPending ? "Deactivating…" : "Confirm deactivation"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={Boolean(permanentlyDeletingUser)} onOpenChange={(next) => {
+        if (!next && !permanentlyDeleteUser.isPending) {
+          setPermanentlyDeletingUser(null);
+          setDeleteConfirmationCode("");
+        }
+      }}>
+        <DialogContent className="rounded-sm max-w-md" data-testid="dialog-confirm-permanent-seat-delete">
+          <DialogHeader><DialogTitle className="font-display text-2xl">Permanently delete this seat?</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            <p className="text-sm text-foreground">This permanently removes <span className="font-semibold">{permanentlyDeletingUser?.fullName || permanentlyDeletingUser?.userCode}</span>, including its stored name and email. This cannot be undone.</p>
+            <div className="border border-destructive/30 bg-destructive/[0.05] p-3 rounded-sm">
+              <p className="text-xs text-muted-foreground">Deletion is limited to inactive seats with no quote, sales-goal, audit, approval, or settings references. Profiles with history must remain deactivated so their records stay attributable.</p>
+            </div>
+            <div>
+              <Label htmlFor="confirm-seat-delete" className="text-[10px] font-mono uppercase">Type {permanentlyDeletingUser?.userCode} to confirm</Label>
+              <Input id="confirm-seat-delete" data-testid="input-confirm-seat-delete" autoComplete="off" className="rounded-sm mt-1 font-mono" value={deleteConfirmationCode} onChange={(event) => setDeleteConfirmationCode(event.target.value)} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button data-testid="button-cancel-permanent-seat-delete" variant="outline" className="rounded-sm" disabled={permanentlyDeleteUser.isPending} onClick={() => { setPermanentlyDeletingUser(null); setDeleteConfirmationCode(""); }}>Cancel</Button>
+            <Button data-testid="button-confirm-permanent-seat-delete" variant="destructive" className="rounded-sm" disabled={!permanentlyDeletingUser || permanentlyDeleteUser.isPending || deleteConfirmationCode !== permanentlyDeletingUser.userCode} onClick={permanentlyDeleteProfile}>{permanentlyDeleteUser.isPending ? "Deleting permanently…" : "Delete permanently"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

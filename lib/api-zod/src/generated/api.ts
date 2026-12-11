@@ -2093,6 +2093,28 @@ export const UpdateSystemUserResponse = zod.object({
 
 
 /**
+ * @summary Permanently remove an inactive profile with no historical references
+ */
+export const PermanentlyDeleteSystemUserParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const permanentlyDeleteSystemUserBodyDeletedByMin = 1;
+
+export const permanentlyDeleteSystemUserBodyConfirmUserCodeMin = 1;
+export const permanentlyDeleteSystemUserBodyConfirmUserCodeMax = 80;
+
+
+
+export const PermanentlyDeleteSystemUserBody = zod.object({
+  "deletedBy": zod.string().min(permanentlyDeleteSystemUserBodyDeletedByMin),
+  "confirmUserCode": zod.string().min(permanentlyDeleteSystemUserBodyConfirmUserCodeMin).max(permanentlyDeleteSystemUserBodyConfirmUserCodeMax)
+})
+
+export const PermanentlyDeleteSystemUserResponse = zod.void()
+
+
+/**
  * @summary Reversibly deactivate a profile while retaining its history
  */
 export const DeactivateSystemUserParams = zod.object({

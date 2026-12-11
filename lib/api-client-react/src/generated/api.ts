@@ -83,6 +83,7 @@ import type {
   SupplierPoc,
   SupplierPocInput,
   SystemUser,
+  SystemUserDeleteInput,
   SystemUserInput,
   SystemUserStatusInput,
   SystemUserUpdate,
@@ -4332,6 +4333,79 @@ export const useUpdateSystemUser = <TError = ErrorType<ErrorEnvelope>,
         TContext
       > => {
       return useMutation(getUpdateSystemUserMutationOptions(options), queryClient);
+    }
+
+export const getPermanentlyDeleteSystemUserUrl = (id: number,) => {
+
+
+
+
+  return `/api/governance/users/${id}`
+}
+
+/**
+ * @summary Permanently remove an inactive profile with no historical references
+ */
+export const permanentlyDeleteSystemUser = async (id: number,
+    systemUserDeleteInput: SystemUserDeleteInput, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getPermanentlyDeleteSystemUserUrl(id),
+  {
+    ...options,
+    method: 'DELETE',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(systemUserDeleteInput)
+  }
+);}
+
+
+
+
+
+export const getPermanentlyDeleteSystemUserMutationKey = () => ['permanentlyDeleteSystemUser'] as const;
+
+export const getPermanentlyDeleteSystemUserMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof permanentlyDeleteSystemUser>>, TError,PermanentlyDeleteSystemUserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof permanentlyDeleteSystemUser>>, TError,PermanentlyDeleteSystemUserMutationVariables, TContext> => {
+
+const mutationKey = getPermanentlyDeleteSystemUserMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof permanentlyDeleteSystemUser>>, PermanentlyDeleteSystemUserMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  permanentlyDeleteSystemUser(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PermanentlyDeleteSystemUserMutationResult = NonNullable<Awaited<ReturnType<typeof permanentlyDeleteSystemUser>>>
+    export type PermanentlyDeleteSystemUserMutationBody = BodyType<SystemUserDeleteInput>
+    export type PermanentlyDeleteSystemUserMutationError = ErrorType<ErrorEnvelope>
+    export type PermanentlyDeleteSystemUserMutationVariables = {id: number;data: BodyType<SystemUserDeleteInput>}
+
+    /** @summary Permanently remove an inactive profile with no historical references */
+export const usePermanentlyDeleteSystemUser = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof permanentlyDeleteSystemUser>>, TError,PermanentlyDeleteSystemUserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof permanentlyDeleteSystemUser>>,
+        TError,
+        PermanentlyDeleteSystemUserMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPermanentlyDeleteSystemUserMutationOptions(options), queryClient);
     }
 
 export const getDeactivateSystemUserUrl = (id: number,) => {

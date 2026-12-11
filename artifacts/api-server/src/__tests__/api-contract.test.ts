@@ -95,6 +95,67 @@ describe("API Contract — Internal System-User Seats", () => {
 
     assert.equal(response.status, 403);
   });
+
+  it("restricts permanent seat deletion to Finance Admins and Owners", async () => {
+    const usersResponse = await fetch(`${baseUrl}/api/governance/users`);
+    const users = (await usersResponse.json()) as Array<{ id: number; team: string; isActive: boolean; userCode: string }>;
+    const salesSeat = users.find((user) => user.team === "SALES" && user.isActive);
+    assert.ok(salesSeat, "the seeded Sales seat is available for a non-mutating permission check");
+
+    const response = await fetch(`${baseUrl}/api/governance/users/${salesSeat.id}`, {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ deletedBy: "WH_JM_LEAD", confirmUserCode: salesSeat.userCode }),
+    });
+
+    assert.equal(response.status, 403);
+  });
+
+  it("requires deactivation before permanent seat deletion", async () => {
+    const usersResponse = await fetch(`${baseUrl}/api/governance/users`);
+    const users = (await usersResponse.json()) as Array<{ id: number; team: string; isActive: boolean; userCode: string }>;
+    const salesSeat = users.find((user) => user.team === "SALES" && user.isActive);
+    assert.ok(salesSeat, "the seeded Sales seat is available for a non-mutating lifecycle check");
+
+    const response = await fetch(`${baseUrl}/api/governance/users/${salesSeat.id}`, {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ deletedBy: "EXEC_TC_OWN", confirmUserCode: salesSeat.userCode }),
+    });
+
+    assert.equal(response.status, 409);
+  });
+
+  it("permanently removes an unused inactive profile after code confirmation", async () => {
+    const createResponse = await fetch(`${baseUrl}/api/governance/users`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        firstName: "Seat",
+        lastName: "Cleanup",
+        email: "seat-cleanup-test@example.invalid",
+        team: "SALES",
+        role: "REP",
+        createdBy: "EXEC_TC_OWN",
+      }),
+    });
+    const created = (await createResponse.json()) as { id: number; userCode: string };
+    assert.equal(createResponse.status, 201);
+
+    const deactivateResponse = await fetch(`${baseUrl}/api/governance/users/${created.id}/deactivate`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ changedBy: "EXEC_TC_OWN" }),
+    });
+    assert.equal(deactivateResponse.status, 200);
+
+    const deleteResponse = await fetch(`${baseUrl}/api/governance/users/${created.id}`, {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ deletedBy: "EXEC_TC_OWN", confirmUserCode: created.userCode }),
+    });
+    assert.equal(deleteResponse.status, 204);
+  });
 });
 
 describe("API Contract — Inventory SSOT & Den Parity Invariants", () => {

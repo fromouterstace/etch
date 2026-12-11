@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, ne, or } from "drizzle-orm";
 import {
   db,
   systemUsersTable,
@@ -9,6 +9,12 @@ import {
   slabsTable,
   salesQuotesTable,
   movementMemosTable,
+  salesGoalsTable,
+  supplierInvoicesTable,
+  supplierPackingListsTable,
+  supplierPackingListItemsTable,
+  appSettingsTable,
+  paymentProviderConfigsTable,
 } from "@workspace/db";
 import {
   RequestSoftDeleteBody,
@@ -24,6 +30,8 @@ import {
   ReactivateSystemUserParams,
   ReactivateSystemUserBody,
   ReactivateSystemUserResponse,
+  PermanentlyDeleteSystemUserParams,
+  PermanentlyDeleteSystemUserBody,
   ListSystemUsersResponse,
   CreateSystemUserResponse,
 } from "@workspace/api-zod";
@@ -258,6 +266,129 @@ router.patch("/governance/users/:id", async (req, res, next): Promise<void> => {
       .returning();
 
     res.json(UpdateSystemUserResponse.parse(mapSystemUser(updated!)));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/governance/users/:id", async (req, res, next): Promise<void> => {
+  try {
+    const params = PermanentlyDeleteSystemUserParams.safeParse(req.params);
+    const parsed = PermanentlyDeleteSystemUserBody.safeParse(req.body);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+
+    const [actor] = await db
+      .select()
+      .from(systemUsersTable)
+      .where(eq(systemUsersTable.userCode, parsed.data.deletedBy))
+      .limit(1);
+    if (!actor || !isSystemAdmin(actor)) {
+      res.status(403).json({ error: "Only Finance Admins and Owners can permanently delete seats." });
+      return;
+    }
+
+    const [seat] = await db
+      .select()
+      .from(systemUsersTable)
+      .where(eq(systemUsersTable.id, params.data.id))
+      .limit(1);
+    if (!seat) {
+      res.status(404).json({ error: "System-user profile not found." });
+      return;
+    }
+    if (seat.userCode === actor.userCode) {
+      res.status(403).json({ error: "You cannot permanently delete your selected operator profile." });
+      return;
+    }
+    if (parsed.data.confirmUserCode !== seat.userCode) {
+      res.status(400).json({ error: "The confirmation code does not match this profile." });
+      return;
+    }
+    if (seat.isActive) {
+      res.status(409).json({ error: "Deactivate the seat first. Permanent deletion is only available for inactive profiles." });
+      return;
+    }
+
+    const [
+      quoteReferences,
+      goalReferences,
+      movementReferences,
+      supplierInvoiceReferences,
+      packingListReferences,
+      packingListItemReferences,
+      deletionRequestReferences,
+      profileAuditReferences,
+      appSettingsReferences,
+      paymentSettingsReferences,
+    ] = await Promise.all([
+      db.select({ id: salesQuotesTable.id }).from(salesQuotesTable)
+        .where(eq(salesQuotesTable.salesRepUserId, seat.userCode)).limit(1),
+      db.select({ id: salesGoalsTable.id }).from(salesGoalsTable)
+        .where(or(eq(salesGoalsTable.salesRepUserId, seat.userCode), eq(salesGoalsTable.setBy, seat.userCode))).limit(1),
+      db.select({ id: movementMemosTable.id }).from(movementMemosTable)
+        .where(or(eq(movementMemosTable.performedBy, seat.userCode), eq(movementMemosTable.managerApprovedBy, seat.userCode))).limit(1),
+      db.select({ id: supplierInvoicesTable.id }).from(supplierInvoicesTable)
+        .where(eq(supplierInvoicesTable.ingestedBy, seat.userCode)).limit(1),
+      db.select({ id: supplierPackingListsTable.id }).from(supplierPackingListsTable)
+        .where(eq(supplierPackingListsTable.ingestedBy, seat.userCode)).limit(1),
+      db.select({ id: supplierPackingListItemsTable.id }).from(supplierPackingListItemsTable)
+        .where(eq(supplierPackingListItemsTable.performedBy, seat.userCode)).limit(1),
+      db.select({ id: deletionRequestsTable.id }).from(deletionRequestsTable)
+        .where(or(
+          eq(deletionRequestsTable.requestedBy, seat.userCode),
+          eq(deletionRequestsTable.financeAdminApprovedBy, seat.userCode),
+          eq(deletionRequestsTable.ownerApprovedBy, seat.userCode),
+        )).limit(1),
+      db.select({ id: systemUsersTable.id }).from(systemUsersTable)
+        .where(and(
+          ne(systemUsersTable.id, seat.id),
+          or(
+            eq(systemUsersTable.createdBy, seat.userCode),
+            eq(systemUsersTable.updatedBy, seat.userCode),
+            eq(systemUsersTable.deactivatedBy, seat.userCode),
+          ),
+        )).limit(1),
+      db.select({ id: appSettingsTable.id }).from(appSettingsTable)
+        .where(eq(appSettingsTable.updatedBy, seat.userCode)).limit(1),
+      db.select({ id: paymentProviderConfigsTable.id }).from(paymentProviderConfigsTable)
+        .where(eq(paymentProviderConfigsTable.updatedBy, seat.userCode)).limit(1),
+    ]);
+
+    const referencedBy = [
+      quoteReferences.length && "sales quotes",
+      goalReferences.length && "sales goals",
+      movementReferences.length && "movement audit records",
+      supplierInvoiceReferences.length && "supplier invoices",
+      packingListReferences.length && "packing lists",
+      packingListItemReferences.length && "packing-list audit records",
+      deletionRequestReferences.length && "governance approvals",
+      profileAuditReferences.length && "other profile records",
+      appSettingsReferences.length && "sales settings",
+      paymentSettingsReferences.length && "payment settings",
+    ].filter(Boolean);
+    if (referencedBy.length) {
+      res.status(409).json({
+        error: `This profile is referenced by ${referencedBy.join(", ")}. Deactivate it instead to preserve history.`,
+      });
+      return;
+    }
+
+    const [deleted] = await db
+      .delete(systemUsersTable)
+      .where(and(eq(systemUsersTable.id, seat.id), eq(systemUsersTable.isActive, false)))
+      .returning({ id: systemUsersTable.id });
+    if (!deleted) {
+      res.status(409).json({ error: "The profile changed before it could be deleted. Refresh and try again." });
+      return;
+    }
+    res.status(204).end();
   } catch (err) {
     next(err);
   }

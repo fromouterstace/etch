@@ -936,6 +936,16 @@ export interface SystemUserStatusInput {
   changedBy: string;
 }
 
+export interface SystemUserDeleteInput {
+  /** @minLength 1 */
+  deletedBy: string;
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  confirmUserCode: string;
+}
+
 export type DeletionRequestEntityType = typeof DeletionRequestEntityType[keyof typeof DeletionRequestEntityType];
 
 
