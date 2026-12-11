@@ -1,7 +1,18 @@
-import { serial, integer, text, doublePrecision, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import {
+  check,
+  foreignKey,
+  serial,
+  integer,
+  text,
+  doublePrecision,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
 import { birthstonesTable, supplierInvoicesTable } from "./birthstones";
 import { organizationsTable } from "./organizations";
 import { ordersTable } from "./procurement";
+import { salesQuotesTable } from "./quotes";
 import { inventorySchema, procurementSchema } from "./schemas";
 
 export const containersTable = procurementSchema.table(
@@ -61,6 +72,15 @@ export const bundlesTable = inventorySchema.table(
   },
   (table) => [
     uniqueIndex("bundles_org_qbr_uidx").on(table.organizationId, table.qbrBundleId),
+    check(
+      "bundles_wh_den_parity_chk",
+      sql`CASE
+        WHEN split_part(${table.denCode}, '.', 1) ~ '^[0-9]+$'
+        THEN ${table.whId} = split_part(${table.denCode}, '.', 1)::integer
+        ELSE false
+      END`,
+    ),
+    check("bundles_status_chk", sql`${table.status} IN (-1, 1)`),
   ],
 );
 
@@ -85,23 +105,29 @@ export const slabsTable = inventorySchema.table(
     slabSeq: integer("slab_seq").notNull(),
     qbrSlabId: text("qbr_slab_id").notNull(),
     qbrRightRef: text("qbr_right_ref").notNull(),
-    lengthIn: doublePrecision("length_in").notNull().default(120),
-    widthIn: doublePrecision("width_in").notNull().default(74),
-    sqFt: doublePrecision("sq_ft").notNull().default(61.67),
+    lengthIn: doublePrecision("length_in")
+      .notNull()
+      .generatedAlwaysAs(sql`COALESCE(slab_width, 120)`),
+    widthIn: doublePrecision("width_in")
+      .notNull()
+      .generatedAlwaysAs(sql`COALESCE(slab_height, 74)`),
+    sqFt: doublePrecision("sq_ft")
+      .notNull()
+      .generatedAlwaysAs(sql`COALESCE(slab_sqft, 61.67)`),
     slabNo: text("slab_no"),
-    slabWidth: doublePrecision("slab_width"),
-    slabHeight: doublePrecision("slab_height"),
+    slabWidth: doublePrecision("slab_width").notNull(),
+    slabHeight: doublePrecision("slab_height").notNull(),
     slabCm: doublePrecision("slab_cm"),
-    slabSqft: doublePrecision("slab_sqft"),
+    slabSqft: doublePrecision("slab_sqft").notNull(),
     slabSqm: doublePrecision("slab_sqm"),
     slabQuantity: integer("slab_quantity"),
-    bundleCode: text("bundle_code"),
     slabNetKg: doublePrecision("slab_net_kg"),
     slabGrossKg: doublePrecision("slab_gross_kg"),
-    blockCode: text("block_code"),
     slabCostBasis: doublePrecision("slab_cost_basis"),
     slabSetRetailPrice: doublePrecision("slab_set_retail_price"),
-    salesQuotePrice: doublePrecision("sales_quote_price"),
+    salesQuotePrice: doublePrecision("sales_quote_price").generatedAlwaysAs(
+      sql`slab_set_retail_price`,
+    ),
     whId: integer("wh_id").notNull().default(0),
     whLocationId: integer("wh_location_id"),
     whSlot: integer("wh_slot"),
@@ -114,6 +140,20 @@ export const slabsTable = inventorySchema.table(
   },
   (table) => [
     uniqueIndex("slabs_org_qbr_uidx").on(table.organizationId, table.qbrSlabId),
+    foreignKey({
+      columns: [table.organizationId, table.activeQuoteId],
+      foreignColumns: [salesQuotesTable.organizationId, salesQuotesTable.id],
+      name: "slabs_active_quote_org_fk",
+    }),
+    check(
+      "slabs_wh_den_parity_chk",
+      sql`CASE
+        WHEN split_part(${table.denCode}, '.', 1) ~ '^[0-9]+$'
+        THEN ${table.whId} = split_part(${table.denCode}, '.', 1)::integer
+        ELSE false
+      END`,
+    ),
+    check("slabs_status_chk", sql`${table.status} IN (-1, 1)`),
   ],
 );
 

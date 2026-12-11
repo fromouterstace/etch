@@ -3,7 +3,7 @@ import { after, before, describe, it } from "node:test";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { and, eq } from "drizzle-orm";
-import { db, slabsTable } from "@workspace/db";
+import { bundlesTable, db, slabsTable } from "@workspace/db";
 import app from "../app.js";
 import { createTestOrganization, createTestSession } from "./helpers/test-auth.js";
 import { createInvoiceBundle } from "./helpers/bundle-photo-fixture.js";
@@ -30,12 +30,13 @@ describe("Slab Packing-List Spec Contract", () => {
     const session = await createTestSession({ organizationId: org.id });
     const fixture = await createInvoiceBundle(org.id);
     try {
+      await db
+        .update(bundlesTable)
+        .set({ supplierBundleCode: "169460TH", supplierBlockCode: "TH42923" })
+        .where(eq(bundlesTable.id, fixture.bundleId));
       const [slab] = await db
         .update(slabsTable)
         .set({
-          lengthIn: 130.31,
-          widthIn: 76.38,
-          sqFt: 69.1,
           slabNo: "09",
           slabWidth: 130.31,
           slabHeight: 76.38,
@@ -43,13 +44,10 @@ describe("Slab Packing-List Spec Contract", () => {
           slabSqft: 69.1,
           slabSqm: 6.42,
           slabQuantity: 1,
-          bundleCode: "169460TH",
           slabNetKg: 520.89,
           slabGrossKg: 533.87,
-          blockCode: "TH42923",
           slabCostBasis: 967.43,
           slabSetRetailPrice: 1850.0,
-          salesQuotePrice: 1850.0,
           denCode: "1.0.2",
           whId: 1,
           movementStage: 7,

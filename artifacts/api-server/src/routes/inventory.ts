@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import {
   db,
   birthstonesTable,
@@ -92,6 +92,7 @@ async function formatSlab(
   s: typeof slabsTable.$inferSelect,
   bsMap?: Map<number, typeof birthstonesTable.$inferSelect>,
   quoteMap?: Map<number, typeof salesQuotesTable.$inferSelect>,
+  bundleMap?: Map<number, typeof bundlesTable.$inferSelect>,
 ) {
   let bs = bsMap?.get(s.birthstoneId);
   if (!bs) {
@@ -108,6 +109,14 @@ async function formatSlab(
       .from(salesQuotesTable)
       .where(eq(salesQuotesTable.id, s.activeQuoteId));
     q = foundQ;
+  }
+  let bundle = bundleMap?.get(s.bundleId);
+  if (!bundle) {
+    const [foundBundle] = await db
+      .select()
+      .from(bundlesTable)
+      .where(eq(bundlesTable.id, s.bundleId));
+    bundle = foundBundle;
   }
   return {
     id: s.id,
@@ -131,10 +140,10 @@ async function formatSlab(
     slabSqft: s.slabSqft ?? null,
     slabSqm: s.slabSqm ?? null,
     slabQuantity: s.slabQuantity ?? null,
-    bundleCode: s.bundleCode ?? null,
+    bundleCode: bundle?.supplierBundleCode ?? null,
     slabNetKg: s.slabNetKg ?? null,
     slabGrossKg: s.slabGrossKg ?? null,
-    blockCode: s.blockCode ?? null,
+    blockCode: bundle?.supplierBlockCode ?? null,
     slabCostBasis:
       s.slabCostBasis ??
       (bs ? Math.round((bs.defaultPricePerSqFt || 0) * (s.slabSqft ?? s.sqFt) * 100) / 100 : null),
@@ -286,9 +295,9 @@ router.post("/containers", async (req, res, next) => {
           slabSeq: sSeq,
           qbrSlabId: sQbr.qbrSlabId,
           qbrRightRef: sQbr.qbrRightRef,
-          lengthIn: 120,
-          widthIn: 74,
-          sqFt: 61.67,
+          slabWidth: 120,
+          slabHeight: 74,
+          slabSqft: 61.67,
           whId: 0,
           denCode: "0.0.0",
           movementStage: -2,
@@ -624,7 +633,7 @@ router.post("/containers/:id/advance", async (req, res, next) => {
             whSlot: sDen.whSlot,
             denCode: sDen.denCode,
             originalDenCode: nextStage === 15 ? sDen.denCode : s.originalDenCode,
-            salesQuotePrice: autoPrice,
+            slabSetRetailPrice: autoPrice,
           })
           .where(eq(slabsTable.id, s.id));
       }
@@ -807,9 +816,9 @@ router.post("/bundles", async (req, res, next) => {
         slabSeq: sSeq,
         qbrSlabId: sQbr.qbrSlabId,
         qbrRightRef: sQbr.qbrRightRef,
-        lengthIn: 120,
-        widthIn: 74,
-        sqFt: 61.67,
+        slabWidth: 120,
+        slabHeight: 74,
+        slabSqft: 61.67,
         whId: container.whId,
         denCode: container.denCode,
         movementStage: container.movementStage,
@@ -1016,7 +1025,7 @@ router.post("/bundles/:id/advance", async (req, res, next) => {
             whSlot: sDen.whSlot,
             denCode: sDen.denCode,
             originalDenCode: nextStage === 15 ? sDen.denCode : s.originalDenCode,
-            salesQuotePrice: autoPrice,
+            slabSetRetailPrice: autoPrice,
           })
           .where(eq(slabsTable.id, s.id));
       }
@@ -1078,8 +1087,14 @@ router.get("/slabs", async (req, res, next) => {
 
     const bsMap = new Map(birthstones.map((b) => [b.id, b]));
     const quoteMap = new Map(quotes.map((q) => [q.id, q]));
+    const bundleIds = [...new Set(slabs.map((slab) => slab.bundleId))];
+    const bundles =
+      bundleIds.length > 0
+        ? await db.select().from(bundlesTable).where(inArray(bundlesTable.id, bundleIds))
+        : [];
+    const bundleMap = new Map(bundles.map((bundle) => [bundle.id, bundle]));
 
-    let result = await Promise.all(slabs.map((s) => formatSlab(s, bsMap, quoteMap)));
+    let result = await Promise.all(slabs.map((s) => formatSlab(s, bsMap, quoteMap, bundleMap)));
 
     if (parsed.data.warehouseId !== undefined) {
       result = result.filter((s) => s.whId === parsed.data.warehouseId);
@@ -1242,7 +1257,7 @@ router.post("/slabs/:id/advance", async (req, res, next) => {
         whSlot: den.whSlot,
         denCode: den.denCode,
         originalDenCode: nextStage === 15 ? den.denCode : slab.originalDenCode,
-        salesQuotePrice: nextPrice,
+        slabSetRetailPrice: nextPrice,
       })
       .where(eq(slabsTable.id, slab.id))
       .returning();

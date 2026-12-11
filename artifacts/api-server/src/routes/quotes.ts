@@ -347,7 +347,7 @@ router.post("/quotes", async (req, res, next) => {
           denCode: "2.0.2",
           movementStage: 14,
           activeQuoteId: created!.id,
-          salesQuotePrice: price,
+          slabSetRetailPrice: price,
         })
         .where(eq(slabsTable.id, s.id));
 
@@ -475,7 +475,7 @@ router.post("/quotes/:id/line-items", async (req, res, next) => {
           denCode: "2.0.2",
           movementStage: 14,
           activeQuoteId: quote.id,
-          salesQuotePrice: price,
+          slabSetRetailPrice: price,
         })
         .where(eq(slabsTable.id, slab.id));
 

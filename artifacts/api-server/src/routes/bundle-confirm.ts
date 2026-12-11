@@ -660,7 +660,7 @@ router.post("/bundles/:id/confirm-unpack", async (req, res, next) => {
             whLocationId: targetDen.whLocationId,
             whSlot: targetDen.whSlot,
             denCode: targetDen.denCode,
-            salesQuotePrice: finalPrice,
+            slabSetRetailPrice: finalPrice,
           })
           .where(eq(slabsTable.id, slab.slabId));
       }

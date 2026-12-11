@@ -377,7 +377,7 @@ router.post("/quotes/:id/attach-slab", async (req, res, next) => {
         whSlot: 2,
         movementStage: 14,
         activeQuoteId: quote.id,
-        salesQuotePrice: price,
+        slabSetRetailPrice: price,
       })
       .where(eq(slabsTable.id, slab.id));
 

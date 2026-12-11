@@ -55,6 +55,66 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
     }
   });
 
+  it("keeps Phase 2 tenant FKs and inventory CHECK constraints installed", async () => {
+    const constraints = await db.execute(sql`
+      SELECT n.nspname AS schema_name, c.conname, c.contype,
+             pg_get_constraintdef(c.oid) AS definition
+      FROM pg_constraint c
+      JOIN pg_class r ON r.oid = c.conrelid
+      JOIN pg_namespace n ON n.oid = r.relnamespace
+      WHERE c.conname = ANY(ARRAY[
+        'bundles_wh_den_parity_chk',
+        'bundles_status_chk',
+        'slabs_wh_den_parity_chk',
+        'slabs_status_chk',
+        'slabs_active_quote_org_fk',
+        'supplier_invoices_org_supplier_fk'
+      ])
+    `);
+    const rows = constraints.rows as Array<{
+      schema_name: string;
+      conname: string;
+      contype: string;
+      definition: string;
+    }>;
+    const byName = new Map(rows.map((row) => [row.conname, row]));
+    assert.deepEqual(
+      [...byName.keys()].sort(),
+      [
+        "bundles_status_chk",
+        "bundles_wh_den_parity_chk",
+        "slabs_active_quote_org_fk",
+        "slabs_status_chk",
+        "slabs_wh_den_parity_chk",
+        "supplier_invoices_org_supplier_fk",
+      ],
+    );
+    assert.equal(byName.get("slabs_active_quote_org_fk")?.schema_name, "inventory");
+    assert.equal(byName.get("supplier_invoices_org_supplier_fk")?.schema_name, "procurement");
+    assert.match(byName.get("slabs_wh_den_parity_chk")?.definition ?? "", /split_part/);
+  });
+
+  it("keeps legacy slab fields generated and bundle codes owned by bundles", async () => {
+    const columns = await db.execute(sql`
+      SELECT a.attname, a.attgenerated
+      FROM pg_attribute a
+      WHERE a.attrelid = 'inventory.slabs'::regclass
+        AND a.attnum > 0
+        AND NOT a.attisdropped
+        AND a.attname = ANY(ARRAY[
+          'length_in', 'width_in', 'sq_ft', 'sales_quote_price',
+          'bundle_code', 'block_code'
+        ])
+    `);
+    const rows = columns.rows as Array<{ attname: string; attgenerated: string }>;
+    const generated = rows
+      .filter((row) => row.attgenerated === "s")
+      .map((row) => row.attname)
+      .sort();
+    assert.deepEqual(generated, ["length_in", "sales_quote_price", "sq_ft", "width_in"]);
+    assert.equal(rows.some((row) => row.attname === "bundle_code" || row.attname === "block_code"), false);
+  });
+
   it("allows two organizations to use identical supplierCode and isolates dashboard/suppliers/birthstones", async () => {
     const { org: orgB, cleanup: cleanupB } = await createTestOrganization("Desert Quartz Co");
     const sessionB = await createTestSession({ organizationId: orgB.id, role: "owner" });

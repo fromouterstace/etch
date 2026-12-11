@@ -214,7 +214,7 @@ router.post("/invoices/:quoteId/add-slab", async (req, res, next) => {
         whSlot: null,
         movementStage: 16,
         activeQuoteId: quote.id,
-        salesQuotePrice: price,
+        slabSetRetailPrice: price,
       })
       .where(eq(slabsTable.id, slab.id));
 

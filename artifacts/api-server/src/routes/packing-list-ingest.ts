@@ -985,20 +985,15 @@ router.post("/suppliers/commit-packing-list", async (req, res, next) => {
           .set({
             packingListItemId: plItemIdBySlabId.get(slab.id) ?? null,
             slabNo: item.supplierSlabNumber,
-            slabWidth: item.slabWidth ?? null,
-            slabHeight: item.slabHeight ?? null,
+            slabWidth: item.slabWidth ?? slab.slabWidth,
+            slabHeight: item.slabHeight ?? slab.slabHeight,
             slabCm: item.slabCm ?? null,
-            slabSqft: item.slabSqft ?? null,
+            slabSqft: exactSqft,
             slabSqm: item.slabSqm ?? null,
             slabQuantity: item.slabQuantity ?? 1,
-            bundleCode: item.supplierBundleCode,
             slabNetKg: item.slabNetKg ?? null,
             slabGrossKg: item.slabGrossKg ?? null,
-            blockCode: item.supplierBlockCode ?? null,
             slabCostBasis: costBasis ?? null,
-            lengthIn: item.slabWidth ?? slab.lengthIn,
-            widthIn: item.slabHeight ?? slab.widthIn,
-            sqFt: exactSqft,
           })
           .where(eq(slabsTable.id, slab.id));
         await tx
