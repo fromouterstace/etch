@@ -36,6 +36,7 @@ import {
   isAbandonedCart,
   isSuperAdminUser,
 } from "../lib/superAdmin";
+import { trustedRlsContextMiddleware } from "../middlewares/rlsContextMiddleware";
 import {
   computeTrialDaysRemaining,
   isTrialExpired,
@@ -62,7 +63,7 @@ async function requireSuperAdmin(req: Request, res: Response, next: NextFunction
   }
 }
 
-router.use("/super-admin", requireSuperAdmin);
+router.use("/super-admin", requireSuperAdmin, trustedRlsContextMiddleware);
 
 router.get("/super-admin/overview", async (_req, res, next) => {
   try {

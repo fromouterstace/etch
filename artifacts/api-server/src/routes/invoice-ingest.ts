@@ -536,6 +536,7 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         }).returning();
       if (supplier.contactName?.trim()) {
         await db.insert(supplierContactsTable).values({
+          organizationId: orgId,
           supplierId: newSupplier!.id,
           name: supplier.contactName.trim(),
           email: supplier.contactEmail?.trim() || null,

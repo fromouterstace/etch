@@ -35,7 +35,10 @@ app.post(
   "/api/webhooks/payments/:provider/:organizationKey",
   express.raw({ type: "application/json" }),
   (req: Request, res: Response) => {
-    void handleMerchantPaymentWebhook(req, res);
+    void handleMerchantPaymentWebhook(req, res).catch((err: unknown) => {
+      logger.error({ err }, "Merchant payment webhook failed");
+      if (!res.headersSent) res.status(500).json({ error: "Webhook processing failed." });
+    });
   },
 );
 

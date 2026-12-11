@@ -1,9 +1,5 @@
 import { getStageDef, WAREHOUSE_NAMES } from "./nqt-standards";
-import { buildInventoryRollups } from "./inventory-rollups";
-
-function normalizePhysicalContainerNumber(raw: string | null | undefined): string {
-  return String(raw ?? "").trim().replace(/-\d+$/, "").toUpperCase();
-}
+import { buildInventoryRollups, getPhysicalContainerNumber } from "./inventory-rollups";
 
 export type ReportRangeKey = "7d" | "30d" | "90d" | "ytd" | "12m" | "all" | "custom";
 export type ReportExportSection =
@@ -106,6 +102,32 @@ export interface ReportingQuote {
   createdAt: Date;
 }
 
+export interface ReportingInvoice {
+  id: number;
+  sourceQuoteId: number;
+  clientId: number | null;
+  clientName: string;
+  employeeInitials: string;
+  salesRepUserId: string;
+  status: string;
+  subtotal: number;
+  discountTotal: number;
+  totalAmount: number;
+  issuedAt: Date;
+  paidAt: Date | null;
+  createdAt: Date;
+}
+
+export interface ReportingPayment {
+  id: number;
+  salesInvoiceId: number | null;
+  salesQuoteId: number | null;
+  status: string;
+  amount: number;
+  paidAt: Date | null;
+  createdAt: Date;
+}
+
 export interface ReportingClient {
   id: number;
   nameKey: string;
@@ -142,6 +164,8 @@ export interface ReportingDataset {
   suppliers: ReportingSupplier[];
   supplierInvoices: ReportingSupplierInvoice[];
   quotes: ReportingQuote[];
+  invoices: ReportingInvoice[];
+  payments: ReportingPayment[];
   clients: ReportingClient[];
   memos: ReportingMemo[];
   users: ReportingUser[];
@@ -343,6 +367,28 @@ export function buildBusinessReport(
   });
 
   const activeQuotes = dataset.quotes.filter((q) => q.status === 1);
+  const invoicesById = new Map(dataset.invoices.map((invoice) => [invoice.id, invoice]));
+  const quotesById = new Map(activeQuotes.map((quote) => [quote.id, quote]));
+  const paidInvoices = dataset.invoices.filter((invoice) => invoice.status === "paid");
+  const periodPaidInvoices = paidInvoices.filter((invoice) =>
+    invoice.paidAt != null && inRange(invoice.paidAt, window.from, window.to),
+  );
+  const prevPaidInvoices =
+    window.previousFrom && window.previousTo
+      ? paidInvoices.filter((invoice) =>
+          invoice.paidAt != null && inRange(invoice.paidAt, window.previousFrom, window.previousTo),
+        )
+      : [];
+  const paidPayments = dataset.payments.filter((payment) => payment.status === "paid");
+  const periodCollectedPayments = paidPayments.filter((payment) =>
+    inRange(payment.paidAt ?? payment.createdAt, window.from, window.to),
+  );
+  const prevCollectedPayments =
+    window.previousFrom && window.previousTo
+      ? paidPayments.filter((payment) =>
+          inRange(payment.paidAt ?? payment.createdAt, window.previousFrom, window.previousTo),
+        )
+      : [];
   const periodQuotes = activeQuotes.filter((q) => inRange(q.createdAt, window.from, window.to));
   const prevPeriodQuotes =
     window.previousFrom && window.previousTo
@@ -353,29 +399,17 @@ export function buildBusinessReport(
   const isCancelled = (q: ReportingQuote) => q.stage === 0 || q.cancelledAt != null;
   const isOpen = (q: ReportingQuote) => !isPaid(q) && !isCancelled(q);
 
-  const periodPaidQuotes = activeQuotes.filter((q) =>
-    isPaid(q) && inRange(q.paidAt ?? q.createdAt, window.from, window.to),
-  );
-  const prevPaidQuotes =
-    window.previousFrom && window.previousTo
-      ? activeQuotes.filter((q) =>
-          isPaid(q) && inRange(q.paidAt ?? q.createdAt, window.previousFrom, window.previousTo),
-        )
-      : [];
-
   const periodOpenQuotes = periodQuotes.filter(isOpen);
   const prevOpenQuotes = prevPeriodQuotes.filter(isOpen);
   const periodCancelledQuotes = periodQuotes.filter(isCancelled);
 
   // Executive KPIs
-  const collectedRevenue = round2(periodPaidQuotes.reduce((s, q) => s + q.totalAmount, 0));
-  const prevCollectedRevenue = round2(prevPaidQuotes.reduce((s, q) => s + q.totalAmount, 0));
-  const grossSales = round2(periodPaidQuotes.reduce((s, q) => s + q.subtotal, 0));
-  const discountsGranted = round2(periodPaidQuotes.reduce((s, q) => s + q.discountTotal, 0));
+  const collectedRevenue = round2(periodCollectedPayments.reduce((sum, payment) => sum + payment.amount, 0));
+  const prevCollectedRevenue = round2(prevCollectedPayments.reduce((sum, payment) => sum + payment.amount, 0));
+  const grossSales = round2(periodPaidInvoices.reduce((sum, invoice) => sum + invoice.subtotal, 0));
+  const discountsGranted = round2(periodPaidInvoices.reduce((sum, invoice) => sum + invoice.discountTotal, 0));
   const discountRatePct = grossSales > 0 ? round1((discountsGranted / grossSales) * 100) : 0;
-  const estimatedFees = round2(
-    periodPaidQuotes.reduce((s, q) => s + q.totalAmount * 0.029 + 0.3, 0),
-  );
+  const estimatedFees = round2(periodCollectedPayments.reduce((sum, payment) => sum + payment.amount * 0.029 + 0.3, 0));
   const netCollectedRevenue = round2(Math.max(0, collectedRevenue - estimatedFees));
 
   const openPipelineValue = round2(periodOpenQuotes.reduce((s, q) => s + q.totalAmount, 0));
@@ -396,13 +430,13 @@ export function buildBusinessReport(
       : 0;
 
   const avgDealSize =
-    periodPaidQuotes.length > 0 ? round2(collectedRevenue / periodPaidQuotes.length) : 0;
+    periodPaidInvoices.length > 0 ? round2(collectedRevenue / periodPaidInvoices.length) : 0;
 
-  const closeDurations = periodPaidQuotes
-    .filter((q) => q.paidAt)
-    .map((q) => {
-      const start = q.quotedAt ?? q.createdAt;
-      return Math.max(0, (q.paidAt!.getTime() - start.getTime()) / MS_PER_DAY);
+  const closeDurations = periodPaidInvoices
+    .map((invoice) => {
+      const sourceQuote = quotesById.get(invoice.sourceQuoteId);
+      const start = sourceQuote?.quotedAt ?? sourceQuote?.createdAt ?? invoice.issuedAt;
+      return Math.max(0, (invoice.paidAt!.getTime() - start.getTime()) / MS_PER_DAY);
     });
   const avgDaysToClose =
     closeDurations.length > 0
@@ -510,10 +544,13 @@ export function buildBusinessReport(
       b.pipelineCreated = round2(b.pipelineCreated + q.totalAmount);
     }
   }
-  for (const q of periodPaidQuotes) {
-    const b = ensureRevBucket(formatBucketKey(q.paidAt ?? q.createdAt, bucketMode));
-    b.collectedRevenue = round2(b.collectedRevenue + q.totalAmount);
-    b.discounts = round2(b.discounts + q.discountTotal);
+  for (const payment of periodCollectedPayments) {
+    const b = ensureRevBucket(formatBucketKey(payment.paidAt ?? payment.createdAt, bucketMode));
+    b.collectedRevenue = round2(b.collectedRevenue + payment.amount);
+  }
+  for (const invoice of periodPaidInvoices) {
+    const b = ensureRevBucket(formatBucketKey(invoice.paidAt!, bucketMode));
+    b.discounts = round2(b.discounts + invoice.discountTotal);
     b.paidDeals += 1;
   }
   const revenueTrend = Array.from(revBucketMap.values()).sort((a, b) =>
@@ -579,21 +616,51 @@ export function buildBusinessReport(
       repMap.set(code, rep);
     }
     rep.totalQuotes += 1;
-    if (isPaid(q)) {
-      rep.paidDeals += 1;
-      rep.collectedRevenue = round2(rep.collectedRevenue + q.totalAmount);
-      rep.discountsGiven = round2(rep.discountsGiven + q.discountTotal);
-      if (q.paidAt) {
-        const start = q.quotedAt ?? q.createdAt;
-        rep.closeDaysSum += Math.max(0, (q.paidAt.getTime() - start.getTime()) / MS_PER_DAY);
-        rep.closeDaysCount += 1;
-      }
-    } else if (isCancelled(q)) {
+    if (isCancelled(q)) {
       rep.cancelledQuotes += 1;
-    } else {
+    } else if (isOpen(q)) {
       rep.openQuotes += 1;
       rep.openPipeline = round2(rep.openPipeline + q.totalAmount);
     }
+  }
+  const ensureRep = (code: string, initials: string): NonNullable<ReturnType<typeof repMap.get>> => {
+    let rep = repMap.get(code);
+    if (!rep) {
+      const user = userByCode.get(code);
+      rep = {
+        repCode: code,
+        repName: user?.fullName ?? code,
+        initials: user?.initials ?? initials ?? "--",
+        totalQuotes: 0,
+        paidDeals: 0,
+        cancelledQuotes: 0,
+        openQuotes: 0,
+        collectedRevenue: 0,
+        openPipeline: 0,
+        discountsGiven: 0,
+        closeDaysSum: 0,
+        closeDaysCount: 0,
+      };
+      repMap.set(code, rep);
+    }
+    return rep;
+  };
+  for (const invoice of periodPaidInvoices) {
+    const code = invoice.salesRepUserId || invoice.employeeInitials || "UNASSIGNED";
+    const rep = ensureRep(code, invoice.employeeInitials);
+    rep.paidDeals += 1;
+    rep.discountsGiven = round2(rep.discountsGiven + invoice.discountTotal);
+    const sourceQuote = quotesById.get(invoice.sourceQuoteId);
+    const start = sourceQuote?.quotedAt ?? sourceQuote?.createdAt ?? invoice.issuedAt;
+    rep.closeDaysSum += Math.max(0, (invoice.paidAt!.getTime() - start.getTime()) / MS_PER_DAY);
+    rep.closeDaysCount += 1;
+  }
+  for (const payment of periodCollectedPayments) {
+    const invoice = payment.salesInvoiceId == null ? undefined : invoicesById.get(payment.salesInvoiceId);
+    const quote = invoice ? undefined : payment.salesQuoteId == null ? undefined : quotesById.get(payment.salesQuoteId);
+    const code = invoice?.salesRepUserId || quote?.salesRepUserId || invoice?.employeeInitials || quote?.employeeInitials || "UNASSIGNED";
+    const rep = ensureRep(code, invoice?.employeeInitials ?? quote?.employeeInitials ?? "--");
+    rep.collectedRevenue = round2(rep.collectedRevenue + payment.amount);
   }
   const salesReps = Array.from(repMap.values())
     .map((r) => ({
@@ -626,6 +693,27 @@ export function buildBusinessReport(
       lastActivityAt: Date;
     }
   >();
+  const ensureClient = (
+    key: string,
+    clientName: string,
+    tags: string[],
+    activityAt: Date,
+  ): NonNullable<ReturnType<typeof clientAggMap.get>> => {
+    let entry = clientAggMap.get(key);
+    if (!entry) {
+      entry = {
+        clientName,
+        tags,
+        quoteCount: 0,
+        paidDeals: 0,
+        collectedRevenue: 0,
+        openPipeline: 0,
+        lastActivityAt: activityAt,
+      };
+      clientAggMap.set(key, entry);
+    }
+    return entry;
+  };
   for (const q of periodQuotes) {
     const nameKey = q.clientName.trim().toLowerCase();
     const matchedClient =
@@ -633,27 +721,33 @@ export function buildBusinessReport(
         ? clientById.get(q.clientId)
         : clientByKey.get(nameKey);
     const key = q.stage < 2 && q.clientId != null ? `client:${q.clientId}` : `name:${nameKey}`;
-    let entry = clientAggMap.get(key);
-    if (!entry) {
-      entry = {
-        clientName: matchedClient?.name ?? q.clientName,
-        tags: matchedClient?.tags ?? [],
-        quoteCount: 0,
-        paidDeals: 0,
-        collectedRevenue: 0,
-        openPipeline: 0,
-        lastActivityAt: q.createdAt,
-      };
-      clientAggMap.set(key, entry);
-    }
+    const entry = ensureClient(key, matchedClient?.name ?? q.clientName, matchedClient?.tags ?? [], q.createdAt);
     entry.quoteCount += 1;
     if (q.createdAt > entry.lastActivityAt) entry.lastActivityAt = q.createdAt;
-    if (isPaid(q)) {
-      entry.paidDeals += 1;
-      entry.collectedRevenue = round2(entry.collectedRevenue + q.totalAmount);
-    } else if (isOpen(q)) {
+    if (isOpen(q)) {
       entry.openPipeline = round2(entry.openPipeline + q.totalAmount);
     }
+  }
+  for (const invoice of periodPaidInvoices) {
+    const matchedClient = invoice.clientId == null ? undefined : clientById.get(invoice.clientId);
+    const key = invoice.clientId == null
+      ? `name:${invoice.clientName.trim().toLowerCase()}`
+      : `client:${invoice.clientId}`;
+    const entry = ensureClient(key, matchedClient?.name ?? invoice.clientName, matchedClient?.tags ?? [], invoice.paidAt!);
+    entry.paidDeals += 1;
+    if (invoice.paidAt! > entry.lastActivityAt) entry.lastActivityAt = invoice.paidAt!;
+  }
+  for (const payment of periodCollectedPayments) {
+    const invoice = payment.salesInvoiceId == null ? undefined : invoicesById.get(payment.salesInvoiceId);
+    const quote = invoice ? undefined : payment.salesQuoteId == null ? undefined : quotesById.get(payment.salesQuoteId);
+    const clientId = invoice?.clientId ?? quote?.clientId ?? null;
+    const clientName = invoice?.clientName ?? quote?.clientName ?? "Unassigned Client";
+    const matchedClient = clientId == null ? undefined : clientById.get(clientId);
+    const key = clientId == null ? `name:${clientName.trim().toLowerCase()}` : `client:${clientId}`;
+    const activityAt = payment.paidAt ?? payment.createdAt;
+    const entry = ensureClient(key, matchedClient?.name ?? clientName, matchedClient?.tags ?? [], activityAt);
+    entry.collectedRevenue = round2(entry.collectedRevenue + payment.amount);
+    if (activityAt > entry.lastActivityAt) entry.lastActivityAt = activityAt;
   }
   const topClients = Array.from(clientAggMap.values())
     .map((c) => ({
@@ -909,7 +1003,7 @@ export function buildBusinessReport(
     const row = ensureSup(inv.supplierCode, inv.supplierName);
     row.invoiceCount += 1;
     row.landedSpend = round2(row.landedSpend + (inv.totalAmount ?? 0));
-    const norm = normalizePhysicalContainerNumber(inv.containerNumber);
+    const norm = getPhysicalContainerNumber(inv.containerNumber);
     if (norm) {
       row.physicalContainers.add(norm);
       if (inv.movementStage <= 4) row.otwContainers.add(norm);
@@ -919,7 +1013,7 @@ export function buildBusinessReport(
     const bs = bsMap.get(c.birthstoneId);
     if (!bs) continue;
     const row = ensureSup(bs.supplierId, bs.supplierName);
-    const norm = normalizePhysicalContainerNumber(c.containerNumber);
+    const norm = getPhysicalContainerNumber(c.containerNumber);
     if (norm) {
       row.physicalContainers.add(norm);
       if (c.whId === 0) row.otwContainers.add(norm);
@@ -1016,7 +1110,7 @@ export function buildBusinessReport(
   const activeOtwContainers = new Set(
     activeContainers
       .filter((c) => c.whId === 0)
-      .map((c) => normalizePhysicalContainerNumber(c.containerNumber)),
+      .map((c) => getPhysicalContainerNumber(c.containerNumber)),
   ).size;
 
   return {
@@ -1052,7 +1146,7 @@ export function buildBusinessReport(
       openPipelineDeltaPct: pctDelta(openPipelineValue, prevOpenPipelineValue),
       totalQuotes: periodQuotes.length,
       quotesDeltaPct: pctDelta(periodQuotes.length, prevPeriodQuotes.length),
-      paidDealsCount: periodPaidQuotes.length,
+      paidDealsCount: periodPaidInvoices.length,
       openQuotesCount: periodOpenQuotes.length,
       cancelledQuotesCount: periodCancelledQuotes.length,
       conversionRatePct,

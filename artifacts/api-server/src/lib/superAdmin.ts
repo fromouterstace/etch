@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { db, userActivityEventsTable, usersTable } from "@workspace/db";
+import { db, userActivityEventsTable, usersTable, withTenantTransaction } from "@workspace/db";
 
 export const SUPER_ADMIN_EMAIL = "etch.rocks@gmail.com";
 const ABANDONED_CART_AGE_MS = 24 * 60 * 60 * 1000;
@@ -42,22 +42,24 @@ export async function recordUserDailyActivity(
   }
   recentActivityCache.add(key);
 
-  await db
-    .insert(userActivityEventsTable)
-    .values({
-      organizationId,
-      userId,
-      activityDate: day,
-      lastSeenAt: now,
-    })
-    .onConflictDoUpdate({
-      target: [
-        userActivityEventsTable.organizationId,
-        userActivityEventsTable.userId,
-        userActivityEventsTable.activityDate,
-      ],
-      set: { lastSeenAt: now },
-    });
+  await withTenantTransaction(organizationId, async () =>
+    db
+      .insert(userActivityEventsTable)
+      .values({
+        organizationId,
+        userId,
+        activityDate: day,
+        lastSeenAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [
+          userActivityEventsTable.organizationId,
+          userActivityEventsTable.userId,
+          userActivityEventsTable.activityDate,
+        ],
+        set: { lastSeenAt: now },
+      }),
+  );
 }
 
 export interface ActiveUserCounts {

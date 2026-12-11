@@ -6,6 +6,7 @@ import {
   organizationsTable,
   systemUsersTable,
   usersTable,
+  withTenantTransaction,
   type OrganizationRole,
 } from "@workspace/db";
 import { recordUserDailyActivity } from "../lib/superAdmin";
@@ -124,16 +125,18 @@ export async function resolveTenantContextForUser(
 
   let seat: typeof systemUsersTable.$inferSelect | undefined;
   if (match.systemUserId != null) {
-    const [seatRow] = await db
-      .select()
-      .from(systemUsersTable)
-      .where(
-        and(
-          eq(systemUsersTable.id, match.systemUserId),
-          eq(systemUsersTable.organizationId, match.organizationId),
-        ),
-      )
-      .limit(1);
+    const [seatRow] = await withTenantTransaction(match.organizationId, async () =>
+      db
+        .select()
+        .from(systemUsersTable)
+        .where(
+          and(
+            eq(systemUsersTable.id, match.systemUserId!),
+            eq(systemUsersTable.organizationId, match.organizationId),
+          ),
+        )
+        .limit(1),
+    );
     seat = seatRow;
   }
 

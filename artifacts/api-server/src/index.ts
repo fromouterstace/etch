@@ -3,6 +3,7 @@ import { ensureTenantRlsPolicies } from "@workspace/db";
 import app from "./app";
 import { logger } from "./lib/logger";
 import { seedDatabaseIfEmpty } from "./lib/seed";
+import { backfillSupplierContactOrganizations } from "./lib/tenant-bootstrap";
 import { getStripeSync } from "./lib/stripeClient";
 
 const rawPort = process.env["PORT"];
@@ -47,10 +48,12 @@ async function initStripe(): Promise<void> {
 async function start(): Promise<void> {
   try {
     await seedDatabaseIfEmpty();
+    await backfillSupplierContactOrganizations();
     await ensureTenantRlsPolicies();
     logger.info("PostgreSQL tenant RLS policies verified");
   } catch (err) {
     logger.error({ err }, "Failed to seed database or apply RLS policies");
+    process.exit(1);
   }
 
   await initStripe();

@@ -5,16 +5,21 @@ import type { AddressInfo } from "node:net";
 import { eq, sql } from "drizzle-orm";
 import {
   birthstonesTable,
+  bundlesTable,
+  containersTable,
   db,
   ensureTenantRlsPolicies,
   organizationFacilitiesTable,
   paymentTransactionsTable,
   quoteLineItemsTable,
+  movementMemosTable,
   salesInvoiceItemsTable,
   salesInvoicesTable,
   salesQuotesTable,
   suppliersTable,
+  slabsTable,
   TENANT_RLS_TABLES,
+  ordersTable,
 } from "@workspace/db";
 import app from "../app.js";
 import {
@@ -41,22 +46,35 @@ after(async () => {
 });
 
 describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Routes", () => {
-  it("enables PostgreSQL Row-Level Security and tenant_isolation_policy across all domain schemas", async () => {
+  it("forces fail-closed PostgreSQL RLS across all tenant tables", async () => {
     const rlsRows = await db.execute(sql`
-      SELECT CONCAT(n.nspname, '.', c.relname) AS qualified_name, c.relrowsecurity
+      SELECT CONCAT(n.nspname, '.', c.relname) AS qualified_name,
+             c.relrowsecurity,
+             c.relforcerowsecurity,
+             pg_get_expr(policy.polqual, policy.polrelid) AS using_expression
       FROM pg_class c
       JOIN pg_namespace n ON n.oid = c.relnamespace
+      LEFT JOIN pg_policy policy ON policy.polrelid = c.oid AND policy.polname = 'tenant_isolation_policy'
       WHERE CONCAT(n.nspname, '.', c.relname) = ANY(ARRAY[${sql.join(TENANT_RLS_TABLES.map((t) => sql`${t}`), sql`, `)}])
     `);
 
     const byTable = new Map(
-      (rlsRows.rows as Array<{ qualified_name: string; relrowsecurity: boolean }>).map((r) => [
+      (rlsRows.rows as Array<{
+        qualified_name: string;
+        relrowsecurity: boolean;
+        relforcerowsecurity: boolean;
+        using_expression: string | null;
+      }>).map((r) => [
         r.qualified_name,
-        r.relrowsecurity,
+        r,
       ]),
     );
     for (const table of TENANT_RLS_TABLES) {
-      assert.equal(byTable.get(table), true, `Expected RLS enabled on ${table}`);
+      const row = byTable.get(table);
+      assert.equal(row?.relrowsecurity, true, `Expected RLS enabled on ${table}`);
+      assert.equal(row?.relforcerowsecurity, true, `Expected forced RLS on ${table}`);
+      assert.match(row?.using_expression ?? "", /tenant_rls_bypass/);
+      assert.match(row?.using_expression ?? "", /current_organization_id/);
     }
   });
 
@@ -180,6 +198,56 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
         [0, 0, 0, 0, 0],
       );
     } finally {
+      await session.cleanup();
+      await cleanup();
+    }
+  });
+
+  it("creates each manual material order under a same-tenant physical order", async () => {
+    const { org, cleanup } = await createTestOrganization("Manual Parent Order Tenant");
+    const session = await createTestSession({ organizationId: org.id, role: "owner" });
+    try {
+      const [stone] = await db.insert(birthstonesTable).values({
+        organizationId: org.id,
+        supplierId: "AUD",
+        supplierName: "Audit Supplier",
+        stoneClassId: "QTE",
+        stoneClassName: "Quartzite",
+        stoneSpeciesId: "TAJ",
+        stoneSpeciesName: "Taj Mahal",
+        stoneFinishId: "POL",
+        stoneFinishName: "Polished",
+        birthstoneCode: `AUD-QTE-TAJ-POL-${org.id}`,
+        defaultPricePerSqFt: 100,
+      }).returning();
+      const response = await fetch(`${baseUrl}/api/containers`, {
+        method: "POST",
+        headers: { ...session.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          containerNumber: `AUD${org.id}26-001`,
+          vendorInvoiceNumber: `AUD-${org.id}-INV`,
+          birthstoneId: stone!.id,
+          bundleCount: 1,
+          slabsPerBundle: 1,
+        }),
+      });
+      assert.equal(response.status, 201);
+      const [material] = await db.select().from(containersTable)
+        .where(eq(containersTable.organizationId, org.id));
+      assert.ok(material?.orderId);
+      const [parent] = await db.select().from(ordersTable)
+        .where(eq(ordersTable.id, material!.orderId!));
+      const [bundle] = await db.select().from(bundlesTable)
+        .where(eq(bundlesTable.containerId, material!.id));
+      assert.equal(parent?.organizationId, org.id);
+      assert.equal(bundle?.orderId, parent?.id);
+    } finally {
+      await db.delete(movementMemosTable).where(eq(movementMemosTable.organizationId, org.id));
+      await db.delete(slabsTable).where(eq(slabsTable.organizationId, org.id));
+      await db.delete(bundlesTable).where(eq(bundlesTable.organizationId, org.id));
+      await db.delete(containersTable).where(eq(containersTable.organizationId, org.id));
+      await db.delete(ordersTable).where(eq(ordersTable.organizationId, org.id));
+      await db.delete(birthstonesTable).where(eq(birthstonesTable.organizationId, org.id));
       await session.cleanup();
       await cleanup();
     }

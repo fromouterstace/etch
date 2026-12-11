@@ -8,6 +8,7 @@ import {
   organizationFacilitiesTable,
   organizationsTable,
   slabsTable,
+  withTenantTransaction,
 } from "@workspace/db";
 
 const router: IRouter = Router();
@@ -102,39 +103,43 @@ async function handlePublicShowroom(
       return;
     }
 
-    const [rows, birthstones, bundles, allFacilities] = await Promise.all([
-      db
-        .select()
-        .from(slabsTable)
-        .where(
-          and(
-            eq(slabsTable.organizationId, org.id),
-            eq(slabsTable.status, 1),
-            eq(slabsTable.whId, 2),
-            eq(slabsTable.movementStage, 15),
-            isNull(slabsTable.activeQuoteId),
-          ),
-        )
-        .orderBy(asc(slabsTable.qbrSlabId)),
-      db
-        .select()
-        .from(birthstonesTable)
-        .where(eq(birthstonesTable.organizationId, org.id)),
-      db
-        .select({ id: bundlesTable.id, qbrBundleId: bundlesTable.qbrBundleId })
-        .from(bundlesTable)
-        .where(eq(bundlesTable.organizationId, org.id)),
-      db
-        .select()
-        .from(organizationFacilitiesTable)
-        .where(
-          and(
-            eq(organizationFacilitiesTable.organizationId, org.id),
-            eq(organizationFacilitiesTable.whId, 2),
-          ),
-        )
-        .orderBy(asc(organizationFacilitiesTable.sortOrder), asc(organizationFacilitiesTable.id)),
-    ]);
+    const [rows, birthstones, bundles, allFacilities] = await withTenantTransaction(
+      org.id,
+      async () =>
+        Promise.all([
+          db
+            .select()
+            .from(slabsTable)
+            .where(
+              and(
+                eq(slabsTable.organizationId, org.id),
+                eq(slabsTable.status, 1),
+                eq(slabsTable.whId, 2),
+                eq(slabsTable.movementStage, 15),
+                isNull(slabsTable.activeQuoteId),
+              ),
+            )
+            .orderBy(asc(slabsTable.qbrSlabId)),
+          db
+            .select()
+            .from(birthstonesTable)
+            .where(eq(birthstonesTable.organizationId, org.id)),
+          db
+            .select({ id: bundlesTable.id, qbrBundleId: bundlesTable.qbrBundleId })
+            .from(bundlesTable)
+            .where(eq(bundlesTable.organizationId, org.id)),
+          db
+            .select()
+            .from(organizationFacilitiesTable)
+            .where(
+              and(
+                eq(organizationFacilitiesTable.organizationId, org.id),
+                eq(organizationFacilitiesTable.whId, 2),
+              ),
+            )
+            .orderBy(asc(organizationFacilitiesTable.sortOrder), asc(organizationFacilitiesTable.id)),
+        ]),
+    );
 
     const storefronts: PublicStorefrontInfo[] =
       allFacilities.length > 0

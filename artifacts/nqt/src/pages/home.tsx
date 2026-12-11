@@ -700,9 +700,8 @@ export default function Home() {
                   <h2
                     className="mt-3 text-[32px] sm:text-[42px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
                     style={DISPLAY_FONT}
-                  >
-                    See every slab, in every location, right now.
-                  </h2>
+                  >See every slab, in every location, in real time.
+</h2>
                   <p className="mt-4 text-[14.5px] leading-[1.6] text-[#45443F]">
                     Scale naturally with repeatable processes that empower real-time insights across
                     all of your warehouse and retail locations:

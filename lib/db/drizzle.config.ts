@@ -9,6 +9,7 @@ export default defineConfig({
   schema: path.join(__dirname, "./src/schema/index.ts"),
   schemaFilter: [
     "public",
+    "community",
     "procurement",
     "inventory",
     "sales",

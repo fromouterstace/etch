@@ -116,6 +116,34 @@ function fixtureDataset(): ReportingDataset {
         createdAt: new Date("2026-12-08T10:00:00.000Z"),
       },
     ],
+    invoices: [
+      {
+        id: 1,
+        sourceQuoteId: 1,
+        clientId: 1,
+        clientName: "Modern Spaces",
+        employeeInitials: "AB",
+        salesRepUserId: "SALES_AB_REP",
+        status: "paid",
+        subtotal: 6500,
+        discountTotal: 500,
+        totalAmount: 6000,
+        issuedAt: new Date("2026-12-02T10:00:00.000Z"),
+        paidAt: new Date("2026-12-05T10:00:00.000Z"),
+        createdAt: new Date("2026-12-02T10:00:00.000Z"),
+      },
+    ],
+    payments: [
+      {
+        id: 1,
+        salesInvoiceId: 1,
+        salesQuoteId: 1,
+        status: "paid",
+        amount: 6000,
+        paidAt: new Date("2026-12-05T10:00:00.000Z"),
+        createdAt: new Date("2026-12-05T10:00:00.000Z"),
+      },
+    ],
     clients: [{ id: 1, nameKey: "modern spaces", name: "Modern Spaces", tags: ["architect"] }],
     memos: [
       {
@@ -160,6 +188,15 @@ describe("business reporting engine", () => {
     assert.equal(report.executive.inventoryRetailValue, 6000); // 60 sqFt * $100
     assert.equal(report.executive.onHandSlabsCount, 1);
     assert.equal(report.executive.soldSlabsCount, 1);
+  });
+
+  it("uses invoice and payment snapshots instead of mutable quote totals for revenue", () => {
+    const dataset = fixtureDataset();
+    dataset.quotes[0]!.totalAmount = 99_999;
+    const report = buildBusinessReport(dataset, { range: "30d" }, NOW);
+    assert.equal(report.executive.collectedRevenue, 6000);
+    assert.equal(report.sales.salesReps[0]?.collectedRevenue, 6000);
+    assert.equal(report.sales.topClients[0]?.collectedRevenue, 6000);
   });
 
   it("uses dynamic organization facility labels and tracks 90+ day aging slabs", () => {

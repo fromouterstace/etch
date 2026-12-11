@@ -36,6 +36,7 @@ const PUBLIC_AUTH_UI_FILES = [
 const REQUIRED_RLS_TABLES = [
   "public.suppliers",
   "public.birthstones",
+  "public.supplier_contacts",
   "community.clients",
   "public.system_users",
   "public.deletion_requests",
@@ -57,6 +58,8 @@ const REQUIRED_RLS_TABLES = [
   "inventory.bundle_photos",
   "sales.sales_quotes",
   "sales.quote_line_items",
+  "sales.sales_invoices",
+  "sales.sales_invoice_items",
   "sales.sales_goals",
   "operations.movement_memos",
   "payments.payment_provider_configs",
@@ -65,6 +68,42 @@ const REQUIRED_RLS_TABLES = [
   "warehouse.organization_facilities",
   "warehouse.dens",
 ];
+
+const RLS_SCHEMA_FILES: Record<string, string> = {
+  "public.suppliers": "lib/db/src/schema/birthstones.ts",
+  "public.birthstones": "lib/db/src/schema/birthstones.ts",
+  "public.supplier_contacts": "lib/db/src/schema/supplier-contacts.ts",
+  "public.system_users": "lib/db/src/schema/memberships.ts",
+  "public.deletion_requests": "lib/db/src/schema/governance.ts",
+  "public.app_settings": "lib/db/src/schema/settings.ts",
+  "public.email_provider_configs": "lib/db/src/schema/settings.ts",
+  "public.organization_invitations": "lib/db/src/schema/invitations.ts",
+  "public.organization_usage_events": "lib/db/src/schema/usage.ts",
+  "public.user_activity_events": "lib/db/src/schema/activity.ts",
+  "community.clients": "lib/db/src/schema/clients.ts",
+  "procurement.orders": "lib/db/src/schema/procurement.ts",
+  "procurement.supplier_invoices": "lib/db/src/schema/birthstones.ts",
+  "procurement.supplier_invoice_items": "lib/db/src/schema/procurement.ts",
+  "procurement.containers": "lib/db/src/schema/inventory.ts",
+  "procurement.supplier_packing_lists": "lib/db/src/schema/supplier-packing-lists.ts",
+  "procurement.supplier_packing_list_items": "lib/db/src/schema/supplier-packing-lists.ts",
+  "procurement.procurement_plans": "lib/db/src/schema/procurement.ts",
+  "procurement.procurement_plan_lines": "lib/db/src/schema/procurement.ts",
+  "inventory.bundles": "lib/db/src/schema/inventory.ts",
+  "inventory.slabs": "lib/db/src/schema/inventory.ts",
+  "inventory.bundle_photos": "lib/db/src/schema/bundle-photos.ts",
+  "sales.sales_quotes": "lib/db/src/schema/quotes.ts",
+  "sales.quote_line_items": "lib/db/src/schema/quotes.ts",
+  "sales.sales_invoices": "lib/db/src/schema/sales-invoices.ts",
+  "sales.sales_invoice_items": "lib/db/src/schema/sales-invoices.ts",
+  "sales.sales_goals": "lib/db/src/schema/sales-goals.ts",
+  "operations.movement_memos": "lib/db/src/schema/movements.ts",
+  "payments.payment_provider_configs": "lib/db/src/schema/settings.ts",
+  "payments.payment_transactions": "lib/db/src/schema/payments.ts",
+  "finance.slab_cost_ledger": "lib/db/src/schema/finance.ts",
+  "warehouse.organization_facilities": "lib/db/src/schema/facilities.ts",
+  "warehouse.dens": "lib/db/src/schema/warehouse.ts",
+};
 
 function walk(dir: string, files: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
@@ -121,16 +160,16 @@ for (const file of sourceFiles) {
   }
 }
 
-// Guardrail: operational API router must enforce requireAuth + requireTenant + requireActiveTrialForWrites
+// Guardrail: operational API router must bind the authenticated tenant to a request-local DB transaction.
 const routesIndexPath = join(ROOT, "artifacts/api-server/src/routes/index.ts");
 const routesIndexContent = readFileSync(routesIndexPath, "utf8");
-if (!/router\.use\(\s*requireAuth\s*,\s*requireTenant\s*,\s*requireActiveTrialForWrites\s*\)/.test(routesIndexContent)) {
+if (!/router\.use\(\s*requireAuth\s*,\s*requireTenant\s*,\s*tenantRlsContextMiddleware\s*,\s*requireActiveTrialForWrites\s*\)/.test(routesIndexContent)) {
   failures.push(
-    "Tenant gate violation: artifacts/api-server/src/routes/index.ts must mount router.use(requireAuth, requireTenant, requireActiveTrialForWrites)",
+    "Tenant gate violation: protected routes must bind a request-scoped tenant RLS transaction between requireTenant and write gating",
   );
 }
 
-// Guardrail: RLS registry must cover all core tenant tables and be invoked at startup
+// Guardrail: RLS must be forced and fail closed without a tenant or explicitly trusted context.
 const rlsPath = join(ROOT, "lib/db/src/rls.ts");
 const rlsContent = readFileSync(rlsPath, "utf8");
 for (const table of REQUIRED_RLS_TABLES) {
@@ -138,10 +177,81 @@ for (const table of REQUIRED_RLS_TABLES) {
     failures.push(`RLS registry violation: "${table}" missing from TENANT_RLS_TABLES in lib/db/src/rls.ts`);
   }
 }
+for (const [table, schemaRel] of Object.entries(RLS_SCHEMA_FILES)) {
+  if (!REQUIRED_RLS_TABLES.includes(table)) {
+    failures.push(`RLS schema guard violation: "${table}" is not in REQUIRED_RLS_TABLES`);
+  }
+  const schemaContent = readFileSync(join(ROOT, schemaRel), "utf8");
+  if (!schemaContent.includes('organizationId: integer("organization_id")')) {
+    failures.push(`RLS schema violation: "${table}" must own an organization_id column in ${schemaRel}`);
+  }
+}
+if (!/ALTER TABLE \$\{target\} FORCE ROW LEVEL SECURITY/.test(rlsContent)) {
+  failures.push("RLS policy violation: every tenant table must FORCE ROW LEVEL SECURITY");
+}
+if (
+  !/app\.tenant_rls_bypass/.test(rlsContent) ||
+  !/organization_id\s*=\s*NULLIF\(current_setting\('app\.current_organization_id', true\), ''\)::integer/.test(rlsContent) ||
+  /current_setting\('app\.current_organization_id', true\)[\s\S]{0,80}IS NULL\s+OR/.test(rlsContent)
+) {
+  failures.push("RLS policy violation: missing tenant equality or fail-closed trusted-context policy");
+}
 
 const serverIndexContent = readFileSync(join(ROOT, "artifacts/api-server/src/index.ts"), "utf8");
 if (!serverIndexContent.includes("ensureTenantRlsPolicies")) {
   failures.push("Startup RLS violation: artifacts/api-server/src/index.ts must invoke ensureTenantRlsPolicies()");
+}
+if (
+  serverIndexContent.indexOf("await backfillSupplierContactOrganizations") === -1 ||
+  serverIndexContent.indexOf("await ensureTenantRlsPolicies") === -1 ||
+  serverIndexContent.indexOf("await backfillSupplierContactOrganizations") > serverIndexContent.indexOf("await ensureTenantRlsPolicies")
+) {
+  failures.push("RLS data backfill violation: supplier contact organizations must be backfilled before RLS policy setup");
+}
+const dbIndexContent = readFileSync(join(ROOT, "lib/db/src/index.ts"), "utf8");
+if (
+  !dbIndexContent.includes("AsyncLocalStorage") ||
+  !dbIndexContent.includes("new Proxy(rootDb") ||
+  !dbIndexContent.includes("withTenantTransaction") ||
+  !dbIndexContent.includes("current.transaction.transaction(setContext)") ||
+  !dbIndexContent.includes("current.bypass ? \"true\" : \"false\"")
+) {
+  failures.push("RLS context violation: tenant transactions must isolate nested contexts and restore parent policy settings");
+}
+const drizzledbConfig = readFileSync(join(ROOT, "lib/db/drizzle.config.ts"), "utf8");
+if (!drizzledbConfig.includes('"community"')) {
+  failures.push("Schema filter violation: the community schema containing canonical clients must be included");
+}
+const reportingRoute = readFileSync(join(ROOT, "artifacts/api-server/src/routes/reporting.ts"), "utf8");
+const reportingLogic = readFileSync(join(ROOT, "artifacts/api-server/src/lib/reporting.ts"), "utf8");
+if (
+  !reportingRoute.includes("salesInvoicesTable") ||
+  !reportingRoute.includes("paymentTransactionsTable") ||
+  !reportingLogic.includes("periodCollectedPayments") ||
+  !reportingLogic.includes("periodPaidInvoices")
+) {
+  failures.push("Financial SSOT violation: reporting must use invoice snapshots and paid payment-ledger rows for realized sales");
+}
+const paymentWebhookRoute = readFileSync(join(ROOT, "artifacts/api-server/src/lib/payment-webhooks.ts"), "utf8");
+if (!paymentWebhookRoute.includes("withTenantTransaction(org.id") || paymentWebhookRoute.includes("trustedRlsContextMiddleware")) {
+  failures.push("Payment webhook isolation violation: resolve the tenant and handle webhooks in that tenant's RLS transaction");
+}
+const onboardingRoutes = readFileSync(join(ROOT, "artifacts/api-server/src/routes/onboarding.ts"), "utf8");
+const onboardingIndex = readFileSync(join(ROOT, "artifacts/api-server/src/routes/index.ts"), "utf8");
+for (const route of ["audit-public-inventory", "seed-inventory"]) {
+  const routePattern = new RegExp(
+    `router\\.post\\([\\s\\S]{0,160}\\/onboarding\\/${route}[\\s\\S]{0,220}requireTenant,\\s*tenantRlsContextMiddleware`,
+  );
+  if (!routePattern.test(onboardingRoutes)) {
+    failures.push(`Onboarding isolation violation: "${route}" must use tenant-scoped RLS after tenant resolution`);
+  }
+}
+if (
+  !onboardingIndex.includes("authenticatedOnboardingRoute") ||
+  !onboardingIndex.includes("/onboarding/audit-public-inventory") ||
+  !onboardingIndex.includes("/onboarding/seed-inventory")
+) {
+  failures.push("Trusted RLS bypass violation: authenticated onboarding operations must not inherit pre-tenant bypass");
 }
 
 // Guardrail: every route module in artifacts/api-server/src/routes/ must be imported in routes/index.ts

@@ -521,11 +521,13 @@ router.post("/governance/users/:id/reactivate", async (req, res, next): Promise<
   }
 });
 
-router.get("/governance/deletions", async (_req, res, next) => {
+router.get("/governance/deletions", async (req, res, next) => {
   try {
+    const orgId = getTenantOrgId(req);
     const rows = await db
       .select()
       .from(deletionRequestsTable)
+      .where(eq(deletionRequestsTable.organizationId, orgId))
       .orderBy(desc(deletionRequestsTable.createdAt));
     res.json(rows.map(mapDeletionRow));
   } catch (err) {
@@ -535,6 +537,7 @@ router.get("/governance/deletions", async (_req, res, next) => {
 
 router.post("/governance/deletions", async (req, res, next) => {
   try {
+    const orgId = getTenantOrgId(req);
     const parsed = RequestSoftDeleteBody.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.message });
@@ -664,6 +667,7 @@ router.post("/governance/deletions", async (req, res, next) => {
     const [created] = await db
       .insert(deletionRequestsTable)
       .values({
+        organizationId: orgId,
         entityType,
         entityId,
         entityRef,
@@ -681,6 +685,7 @@ router.post("/governance/deletions", async (req, res, next) => {
 
 router.post("/governance/deletions/:id/approve", async (req, res, next) => {
   try {
+    const orgId = getTenantOrgId(req);
     const params = ApproveDeletionKeyParams.safeParse({ id: Number(req.params.id) });
     const body = ApproveDeletionKeyBody.safeParse(req.body);
     if (!params.success || !body.success) {
@@ -784,6 +789,7 @@ router.post("/governance/deletions/:id/approve", async (req, res, next) => {
               .from(movementMemosTable)
               .where(
                 and(
+                  eq(movementMemosTable.organizationId, orgId),
                   eq(movementMemosTable.entityType, "slab"),
                   eq(movementMemosTable.entityId, slab.id),
                 ),
@@ -795,6 +801,7 @@ router.post("/governance/deletions/:id/approve", async (req, res, next) => {
               .set({ status: -1 })
               .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.status, 1)));
             await tx.insert(movementMemosTable).values({
+              organizationId: orgId,
               entityType: "slab",
               entityId: slab.id,
               entityRef: slab.qbrSlabId,

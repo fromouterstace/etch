@@ -10,6 +10,7 @@ import {
   quoteLineItemsTable,
   systemUsersTable,
   deletionRequestsTable,
+  withTrustedRlsTransaction,
 } from "@workspace/db";
 import {
   buildBirthstoneCode,
@@ -23,6 +24,10 @@ import {
 import { logger } from "./logger";
 
 export async function seedDatabaseIfEmpty() {
+  await withTrustedRlsTransaction(() => seedDatabaseIfEmptyInTransaction());
+}
+
+async function seedDatabaseIfEmptyInTransaction() {
   const [{ value: userCount }] = await db.select({ value: count() }).from(systemUsersTable);
   if (userCount > 0) {
     return;

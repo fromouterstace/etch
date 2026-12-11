@@ -1,4 +1,4 @@
-import { pgTable, serial, integer, text, doublePrecision, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, doublePrecision, timestamp, unique, uniqueIndex } from "drizzle-orm/pg-core";
 import { organizationsTable } from "./organizations";
 import { procurementSchema } from "./schemas";
 
@@ -21,7 +21,7 @@ export const suppliersTable = pgTable(
   },
   (table) => [
     uniqueIndex("suppliers_org_code_uidx").on(table.organizationId, table.supplierCode),
-    uniqueIndex("suppliers_org_code_uq").on(table.organizationId, table.supplierCode),
+    unique("suppliers_org_code_uq").on(table.organizationId, table.supplierCode),
   ],
 );
 

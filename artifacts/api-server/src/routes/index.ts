@@ -26,8 +26,21 @@ import bundlePhotosRouter from "./bundle-photos";
 import reportingRouter from "./reporting";
 import { requireAuth, requireTenant } from "../middlewares/tenantMiddleware";
 import { requireActiveTrialForWrites } from "../middlewares/trialEnforcementMiddleware";
+import { tenantRlsContextMiddleware, trustedRlsContextMiddleware } from "../middlewares/rlsContextMiddleware";
 
 const router: IRouter = Router();
+
+// Pre-tenant routes that validate their own public token/state use a trusted RLS transaction.
+router.use((req, res, next) => {
+  const authenticatedOnboardingRoute =
+    req.path === "/onboarding/audit-public-inventory" ||
+    req.path === "/onboarding/seed-inventory";
+  if (req.path.startsWith("/auth") || (req.path.startsWith("/onboarding") && !authenticatedOnboardingRoute)) {
+    trustedRlsContextMiddleware(req, res, next);
+    return;
+  }
+  next();
+});
 
 // Public & pre-tenant routes (health, public showroom, OIDC auth handshake, onboarding/invites, Square OAuth callback)
 router.use(healthRouter);
@@ -36,7 +49,13 @@ router.use(authRouter);
 router.use(onboardingRouter);
 router.use((req, res, next) => {
   if (req.method === "GET" && req.path === "/oauth/square/callback") {
-    squareOAuthRouter(req, res, next);
+    trustedRlsContextMiddleware(req, res, (error) => {
+      if (error) {
+        next(error);
+        return;
+      }
+      squareOAuthRouter(req, res, next);
+    });
     return;
   }
   next();
@@ -47,7 +66,7 @@ router.use(superAdminRouter);
 
 // All operational API routes require an authenticated session, active tenant membership,
 // and an active (non-expired) trial or paid subscription for mutating writes.
-router.use(requireAuth, requireTenant, requireActiveTrialForWrites);
+router.use(requireAuth, requireTenant, tenantRlsContextMiddleware, requireActiveTrialForWrites);
 
 router.use(storageRouter);
 router.use(bundlePhotosRouter);

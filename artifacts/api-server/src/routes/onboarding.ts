@@ -24,6 +24,7 @@ import {
   requireAuth,
   requireTenant,
 } from "../middlewares/tenantMiddleware";
+import { tenantRlsContextMiddleware } from "../middlewares/rlsContextMiddleware";
 import { requireActiveTrialForWrites } from "../middlewares/trialEnforcementMiddleware";
 import {
   checkAiIngestQuota,
@@ -619,6 +620,7 @@ router.post(
   "/onboarding/audit-public-inventory",
   requireAuth,
   requireTenant,
+  tenantRlsContextMiddleware,
   requireActiveTrialForWrites,
   async (req, res, next) => {
     try {
@@ -808,6 +810,7 @@ router.post(
   "/onboarding/seed-inventory",
   requireAuth,
   requireTenant,
+  tenantRlsContextMiddleware,
   requireActiveTrialForWrites,
   async (req, res, next) => {
     try {

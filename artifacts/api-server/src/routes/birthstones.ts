@@ -90,6 +90,7 @@ async function ensureSuppliersBackfilled(orgId: number) {
     const meta = DEFAULT_SUPPLIER_META[supplier.supplierCode];
     if (!meta?.contactName) return [];
     return [{
+      organizationId: supplier.organizationId,
       supplierId: supplier.id,
       name: meta.contactName,
       email: meta.contactEmail || null,
@@ -192,6 +193,7 @@ router.post("/suppliers", async (req, res, next) => {
 
     if (d.contactName?.trim()) {
       await db.insert(supplierContactsTable).values({
+        organizationId: orgId,
         supplierId: created!.id,
         name: d.contactName.trim(),
         email: d.contactEmail?.trim() || null,
@@ -246,7 +248,10 @@ async function ensureLegacySupplierPoc(supplier: typeof suppliersTable.$inferSel
   const existingContacts = await db
     .select({ id: supplierContactsTable.id })
     .from(supplierContactsTable)
-    .where(eq(supplierContactsTable.supplierId, supplier.id))
+    .where(and(
+      eq(supplierContactsTable.organizationId, supplier.organizationId),
+      eq(supplierContactsTable.supplierId, supplier.id),
+    ))
     .limit(1);
   if (existingContacts.length > 0) return;
 
@@ -254,6 +259,7 @@ async function ensureLegacySupplierPoc(supplier: typeof suppliersTable.$inferSel
   if (!name) return;
 
   await db.insert(supplierContactsTable).values({
+    organizationId: supplier.organizationId,
     supplierId: supplier.id,
     name,
     email: supplier.contactEmail?.trim() || null,
@@ -286,6 +292,7 @@ router.post("/suppliers/:supplierName/pocs", async (req, res, next) => {
       .select()
       .from(supplierContactsTable)
       .where(and(
+        eq(supplierContactsTable.organizationId, supplier.organizationId),
         eq(supplierContactsTable.supplierId, supplier.id),
         eq(supplierContactsTable.status, 1),
       ));
@@ -293,6 +300,7 @@ router.post("/suppliers/:supplierName/pocs", async (req, res, next) => {
     const [created] = await db
       .insert(supplierContactsTable)
       .values({
+        organizationId: supplier.organizationId,
         supplierId: supplier.id,
         name: body.data.name.trim(),
         title: body.data.title?.trim() || null,
@@ -310,7 +318,10 @@ router.post("/suppliers/:supplierName/pocs", async (req, res, next) => {
           contactEmail: created!.email,
           contactPhone: created!.phone,
         })
-        .where(eq(suppliersTable.id, supplier.id));
+        .where(and(
+          eq(suppliersTable.id, supplier.id),
+          eq(suppliersTable.organizationId, supplier.organizationId),
+        ));
     }
 
     res.status(201).json(AddSupplierPocResponse.parse({
@@ -344,6 +355,7 @@ router.delete("/suppliers/:supplierName/pocs/:pocId", async (req, res, next) => 
       .select()
       .from(supplierContactsTable)
       .where(and(
+        eq(supplierContactsTable.organizationId, getTenantOrgId(req)),
         eq(supplierContactsTable.id, params.data.pocId),
         eq(supplierContactsTable.supplierId, supplier.id),
         eq(supplierContactsTable.status, 1),
@@ -356,13 +368,17 @@ router.delete("/suppliers/:supplierName/pocs/:pocId", async (req, res, next) => 
     await db
       .update(supplierContactsTable)
       .set({ status: 0, isPrimary: false })
-      .where(eq(supplierContactsTable.id, contact.id));
+      .where(and(
+        eq(supplierContactsTable.id, contact.id),
+        eq(supplierContactsTable.organizationId, getTenantOrgId(req)),
+      ));
 
     if (contact.isPrimary) {
       const [nextPrimary] = await db
         .select()
         .from(supplierContactsTable)
         .where(and(
+          eq(supplierContactsTable.organizationId, supplier.organizationId),
           eq(supplierContactsTable.supplierId, supplier.id),
           eq(supplierContactsTable.status, 1),
         ))
@@ -372,7 +388,10 @@ router.delete("/suppliers/:supplierName/pocs/:pocId", async (req, res, next) => 
         await db
           .update(supplierContactsTable)
           .set({ isPrimary: true })
-          .where(eq(supplierContactsTable.id, nextPrimary.id));
+          .where(and(
+            eq(supplierContactsTable.id, nextPrimary.id),
+            eq(supplierContactsTable.organizationId, supplier.organizationId),
+          ));
       }
       await db
         .update(suppliersTable)
@@ -381,7 +400,10 @@ router.delete("/suppliers/:supplierName/pocs/:pocId", async (req, res, next) => 
           contactEmail: nextPrimary?.email ?? null,
           contactPhone: nextPrimary?.phone ?? null,
         })
-        .where(eq(suppliersTable.id, supplier.id));
+        .where(and(
+          eq(suppliersTable.id, supplier.id),
+          eq(suppliersTable.organizationId, supplier.organizationId),
+        ));
     }
 
     res.sendStatus(204);
@@ -422,6 +444,7 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
           .select()
           .from(supplierContactsTable)
           .where(and(
+          eq(supplierContactsTable.organizationId, orgId),
             eq(supplierContactsTable.supplierId, sup.id),
             eq(supplierContactsTable.status, 1),
           ))

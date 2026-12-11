@@ -12,6 +12,7 @@ import {
   salesInvoicesTable,
   salesQuotesTable,
   slabsTable,
+  withTenantTransaction,
 } from "@workspace/db";
 import { decryptCredentials } from "./payment-providers";
 
@@ -491,74 +492,76 @@ export async function handleMerchantPaymentWebhook(req: Request, res: Response):
     return;
   }
 
-  const [configRow] = await db
-    .select()
-    .from(paymentProviderConfigsTable)
-    .where(eq(paymentProviderConfigsTable.organizationId, org.id))
-    .limit(1);
+  await withTenantTransaction(org.id, async () => {
+    const [configRow] = await db
+      .select()
+      .from(paymentProviderConfigsTable)
+      .where(eq(paymentProviderConfigsTable.organizationId, org.id))
+      .limit(1);
 
-  if (!configRow?.encryptedCredentials) {
-    res.status(401).json({ error: "Webhook signing secret is not configured for this organization." });
-    return;
-  }
+    if (!configRow?.encryptedCredentials) {
+      res.status(401).json({ error: "Webhook signing secret is not configured for this organization." });
+      return;
+    }
 
-  let creds: Record<string, string>;
-  try {
-    creds = decryptCredentials(configRow.encryptedCredentials);
-  } catch {
-    res.status(500).json({ error: "Failed to decrypt webhook credentials." });
-    return;
-  }
+    let creds: Record<string, string>;
+    try {
+      creds = decryptCredentials(configRow.encryptedCredentials);
+    } catch {
+      res.status(500).json({ error: "Failed to decrypt webhook credentials." });
+      return;
+    }
 
-  const rawBody = req.body.toString("utf8");
-  let verified = false;
+    const rawBody = req.body.toString("utf8");
+    let verified = false;
 
-  if (provider === "square") {
-    const sigHeader = String(req.headers["x-square-hmacsha256-signature"] ?? "");
-    const proto = req.headers["x-forwarded-proto"] || req.protocol || "https";
-    const host = req.headers["x-forwarded-host"] || req.headers.host || "";
-    const notificationUrl = `${Array.isArray(proto) ? proto[0] : proto}://${Array.isArray(host) ? host[0] : host}${req.originalUrl}`;
-    verified = verifySquareWebhookSignature({
-      rawBody,
-      signatureHeader: sigHeader,
-      notificationUrl,
-      signatureKey: creds.webhookSignatureKey ?? "",
+    if (provider === "square") {
+      const sigHeader = String(req.headers["x-square-hmacsha256-signature"] ?? "");
+      const proto = req.headers["x-forwarded-proto"] || req.protocol || "https";
+      const host = req.headers["x-forwarded-host"] || req.headers.host || "";
+      const notificationUrl = `${Array.isArray(proto) ? proto[0] : proto}://${Array.isArray(host) ? host[0] : host}${req.originalUrl}`;
+      verified = verifySquareWebhookSignature({
+        rawBody,
+        signatureHeader: sigHeader,
+        notificationUrl,
+        signatureKey: creds.webhookSignatureKey ?? "",
+      });
+    } else {
+      const sigHeader = String(req.headers["stripe-signature"] ?? "");
+      verified = verifyStripeWebhookSignature({
+        rawBody,
+        signatureHeader: sigHeader,
+        webhookSecret: creds.webhookSecret ?? "",
+      });
+    }
+
+    if (!verified) {
+      res.status(401).json({ error: "Invalid webhook signature." });
+      return;
+    }
+
+    let event: Record<string, unknown>;
+    try {
+      event = JSON.parse(rawBody) as Record<string, unknown>;
+    } catch {
+      res.status(400).json({ error: "Invalid JSON payload." });
+      return;
+    }
+
+    const target = extractInvoiceReconciliationTarget(provider, event);
+    if (!target.isPaid) {
+      res.status(200).json({ received: true, reconciled: false, eventType: target.eventType });
+      return;
+    }
+
+    const result = await reconcilePaidInvoiceForTenant({
+      organizationId: org.id,
+      provider,
+      externalPaymentId: target.externalPaymentId,
+      invoiceCode: target.invoiceCode,
+      quoteCode: target.quoteCode,
     });
-  } else {
-    const sigHeader = String(req.headers["stripe-signature"] ?? "");
-    verified = verifyStripeWebhookSignature({
-      rawBody,
-      signatureHeader: sigHeader,
-      webhookSecret: creds.webhookSecret ?? "",
-    });
-  }
 
-  if (!verified) {
-    res.status(401).json({ error: "Invalid webhook signature." });
-    return;
-  }
-
-  let event: Record<string, unknown>;
-  try {
-    event = JSON.parse(rawBody) as Record<string, unknown>;
-  } catch {
-    res.status(400).json({ error: "Invalid JSON payload." });
-    return;
-  }
-
-  const target = extractInvoiceReconciliationTarget(provider, event);
-  if (!target.isPaid) {
-    res.status(200).json({ received: true, reconciled: false, eventType: target.eventType });
-    return;
-  }
-
-  const result = await reconcilePaidInvoiceForTenant({
-    organizationId: org.id,
-    provider,
-    externalPaymentId: target.externalPaymentId,
-    invoiceCode: target.invoiceCode,
-    quoteCode: target.quoteCode,
+    res.status(200).json({ received: true, eventType: target.eventType, ...result });
   });
-
-  res.status(200).json({ received: true, eventType: target.eventType, ...result });
 }

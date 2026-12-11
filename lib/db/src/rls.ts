@@ -17,6 +17,7 @@ export const TENANT_RLS_TABLES = [
   "procurement.orders",
   "procurement.supplier_invoices",
   "procurement.supplier_invoice_items",
+  "public.supplier_contacts",
   "procurement.containers",
   "procurement.supplier_packing_lists",
   "procurement.supplier_packing_list_items",
@@ -54,31 +55,20 @@ export async function ensureTenantRlsPolicies(): Promise<void> {
     const { schema, table } = parseQualifiedTable(qualified);
     const target = `"${schema}"."${table}"`;
     await db.execute(sql.raw(`ALTER TABLE ${target} ENABLE ROW LEVEL SECURITY`));
+    await db.execute(sql.raw(`ALTER TABLE ${target} FORCE ROW LEVEL SECURITY`));
     await db.execute(sql.raw(`DROP POLICY IF EXISTS tenant_isolation_policy ON ${target}`));
     await db.execute(
       sql.raw(`
         CREATE POLICY tenant_isolation_policy ON ${target}
         USING (
-          NULLIF(current_setting('app.current_organization_id', true), '') IS NULL
+          COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
           OR organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
         )
         WITH CHECK (
-          NULLIF(current_setting('app.current_organization_id', true), '') IS NULL
+          COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
           OR organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
         )
       `),
     );
   }
-}
-
-export async function withTenantTransaction<T>(
-  organizationId: number,
-  fn: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<T>,
-): Promise<T> {
-  return db.transaction(async (tx) => {
-    await tx.execute(
-      sql`SELECT set_config('app.current_organization_id', ${String(organizationId)}, true)`,
-    );
-    return fn(tx);
-  });
 }

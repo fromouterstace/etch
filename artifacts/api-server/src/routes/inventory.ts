@@ -11,6 +11,10 @@ import {
   supplierInvoicesTable,
   supplierPackingListsTable,
   supplierPackingListItemsTable,
+  ordersTable,
+  procurementPlansTable,
+  suppliersTable,
+  getCurrentRlsOrganizationId,
 } from "@workspace/db";
 import {
   ListContainersQueryParams,
@@ -44,6 +48,7 @@ import {
   getPhysicalOrderKey,
   loadTenantInventoryRollups,
 } from "../lib/inventory-rollups";
+import { nextOrderOrdinalForYear } from "../lib/procurement";
 
 const router: IRouter = Router();
 
@@ -72,11 +77,16 @@ async function recordMemo(input: {
   isRollback?: boolean;
   notes?: string | null;
 }) {
+  const organizationId = getCurrentRlsOrganizationId();
+  if (organizationId == null) {
+    throw new Error("Movement memos require an active tenant RLS context.");
+  }
   const existing = await db
     .select()
     .from(movementMemosTable)
     .where(
       and(
+        eq(movementMemosTable.organizationId, organizationId),
         eq(movementMemosTable.entityType, input.entityType),
         eq(movementMemosTable.entityId, input.entityId),
       ),
@@ -85,6 +95,7 @@ async function recordMemo(input: {
   const [row] = await db
     .insert(movementMemosTable)
     .values({
+      organizationId,
       entityType: input.entityType,
       entityId: input.entityId,
       entityRef: input.entityRef,
@@ -262,19 +273,81 @@ router.post("/containers", async (req, res, next) => {
     }
 
     const d = parsed.data;
+    const orgId = getTenantOrgId(req);
     const [bs] = await db
       .select()
       .from(birthstonesTable)
-      .where(eq(birthstonesTable.id, d.birthstoneId));
+      .where(and(
+        eq(birthstonesTable.id, d.birthstoneId),
+        eq(birthstonesTable.organizationId, orgId),
+      ));
     if (!bs) {
       res.status(404).json({ error: "Birthstone not found" });
       return;
     }
 
+    const containerNumber = getPhysicalContainerNumber(d.containerNumber);
+    const [existingOrder] = await db
+      .select()
+      .from(ordersTable)
+      .where(and(
+        eq(ordersTable.organizationId, orgId),
+        eq(ordersTable.containerNumber, containerNumber),
+      ))
+      .limit(1);
+    if (existingOrder && existingOrder.supplierCode !== bs.supplierId) {
+      res.status(409).json({ error: "This physical order is already linked to another supplier." });
+      return;
+    }
+
+    let parentOrder = existingOrder;
+    if (!parentOrder) {
+      const [supplier, existingOrders, plans] = await Promise.all([
+        db
+          .select({ id: suppliersTable.id })
+          .from(suppliersTable)
+          .where(and(
+            eq(suppliersTable.organizationId, orgId),
+            eq(suppliersTable.supplierCode, bs.supplierId),
+          ))
+          .limit(1),
+        db
+          .select({ orderCode: ordersTable.orderCode })
+          .from(ordersTable)
+          .where(eq(ordersTable.organizationId, orgId)),
+        db
+          .select({ orderOrdinal: procurementPlansTable.orderOrdinal })
+          .from(procurementPlansTable)
+          .where(eq(procurementPlansTable.organizationId, orgId)),
+      ]);
+      const orderOrdinal = nextOrderOrdinalForYear([
+        ...existingOrders.map((row) => row.orderCode),
+        ...plans.map((row) => row.orderOrdinal),
+      ]);
+      const [createdOrder] = await db
+        .insert(ordersTable)
+        .values({
+          organizationId: orgId,
+          orderCode: `${orderOrdinal}.${d.bundleCount}.${bs.supplierId}`,
+          supplierId: supplier[0]?.id ?? null,
+          supplierCode: bs.supplierId,
+          supplierName: bs.supplierName,
+          containerNumber,
+          denCode: "0.0.0",
+          movementStage: -2,
+          etaDate: d.etaDate ?? null,
+          status: 1,
+        })
+        .returning();
+      parentOrder = createdOrder;
+    }
+
     const [created] = await db
       .insert(containersTable)
       .values({
-        containerNumber: d.containerNumber.toUpperCase(),
+        organizationId: orgId,
+        orderId: parentOrder!.id,
+        containerNumber,
         vendorInvoiceNumber: d.vendorInvoiceNumber,
         birthstoneId: d.birthstoneId,
         qbrContainerId: "PENDING",
@@ -290,7 +363,10 @@ router.post("/containers", async (req, res, next) => {
     const [container] = await db
       .update(containersTable)
       .set({ qbrContainerId })
-      .where(eq(containersTable.id, created!.id))
+      .where(and(
+        eq(containersTable.id, created!.id),
+        eq(containersTable.organizationId, orgId),
+      ))
       .returning();
 
     // Generate nested bundles and slabs at 0.0.0
@@ -299,6 +375,8 @@ router.post("/containers", async (req, res, next) => {
       const [bundle] = await db
         .insert(bundlesTable)
         .values({
+          organizationId: orgId,
+          orderId: parentOrder!.id,
           containerId: container!.id,
           bundleSeq: bSeq,
           qbrBundleId: bQbr.qbrBundleId,
@@ -320,6 +398,7 @@ router.post("/containers", async (req, res, next) => {
           bs.birthstoneCode,
         );
         slabRows.push({
+          organizationId: orgId,
           bundleId: bundle!.id,
           containerId: container!.id,
           birthstoneId: bs.id,
@@ -383,6 +462,7 @@ router.post("/containers/:id/advance", async (req, res, next) => {
       res.status(400).json({ error: "Invalid container advance payload" });
       return;
     }
+    const orgId = getTenantOrgId(req);
 
     const [container] = await db
       .select()
@@ -546,10 +626,12 @@ router.post("/containers/:id/advance", async (req, res, next) => {
           .select()
           .from(movementMemosTable)
           .where(and(
+            eq(movementMemosTable.organizationId, orgId),
             eq(movementMemosTable.entityType, "container"),
             eq(movementMemosTable.entityId, material.id),
           ));
         await db.insert(movementMemosTable).values({
+          organizationId: orgId,
           entityType: "container",
           entityId: material.id,
           entityRef: material.containerNumber,
@@ -795,10 +877,14 @@ router.post("/bundles", async (req, res, next) => {
     }
 
     const d = parsed.data;
+    const orgId = getTenantOrgId(req);
     const [container] = await db
       .select()
       .from(containersTable)
-      .where(eq(containersTable.id, d.containerId));
+      .where(and(
+        eq(containersTable.id, d.containerId),
+        eq(containersTable.organizationId, orgId),
+      ));
     if (!container) {
       res.status(404).json({ error: "Container not found" });
       return;
@@ -806,7 +892,10 @@ router.post("/bundles", async (req, res, next) => {
     const [bs] = await db
       .select()
       .from(birthstonesTable)
-      .where(eq(birthstonesTable.id, container.birthstoneId));
+      .where(and(
+        eq(birthstonesTable.id, container.birthstoneId),
+        eq(birthstonesTable.organizationId, orgId),
+      ));
 
     const existingBundles = await db
       .select()
@@ -818,6 +907,8 @@ router.post("/bundles", async (req, res, next) => {
     const [bundle] = await db
       .insert(bundlesTable)
       .values({
+        organizationId: orgId,
+        orderId: container.orderId ?? null,
         containerId: container.id,
         bundleSeq,
         qbrBundleId: bQbr.qbrBundleId,
@@ -841,6 +932,7 @@ router.post("/bundles", async (req, res, next) => {
         bs!.birthstoneCode,
       );
       slabRows.push({
+        organizationId: orgId,
         bundleId: bundle!.id,
         containerId: container.id,
         birthstoneId: bs!.id,

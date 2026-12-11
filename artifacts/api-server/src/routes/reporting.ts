@@ -8,6 +8,8 @@ import {
   suppliersTable,
   supplierInvoicesTable,
   salesQuotesTable,
+  salesInvoicesTable,
+  paymentTransactionsTable,
   clientsTable,
   movementMemosTable,
   systemUsersTable,
@@ -58,6 +60,8 @@ async function loadTenantReport(req: Request) {
     suppliers,
     supplierInvoices,
     quotes,
+    invoices,
+    payments,
     clients,
     memos,
     users,
@@ -78,6 +82,17 @@ async function loadTenantReport(req: Request) {
       .select()
       .from(salesQuotesTable)
       .where(and(eq(salesQuotesTable.organizationId, orgId), eq(salesQuotesTable.status, 1))),
+    db
+      .select()
+      .from(salesInvoicesTable)
+      .where(eq(salesInvoicesTable.organizationId, orgId)),
+    db
+      .select()
+      .from(paymentTransactionsTable)
+      .where(and(
+        eq(paymentTransactionsTable.organizationId, orgId),
+        eq(paymentTransactionsTable.status, "paid"),
+      )),
     db
       .select()
       .from(clientsTable)
@@ -104,6 +119,8 @@ async function loadTenantReport(req: Request) {
       suppliers,
       supplierInvoices,
       quotes,
+      invoices,
+      payments,
       clients: clients.map((c) => ({
         id: c.id,
         nameKey: c.nameKey,
