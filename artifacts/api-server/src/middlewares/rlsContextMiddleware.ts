@@ -30,7 +30,7 @@ function holdRequestInTransaction(
     void transactionPromise.then(
       () => originalEnd(...args as Parameters<Response["end"]>),
       (error: unknown) => {
-        if (res.statusCode >= 500) {
+        if (res.statusCode >= 500 || res.headersSent) {
           originalEnd(...args as Parameters<Response["end"]>);
           return;
         }
@@ -60,7 +60,7 @@ function holdRequestInTransaction(
       }),
   );
   void transactionPromise.catch((error: unknown) => {
-    if (endQueued) return;
+    if (endQueued || res.headersSent) return;
     req.log?.error({ err: error }, "RLS request transaction failed before response");
     res.statusCode = 500;
     res.json({ error: "Tenant transaction failed." });
