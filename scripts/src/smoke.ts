@@ -124,7 +124,7 @@ async function main() {
     if (data.organizationSlug !== "tcf") {
       throw new Error(`Expected organizationSlug="tcf", got ${data.organizationSlug}`);
     }
-    const invalidDen = data.slabs.find((s) => !/^2\.[1-9]\d*\.\d+$/.test(s.denCode));
+    const invalidDen = data.slabs.find((s) => !/^2[A-Z]?\.[1-9]\d*\.\d+$/.test(s.denCode));
     if (invalidDen) {
       throw new Error(`Public showroom leaked non-showroom Den ${invalidDen.denCode}`);
     }

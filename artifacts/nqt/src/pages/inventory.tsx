@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { Plus, Search, ChevronRight, Container as Ship, Package, Square, Layers } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Plus, Search, ChevronRight, Container as Ship, Package, Square, Layers, MapPin } from "lucide-react";
 import {
   useListContainers, useListBundles, useListSlabs, useListBirthstones, useCreateContainer, useCreateBundle,
   useAdvanceContainerStage, useAdvanceBundleStage, type ContainerInput, type BundleInput,
@@ -42,6 +43,27 @@ export default function Inventory() {
   const bundles = useListBundles(whId === undefined ? undefined : { warehouseId: whId });
   const slabs = useListSlabs({ search: search || undefined, warehouseId: whId });
   const { data: stones = [] } = useListBirthstones();
+  const { data: facilitiesData } = useQuery<{
+    facilities: Array<{ id: number; whId: number; siteKey: string; code: string; name: string }>;
+  }>({
+    queryKey: ["org-facilities"],
+    queryFn: async () => {
+      const res = await fetch(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/api/settings/facilities`, { credentials: "include" });
+      if (!res.ok) return { facilities: [] };
+      return (await res.json()) as {
+        facilities: Array<{ id: number; whId: number; siteKey: string; code: string; name: string }>;
+      };
+    },
+  });
+  const resolveLocationTag = (denCode: string, rowWhId: number): string | null => {
+    const list = facilitiesData?.facilities ?? [];
+    if (list.length === 0) return null;
+    const prefix = denCode.split(".")[0]?.toUpperCase() ?? "";
+    const exact = list.find((f) => f.siteKey.toUpperCase() === prefix);
+    if (exact) return `Site ${exact.siteKey} · ${exact.code}`;
+    const fallback = list.find((f) => f.whId === rowWhId);
+    return fallback ? `Site ${fallback.siteKey} · ${fallback.code}` : null;
+  };
   const advC = useAdvanceContainerStage();
   const advB = useAdvanceBundleStage();
   const createC = useCreateContainer();
@@ -157,7 +179,17 @@ export default function Inventory() {
                   <td className={td}><Qbr value={s.qbrSlabId} /><div className="font-mono text-[10px] text-muted-foreground">R {s.qbrRightRef}</div></td>
                   <td className={td}><Birth code={s.birthstoneCode} /></td>
                   <td className={td}>{s.speciesName}<span className="text-muted-foreground"> · {s.finishName}</span></td>
-                  <td className={td}><Den code={s.denCode} /></td>
+                  <td className={td}>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Den code={s.denCode} />
+                      {resolveLocationTag(s.denCode, s.whId) && (
+                        <span className="inline-flex items-center gap-0.5 rounded-sm bg-secondary border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                          <MapPin className="w-2.5 h-2.5" />
+                          {resolveLocationTag(s.denCode, s.whId)}
+                        </span>
+                      )}
+                    </div>
+                  </td>
                   <td className={td + " max-w-[220px]"}><Stage n={s.movementStage} label={s.stageLabel} /></td>
                   <td className={td + " text-right font-mono"}>{s.sqFt.toFixed(1)}</td>
                   <td className={td + " text-right font-mono"}>{usd(s.salesQuotePrice)}</td>
@@ -177,7 +209,17 @@ export default function Inventory() {
                   <td className={td + " font-mono text-[11px]"}>{b.qbrLeftRef}</td>
                   <td className={td}><Birth code={b.birthstoneCode} /></td>
                   <td className={td + " font-mono text-[11px] text-muted-foreground"}>{b.supplierBundleCode ?? "—"} / {b.supplierBlockCode ?? "—"}</td>
-                  <td className={td}><Den code={b.denCode} /></td>
+                  <td className={td}>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Den code={b.denCode} />
+                      {resolveLocationTag(b.denCode, b.whId) && (
+                        <span className="inline-flex items-center gap-0.5 rounded-sm bg-secondary border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                          <MapPin className="w-2.5 h-2.5" />
+                          {resolveLocationTag(b.denCode, b.whId)}
+                        </span>
+                      )}
+                    </div>
+                  </td>
                   <td className={td}><Stage n={b.movementStage} label={b.stageLabel} /></td>
                   <td className={td + " text-right font-mono"}>{b.slabCount}</td>
                   <td className={td + " text-right"}><AdvBtn id={"bundle-" + b.id} pending={advB.isPending} onClick={() => advB.mutate({ id: b.id, data: { performedBy: code } }, { onSuccess: () => ok("Bundle advanced", b.qbrBundleId), onError: fail })} /></td>

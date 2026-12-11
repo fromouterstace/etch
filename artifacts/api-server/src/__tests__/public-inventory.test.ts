@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { isPublicShowroomSlab } from "../routes/public-inventory.js";
+import { isPublicShowroomSlab, resolveStorefrontForDen, type PublicStorefrontInfo } from "../routes/public-inventory.js";
 
 function makeShowroomSlab(overrides: Partial<Parameters<typeof isPublicShowroomSlab>[0]> = {}) {
   return {
@@ -34,5 +34,20 @@ describe("Public On-Site Inventory — Showroom Visibility Canon", () => {
     assert.equal(isPublicShowroomSlab(makeShowroomSlab({ whId: 1, denCode: "1.2.4", movementStage: 8 })), false);
     assert.equal(isPublicShowroomSlab(makeShowroomSlab({ whId: 3, denCode: "3.0.0", movementStage: 19 })), false);
     assert.equal(isPublicShowroomSlab(makeShowroomSlab({ status: -1 })), false);
+  });
+
+  it("resolves and validates available slabs across multiple retail storefronts (2A, 2B, 2C)", () => {
+    const storefronts: PublicStorefrontInfo[] = [
+      { siteKey: "2A", code: "DAL", name: "Dallas Retail Storefront", zoneCount: 10, baysPerZone: 10 },
+      { siteKey: "2B", code: "AUS", name: "Austin Retail Storefront", zoneCount: 6, baysPerZone: 8 },
+      { siteKey: "2C", code: "SAT", name: "San Antonio Storefront", zoneCount: 4, baysPerZone: 6 },
+    ];
+    assert.equal(resolveStorefrontForDen("2A.3.5", storefronts)?.code, "DAL");
+    assert.equal(resolveStorefrontForDen("2B.6.7", storefronts)?.code, "AUS");
+    assert.equal(resolveStorefrontForDen("2C.4.5", storefronts)?.code, "SAT");
+    assert.equal(resolveStorefrontForDen("2.1.0", storefronts)?.siteKey, "2A");
+    assert.equal(isPublicShowroomSlab(makeShowroomSlab({ denCode: "2B.6.7" }), storefronts), true);
+    assert.equal(isPublicShowroomSlab(makeShowroomSlab({ denCode: "2B.7.0" }), storefronts), false);
+    assert.equal(isPublicShowroomSlab(makeShowroomSlab({ denCode: "2B.0.2" }), storefronts), false);
   });
 });

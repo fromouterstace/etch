@@ -3,28 +3,79 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import {
   db,
   birthstonesTable,
+  bundlesTable,
   DEFAULT_ORG_SLUG,
+  organizationFacilitiesTable,
   organizationsTable,
   slabsTable,
 } from "@workspace/db";
 
 const router: IRouter = Router();
 
-const SHOWROOM_DEN_PATTERN = /^2\.([1-9]|10)\.[0-9]$/;
+const SHOWROOM_DEN_PATTERN = /^(2[A-Z]?)\.([1-9]\d*)\.(\d+)$/;
 
-export function isPublicShowroomSlab(slab: {
-  status: number;
-  whId: number;
-  movementStage: number;
-  activeQuoteId: number | null;
-  denCode: string;
-}): boolean {
+export type PublicStorefrontInfo = {
+  siteKey: string;
+  code: string;
+  name: string;
+  zoneCount: number;
+  baysPerZone: number;
+};
+
+export function resolveStorefrontForDen(
+  denCode: string,
+  storefronts?: PublicStorefrontInfo[],
+): PublicStorefrontInfo | null {
+  const match = SHOWROOM_DEN_PATTERN.exec(denCode.trim());
+  if (!match) return null;
+
+  const prefix = match[1]!;
+  const zone = Number(match[2]);
+  const bay = Number(match[3]);
+  if (!Number.isInteger(zone) || !Number.isInteger(bay)) return null;
+
+  if (!storefronts || storefronts.length === 0) {
+    if (zone < 1 || zone > 20 || bay < 0 || bay > 9) return null;
+    return {
+      siteKey: prefix,
+      code: "SHW",
+      name: `Retail Storefront ${prefix}`,
+      zoneCount: 20,
+      baysPerZone: 10,
+    };
+  }
+
+  // Exact siteKey match first (e.g. "2A" -> 2A, "2B" -> 2B, "2" -> 2)
+  let matched = storefronts.find((sf) => sf.siteKey === prefix);
+  // Backward compatibility: if tenant upgraded from single storefront ("2") to multi ("2A", "2B"...),
+  // existing slabs stored as "2.x.y" belong to primary storefront "2A" (first storefront).
+  if (!matched && prefix === "2") {
+    matched = storefronts[0];
+  }
+  if (!matched) return null;
+
+  if (zone < 1 || zone > matched.zoneCount || bay < 0 || bay >= matched.baysPerZone) {
+    return null;
+  }
+  return matched;
+}
+
+export function isPublicShowroomSlab(
+  slab: {
+    status: number;
+    whId: number;
+    movementStage: number;
+    activeQuoteId: number | null;
+    denCode: string;
+  },
+  storefronts?: PublicStorefrontInfo[],
+): boolean {
   return (
     slab.status === 1 &&
     slab.whId === 2 &&
     slab.movementStage === 15 &&
     slab.activeQuoteId == null &&
-    SHOWROOM_DEN_PATTERN.test(slab.denCode)
+    resolveStorefrontForDen(slab.denCode, storefronts) != null
   );
 }
 
@@ -51,7 +102,7 @@ async function handlePublicShowroom(
       return;
     }
 
-    const [rows, birthstones] = await Promise.all([
+    const [rows, birthstones, bundles, allFacilities] = await Promise.all([
       db
         .select()
         .from(slabsTable)
@@ -69,28 +120,74 @@ async function handlePublicShowroom(
         .select()
         .from(birthstonesTable)
         .where(eq(birthstonesTable.organizationId, org.id)),
+      db
+        .select({ id: bundlesTable.id, qbrBundleId: bundlesTable.qbrBundleId })
+        .from(bundlesTable)
+        .where(eq(bundlesTable.organizationId, org.id)),
+      db
+        .select()
+        .from(organizationFacilitiesTable)
+        .where(
+          and(
+            eq(organizationFacilitiesTable.organizationId, org.id),
+            eq(organizationFacilitiesTable.whId, 2),
+          ),
+        )
+        .orderBy(asc(organizationFacilitiesTable.sortOrder), asc(organizationFacilitiesTable.id)),
     ]);
 
+    const storefronts: PublicStorefrontInfo[] =
+      allFacilities.length > 0
+        ? allFacilities.map((f) => ({
+            siteKey: f.siteKey || "2",
+            code: f.code,
+            name: f.name,
+            zoneCount: f.zoneCount,
+            baysPerZone: f.baysPerZone,
+          }))
+        : [
+            {
+              siteKey: "2",
+              code: org.slug === DEFAULT_ORG_SLUG ? "TCF" : "SHW",
+              name: `${org.name} Showroom`,
+              zoneCount: 10,
+              baysPerZone: 10,
+            },
+          ];
+
     const bsMap = new Map(birthstones.map((b) => [b.id, b]));
+    const bundleMap = new Map(bundles.map((b) => [b.id, b.qbrBundleId]));
+
     const slabs = rows
-      .filter((s) => isPublicShowroomSlab(s))
-      .map((s) => {
+      .flatMap((s) => {
+        if (!isPublicShowroomSlab(s, storefronts)) return [];
+        const sf = resolveStorefrontForDen(s.denCode, storefronts)!;
         const bs = bsMap.get(s.birthstoneId);
-        return {
-          id: s.id,
-          qbrSlabId: s.qbrSlabId,
-          denCode: s.denCode,
-          stoneClassName: bs?.stoneClassName ?? "Natural Stone",
-          speciesName: bs?.stoneSpeciesName ?? "Stone Slab",
-          finishName: bs?.stoneFinishName ?? "Polished",
-          lengthIn: s.lengthIn,
-          widthIn: s.widthIn,
-          sqFt: Math.round(s.sqFt * 100) / 100,
-          salesQuotePrice: s.salesQuotePrice ?? null,
-        };
+        // Display normalized denCode with the resolved storefront siteKey (e.g. "2A.1.0" when multi-storefront)
+        const displayDenCode = s.denCode.replace(/^2[A-Z]?\./, `${sf.siteKey}.`);
+        return [
+          {
+            id: s.id,
+            qbrSlabId: s.qbrSlabId,
+            qbrBundleId: bundleMap.get(s.bundleId) ?? null,
+            denCode: displayDenCode,
+            storefrontSiteKey: sf.siteKey,
+            storefrontCode: sf.code,
+            storefrontName: sf.name,
+            locationContainer: `${sf.siteKey}.0.3`,
+            stoneClassName: bs?.stoneClassName ?? "Natural Stone",
+            speciesName: bs?.stoneSpeciesName ?? "Stone Slab",
+            finishName: bs?.stoneFinishName ?? "Polished",
+            lengthIn: s.lengthIn,
+            widthIn: s.widthIn,
+            sqFt: Math.round(s.sqFt * 100) / 100,
+            salesQuotePrice: s.salesQuotePrice ?? null,
+          },
+        ];
       })
       .sort(
         (a, b) =>
+          a.storefrontSiteKey.localeCompare(b.storefrontSiteKey) ||
           a.speciesName.localeCompare(b.speciesName) ||
           a.finishName.localeCompare(b.finishName) ||
           a.qbrSlabId.localeCompare(b.qbrSlabId),
@@ -110,6 +207,11 @@ async function handlePublicShowroom(
       updatedAt: new Date().toISOString(),
       totalAvailableSlabs: slabs.length,
       totalSqFt,
+      storefronts: storefronts.map((sf) => ({
+        ...sf,
+        locationContainer: `${sf.siteKey}.0.3`,
+        availableSlabs: slabs.filter((s) => s.storefrontSiteKey === sf.siteKey).length,
+      })),
       slabs,
     });
   } catch (err) {

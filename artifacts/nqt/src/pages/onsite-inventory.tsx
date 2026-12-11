@@ -17,10 +17,25 @@ import { Button } from "@/components/ui/button";
 import { usd } from "@/lib/fmt";
 import { cn } from "@/lib/utils";
 
+type PublicStorefront = {
+  siteKey: string;
+  code: string;
+  name: string;
+  zoneCount: number;
+  baysPerZone: number;
+  locationContainer: string;
+  availableSlabs: number;
+};
+
 type PublicSlab = {
   id: number;
   qbrSlabId: string;
+  qbrBundleId?: string | null;
   denCode: string;
+  storefrontSiteKey?: string;
+  storefrontCode?: string;
+  storefrontName?: string;
+  locationContainer?: string;
   stoneClassName: string;
   speciesName: string;
   finishName: string;
@@ -38,6 +53,7 @@ type PublicInventoryPayload = {
   updatedAt: string;
   totalAvailableSlabs: number;
   totalSqFt: number;
+  storefronts?: PublicStorefront[];
   slabs: PublicSlab[];
 };
 
@@ -49,6 +65,7 @@ export default function OnsiteInventory({ slug }: { slug?: string } = {}) {
     new URLSearchParams(window.location.search).get("embed") === "1";
 
   const [search, setSearch] = useState("");
+  const [selectedStorefront, setSelectedStorefront] = useState("all");
   const [selectedClass, setSelectedClass] = useState("all");
   const [selectedFinish, setSelectedFinish] = useState("all");
   const [showEmbed, setShowEmbed] = useState(false);
@@ -70,6 +87,13 @@ export default function OnsiteInventory({ slug }: { slug?: string } = {}) {
   });
 
   const slabs = data?.slabs ?? [];
+  const storefronts = data?.storefronts ?? [];
+  const hasMultipleStorefronts = storefronts.length > 1;
+  const locationContainersLabel =
+    storefronts.length > 0
+      ? storefronts.map((sf) => `${sf.locationContainer} (${sf.code})`).join(" · ")
+      : "2.0.3";
+
   const stoneClasses = useMemo(
     () => Array.from(new Set(slabs.map((s) => s.stoneClassName))).sort(),
     [slabs],
@@ -82,15 +106,26 @@ export default function OnsiteInventory({ slug }: { slug?: string } = {}) {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return slabs.filter((s) => {
+      if (selectedStorefront !== "all" && (s.storefrontSiteKey ?? "2") !== selectedStorefront) return false;
       if (selectedClass !== "all" && s.stoneClassName !== selectedClass) return false;
       if (selectedFinish !== "all" && s.finishName !== selectedFinish) return false;
       if (!q) return true;
-      return [s.speciesName, s.stoneClassName, s.finishName, s.qbrSlabId, s.denCode]
+      return [
+        s.speciesName,
+        s.stoneClassName,
+        s.finishName,
+        s.qbrSlabId,
+        s.qbrBundleId ?? "",
+        s.denCode,
+        s.storefrontName ?? "",
+        s.storefrontCode ?? "",
+        s.storefrontSiteKey ?? "",
+      ]
         .join(" ")
         .toLowerCase()
         .includes(q);
     });
-  }, [slabs, search, selectedClass, selectedFinish]);
+  }, [slabs, search, selectedStorefront, selectedClass, selectedFinish]);
 
   const resolvedSlug = data?.organizationSlug || normalizedSlug || "tcf";
   const companyName = data?.companyName ?? "Showroom";
@@ -135,7 +170,7 @@ export default function OnsiteInventory({ slug }: { slug?: string } = {}) {
                   {companyName}
                 </div>
                 <div className="text-[11px] text-[#666057] truncate">
-                  Live On-Site Showroom Inventory · Dens 2.1 – 2.10
+                  Live On-Site Showroom Inventory · {locationContainersLabel}
                 </div>
               </div>
             </div>
@@ -193,6 +228,44 @@ export default function OnsiteInventory({ slug }: { slug?: string } = {}) {
           </div>
         </section>
 
+        {hasMultipleStorefronts && (
+          <section className="flex flex-wrap items-center gap-2" data-testid="filter-storefront-locations">
+            <span className="text-xs font-medium text-[#666057] mr-1 flex items-center gap-1">
+              <MapPin className="h-3.5 w-3.5" />
+              Retail Storefronts:
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedStorefront("all")}
+              data-testid="button-storefront-all"
+              className={cn(
+                "px-3 py-1.5 rounded-full text-xs font-medium border transition-colors",
+                selectedStorefront === "all"
+                  ? "bg-[#171614] text-white border-[#171614]"
+                  : "bg-white text-[#5c564e] border-black/15 hover:bg-black/5",
+              )}
+            >
+              All Locations ({slabs.length})
+            </button>
+            {storefronts.map((sf) => (
+              <button
+                key={sf.siteKey}
+                type="button"
+                onClick={() => setSelectedStorefront(sf.siteKey)}
+                data-testid={`button-storefront-${sf.siteKey}`}
+                className={cn(
+                  "px-3 py-1.5 rounded-full text-xs font-medium border transition-colors",
+                  selectedStorefront === sf.siteKey
+                    ? "bg-[#171614] text-white border-[#171614]"
+                    : "bg-white text-[#5c564e] border-black/15 hover:bg-black/5",
+                )}
+              >
+                <span className="font-mono font-semibold">{sf.siteKey}</span> · {sf.name} ({sf.availableSlabs})
+              </button>
+            ))}
+          </section>
+        )}
+
         <section className="flex flex-col md:flex-row md:items-center gap-3">
           <div className="relative flex-1">
             <Search className="h-4 w-4 text-[#787168] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -200,7 +273,7 @@ export default function OnsiteInventory({ slug }: { slug?: string } = {}) {
               data-testid="input-public-search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search stone species, material, finish, slab ID, or showroom Den (e.g. Taj Mahal, 2.1.0)"
+              placeholder="Search stone species, finish, slab or bundle ID, storefront location, or Den (e.g. Taj Mahal, 2A.1.0)"
               className="pl-9 bg-white border-black/15 rounded-lg h-10 text-sm"
             />
           </div>
@@ -293,8 +366,8 @@ export default function OnsiteInventory({ slug }: { slug?: string } = {}) {
             </h2>
             <p className="text-xs text-[#666057] max-w-md mx-auto">
               {slabs.length === 0
-                ? `Slabs appear here automatically the moment they are placed in a TCF Showroom Den (2.1.0 – 2.10.9). Visit ${companyName} to inquire about incoming arrivals.`
-                : "Try clearing your search or switching stone class and finish filters."}
+                ? `Slabs appear here automatically the moment they are placed in a retail storefront bay inside ${locationContainersLabel}. Visit ${companyName} to inquire about incoming arrivals.`
+                : "Try clearing your search or switching storefront location, stone class, and finish filters."}
             </p>
             <div className="pt-2 flex items-center justify-center gap-2">
               {slabs.length > 0 && (
@@ -303,6 +376,7 @@ export default function OnsiteInventory({ slug }: { slug?: string } = {}) {
                   size="sm"
                   onClick={() => {
                     setSearch("");
+                    setSelectedStorefront("all");
                     setSelectedClass("all");
                     setSelectedFinish("all");
                   }}
@@ -345,6 +419,21 @@ export default function OnsiteInventory({ slug }: { slug?: string } = {}) {
                         <MapPin className="h-3 w-3 text-[#666057]" />
                         Den {slab.denCode}
                       </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5" data-testid={`public-slab-location-${slab.id}`}>
+                      {slab.storefrontName && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-medium text-emerald-900">
+                          <MapPin className="h-3 w-3 text-emerald-700" />
+                          Site {slab.storefrontSiteKey ?? "2"} · {slab.storefrontName}
+                          {slab.storefrontCode ? ` (${slab.storefrontCode})` : ""}
+                        </span>
+                      )}
+                      {slab.qbrBundleId && (
+                        <span className="inline-flex items-center rounded-full bg-[#f7f5f0] border border-black/10 px-2 py-0.5 font-mono text-[10px] text-[#5c564e]">
+                          Bundle {slab.qbrBundleId}
+                        </span>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 rounded-lg bg-[#f7f5f0] p-3 text-xs">
@@ -421,7 +510,7 @@ export default function OnsiteInventory({ slug }: { slug?: string } = {}) {
               <div className="rounded-lg border border-black/10 bg-[#f7f5f0] p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-medium text-[#171614]">
-                    Drop this iframe onto your company website to show live Showroom Dens (2.1 – 2.10):
+                    Drop this iframe onto your company website to show live Retail Storefront Dens ({locationContainersLabel}):
                   </span>
                   <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => void copyEmbed()}>
                     {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
