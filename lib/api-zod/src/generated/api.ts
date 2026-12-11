@@ -1039,6 +1039,9 @@ export const AdvanceContainerStageParams = zod.object({
 
 export const advanceContainerStageBodyPerformedByMin = 1;
 
+export const advanceContainerStageBodyTargetStageMin = 7;
+export const advanceContainerStageBodyTargetStageMax = 15;
+
 export const advanceContainerStageBodyWhLocationIdMin = 1;
 export const advanceContainerStageBodyWhLocationIdMax = 10;
 
@@ -1052,6 +1055,7 @@ export const advanceContainerStageBodySalesQuotePriceMin = 0;
 export const AdvanceContainerStageBody = zod.object({
   "performedBy": zod.string().min(advanceContainerStageBodyPerformedByMin),
   "notes": zod.string().optional(),
+  "targetStage": zod.int().min(advanceContainerStageBodyTargetStageMin).max(advanceContainerStageBodyTargetStageMax).optional(),
   "whLocationId": zod.int().min(advanceContainerStageBodyWhLocationIdMin).max(advanceContainerStageBodyWhLocationIdMax).optional(),
   "whSlot": zod.int().min(advanceContainerStageBodyWhSlotMin).max(advanceContainerStageBodyWhSlotMax).optional(),
   "supplierBundleCode": zod.string().optional(),
@@ -1181,6 +1185,9 @@ export const AdvanceBundleStageParams = zod.object({
 
 export const advanceBundleStageBodyPerformedByMin = 1;
 
+export const advanceBundleStageBodyTargetStageMin = 7;
+export const advanceBundleStageBodyTargetStageMax = 15;
+
 export const advanceBundleStageBodyWhLocationIdMin = 1;
 export const advanceBundleStageBodyWhLocationIdMax = 10;
 
@@ -1194,6 +1201,7 @@ export const advanceBundleStageBodySalesQuotePriceMin = 0;
 export const AdvanceBundleStageBody = zod.object({
   "performedBy": zod.string().min(advanceBundleStageBodyPerformedByMin),
   "notes": zod.string().optional(),
+  "targetStage": zod.int().min(advanceBundleStageBodyTargetStageMin).max(advanceBundleStageBodyTargetStageMax).optional(),
   "whLocationId": zod.int().min(advanceBundleStageBodyWhLocationIdMin).max(advanceBundleStageBodyWhLocationIdMax).optional(),
   "whSlot": zod.int().min(advanceBundleStageBodyWhSlotMin).max(advanceBundleStageBodyWhSlotMax).optional(),
   "supplierBundleCode": zod.string().optional(),
@@ -1351,6 +1359,9 @@ export const AdvanceSlabStageParams = zod.object({
 
 export const advanceSlabStageBodyPerformedByMin = 1;
 
+export const advanceSlabStageBodyTargetStageMin = 7;
+export const advanceSlabStageBodyTargetStageMax = 15;
+
 export const advanceSlabStageBodyWhLocationIdMin = 1;
 export const advanceSlabStageBodyWhLocationIdMax = 10;
 
@@ -1364,6 +1375,7 @@ export const advanceSlabStageBodySalesQuotePriceMin = 0;
 export const AdvanceSlabStageBody = zod.object({
   "performedBy": zod.string().min(advanceSlabStageBodyPerformedByMin),
   "notes": zod.string().optional(),
+  "targetStage": zod.int().min(advanceSlabStageBodyTargetStageMin).max(advanceSlabStageBodyTargetStageMax).optional(),
   "whLocationId": zod.int().min(advanceSlabStageBodyWhLocationIdMin).max(advanceSlabStageBodyWhLocationIdMax).optional(),
   "whSlot": zod.int().min(advanceSlabStageBodyWhSlotMin).max(advanceSlabStageBodyWhSlotMax).optional(),
   "supplierBundleCode": zod.string().optional(),

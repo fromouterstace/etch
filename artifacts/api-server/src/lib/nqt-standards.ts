@@ -130,7 +130,7 @@ export const LIFECYCLE_STAGES: LifecycleStageDefinition[] = [
     stage: 11,
     phase: 1,
     phaseName: "Phase 2: Houston Warehouse",
-    denPattern: "1.13",
+    denPattern: "1.13.<bundle_ID>",
     warehouseEvent: "En Route to TCF",
     salesQuoteStage: null,
     salesQuoteEvent: null,
@@ -304,6 +304,9 @@ export function resolveDenForStage(
   }
   if (stage === 10) {
     return { whId: 1, whLocationId: 12, whSlot: null, denCode: `1.12.${opts?.bundleRef ?? "BND"}` };
+  }
+  if (stage === 11) {
+    return { whId: 1, whLocationId: 13, whSlot: null, denCode: `1.13.${opts?.bundleRef ?? "BND"}` };
   }
   if (stage === 15) {
     const loc = opts?.whLocationId ?? 1;

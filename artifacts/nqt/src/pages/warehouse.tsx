@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { FACILITIES } from "@/lib/dens";
 import { errMsg } from "@/lib/fmt";
@@ -143,6 +143,138 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
       },
     );
   };
+  const moveBundleToDestination = (
+    bundle: { id: number; qbrBundleId: string },
+    destination: string,
+  ) => {
+    let payload: {
+      performedBy: string;
+      targetStage: number;
+      whLocationId?: number;
+      whSlot?: number;
+      notes: string;
+    };
+    if (destination === "1.0.2") {
+      payload = {
+        performedBy: code,
+        targetStage: 7,
+        notes: `Moved bundle and nested slabs to Den 1.0.2.`,
+      };
+    } else if (destination.startsWith("1.11.")) {
+      payload = {
+        performedBy: code,
+        targetStage: 9,
+        notes: `Moved bundle and nested slabs to ${destination}.`,
+      };
+    } else if (destination.startsWith("1.12.")) {
+      payload = {
+        performedBy: code,
+        targetStage: 10,
+        notes: `Moved bundle and nested slabs to ${destination}.`,
+      };
+    } else if (destination.startsWith("1.13.")) {
+      payload = {
+        performedBy: code,
+        targetStage: 11,
+        notes: `Moved bundle and nested slabs to ${destination}.`,
+      };
+    } else if (destination === "2.0.0") {
+      payload = {
+        performedBy: code,
+        targetStage: 12,
+        notes: `Moved bundle and nested slabs to TCF intake Den 2.0.0.`,
+      };
+    } else {
+      const [, locationId, slot] = destination.split(".").map(Number);
+      payload = {
+        performedBy: code,
+        targetStage: 8,
+        whLocationId: locationId,
+        whSlot: slot,
+        notes: `Moved bundle and nested slabs to HOU Den ${destination}.`,
+      };
+    }
+    advanceBundle.mutate(
+      { id: bundle.id, data: payload },
+      {
+        onSuccess: (updated) => {
+          invalidate();
+          setBundleTargets((current) => {
+            const next = { ...current };
+            delete next[bundle.id];
+            return next;
+          });
+          toast({
+            title: "Bundle and nested slabs moved",
+            description: `${bundle.qbrBundleId} moved to ${updated.denCode}.`,
+          });
+        },
+        onError: (e) => toast({ title: "Bundle move refused", description: errMsg(e), variant: "destructive" }),
+      },
+    );
+  };
+
+  const renderBundleMoveControls = (bundle: {
+    id: number;
+    qbrBundleId: string;
+    denCode: string;
+    movementStage: number;
+  }) => {
+    if (bundle.movementStage < 7 || bundle.movementStage >= 15) return null;
+    const specialDestinations = [
+      { value: "1.0.2", label: "1.0.2 (HOU Hold-In)" },
+      { value: `1.11.${bundle.qbrBundleId}`, label: `1.11.${bundle.qbrBundleId} (HOU Hold-Out)` },
+      { value: `1.12.${bundle.qbrBundleId}`, label: `1.12.${bundle.qbrBundleId} (HOU Out)` },
+      { value: `1.13.${bundle.qbrBundleId}`, label: `1.13.${bundle.qbrBundleId} (En Route to TCF)` },
+      { value: "2.0.0", label: "2.0.0 (TCF-IN)" },
+    ].filter((opt) => opt.value !== bundle.denCode);
+    const houDens = HOU_STORAGE_DENS.filter((denCode) => denCode !== bundle.denCode);
+    const selectedTarget = bundleTargets[bundle.id] ?? "";
+    return (
+      <div className="mt-2 grid grid-cols-[1fr_auto] gap-2">
+        <Select
+          value={selectedTarget}
+          onValueChange={(value) => setBundleTargets((current) => ({ ...current, [bundle.id]: value }))}
+        >
+          <SelectTrigger
+            aria-label={`Destination Den for ${bundle.qbrBundleId}`}
+            data-testid={`select-bundle-den-${bundle.id}`}
+            className="h-8 rounded-sm bg-white text-xs min-w-0"
+          >
+            <SelectValue placeholder="Choose destination Den" />
+          </SelectTrigger>
+          <SelectContent className="max-h-72">
+            <SelectGroup>
+              <SelectLabel>Hold, Transfer & TCF Intake</SelectLabel>
+              {specialDestinations.map((opt) => (
+                <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+              ))}
+            </SelectGroup>
+            <SelectGroup>
+              <SelectLabel>HOU Storage Dens (1.1.0 – 1.10.9)</SelectLabel>
+              {houDens.map((denCode) => (
+                <SelectItem key={denCode} value={denCode}>{denCode}</SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+        <Button
+          data-testid={`button-move-bundle-${bundle.id}`}
+          size="sm"
+          className="h-8 whitespace-nowrap"
+          disabled={advanceBundle.isPending || !selectedTarget}
+          onClick={() => {
+            if (!selectedTarget) return;
+            moveBundleToDestination(bundle, selectedTarget);
+          }}
+        >
+          <ArrowRight className="h-3.5 w-3.5" />
+          Move bundle
+        </Button>
+      </div>
+    );
+  };
+
   const Cell = ({ code }: { code: string }) => {
     const slot = map.get(code);
     const isDen102 = code === "1.0.2";
@@ -159,8 +291,8 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
           : "orders"
         : "slabs";
     return (
-    <button data-testid={"den-cell-" + code} onClick={() => open(code)} className={cn("rounded-lg border px-2 py-2 text-center transition-all hover:-translate-y-0.5 hover:shadow-sm", n ? "bg-orange-50 border-orange-200" : "bg-secondary/60 border-border")}>
-      <div className="font-mono text-[12px] text-foreground/80">{code}</div>
+    <button data-testid={"den-cell-" + code} title={code} onClick={() => open(code)} className={cn("rounded-lg border px-2 py-2 text-center transition-all hover:-translate-y-0.5 hover:shadow-sm min-w-0", n ? "bg-orange-50 border-orange-200" : "bg-secondary/60 border-border")}>
+      <div className="font-mono text-[12px] text-foreground/80 truncate">{code}</div>
       <span className={cn("inline-flex items-center gap-1 mt-1.5 text-[10.5px] font-medium px-2 py-0.5 rounded-full", n ? "bg-blue-500 text-white" : "bg-gray-200/80 text-foreground/70")}><Package className="w-3 h-3" />{n} {unit}</span>
     </button>); };
   return (
@@ -252,65 +384,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                             </div>
                           </div>
                         )}
-                        <div className="mt-2 grid grid-cols-[1fr_auto] gap-2">
-                          <Select
-                            value={bundleTargets[bundle.id] ?? ""}
-                            onValueChange={(value) => setBundleTargets((current) => ({ ...current, [bundle.id]: value }))}
-                          >
-                            <SelectTrigger
-                              aria-label={`HOU destination for ${bundle.qbrBundleId}`}
-                              data-testid={`select-bundle-den-${bundle.id}`}
-                              className="h-8 rounded-sm bg-white text-xs"
-                            >
-                              <SelectValue placeholder="Choose HOU Den" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {HOU_STORAGE_DENS.map((denCode) => (
-                                <SelectItem key={denCode} value={denCode}>{denCode}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                          <Button
-                            data-testid={`button-move-bundle-${bundle.id}`}
-                            size="sm"
-                            className="h-8 whitespace-nowrap"
-                            disabled={advanceBundle.isPending || !bundleTargets[bundle.id]}
-                            onClick={() => {
-                              const destination = bundleTargets[bundle.id];
-                              if (!destination) return;
-                              const [, locationId, slot] = destination.split(".").map(Number);
-                              advanceBundle.mutate(
-                                {
-                                  id: bundle.id,
-                                  data: {
-                                    performedBy: code,
-                                    whLocationId: locationId,
-                                    whSlot: slot,
-                                    notes: `Moved bundle and nested slabs to HOU Den ${destination}.`,
-                                  },
-                                },
-                                {
-                                  onSuccess: (updated) => {
-                                    invalidate();
-                                    setBundleTargets((current) => {
-                                      const next = { ...current };
-                                      delete next[bundle.id];
-                                      return next;
-                                    });
-                                    toast({
-                                      title: "Bundle and nested slabs moved",
-                                      description: `${bundle.qbrBundleId} moved to ${updated.denCode}.`,
-                                    });
-                                  },
-                                  onError: (e) => toast({ title: "Bundle move refused", description: errMsg(e), variant: "destructive" }),
-                                },
-                              );
-                            }}
-                          >
-                            <ArrowRight className="h-3.5 w-3.5" />
-                            Move bundle and nested slabs
-                          </Button>
-                        </div>
+                        {renderBundleMoveControls(bundle)}
                       </div>
                     ))}
                   </div>
@@ -454,6 +528,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                           );
                         })}
                       </div>
+                      {bundle && renderBundleMoveControls(bundle)}
                     </div>
                   );
                 })}

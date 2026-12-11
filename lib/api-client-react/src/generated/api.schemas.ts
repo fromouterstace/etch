@@ -550,6 +550,11 @@ export interface StageTransitionInput {
   performedBy: string;
   notes?: string;
   /**
+     * @minimum 7
+     * @maximum 15
+     */
+  targetStage?: number;
+  /**
      * @minimum 1
      * @maximum 10
      */

@@ -859,18 +859,27 @@ router.post("/bundles/:id/advance", async (req, res, next) => {
       });
       return;
     }
-    if (
-      bundle.movementStage === 7 &&
-      (body.data.whLocationId == null || body.data.whSlot == null)
-    ) {
-      res.status(400).json({
-        error: "Choose the destination HOU Den before moving this bundle and its nested slabs.",
-      });
-      return;
-    }
     if (bundle.movementStage >= 15) {
       res.status(400).json({
         error: "Bundle has already been unpacked into TCF Showroom. Advance individual slabs or use Quote Builder.",
+      });
+      return;
+    }
+
+    const nextStage = body.data.targetStage ?? bundle.movementStage + 1;
+    if (nextStage < 7 || nextStage > 15) {
+      res.status(400).json({ error: "Target stage must be between 7 (1.0.2) and 15 (TCF Showroom)." });
+      return;
+    }
+    if (
+      (nextStage === 8 || nextStage === 15) &&
+      (body.data.whLocationId == null || body.data.whSlot == null)
+    ) {
+      res.status(400).json({
+        error:
+          nextStage === 8
+            ? "Choose the destination HOU Den before moving this bundle and its nested slabs."
+            : "Choose the destination TCF Den before moving this bundle and its nested slabs.",
       });
       return;
     }
@@ -907,12 +916,11 @@ router.post("/bundles/:id/advance", async (req, res, next) => {
       }
     }
 
-    const nextStage = bundle.movementStage + 1;
     const nextDef = getStageDef(nextStage);
     const den = resolveDenForStage(nextStage, {
       whLocationId: body.data.whLocationId ?? bundle.whLocationId ?? 1,
       whSlot: body.data.whSlot ?? bundle.whSlot ?? 0,
-      bundleRef: body.data.supplierBundleCode ?? bundle.supplierBundleCode ?? `B${bundle.id}`,
+      bundleRef: bundle.qbrBundleId,
     });
 
     const [updated] = await db
@@ -938,7 +946,7 @@ router.post("/bundles/:id/advance", async (req, res, next) => {
         const sDen = resolveDenForStage(nextStage, {
           whLocationId: body.data.whLocationId ?? s.whLocationId ?? 1,
           whSlot: body.data.whSlot ?? (s.slabSeq - 1) % 10,
-          bundleRef: updated!.supplierBundleCode ?? `B${bundle.id}`,
+          bundleRef: updated!.qbrBundleId,
         });
         const autoPrice =
           nextStage === 13 && s.salesQuotePrice == null
