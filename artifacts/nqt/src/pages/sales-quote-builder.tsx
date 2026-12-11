@@ -476,8 +476,9 @@ function LiveQuoteBuilderSheet({
   const salesTaxRate = appSettings?.salesTaxRatePercent ?? 8.25;
   const processingFeeRate = appSettings?.paymentProcessingFeePercent ?? 3.0;
   const salesTaxAmount = round2(taxableSubtotal * (salesTaxRate / 100));
-  const processingFeeAmount = round2((taxableSubtotal + salesTaxAmount) * (processingFeeRate / 100));
-  const finalTotal = round2(taxableSubtotal + salesTaxAmount + processingFeeAmount);
+  const cashTotal = round2(taxableSubtotal + salesTaxAmount);
+  const processingFeeAmount = round2(cashTotal * (processingFeeRate / 100));
+  const finalTotal = round2(cashTotal + processingFeeAmount);
 
   const bindContact = async (c: { name: string; email?: string | null; phone?: string | null }) => {
     setBusy("contact");
@@ -1049,8 +1050,22 @@ function LiveQuoteBuilderSheet({
                   <span className="font-mono">{usd(processingFeeAmount)}</span>
                 </div>
                 <div className="flex justify-between font-semibold text-base pt-1.5 border-t border-border">
-                  <span>Final Quote Total</span>
+                  <span>Final Quote Total (Card / Processor)</span>
                   <span className="font-mono">{usd(finalTotal)}</span>
+                </div>
+                <div
+                  data-testid="text-cash-price-total"
+                  className="flex items-center justify-between rounded-md border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-950 mt-1"
+                >
+                  <div>
+                    <div className="font-semibold">Cash Price (No Processing Fee)</div>
+                    {processingFeeAmount > 0 && (
+                      <div className="text-[11px] text-emerald-800">
+                        Save {usd(processingFeeAmount)} paying Cash
+                      </div>
+                    )}
+                  </div>
+                  <span className="font-mono text-sm font-bold">{usd(cashTotal)}</span>
                 </div>
                 <div className="pt-1 text-right">
                   <button

@@ -10,6 +10,7 @@ export type QuoteEmailPayload = {
   discountTotal: number;
   salesTaxRatePercent?: number;
   salesTaxAmount?: number;
+  cashTotal?: number;
   paymentProcessingFeePercent?: number;
   processingFeeAmount?: number;
   totalAmount: number;
@@ -80,6 +81,17 @@ export function buildQuoteEmailRaw(input: QuoteEmailPayload): string {
         </tr>`
       : "";
 
+  const cashTotal =
+    input.cashTotal ?? Math.round((input.totalAmount - (input.processingFeeAmount ?? 0)) * 100) / 100;
+
+  const cashHighlightRow =
+    (input.processingFeeAmount ?? 0) > 0
+      ? `<tr style="background:#f0fdf4;border-top:1px solid #bbf7d0;">
+          <td style="padding:10px 12px;font-weight:700;color:#166534;">Cash Price (No Processing Fee)</td>
+          <td style="padding:10px 12px;text-align:right;font-family:monospace;font-weight:700;font-size:15px;color:#166534;">${fmtUsd(cashTotal)}</td>
+        </tr>`
+      : "";
+
   const html = `<!doctype html>
 <html>
   <body style="margin:0;padding:24px;background:#f7f5f0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#171614;">
@@ -114,9 +126,10 @@ export function buildQuoteEmailRaw(input: QuoteEmailPayload): string {
           ${salesTaxRow}
           ${processingFeeRow}
           <tr style="border-top:2px solid #171614;">
-            <td style="padding:10px 12px;font-weight:700;">Total Quote</td>
+            <td style="padding:10px 12px;font-weight:700;">Total Quote (Card / Payment Processor)</td>
             <td style="padding:10px 12px;text-align:right;font-family:monospace;font-weight:700;font-size:16px;">${fmtUsd(input.totalAmount)}</td>
           </tr>
+          ${cashHighlightRow}
         </table>
         <p style="margin:20px 0 0;font-size:13px;color:#666057;">
           Prepared by <strong>${escapeHtml(input.salesRepName)}</strong> (${escapeHtml(input.salesRepInitials)}) · Texas Counter Fitters

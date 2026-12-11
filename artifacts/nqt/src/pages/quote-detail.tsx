@@ -84,6 +84,18 @@ export default function QuoteDetail() {
         <div className="md:text-right">
           <div className="font-mono text-[10px] text-muted-foreground">SUBTOTAL {usd(q.subtotal)} · DISC -{usd(q.discountTotal)}</div>
           <div className="font-display text-4xl font-semibold tabular-nums mt-1" data-testid="text-quote-total">{usd(q.totalAmount)}</div>
+          {(() => {
+            const feeItem = data.lineItems.find(
+              (li) => li.lineType === "sales_metadata" && li.description.toLowerCase().includes("processing fee"),
+            );
+            if (!feeItem || feeItem.amount <= 0) return null;
+            const cashPrice = Math.round((q.totalAmount - feeItem.amount) * 100) / 100;
+            return (
+              <div className="text-xs font-mono font-semibold text-emerald-700 mt-1" data-testid="text-quote-cash-total">
+                CASH PRICE (NO FEE): {usd(cashPrice)}
+              </div>
+            );
+          })()}
           <div className="text-xs text-muted-foreground">{q.slabCount} slabs locked</div>
         </div>
         <div className="md:col-span-2 flex flex-wrap gap-2 pt-4 border-t border-foreground/10">

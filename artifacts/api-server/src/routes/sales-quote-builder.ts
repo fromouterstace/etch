@@ -47,10 +47,9 @@ export function computeQuotePricing(input: {
   const paymentProcessingFeePercent = Math.max(0, input.paymentProcessingFeePercent);
 
   const salesTaxAmount = round2(taxableSubtotal * (salesTaxRatePercent / 100));
-  const processingFeeAmount = round2(
-    (taxableSubtotal + salesTaxAmount) * (paymentProcessingFeePercent / 100),
-  );
-  const totalAmount = round2(taxableSubtotal + salesTaxAmount + processingFeeAmount);
+  const cashTotal = round2(taxableSubtotal + salesTaxAmount);
+  const processingFeeAmount = round2(cashTotal * (paymentProcessingFeePercent / 100));
+  const totalAmount = round2(cashTotal + processingFeeAmount);
 
   return {
     subtotal,
@@ -60,6 +59,7 @@ export function computeQuotePricing(input: {
     taxableSubtotal,
     salesTaxRatePercent,
     salesTaxAmount,
+    cashTotal,
     paymentProcessingFeePercent,
     processingFeeAmount,
     totalAmount,
@@ -706,6 +706,7 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
         discountTotal: pricing.discountAmount,
         salesTaxRatePercent: pricing.salesTaxRatePercent,
         salesTaxAmount: pricing.salesTaxAmount,
+        cashTotal: pricing.cashTotal,
         paymentProcessingFeePercent: pricing.paymentProcessingFeePercent,
         processingFeeAmount: pricing.processingFeeAmount,
         totalAmount: pricing.totalAmount,

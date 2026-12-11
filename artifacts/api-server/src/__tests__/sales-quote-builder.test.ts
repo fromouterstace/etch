@@ -52,6 +52,7 @@ describe("Sales Quote Builder — Canonical IDs, Hold Rollback & Gmail Payload",
 
     assert.equal(pricing.discountAmount, 100);
     assert.equal(pricing.salesTaxAmount, 74.25);
+    assert.equal(pricing.cashTotal, 974.25);
     assert.equal(pricing.processingFeeAmount, 29.23);
     assert.equal(pricing.totalAmount, 1003.48);
   });
@@ -65,7 +66,12 @@ describe("Sales Quote Builder — Canonical IDs, Hold Rollback & Gmail Payload",
       salesRepInitials: "SBR",
       subtotal: 3228.64,
       discountTotal: 200,
-      totalAmount: 3028.64,
+      salesTaxRatePercent: 8.25,
+      salesTaxAmount: 249.86,
+      cashTotal: 3278.5,
+      paymentProcessingFeePercent: 3.0,
+      processingFeeAmount: 98.36,
+      totalAmount: 3376.86,
       lineItems: [
         { qbrSlabId: "126.3.THRQTETAJPOL.3.2", description: "Taj Mahal Polished", amount: 3228.64, lineType: "inventory" },
       ],
@@ -75,5 +81,6 @@ describe("Sales Quote Builder — Canonical IDs, Hold Rollback & Gmail Payload",
     assert.match(decoded, /To: client@example\.com/);
     assert.match(decoded, /Subject: Texas Counter Fitters — Sales Quote SBR121020261/);
     assert.match(decoded, /2\.11\.SBR121020261/);
+    assert.match(decoded, /Cash Price \(No Processing Fee\)/);
   });
 });
