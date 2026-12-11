@@ -29,8 +29,8 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
 | Facility (`whId`) | Role & Visibility | Physical Dens | Virtual / Dynamic Dens | Stages |
 | --- | --- | --- | --- | --- |
 | **OTW (`0`)** | In-Transit / Procurement (virtual) | — | `0.0.0` – `0.0.6` (Procurement and transit milestones) | `-2` – `4` |
-| **Site 1 (`1`, e.g. `HOU`)** | **Nonpublic-facing warehouse** (never exposed on public showroom) | `1.0.0` (IN), `1.0.1` (DELTA), `1.0.2` (HOLD-IN), `1.(1-zoneCount).(0-baysPerZone-1)` | `1.11.<bundle_id>` (HOLD-OUT), `1.12.<bundle_id>` (OUT), `1.13.<bundle_id>` (En Route to Site 2) | `5` – `11` |
-| **Site 2 (`2`, e.g. `TCF`)** | **Public-facing retail storefront** (powers `/showroom/:slug`) | `2.0.0` (IN), `2.0.1` (DELTA), `2.0.2` (HOLD-IN), `2.(1-zoneCount).(0-baysPerZone-1)` | `2.11.<sales_quote_id>`, `2.12.<sales_invoice_id>`, `2.13` (In Payment) | `12` – `18` |
+| **Site 1 (`1`, e.g. `HOU`)** | **Nonpublic-facing warehouse** (never exposed on public showroom) | `1.0.0` (IN), `1.0.1` (DELTA), `1.0.2` (HOLD-IN), `1.(1-zoneCount).(0-baysPerZone-1)` | `1.(zoneCount+1).<bundle_id>` (HOLD-OUT), `1.(zoneCount+2).<bundle_id>` (OUT), `1.(zoneCount+3).<bundle_id>` (En Route to Site 2) | `5` – `11` |
+| **Site 2 (`2`, e.g. `TCF`)** | **Public-facing retail storefront** (powers `/showroom/:slug`) | `2.0.0` (IN), `2.0.1` (DELTA), `2.0.2` (HOLD-IN), `2.(1-zoneCount).(0-baysPerZone-1)` | `2.(zoneCount+1).<sales_quote_id>`, `2.(zoneCount+2).<sales_invoice_id>`, `2.(zoneCount+3)` (In Payment) | `12` – `18` |
 | **SOLD (`3`)** | Sold / Closed (virtual) | — | `3.0.0` (Sold), `3.0.1` (Closed / Final) | `19` – `20` |
 
 ### Mandatory Grid & Site Reporting Rules

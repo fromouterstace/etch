@@ -15,11 +15,13 @@ import {
   deriveThreeLetterInitials,
   extractInitialsFromUserCode,
   formatMmDdYyyy,
+  resolveDenForStage,
 } from "../lib/nqt-standards";
 import { sendSalesInvoiceEmail, type QuoteEmailResult } from "../lib/gmail-sender";
 import { computeQuotePricing, parseShowroomDen } from "./sales-quote-builder";
 import { getOrCreateAppSettings, loadDecryptedPaymentProvider } from "./settings";
 import { PAYMENT_PROVIDER_REGISTRY } from "../lib/payment-providers";
+import { getFacilityZoneCounts } from "../lib/facilities";
 
 const router: IRouter = Router();
 
@@ -193,14 +195,22 @@ router.post("/invoices/:quoteId/add-slab", async (req, res, next) => {
     const oddNums = existingItems.filter((i) => i.lineType === "inventory").map((i) => i.lineNumber);
     const nextOddLine = oddNums.length > 0 ? Math.max(...oddNums) + 2 : 1;
 
-    const quoteDen = `2.11.${quote.quoteCode}`;
+    const { wh2ZoneCount } = await getFacilityZoneCounts(
+      req.tenant!.organizationId,
+      req.tenant!.organizationName,
+    );
+    const resolvedQuoteDen = resolveDenForStage(16, {
+      quoteCode: quote.quoteCode,
+      zoneCount: wh2ZoneCount,
+    });
+    const quoteDen = resolvedQuoteDen.denCode;
     await db
       .update(slabsTable)
       .set({
         originalDenCode: slab.denCode,
         denCode: quoteDen,
         whId: 2,
-        whLocationId: 11,
+        whLocationId: resolvedQuoteDen.whLocationId,
         whSlot: null,
         movementStage: 16,
         activeQuoteId: quote.id,
@@ -432,14 +442,22 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
       });
     }
 
-    const invoiceDen = `2.12.${invoiceCode}`;
+    const { wh2ZoneCount } = await getFacilityZoneCounts(
+      req.tenant!.organizationId,
+      req.tenant!.organizationName,
+    );
+    const resolvedInvoiceDen = resolveDenForStage(17, {
+      invoiceCode,
+      zoneCount: wh2ZoneCount,
+    });
+    const invoiceDen = resolvedInvoiceDen.denCode;
     for (const slab of attachedSlabs) {
       await db
         .update(slabsTable)
         .set({
           denCode: invoiceDen,
           whId: 2,
-          whLocationId: 12,
+          whLocationId: resolvedInvoiceDen.whLocationId,
           whSlot: null,
           movementStage: 17,
         })
@@ -485,7 +503,7 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
           clientEmail: quote.clientEmail ?? null,
           totalAmountUsd: pricing.totalAmount,
           cashTotalUsd: pricing.cashTotal,
-          description: `${attachedSlabs.length} natural stone slab(s) · Den 2.12.${invoiceCode}`,
+          description: `${attachedSlabs.length} natural stone slab(s) · Den ${invoiceDen}`,
         })
       : null;
 
@@ -516,6 +534,7 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
         clientName: quote.clientName,
         invoiceCode,
         quoteCode: quote.quoteCode,
+        invoiceDen,
         salesRepName: rep.fullName,
         salesRepInitials: rep.initials,
         subtotal: pricing.subtotal,

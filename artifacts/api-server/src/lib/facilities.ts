@@ -93,3 +93,16 @@ export async function getOrCreateOrganizationFacilities(
     .where(eq(organizationFacilitiesTable.organizationId, organizationId))
     .orderBy(asc(organizationFacilitiesTable.whId));
 }
+
+export async function getFacilityZoneCounts(
+  organizationId: number,
+  orgName?: string,
+): Promise<{ wh1ZoneCount: number; wh2ZoneCount: number }> {
+  const facilities = await getOrCreateOrganizationFacilities(organizationId, orgName);
+  const wh1 = facilities.find((f) => f.whId === 1);
+  const wh2 = facilities.find((f) => f.whId === 2);
+  return {
+    wh1ZoneCount: wh1?.zoneCount ?? 10,
+    wh2ZoneCount: wh2?.zoneCount ?? 10,
+  };
+}

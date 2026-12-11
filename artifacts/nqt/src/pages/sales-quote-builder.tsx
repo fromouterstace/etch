@@ -434,6 +434,19 @@ function LiveQuoteBuilderSheet({
     enabled: open,
   });
 
+  const { data: facilitiesPayload } = useQuery<{
+    facilities: Array<{ whId: number; zoneCount: number }>;
+  }>({
+    queryKey: ["settings-facilities"],
+    queryFn: async () => {
+      const res = await fetch(apiUrl("/api/settings/facilities"), { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load facilities");
+      return (await res.json()) as { facilities: Array<{ whId: number; zoneCount: number }> };
+    },
+    enabled: open,
+  });
+  const quoteDenLoc = (facilitiesPayload?.facilities.find((f) => f.whId === 2)?.zoneCount ?? 10) + 1;
+
   const { data: clientsPayload, refetch: refetchClients } = useQuery<{ clients: ClientRecord[] }>({
     queryKey: ["builder-clients"],
     queryFn: async () => {
@@ -627,7 +640,7 @@ function LiveQuoteBuilderSheet({
         : json.emailResult?.error || "Saved to your Personal Dashboard.";
 
       toast({
-        title: `Quote ${json.quote.quoteCode} finalized · Den 2.11.${json.quote.quoteCode}`,
+        title: `Quote ${json.quote.quoteCode} finalized · Den 2.${quoteDenLoc}.${json.quote.quoteCode}`,
         description: emailNote,
       });
       onClose();
@@ -651,7 +664,7 @@ function LiveQuoteBuilderSheet({
               </SheetTitle>
               <p className="text-xs text-muted-foreground mt-0.5">
                 Live Draft · Attached slabs held in <span className="font-mono font-semibold">2.0.2</span> until finalized to{" "}
-                <span className="font-mono font-semibold">2.11.{draft.quote.quoteCode}</span>
+                <span className="font-mono font-semibold">2.{quoteDenLoc}.{draft.quote.quoteCode}</span>
               </p>
             </div>
             <Button
@@ -948,7 +961,7 @@ function LiveQuoteBuilderSheet({
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">Destination Quote Den</span>
-                  <span className="font-mono font-semibold text-primary">2.11.{draft.quote.quoteCode}</span>
+                  <span className="font-mono font-semibold text-primary">2.{quoteDenLoc}.{draft.quote.quoteCode}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">Contact</span>

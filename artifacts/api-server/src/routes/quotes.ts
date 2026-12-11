@@ -27,11 +27,13 @@ import {
   buildInvoiceCode,
   buildTransactionId,
   extractInitialsFromUserCode,
+  resolveDenForStage,
 } from "../lib/nqt-standards";
 import { mapMemoRow } from "./dashboard";
 import { loadDecryptedPaymentProvider } from "./settings";
 import { PAYMENT_PROVIDER_REGISTRY } from "../lib/payment-providers";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
+import { getFacilityZoneCounts } from "../lib/facilities";
 
 const router: IRouter = Router();
 
@@ -597,13 +599,21 @@ router.post("/quotes/:id/transition", async (req, res, next) => {
         res.status(400).json({ error: "Only an Open Sales Draft (-1) can be emailed as a Sales Quote." });
         return;
       }
-      const targetDen = `2.11.${quote.quoteCode}`;
+      const { wh2ZoneCount } = await getFacilityZoneCounts(
+        req.tenant!.organizationId,
+        req.tenant!.organizationName,
+      );
+      const resolved = resolveDenForStage(16, {
+        quoteCode: quote.quoteCode,
+        zoneCount: wh2ZoneCount,
+      });
+      const targetDen = resolved.denCode;
       for (const s of heldSlabs) {
         await db
           .update(slabsTable)
           .set({
             whId: 2,
-            whLocationId: 11,
+            whLocationId: resolved.whLocationId,
             whSlot: null,
             denCode: targetDen,
             movementStage: 16,
@@ -634,14 +644,22 @@ router.post("/quotes/:id/transition", async (req, res, next) => {
       const invoicedQuotes = await db.select().from(salesQuotesTable);
       const invoiceSeq = invoicedQuotes.filter((q) => q.invoiceCode != null).length + 1;
       const invoiceCode = buildInvoiceCode(quote.employeeInitials, invoiceSeq);
-      const targetDen = `2.12.${invoiceCode}`;
+      const { wh2ZoneCount } = await getFacilityZoneCounts(
+        req.tenant!.organizationId,
+        req.tenant!.organizationName,
+      );
+      const resolved = resolveDenForStage(17, {
+        invoiceCode,
+        zoneCount: wh2ZoneCount,
+      });
+      const targetDen = resolved.denCode;
 
       for (const s of heldSlabs) {
         await db
           .update(slabsTable)
           .set({
             whId: 2,
-            whLocationId: 12,
+            whLocationId: resolved.whLocationId,
             whSlot: null,
             denCode: targetDen,
             movementStage: 17,
@@ -669,14 +687,19 @@ router.post("/quotes/:id/transition", async (req, res, next) => {
         res.status(400).json({ error: "Only a Sales Invoice (Stage 2) can enter payment processing." });
         return;
       }
+      const { wh2ZoneCount } = await getFacilityZoneCounts(
+        req.tenant!.organizationId,
+        req.tenant!.organizationName,
+      );
+      const resolved = resolveDenForStage(18, { zoneCount: wh2ZoneCount });
       for (const s of heldSlabs) {
         await db
           .update(slabsTable)
           .set({
             whId: 2,
-            whLocationId: 13,
+            whLocationId: resolved.whLocationId,
             whSlot: null,
-            denCode: "2.13",
+            denCode: resolved.denCode,
             movementStage: 18,
           })
           .where(eq(slabsTable.id, s.id));
@@ -685,7 +708,7 @@ router.post("/quotes/:id/transition", async (req, res, next) => {
           slabId: s.id,
           slabRef: s.qbrSlabId,
           fromDen: s.denCode,
-          toDen: "2.13",
+          toDen: resolved.denCode,
           fromStage: s.movementStage,
           toStage: 18,
           eventLabel: `Sales Invoice ${quote.invoiceCode ?? quote.quoteCode} In Payment — Movement Memo appended to Client Packing List`,

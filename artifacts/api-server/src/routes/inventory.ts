@@ -37,6 +37,8 @@ import {
   resolveDenForStage,
 } from "../lib/nqt-standards";
 import { mapMemoRow } from "./dashboard";
+import { getFacilityZoneCounts } from "../lib/facilities";
+import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 
 const router: IRouter = Router();
 
@@ -917,10 +919,16 @@ router.post("/bundles/:id/advance", async (req, res, next) => {
     }
 
     const nextDef = getStageDef(nextStage);
+    const zoneCounts = await getFacilityZoneCounts(
+      getTenantOrgId(req),
+      req.tenant?.organizationName,
+    );
+    const stageZoneCount = nextDef.phase === 2 ? zoneCounts.wh2ZoneCount : zoneCounts.wh1ZoneCount;
     const den = resolveDenForStage(nextStage, {
       whLocationId: body.data.whLocationId ?? bundle.whLocationId ?? 1,
       whSlot: body.data.whSlot ?? bundle.whSlot ?? 0,
       bundleRef: bundle.qbrBundleId,
+      zoneCount: stageZoneCount,
     });
 
     if (nextStage === 8) {
@@ -978,6 +986,7 @@ router.post("/bundles/:id/advance", async (req, res, next) => {
           whLocationId: body.data.whLocationId ?? s.whLocationId ?? 1,
           whSlot: body.data.whSlot ?? (s.slabSeq - 1) % 10,
           bundleRef: updated!.qbrBundleId,
+          zoneCount: stageZoneCount,
         });
         const autoPrice =
           nextStage === 13 && s.salesQuotePrice == null
@@ -1171,10 +1180,15 @@ router.post("/slabs/:id/advance", async (req, res, next) => {
       .from(birthstonesTable)
       .where(eq(birthstonesTable.id, slab.birthstoneId));
 
+    const slabZoneCounts = await getFacilityZoneCounts(
+      getTenantOrgId(req),
+      req.tenant?.organizationName,
+    );
     const den = resolveDenForStage(nextStage, {
       whLocationId: body.data.whLocationId ?? slab.whLocationId ?? 1,
       whSlot: body.data.whSlot ?? slab.whSlot ?? (slab.slabSeq - 1) % 10,
       bundleRef: `B${slab.bundleId}`,
+      zoneCount: nextDef.phase === 2 ? slabZoneCounts.wh2ZoneCount : slabZoneCounts.wh1ZoneCount,
     });
 
     if (nextStage === 15) {
@@ -1264,10 +1278,15 @@ router.post("/slabs/:id/rollback", async (req, res, next) => {
 
     const prevStage = slab.movementStage - 1;
     const prevDef = getStageDef(prevStage);
+    const rbZoneCounts = await getFacilityZoneCounts(
+      getTenantOrgId(req),
+      req.tenant?.organizationName,
+    );
     const den = resolveDenForStage(prevStage, {
       whLocationId: slab.whLocationId ?? 1,
       whSlot: slab.whSlot ?? 0,
       bundleRef: `B${slab.bundleId}`,
+      zoneCount: prevDef.phase === 2 ? rbZoneCounts.wh2ZoneCount : rbZoneCounts.wh1ZoneCount,
     });
 
     const [updated] = await db

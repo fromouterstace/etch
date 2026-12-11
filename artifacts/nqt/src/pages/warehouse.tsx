@@ -139,17 +139,34 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
     const slot = map.get(denCode);
     return Boolean(slot && (slot.slabCount > 0 || slot.orderCount > 0));
   };
+  const wh1V1 = wh1.zoneCount + 1;
+  const wh1V2 = wh1.zoneCount + 2;
+  const wh1V3 = wh1.zoneCount + 3;
+  const wh2V1 = wh2.zoneCount + 1;
+  const wh2V2 = wh2.zoneCount + 2;
+  const wh2V3 = wh2.zoneCount + 3;
+
   const selected = sel ? map.get(sel.denCode) ?? sel : null;
   const isSalesOrderDen = Boolean(
     selected &&
-      (selected.denCode.startsWith("2.11.") ||
+      (selected.denCode.startsWith(`2.${wh2V1}.`) ||
+        selected.denCode.startsWith(`2.${wh2V2}.`) ||
+        selected.denCode === `2.${wh2V3}` ||
+        selected.denCode.startsWith("2.11.") ||
         selected.denCode.startsWith("2.12.") ||
         selected.denCode === "2.13" ||
         selected.denCode.startsWith("3.")),
   );
   const isUnpackedSlabDen = Boolean(
     selected &&
-      (selected.denCode === "2.0.2" || /^2\.([1-9]|10)\.[0-9]$/.test(selected.denCode)),
+      (selected.denCode === "2.0.2" ||
+        (() => {
+          const m = /^2\.(\d+)\.(\d+)$/.exec(selected.denCode);
+          if (!m) return false;
+          const z = Number(m[1]);
+          const b = Number(m[2]);
+          return z >= 1 && z <= wh2.zoneCount && b >= 0 && b < wh2.baysPerZone;
+        })()),
   );
   const sortedSelectedSlabs = useMemo(
     () =>
@@ -168,10 +185,15 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
   }, [allQuotes]);
   const salesOrderGroups = useMemo(() => {
     if (!isSalesOrderDen || !selected) return [];
-    const denSuffix =
-      selected.denCode.startsWith("2.11.") || selected.denCode.startsWith("2.12.")
-        ? selected.denCode.slice(5)
-        : null;
+    const quotePrefix = `2.${wh2V1}.`;
+    const invoicePrefix = `2.${wh2V2}.`;
+    const denSuffix = selected.denCode.startsWith(quotePrefix)
+      ? selected.denCode.slice(quotePrefix.length)
+      : selected.denCode.startsWith(invoicePrefix)
+        ? selected.denCode.slice(invoicePrefix.length)
+        : selected.denCode.startsWith("2.11.") || selected.denCode.startsWith("2.12.")
+          ? selected.denCode.slice(5)
+          : null;
     const grouped = new Map<string, typeof sortedSelectedSlabs>();
     for (const slab of sortedSelectedSlabs) {
       const key = slab.activeQuoteCode ?? denSuffix ?? "UNASSIGNED";
@@ -314,19 +336,19 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
         targetStage: 7,
         notes: `Moved bundle and nested slabs to Den 1.0.2.`,
       };
-    } else if (destination.startsWith("1.11.")) {
+    } else if (destination.startsWith(`1.${wh1V1}.`)) {
       payload = {
         performedBy: code,
         targetStage: 9,
         notes: `Moved bundle and nested slabs to ${destination}.`,
       };
-    } else if (destination.startsWith("1.12.")) {
+    } else if (destination.startsWith(`1.${wh1V2}.`)) {
       payload = {
         performedBy: code,
         targetStage: 10,
         notes: `Moved bundle and nested slabs to ${destination}.`,
       };
-    } else if (destination.startsWith("1.13.")) {
+    } else if (destination.startsWith(`1.${wh1V3}.`)) {
       payload = {
         performedBy: code,
         targetStage: 11,
@@ -430,9 +452,9 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
     if (bundle.movementStage > 13) return null;
     const specialDestinations = [
       { value: "1.0.2", label: `1.0.2 (${wh1.code} Hold-In)` },
-      { value: `1.11.${bundle.qbrBundleId}`, label: `1.11.${bundle.qbrBundleId} (${wh1.code} Hold-Out)` },
-      { value: `1.12.${bundle.qbrBundleId}`, label: `1.12.${bundle.qbrBundleId} (${wh1.code} Out)` },
-      { value: `1.13.${bundle.qbrBundleId}`, label: `1.13.${bundle.qbrBundleId} (En Route to ${wh2.code})` },
+      { value: `1.${wh1V1}.${bundle.qbrBundleId}`, label: `1.${wh1V1}.${bundle.qbrBundleId} (${wh1.code} Hold-Out)` },
+      { value: `1.${wh1V2}.${bundle.qbrBundleId}`, label: `1.${wh1V2}.${bundle.qbrBundleId} (${wh1.code} Out)` },
+      { value: `1.${wh1V3}.${bundle.qbrBundleId}`, label: `1.${wh1V3}.${bundle.qbrBundleId} (En Route to ${wh2.code})` },
       { value: "2.0.0", label: `2.0.0 (${wh2.code}-IN)` },
     ].filter((opt) => opt.value !== bundle.denCode);
     const houDens = wh1StorageDens.filter(
@@ -532,12 +554,12 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                 <div key={z.name} className="mb-3"><div className="text-xs text-muted-foreground mb-1.5">{z.name}</div>
                   <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-7 xl:grid-cols-8 gap-2">{z.codes.map((c) => <Cell key={c} code={c} />)}</div></div>))}
               {f.id === 1 && (
-                <div className="mt-2"><div className="text-xs text-muted-foreground mb-1.5">Virtual Bundle Dens (1.11 · 1.12 · 1.13)</div>
+                <div className="mt-2"><div className="text-xs text-muted-foreground mb-1.5">Virtual Bundle Dens (1.{wh1V1} · 1.{wh1V2} · 1.{wh1V3})</div>
                   {virtual.filter((v) => v.whId === 1).length === 0 ? <div className="text-xs text-muted-foreground border border-dashed border-border rounded-lg p-3">No active bundle transfer Dens</div> :
                     <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-7 xl:grid-cols-8 gap-2">{virtual.filter((v) => v.whId === 1).map((v) => <Cell key={v.denCode} code={v.denCode} />)}</div>}
                 </div>)}
               {f.id === 2 && (
-                <div className="mt-2"><div className="text-xs text-muted-foreground mb-1.5">Virtual Quote / Invoice Dens (2.11 · 2.12 · 2.13)</div>
+                <div className="mt-2"><div className="text-xs text-muted-foreground mb-1.5">Virtual Quote / Invoice Dens (2.{wh2V1} · 2.{wh2V2} · 2.{wh2V3})</div>
                   {virtual.filter((v) => v.whId === 2).length === 0 ? <div className="text-xs text-muted-foreground border border-dashed border-border rounded-lg p-3">No active quote or invoice Dens</div> :
                     <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-7 xl:grid-cols-8 gap-2">{virtual.filter((v) => v.whId === 2).map((v) => <Cell key={v.denCode} code={v.denCode} />)}</div>}
                 </div>)}
@@ -707,7 +729,11 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                 {!selected?.orders.length && !selected?.slabs.length ? <Empty title="Den is empty" hint="No orders, bundles, or slabs are assigned to this coordinate." /> : null}
                 {isSalesOrderDen ? (
                   salesOrderGroups.map(({ key, quote, slabs: orderSlabs, totalSqFt }) => {
-                    const isInvoice = Boolean(quote?.invoiceCode || selected?.denCode.startsWith("2.12."));
+                    const isInvoice = Boolean(
+                      quote?.invoiceCode ||
+                        selected?.denCode.startsWith(`2.${wh2V2}.`) ||
+                        selected?.denCode.startsWith("2.12."),
+                    );
                     const primaryId = quote?.invoiceCode ?? quote?.quoteCode ?? key;
                     const secondaryQuoteId = quote?.invoiceCode ? quote.quoteCode : null;
                     return (

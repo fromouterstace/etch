@@ -76,6 +76,23 @@ describe("NQT Standards — 21-Stage Lifecycle & Den Resolution", () => {
     assert.equal(quoteDen.denCode, "2.11.SBR040120261");
     assert.equal(invoiceDen.denCode, "2.12.104012026SBR");
   });
+
+  it("offsets Site 1 virtual bundle Dens to zoneCount + 1, + 2, and + 3 for custom zone counts", () => {
+    const bundleRef = "126.1.THRQTEBELPOL.1";
+    assert.equal(resolveDenForStage(9, { bundleRef, zoneCount: 6 }).denCode, `1.7.${bundleRef}`);
+    assert.equal(resolveDenForStage(10, { bundleRef, zoneCount: 6 }).denCode, `1.8.${bundleRef}`);
+    assert.equal(resolveDenForStage(11, { bundleRef, zoneCount: 6 }).denCode, `1.9.${bundleRef}`);
+    assert.equal(resolveDenForStage(9, { bundleRef, zoneCount: 14 }).whLocationId, 15);
+  });
+
+  it("offsets Site 2 virtual quote, invoice, and payment Dens to zoneCount + 1, + 2, and + 3", () => {
+    assert.equal(resolveDenForStage(16, { quoteCode: "Q1", zoneCount: 6 }).denCode, "2.7.Q1");
+    assert.equal(resolveDenForStage(17, { invoiceCode: "I1", zoneCount: 6 }).denCode, "2.8.I1");
+    assert.equal(resolveDenForStage(18, { zoneCount: 6 }).denCode, "2.9");
+    assert.equal(resolveDenForStage(16, { quoteCode: "Q1", zoneCount: 14 }).denCode, "2.15.Q1");
+    assert.equal(resolveDenForStage(17, { invoiceCode: "I1", zoneCount: 14 }).denCode, "2.16.I1");
+    assert.equal(resolveDenForStage(18, { zoneCount: 14 }).denCode, "2.17");
+  });
 });
 
 describe("NQT Standards — Deterministic Sales Document IDs", () => {

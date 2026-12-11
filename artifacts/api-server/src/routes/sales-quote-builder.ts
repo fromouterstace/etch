@@ -16,10 +16,12 @@ import {
   deriveThreeLetterInitials,
   extractInitialsFromUserCode,
   formatMmDdYyyy,
+  resolveDenForStage,
 } from "../lib/nqt-standards";
 import { sendSalesQuoteEmail, type QuoteEmailResult } from "../lib/gmail-sender";
 import { getOrCreateAppSettings, loadDecryptedPaymentProvider } from "./settings";
 import { PAYMENT_PROVIDER_REGISTRY } from "../lib/payment-providers";
+import { getFacilityZoneCounts } from "../lib/facilities";
 
 const router: IRouter = Router();
 
@@ -657,14 +659,22 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
       })
       .where(eq(salesQuotesTable.id, quote.id));
 
-    const quoteDen = `2.11.${quote.quoteCode}`;
+    const { wh2ZoneCount } = await getFacilityZoneCounts(
+      req.tenant!.organizationId,
+      req.tenant!.organizationName,
+    );
+    const resolvedQuoteDen = resolveDenForStage(16, {
+      quoteCode: quote.quoteCode,
+      zoneCount: wh2ZoneCount,
+    });
+    const quoteDen = resolvedQuoteDen.denCode;
     for (const slab of heldSlabs) {
       await db
         .update(slabsTable)
         .set({
           denCode: quoteDen,
           whId: 2,
-          whLocationId: 11,
+          whLocationId: resolvedQuoteDen.whLocationId,
           whSlot: null,
           movementStage: 16,
         })
@@ -704,7 +714,7 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
           clientEmail: quote.clientEmail ?? null,
           totalAmountUsd: pricing.totalAmount,
           cashTotalUsd: pricing.cashTotal,
-          description: `Sales Quote ${quote.quoteCode} (${heldSlabs.length} slab(s) · Den 2.11.${quote.quoteCode})`,
+          description: `Sales Quote ${quote.quoteCode} (${heldSlabs.length} slab(s) · Den ${quoteDen})`,
         })
       : null;
 
@@ -734,6 +744,7 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
         toEmail: quote.clientEmail,
         clientName: quote.clientName,
         quoteCode: quote.quoteCode,
+        quoteDen,
         salesRepName: rep.fullName,
         salesRepInitials: rep.initials,
         subtotal: pricing.subtotal,

@@ -281,6 +281,25 @@ export function buildSlabQbr(
   };
 }
 
+export function getVirtualDenLocations(zoneCount = 10): {
+  holdOut: number;
+  out: number;
+  enRoute: number;
+  quote: number;
+  invoice: number;
+  inPayment: number;
+} {
+  const base = Math.max(1, Math.floor(Number.isFinite(zoneCount) ? zoneCount : 10));
+  return {
+    holdOut: base + 1,
+    out: base + 2,
+    enRoute: base + 3,
+    quote: base + 1,
+    invoice: base + 2,
+    inPayment: base + 3,
+  };
+}
+
 export function resolveDenForStage(
   stage: number,
   opts?: {
@@ -289,10 +308,12 @@ export function resolveDenForStage(
     bundleRef?: string | null;
     quoteCode?: string | null;
     invoiceCode?: string | null;
+    zoneCount?: number | null;
   },
 ): { whId: number; whLocationId: number | null; whSlot: number | null; denCode: string } {
   const def = getStageDef(stage);
   const whId = def.phase;
+  const virtualLocs = getVirtualDenLocations(opts?.zoneCount ?? 10);
 
   if (stage === 8) {
     const loc = opts?.whLocationId ?? 1;
@@ -300,13 +321,13 @@ export function resolveDenForStage(
     return { whId: 1, whLocationId: loc, whSlot: slot, denCode: `1.${loc}.${slot}` };
   }
   if (stage === 9) {
-    return { whId: 1, whLocationId: 11, whSlot: null, denCode: `1.11.${opts?.bundleRef ?? "BND"}` };
+    return { whId: 1, whLocationId: virtualLocs.holdOut, whSlot: null, denCode: `1.${virtualLocs.holdOut}.${opts?.bundleRef ?? "BND"}` };
   }
   if (stage === 10) {
-    return { whId: 1, whLocationId: 12, whSlot: null, denCode: `1.12.${opts?.bundleRef ?? "BND"}` };
+    return { whId: 1, whLocationId: virtualLocs.out, whSlot: null, denCode: `1.${virtualLocs.out}.${opts?.bundleRef ?? "BND"}` };
   }
   if (stage === 11) {
-    return { whId: 1, whLocationId: 13, whSlot: null, denCode: `1.13.${opts?.bundleRef ?? "BND"}` };
+    return { whId: 1, whLocationId: virtualLocs.enRoute, whSlot: null, denCode: `1.${virtualLocs.enRoute}.${opts?.bundleRef ?? "BND"}` };
   }
   if (stage === 15) {
     const loc = opts?.whLocationId ?? 1;
@@ -314,10 +335,13 @@ export function resolveDenForStage(
     return { whId: 2, whLocationId: loc, whSlot: slot, denCode: `2.${loc}.${slot}` };
   }
   if (stage === 16) {
-    return { whId: 2, whLocationId: 11, whSlot: null, denCode: `2.11.${opts?.quoteCode ?? "QUOTE"}` };
+    return { whId: 2, whLocationId: virtualLocs.quote, whSlot: null, denCode: `2.${virtualLocs.quote}.${opts?.quoteCode ?? "QUOTE"}` };
   }
   if (stage === 17) {
-    return { whId: 2, whLocationId: 12, whSlot: null, denCode: `2.12.${opts?.invoiceCode ?? "INV"}` };
+    return { whId: 2, whLocationId: virtualLocs.invoice, whSlot: null, denCode: `2.${virtualLocs.invoice}.${opts?.invoiceCode ?? "INV"}` };
+  }
+  if (stage === 18) {
+    return { whId: 2, whLocationId: virtualLocs.inPayment, whSlot: null, denCode: `2.${virtualLocs.inPayment}` };
   }
 
   return { whId, whLocationId: null, whSlot: null, denCode: def.denPattern };

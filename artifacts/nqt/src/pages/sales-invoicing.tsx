@@ -90,6 +90,17 @@ export default function SalesInvoicing() {
   const [open, setOpen] = useState(false);
 
   const { data: allQuotes = [], isLoading, isError, error, refetch } = useListQuotes();
+  const { data: facilitiesPayload } = useQuery<{
+    facilities: Array<{ whId: number; zoneCount: number }>;
+  }>({
+    queryKey: ["settings-facilities"],
+    queryFn: async () => {
+      const res = await fetch(apiUrl("/api/settings/facilities"), { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load facilities");
+      return (await res.json()) as { facilities: Array<{ whId: number; zoneCount: number }> };
+    },
+  });
+  const invoiceDenLoc = (facilitiesPayload?.facilities.find((f) => f.whId === 2)?.zoneCount ?? 10) + 2;
 
   const invoices = useMemo(() => allQuotes.filter((q) => q.stage >= 2), [allQuotes]);
   const openQuotes = useMemo(() => allQuotes.filter((q) => q.stage === 1), [allQuotes]);
@@ -111,7 +122,7 @@ export default function SalesInvoicing() {
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker={`Sales Invoicing · Den 2.12.<NMMDDYYYYABC> · ${salesRepUser?.fullName ?? (salesRepCode ? salesRepCode : "Profile required")}`}
+        kicker={`Sales Invoicing · Den 2.${invoiceDenLoc}.<NMMDDYYYYABC> · ${salesRepUser?.fullName ?? (salesRepCode ? salesRepCode : "Profile required")}`}
         title="Sales Invoicing"
       >
         <Button
@@ -333,6 +344,19 @@ function CreateSalesInvoiceSheet({
     enabled: open,
   });
 
+  const { data: facilitiesPayload } = useQuery<{
+    facilities: Array<{ whId: number; zoneCount: number }>;
+  }>({
+    queryKey: ["settings-facilities"],
+    queryFn: async () => {
+      const res = await fetch(apiUrl("/api/settings/facilities"), { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load facilities");
+      return (await res.json()) as { facilities: Array<{ whId: number; zoneCount: number }> };
+    },
+    enabled: open,
+  });
+  const invoiceDenLoc = (facilitiesPayload?.facilities.find((f) => f.whId === 2)?.zoneCount ?? 10) + 2;
+
   const slabParams = { availableForQuote: true };
   const {
     data: availableSlabs = [],
@@ -516,7 +540,7 @@ function CreateSalesInvoiceSheet({
         : json.emailResult?.error || "Invoice finalized.";
 
       toast({
-        title: `Sales Invoice ${invoiceId} finalized · Den 2.12.${invoiceId}`,
+        title: `Sales Invoice ${invoiceId} finalized · Den 2.${invoiceDenLoc}.${invoiceId}`,
         description: emailNote,
       });
       onOpenChange(false);
@@ -545,7 +569,7 @@ function CreateSalesInvoiceSheet({
           </SheetTitle>
           <p className="text-xs text-muted-foreground">
             Select client → pick open Sales Quote → optionally add slabs → finalize &amp; move all slabs to{" "}
-            <span className="font-mono font-semibold">2.12.&lt;NMMDDYYYYABC&gt;</span>
+            <span className="font-mono font-semibold">2.{invoiceDenLoc}.&lt;NMMDDYYYYABC&gt;</span>
           </p>
 
           <div className="grid grid-cols-4 gap-1.5 pt-1">
@@ -849,7 +873,7 @@ function CreateSalesInvoiceSheet({
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">Destination Invoice Den</span>
                   <span className="font-mono font-semibold text-primary">
-                    2.12.&lt;NMMDDYYYYABC&gt;
+                    2.{invoiceDenLoc}.&lt;NMMDDYYYYABC&gt;
                   </span>
                 </div>
                 <div className="flex items-center justify-between">

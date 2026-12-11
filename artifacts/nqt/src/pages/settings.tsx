@@ -1345,6 +1345,21 @@ function FacilitiesSection() {
                 />
               </div>
             </div>
+            <div className="rounded bg-background/80 border border-border/70 px-2.5 py-1.5 text-[11px] font-mono text-muted-foreground">
+              {fac.whId === 1 ? (
+                <>
+                  Dynamic virtual Dens: <span className="text-foreground font-semibold">1.{fac.zoneCount + 1}.&lt;bundle_id&gt;</span> ·{" "}
+                  <span className="text-foreground font-semibold">1.{fac.zoneCount + 2}.&lt;bundle_id&gt;</span> ·{" "}
+                  <span className="text-foreground font-semibold">1.{fac.zoneCount + 3}.&lt;bundle_id&gt;</span>
+                </>
+              ) : (
+                <>
+                  Dynamic virtual Dens: <span className="text-foreground font-semibold">2.{fac.zoneCount + 1}.&lt;quote_id&gt;</span> ·{" "}
+                  <span className="text-foreground font-semibold">2.{fac.zoneCount + 2}.&lt;invoice_id&gt;</span> ·{" "}
+                  <span className="text-foreground font-semibold">2.{fac.zoneCount + 3}</span>
+                </>
+              )}
+            </div>
           </div>
         ))}
       </div>
