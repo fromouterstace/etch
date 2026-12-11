@@ -242,14 +242,17 @@ function comparePackingList(
     ? extracted["slabItems"] as Record<string, unknown>[]
     : [];
   const mismatchSet = new Set<string>();
-  const rows = rawSlabItems.map((raw, index) => ({
-    rowNumber: index + 1,
-    supplierSlabNumber: String(raw["supplierSlabNumber"] ?? "").trim() || null,
-    materialOrderCode: String(raw["materialOrderCode"] ?? "").trim().toUpperCase(),
-    supplierBundleCode: String(raw["supplierBundleCode"] ?? "").trim(),
-    supplierBlockCode: String(raw["supplierBlockCode"] ?? "").trim() || null,
-    productDescription: String(raw["productDescription"] ?? "").trim(),
-  }));
+  const rows = rawSlabItems.map((raw, index) => {
+    const parsedRow = parseCount(raw["rowNumber"]);
+    return {
+      rowNumber: parsedRow && parsedRow > 0 ? parsedRow : index + 1,
+      supplierSlabNumber: String(raw["supplierSlabNumber"] ?? "").trim() || null,
+      materialOrderCode: String(raw["materialOrderCode"] ?? "").trim().toUpperCase(),
+      supplierBundleCode: String(raw["supplierBundleCode"] ?? "").trim(),
+      supplierBlockCode: String(raw["supplierBlockCode"] ?? "").trim() || null,
+      productDescription: String(raw["productDescription"] ?? "").trim(),
+    };
+  });
   if (rows.length === 0) mismatchSet.add("Claude did not return any individual slab rows.");
 
   const expectedByCode = new Map(
@@ -697,13 +700,17 @@ router.post("/suppliers/commit-packing-list", async (req, res, next) => {
       packingListNumber: result.packingListNumber,
       summary: result.summary,
       totals: result.reportedTotals,
-      slabItems: result.slabItems.map((item) => ({
-        supplierSlabNumber: item.supplierSlabNumber,
-        materialOrderCode: item.materialOrderCode,
-        supplierBundleCode: item.supplierBundleCode,
-        supplierBlockCode: item.supplierBlockCode,
-        productDescription: item.productDescription,
-      })),
+      slabItems: result.slabItems
+        .slice()
+        .sort((left, right) => left.rowNumber - right.rowNumber)
+        .map((item) => ({
+          rowNumber: item.rowNumber,
+          supplierSlabNumber: item.supplierSlabNumber,
+          materialOrderCode: item.materialOrderCode,
+          supplierBundleCode: item.supplierBundleCode,
+          supplierBlockCode: item.supplierBlockCode,
+          productDescription: item.productDescription,
+        })),
     });
     const totalsMatch =
       result.expectedTotals.bundleCount === expectedTotals.bundleCount &&
