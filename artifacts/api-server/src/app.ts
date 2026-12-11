@@ -5,8 +5,39 @@ import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
 import { authMiddleware } from "./middlewares/authMiddleware";
+import { WebhookHandlers } from "./lib/webhookHandlers";
+import { handleMerchantPaymentWebhook } from "./lib/payment-webhooks";
 
 const app: Express = express();
+
+// Raw-body webhook routes MUST be registered before express.json() so cryptographic signatures verify exact bytes.
+app.post(
+  "/api/stripe/webhook",
+  express.raw({ type: "application/json" }),
+  async (req: Request, res: Response) => {
+    const signature = req.headers["stripe-signature"];
+    if (!signature) {
+      res.status(400).json({ error: "Missing stripe-signature" });
+      return;
+    }
+    try {
+      const sig = Array.isArray(signature) ? signature[0] : signature;
+      await WebhookHandlers.processWebhook(req.body as Buffer, sig);
+      res.status(200).json({ received: true });
+    } catch (err) {
+      logger.error({ err }, "Stripe SaaS billing webhook error");
+      res.status(400).json({ error: "Webhook processing error" });
+    }
+  },
+);
+
+app.post(
+  "/api/webhooks/payments/:provider/:organizationKey",
+  express.raw({ type: "application/json" }),
+  (req: Request, res: Response) => {
+    void handleMerchantPaymentWebhook(req, res);
+  },
+);
 
 app.use(
   pinoHttp({

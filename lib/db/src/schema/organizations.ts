@@ -20,6 +20,8 @@ export const organizationsTable = pgTable("organizations", {
   name: text("name").notNull(),
   logoUrl: text("logo_url"),
   websiteUrl: text("website_url"),
+  stripeCustomerId: text("stripe_customer_id"),
+  stripeSubscriptionId: text("stripe_subscription_id"),
   status: text("status").notNull().default("active"), // active | suspended
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true })

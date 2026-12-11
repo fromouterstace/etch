@@ -17,6 +17,8 @@ import {
   Building2,
   Globe,
   Image as ImageIcon,
+  Mail,
+  Sparkles,
 } from "lucide-react";
 import { Link } from "wouter";
 import { PageHeader, ErrorState, TableSkeleton } from "@/components/bits";
@@ -111,6 +113,8 @@ export default function SettingsPage() {
       ) : (
         <>
           <OrganizationBrandingSection />
+          <TenantBillingSection />
+          <EmailProviderSection />
 
           <div className="rounded-lg border border-card-border bg-card p-6 space-y-5">
             <div>
@@ -797,6 +801,346 @@ function OrganizationBrandingSection() {
         >
           {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
           {saving ? "Saving…" : "Save Branding"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+type BillingPlanPayload = {
+  plans: Array<{
+    id: string;
+    name: string;
+    description: string | null;
+    prices: Array<{
+      id: string;
+      unitAmount: number | null;
+      currency: string;
+      interval: string | null;
+    }>;
+  }>;
+};
+
+type BillingSubscriptionPayload = {
+  organizationSlug: string;
+  stripeCustomerId: string | null;
+  stripeSubscriptionId: string | null;
+  subscription: {
+    id: string;
+    status: string;
+    cancelAtPeriodEnd: boolean;
+  } | null;
+};
+
+function TenantBillingSection() {
+  const { toast } = useToast();
+  const [busyPriceId, setBusyPriceId] = useState<string | null>(null);
+  const [openingPortal, setOpeningPortal] = useState(false);
+
+  const plansQuery = useQuery<BillingPlanPayload>({
+    queryKey: ["billing-plans"],
+    queryFn: async () => {
+      const res = await fetch(apiUrl("/api/billing/plans"), { credentials: "include" });
+      if (!res.ok) throw new Error(`Failed to load plans (HTTP ${res.status})`);
+      return (await res.json()) as BillingPlanPayload;
+    },
+  });
+
+  const subQuery = useQuery<BillingSubscriptionPayload>({
+    queryKey: ["billing-subscription"],
+    queryFn: async () => {
+      const res = await fetch(apiUrl("/api/billing/subscription"), { credentials: "include" });
+      if (!res.ok) throw new Error(`Failed to load subscription (HTTP ${res.status})`);
+      return (await res.json()) as BillingSubscriptionPayload;
+    },
+  });
+
+  const startCheckout = async (priceId: string) => {
+    setBusyPriceId(priceId);
+    try {
+      const res = await fetch(apiUrl("/api/billing/checkout"), {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ priceId }),
+      });
+      const json = (await res.json()) as { url?: string; error?: string };
+      if (!res.ok || !json.url) throw new Error(json.error || `Checkout failed (HTTP ${res.status})`);
+      window.location.href = json.url;
+    } catch (e) {
+      toast({ title: "Could not start checkout", description: errMsg(e), variant: "destructive" });
+    } finally {
+      setBusyPriceId(null);
+    }
+  };
+
+  const openPortal = async () => {
+    setOpeningPortal(true);
+    try {
+      const res = await fetch(apiUrl("/api/billing/portal"), {
+        method: "POST",
+        credentials: "include",
+      });
+      const json = (await res.json()) as { url?: string; error?: string };
+      if (!res.ok || !json.url) throw new Error(json.error || `Portal failed (HTTP ${res.status})`);
+      window.location.href = json.url;
+    } catch (e) {
+      toast({ title: "Could not open billing portal", description: errMsg(e), variant: "destructive" });
+    } finally {
+      setOpeningPortal(false);
+    }
+  };
+
+  const sub = subQuery.data?.subscription;
+  const plans = plansQuery.data?.plans ?? [];
+
+  return (
+    <div className="rounded-lg border border-card-border bg-card p-6 space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-primary" />
+            Subscription &amp; Tenant Billing (Stripe)
+          </h2>
+          <p className="text-xs text-muted-foreground mt-1">
+            Manage your organization&apos;s etch SaaS subscription, invoices, and payment methods via Stripe.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span
+            data-testid="badge-subscription-status"
+            className="text-xs font-mono px-2.5 py-1 rounded-sm border border-border bg-secondary/40 uppercase"
+          >
+            {sub ? `Plan: ${sub.status}` : "No active plan"}
+          </span>
+          {subQuery.data?.stripeCustomerId && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={openingPortal}
+              onClick={() => void openPortal()}
+              data-testid="button-open-billing-portal"
+            >
+              {openingPortal ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ExternalLink className="w-3.5 h-3.5" />}
+              Billing Portal
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {plans.length === 0 ? (
+        <div className="text-xs text-muted-foreground rounded-sm border border-dashed border-border p-4">
+          No Stripe subscription plans synced yet. Run the plan seed script or create active products in Stripe.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {plans.map((plan) => (
+            <div
+              key={plan.id}
+              className="rounded-md border border-border bg-secondary/20 p-4 flex flex-col justify-between gap-3"
+            >
+              <div>
+                <div className="font-semibold text-sm">{plan.name}</div>
+                {plan.description && (
+                  <p className="text-xs text-muted-foreground mt-1">{plan.description}</p>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {plan.prices.map((price) => (
+                  <Button
+                    key={price.id}
+                    size="sm"
+                    variant={price.interval === "year" ? "default" : "outline"}
+                    disabled={busyPriceId === price.id}
+                    onClick={() => void startCheckout(price.id)}
+                    data-testid={`button-subscribe-${price.id}`}
+                  >
+                    {busyPriceId === price.id && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    {price.unitAmount != null ? usd(price.unitAmount / 100) : "Custom"}
+                    {price.interval ? ` / ${price.interval}` : ""}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+type EmailProviderPayload = {
+  organizationKey: string;
+  provider: string;
+  fromName: string;
+  fromEmail: string;
+  replyToEmail: string;
+  hasCredentials: boolean;
+  credentialHint: string | null;
+  enabled: boolean;
+};
+
+function EmailProviderSection() {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+
+  const { data } = useQuery<EmailProviderPayload>({
+    queryKey: ["email-provider-settings"],
+    queryFn: async () => {
+      const res = await fetch(apiUrl("/api/settings/email-provider"), { credentials: "include" });
+      if (!res.ok) throw new Error(`Failed to load email delivery settings (HTTP ${res.status})`);
+      return (await res.json()) as EmailProviderPayload;
+    },
+  });
+
+  const [provider, setProvider] = useState("workspace_gmail");
+  const [fromName, setFromName] = useState("");
+  const [fromEmail, setFromEmail] = useState("");
+  const [replyToEmail, setReplyToEmail] = useState("");
+  const [secretInput, setSecretInput] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (data) {
+      setProvider(data.provider || "workspace_gmail");
+      setFromName(data.fromName || "");
+      setFromEmail(data.fromEmail || "");
+      setReplyToEmail(data.replyToEmail || "");
+    }
+  }, [data]);
+
+  const saveEmailConfig = async () => {
+    setSaving(true);
+    try {
+      const payload: Record<string, unknown> = {
+        provider,
+        fromName: fromName.trim(),
+        fromEmail: fromEmail.trim(),
+        replyToEmail: replyToEmail.trim(),
+        enabled: true,
+      };
+      if (secretInput.trim()) {
+        if (provider === "resend") payload.apiKey = secretInput.trim();
+        if (provider === "postmark") payload.serverToken = secretInput.trim();
+      }
+      const res = await fetch(apiUrl("/api/settings/email-provider"), {
+        method: "PUT",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = (await res.json()) as EmailProviderPayload & { error?: string };
+      if (!res.ok) throw new Error(json.error || `Failed to save email settings (HTTP ${res.status})`);
+      qc.setQueryData(["email-provider-settings"], json);
+      setSecretInput("");
+      toast({
+        title: "Email delivery settings saved",
+        description: `Outbound quotes and invoices will send via ${json.provider}.`,
+      });
+    } catch (e) {
+      toast({ title: "Could not save email settings", description: errMsg(e), variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="rounded-lg border border-card-border bg-card p-6 space-y-5">
+      <div>
+        <h2 className="text-base font-semibold flex items-center gap-2">
+          <Mail className="h-4 w-4 text-primary" />
+          Per-Tenant Outbound Email Delivery
+        </h2>
+        <p className="text-xs text-muted-foreground mt-1">
+          Send quotes and invoices from your own verified domain via Resend or Postmark, or fall back to Workspace Gmail.
+        </p>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {[
+          { id: "workspace_gmail", label: "Workspace Gmail" },
+          { id: "resend", label: "Resend (API Key)" },
+          { id: "postmark", label: "Postmark (Server Token)" },
+        ].map((opt) => (
+          <button
+            key={opt.id}
+            type="button"
+            onClick={() => setProvider(opt.id)}
+            data-testid={`button-email-provider-${opt.id}`}
+            className={cn(
+              "px-3 py-1.5 text-xs font-medium rounded-sm border transition-colors",
+              provider === opt.id
+                ? "border-primary bg-primary/10 text-primary"
+                : "border-border bg-secondary/20 hover:bg-secondary/40",
+            )}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+
+      {provider !== "workspace_gmail" && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="input-email-from-name" className="text-xs font-medium">From Name</Label>
+            <Input
+              id="input-email-from-name"
+              value={fromName}
+              onChange={(e) => setFromName(e.target.value)}
+              placeholder="Texas Counter Fitters Sales"
+              className="rounded-sm"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="input-email-from-addr" className="text-xs font-medium">From Email (Verified Domain)</Label>
+            <Input
+              id="input-email-from-addr"
+              value={fromEmail}
+              onChange={(e) => setFromEmail(e.target.value)}
+              placeholder="quotes@yourcompany.com"
+              className="rounded-sm font-mono text-xs"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="input-email-reply-to" className="text-xs font-medium">Reply-To Email (optional)</Label>
+            <Input
+              id="input-email-reply-to"
+              value={replyToEmail}
+              onChange={(e) => setReplyToEmail(e.target.value)}
+              placeholder="sales@yourcompany.com"
+              className="rounded-sm font-mono text-xs"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="input-email-secret" className="text-xs font-medium">
+              {provider === "resend" ? "Resend API Key" : "Postmark Server Token"}
+              {data?.credentialHint ? ` (saved: ${data.credentialHint})` : ""}
+            </Label>
+            <Input
+              id="input-email-secret"
+              type="password"
+              value={secretInput}
+              onChange={(e) => setSecretInput(e.target.value)}
+              placeholder={provider === "resend" ? "re_..." : "Postmark server token"}
+              className="rounded-sm font-mono text-xs"
+            />
+          </div>
+        </div>
+      )}
+
+      <div className="flex items-center justify-between gap-3 pt-1">
+        <div className="text-[11px] text-muted-foreground font-mono">
+          {data?.organizationKey
+            ? `Webhook endpoints: /api/webhooks/payments/square/${data.organizationKey} · /api/webhooks/payments/stripe/${data.organizationKey}`
+            : ""}
+        </div>
+        <Button
+          data-testid="button-save-email-provider"
+          disabled={saving}
+          onClick={() => void saveEmailConfig()}
+        >
+          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+          {saving ? "Saving…" : "Save Email Delivery"}
         </Button>
       </div>
     </div>

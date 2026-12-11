@@ -1,6 +1,11 @@
+import { eq } from "drizzle-orm";
 import { ReplitConnectors } from "@replit/connectors-sdk";
+import { db, emailProviderConfigsTable } from "@workspace/db";
+import { decryptCredentials } from "./payment-providers";
 
 export type QuoteEmailPayload = {
+  organizationId?: number;
+  organizationSlug?: string;
   companyName?: string;
   toEmail: string;
   clientName: string;
@@ -291,108 +296,206 @@ export function buildInvoiceEmailRaw(input: InvoiceEmailPayload): string {
   return Buffer.from(rfc2822, "utf8").toString("base64url");
 }
 
-export async function sendSalesInvoiceEmail(input: InvoiceEmailPayload): Promise<QuoteEmailResult> {
+async function sendViaWorkspaceGmail(raw: string, toEmail: string): Promise<QuoteEmailResult> {
+  const connectors = new ReplitConnectors();
+  let fromEmail: string | null = null;
   try {
-    const connectors = new ReplitConnectors();
-    let fromEmail: string | null = null;
-    try {
-      const profileRes = await connectors.proxy("google-mail", "/gmail/v1/users/me/profile", {
-        method: "GET",
-      });
-      if (profileRes.ok) {
-        const profile = (await profileRes.json()) as { emailAddress?: string };
-        fromEmail = profile.emailAddress ?? null;
-      }
-    } catch {
-      fromEmail = null;
-    }
-
-    const raw = buildInvoiceEmailRaw(input);
-    const res = await connectors.proxy("google-mail", "/gmail/v1/users/me/messages/send", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ raw }),
+    const profileRes = await connectors.proxy("google-mail", "/gmail/v1/users/me/profile", {
+      method: "GET",
     });
+    if (profileRes.ok) {
+      const profile = (await profileRes.json()) as { emailAddress?: string };
+      fromEmail = profile.emailAddress ?? null;
+    }
+  } catch {
+    fromEmail = null;
+  }
 
-    if (!res.ok) {
-      const errText = await res.text().catch(() => `HTTP ${res.status}`);
-      return {
-        sent: false,
-        messageId: null,
-        fromEmail,
-        toEmail: input.toEmail,
-        error: `Gmail send failed (HTTP ${res.status}): ${errText.slice(0, 240)}`,
-      };
+  const res = await connectors.proxy("google-mail", "/gmail/v1/users/me/messages/send", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ raw }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => `HTTP ${res.status}`);
+    return {
+      sent: false,
+      messageId: null,
+      fromEmail,
+      toEmail,
+      error: `Gmail send failed (HTTP ${res.status}): ${errText.slice(0, 240)}`,
+    };
+  }
+
+  const data = (await res.json()) as { id?: string };
+  return {
+    sent: true,
+    messageId: data.id ?? null,
+    fromEmail,
+    toEmail,
+    error: null,
+  };
+}
+
+function decodeRawEmailParts(rawBase64Url: string): { subject: string; html: string } {
+  const decoded = Buffer.from(rawBase64Url, "base64url").toString("utf8");
+  const sep = decoded.indexOf("\r\n\r\n");
+  const headerBlock = sep >= 0 ? decoded.slice(0, sep) : "";
+  const html = sep >= 0 ? decoded.slice(sep + 4) : decoded;
+  const subjectMatch = headerBlock.match(/^Subject:\s*(.+)$/m);
+  return { subject: subjectMatch?.[1]?.trim() ?? "Sales Document", html };
+}
+
+export async function deliverTenantEmail(params: {
+  organizationId?: number;
+  toEmail: string;
+  rawBase64Url: string;
+}): Promise<QuoteEmailResult> {
+  try {
+    if (params.organizationId != null) {
+      const [cfg] = await db
+        .select()
+        .from(emailProviderConfigsTable)
+        .where(eq(emailProviderConfigsTable.organizationId, params.organizationId))
+        .limit(1);
+
+      if (cfg && cfg.enabled && cfg.provider !== "workspace_gmail") {
+        const creds = cfg.encryptedCredentials ? decryptCredentials(cfg.encryptedCredentials) : {};
+        const { subject, html } = decodeRawEmailParts(params.rawBase64Url);
+        const fromHeader = cfg.fromEmail
+          ? cfg.fromName
+            ? `${cfg.fromName} <${cfg.fromEmail}>`
+            : cfg.fromEmail
+          : null;
+
+        if (!fromHeader) {
+          return {
+            sent: false,
+            messageId: null,
+            fromEmail: null,
+            toEmail: params.toEmail,
+            error: `Configured email provider (${cfg.provider}) is missing a From Email address in /settings.`,
+          };
+        }
+
+        if (cfg.provider === "resend") {
+          const apiKey = creds.apiKey?.trim();
+          if (!apiKey) {
+            return {
+              sent: false,
+              messageId: null,
+              fromEmail: cfg.fromEmail,
+              toEmail: params.toEmail,
+              error: "Resend API key is not configured in /settings.",
+            };
+          }
+          const res = await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              from: fromHeader,
+              to: [params.toEmail],
+              reply_to: cfg.replyToEmail || undefined,
+              subject,
+              html,
+            }),
+          });
+          if (!res.ok) {
+            const text = await res.text().catch(() => `HTTP ${res.status}`);
+            return {
+              sent: false,
+              messageId: null,
+              fromEmail: cfg.fromEmail,
+              toEmail: params.toEmail,
+              error: `Resend send failed (HTTP ${res.status}): ${text.slice(0, 220)}`,
+            };
+          }
+          const data = (await res.json()) as { id?: string };
+          return {
+            sent: true,
+            messageId: data.id ?? null,
+            fromEmail: cfg.fromEmail,
+            toEmail: params.toEmail,
+            error: null,
+          };
+        }
+
+        if (cfg.provider === "postmark") {
+          const serverToken = creds.serverToken?.trim();
+          if (!serverToken) {
+            return {
+              sent: false,
+              messageId: null,
+              fromEmail: cfg.fromEmail,
+              toEmail: params.toEmail,
+              error: "Postmark Server Token is not configured in /settings.",
+            };
+          }
+          const res = await fetch("https://api.postmarkapp.com/email", {
+            method: "POST",
+            headers: {
+              "X-Postmark-Server-Token": serverToken,
+              Accept: "application/json",
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              From: fromHeader,
+              To: params.toEmail,
+              ReplyTo: cfg.replyToEmail || undefined,
+              Subject: subject,
+              HtmlBody: html,
+            }),
+          });
+          if (!res.ok) {
+            const text = await res.text().catch(() => `HTTP ${res.status}`);
+            return {
+              sent: false,
+              messageId: null,
+              fromEmail: cfg.fromEmail,
+              toEmail: params.toEmail,
+              error: `Postmark send failed (HTTP ${res.status}): ${text.slice(0, 220)}`,
+            };
+          }
+          const data = (await res.json()) as { MessageID?: string };
+          return {
+            sent: true,
+            messageId: data.MessageID ?? null,
+            fromEmail: cfg.fromEmail,
+            toEmail: params.toEmail,
+            error: null,
+          };
+        }
+      }
     }
 
-    const data = (await res.json()) as { id?: string };
-    return {
-      sent: true,
-      messageId: data.id ?? null,
-      fromEmail,
-      toEmail: input.toEmail,
-      error: null,
-    };
+    return await sendViaWorkspaceGmail(params.rawBase64Url, params.toEmail);
   } catch (err) {
     return {
       sent: false,
       messageId: null,
       fromEmail: null,
-      toEmail: input.toEmail,
+      toEmail: params.toEmail,
       error: err instanceof Error ? err.message : String(err),
     };
   }
 }
 
+export async function sendSalesInvoiceEmail(input: InvoiceEmailPayload): Promise<QuoteEmailResult> {
+  return deliverTenantEmail({
+    organizationId: input.organizationId,
+    toEmail: input.toEmail,
+    rawBase64Url: buildInvoiceEmailRaw(input),
+  });
+}
+
 export async function sendSalesQuoteEmail(input: QuoteEmailPayload): Promise<QuoteEmailResult> {
-  try {
-    const connectors = new ReplitConnectors();
-    let fromEmail: string | null = null;
-    try {
-      const profileRes = await connectors.proxy("google-mail", "/gmail/v1/users/me/profile", {
-        method: "GET",
-      });
-      if (profileRes.ok) {
-        const profile = (await profileRes.json()) as { emailAddress?: string };
-        fromEmail = profile.emailAddress ?? null;
-      }
-    } catch {
-      fromEmail = null;
-    }
-
-    const raw = buildQuoteEmailRaw(input);
-    const res = await connectors.proxy("google-mail", "/gmail/v1/users/me/messages/send", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ raw }),
-    });
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => `HTTP ${res.status}`);
-      return {
-        sent: false,
-        messageId: null,
-        fromEmail,
-        toEmail: input.toEmail,
-        error: `Gmail send failed (HTTP ${res.status}): ${errText.slice(0, 240)}`,
-      };
-    }
-
-    const data = (await res.json()) as { id?: string };
-    return {
-      sent: true,
-      messageId: data.id ?? null,
-      fromEmail,
-      toEmail: input.toEmail,
-      error: null,
-    };
-  } catch (err) {
-    return {
-      sent: false,
-      messageId: null,
-      fromEmail: null,
-      toEmail: input.toEmail,
-      error: err instanceof Error ? err.message : String(err),
-    };
-  }
+  return deliverTenantEmail({
+    organizationId: input.organizationId,
+    toEmail: input.toEmail,
+    rawBase64Url: buildQuoteEmailRaw(input),
+  });
 }

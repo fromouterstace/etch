@@ -1,9 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import {
+  appSettingsTable,
   db,
+  emailProviderConfigsTable,
   organizationMembershipsTable,
   organizationsTable,
+  paymentProviderConfigsTable,
   sessionsTable,
   usersTable,
   type OrganizationRole,
@@ -98,6 +101,9 @@ export async function createTestOrganization(name = "Test Stone Co") {
   return {
     org: org!,
     cleanup: async () => {
+      await db.delete(emailProviderConfigsTable).where(eq(emailProviderConfigsTable.organizationId, org!.id));
+      await db.delete(paymentProviderConfigsTable).where(eq(paymentProviderConfigsTable.organizationId, org!.id));
+      await db.delete(appSettingsTable).where(eq(appSettingsTable.organizationId, org!.id));
       await db.delete(organizationsTable).where(eq(organizationsTable.id, org!.id));
     },
   };

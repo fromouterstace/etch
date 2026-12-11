@@ -1,6 +1,8 @@
+import { runMigrations } from "stripe-replit-sync";
 import app from "./app";
 import { logger } from "./lib/logger";
 import { seedDatabaseIfEmpty } from "./lib/seed";
+import { getStripeSync } from "./lib/stripeClient";
 
 const rawPort = process.env["PORT"];
 
@@ -16,17 +18,48 @@ if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
 
-seedDatabaseIfEmpty()
-  .catch((err) => {
-    logger.error({ err }, "Failed to seed database");
-  })
-  .finally(() => {
-    app.listen(port, (err) => {
-      if (err) {
-        logger.error({ err }, "Error listening on port");
-        process.exit(1);
-      }
+async function initStripe(): Promise<void> {
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) return;
 
-      logger.info({ port }, "Server listening");
-    });
+  try {
+    logger.info("Initializing Stripe schema...");
+    await runMigrations({ databaseUrl });
+    const stripeSync = await getStripeSync();
+
+    const domain = process.env.REPLIT_DOMAINS?.split(",")[0]?.trim();
+    if (domain) {
+      const webhookUrl = `https://${domain}/api/stripe/webhook`;
+      await stripeSync.findOrCreateManagedWebhook(webhookUrl);
+      logger.info({ webhookUrl }, "Stripe managed webhook ready");
+    }
+
+    stripeSync
+      .syncBackfill()
+      .then(() => logger.info("Stripe data backfill complete"))
+      .catch((err) => logger.warn({ err }, "Stripe data backfill failed"));
+  } catch (err) {
+    logger.warn({ err }, "Stripe initialization skipped or failed");
+  }
+}
+
+async function start(): Promise<void> {
+  try {
+    await seedDatabaseIfEmpty();
+  } catch (err) {
+    logger.error({ err }, "Failed to seed database");
+  }
+
+  await initStripe();
+
+  app.listen(port, (err) => {
+    if (err) {
+      logger.error({ err }, "Error listening on port");
+      process.exit(1);
+    }
+
+    logger.info({ port }, "Server listening");
   });
+}
+
+void start();

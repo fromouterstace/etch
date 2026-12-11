@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import {
   db,
   appSettingsTable,
+  emailProviderConfigsTable,
   organizationsTable,
   paymentProviderConfigsTable,
   DEFAULT_ORG_SLUG,
@@ -424,6 +425,126 @@ router.post("/settings/payment-provider/test", async (req, res, next) => {
       providerName: adapter.name,
       ...result,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const VALID_EMAIL_PROVIDERS = new Set(["workspace_gmail", "resend", "postmark"]);
+
+async function getOrCreateEmailProviderConfig(organizationSlug: string, organizationId: number) {
+  const [existing] = await db
+    .select()
+    .from(emailProviderConfigsTable)
+    .where(eq(emailProviderConfigsTable.organizationId, organizationId))
+    .limit(1);
+  if (existing) return existing;
+
+  const [created] = await db
+    .insert(emailProviderConfigsTable)
+    .values({
+      organizationId,
+      organizationKey: organizationSlug,
+      provider: "workspace_gmail",
+      enabled: true,
+    })
+    .returning();
+  return created!;
+}
+
+function serializeEmailProviderConfig(row: typeof emailProviderConfigsTable.$inferSelect) {
+  return {
+    organizationKey: row.organizationKey,
+    provider: row.provider,
+    fromName: row.fromName ?? "",
+    fromEmail: row.fromEmail ?? "",
+    replyToEmail: row.replyToEmail ?? "",
+    hasCredentials: Boolean(row.encryptedCredentials),
+    credentialHint: row.credentialHint ?? null,
+    enabled: row.enabled,
+    updatedBy: row.updatedBy ?? null,
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+router.get("/settings/email-provider", async (req, res, next) => {
+  try {
+    const orgId = getTenantOrgId(req);
+    const orgSlug = req.tenant?.organizationSlug ?? DEFAULT_ORG_SLUG;
+    const row = await getOrCreateEmailProviderConfig(orgSlug, orgId);
+    res.json(serializeEmailProviderConfig(row));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put("/settings/email-provider", async (req, res, next) => {
+  try {
+    const orgId = getTenantOrgId(req);
+    const orgSlug = req.tenant?.organizationSlug ?? DEFAULT_ORG_SLUG;
+    const body = req.body as {
+      provider?: unknown;
+      fromName?: unknown;
+      fromEmail?: unknown;
+      replyToEmail?: unknown;
+      apiKey?: unknown;
+      serverToken?: unknown;
+      enabled?: unknown;
+    };
+
+    const provider = typeof body.provider === "string" ? body.provider.trim() : "";
+    if (!VALID_EMAIL_PROVIDERS.has(provider)) {
+      res.status(400).json({ error: "Unsupported email provider. Choose workspace_gmail, resend, or postmark." });
+      return;
+    }
+
+    const current = await getOrCreateEmailProviderConfig(orgSlug, orgId);
+    let existingCreds: Record<string, string> = {};
+    if (current.provider === provider && current.encryptedCredentials) {
+      try {
+        existingCreds = decryptCredentials(current.encryptedCredentials);
+      } catch {
+        existingCreds = {};
+      }
+    }
+
+    const mergedCreds: Record<string, string> = { ...existingCreds };
+    if (typeof body.apiKey === "string" && body.apiKey.trim()) {
+      mergedCreds.apiKey = body.apiKey.trim();
+    }
+    if (typeof body.serverToken === "string" && body.serverToken.trim()) {
+      mergedCreds.serverToken = body.serverToken.trim();
+    }
+
+    const hasCreds = Object.keys(mergedCreds).length > 0;
+    const encryptedCredentials =
+      provider === "workspace_gmail" || !hasCreds ? null : encryptCredentials(mergedCreds);
+    const firstSecret = mergedCreds.apiKey ?? mergedCreds.serverToken ?? null;
+    const credentialHint =
+      provider === "workspace_gmail" || !firstSecret ? null : maskSecret(firstSecret);
+
+    const fromName = typeof body.fromName === "string" && body.fromName.trim() ? body.fromName.trim() : null;
+    const fromEmail = typeof body.fromEmail === "string" && body.fromEmail.trim() ? body.fromEmail.trim() : null;
+    const replyToEmail =
+      typeof body.replyToEmail === "string" && body.replyToEmail.trim() ? body.replyToEmail.trim() : null;
+
+    const [updated] = await db
+      .update(emailProviderConfigsTable)
+      .set({
+        provider,
+        fromName,
+        fromEmail,
+        replyToEmail,
+        encryptedCredentials,
+        credentialHint,
+        enabled: body.enabled !== false,
+        updatedBy: getTenantActorCode(req),
+        updatedAt: new Date(),
+      })
+      .where(eq(emailProviderConfigsTable.organizationId, orgId))
+      .returning();
+
+    res.json(serializeEmailProviderConfig(updated!));
   } catch (err) {
     next(err);
   }

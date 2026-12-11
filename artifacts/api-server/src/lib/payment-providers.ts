@@ -157,6 +157,14 @@ const squareAdapter: PaymentProviderAdapter = {
       required: true,
       helpText: "Stored encrypted at rest (AES-256-GCM) and never returned in plaintext.",
     },
+    {
+      key: "webhookSignatureKey",
+      label: "Square Webhook Signature Key (optional)",
+      placeholder: "Square Developer Dashboard webhook signature key",
+      secret: true,
+      required: false,
+      helpText: "Enables signed payment.updated webhooks at /api/webhooks/payments/square/<org-slug> to auto-reconcile paid invoices.",
+    },
   ],
   async testConnection(config) {
     const token = config.credentials.accessToken?.trim();
@@ -278,6 +286,14 @@ const stripeConnectAdapter: PaymentProviderAdapter = {
       secret: true,
       required: true,
       helpText: "Stored encrypted at rest (AES-256-GCM). For Stripe Connect, also enter your acct_... ID above.",
+    },
+    {
+      key: "webhookSecret",
+      label: "Stripe Webhook Signing Secret (optional)",
+      placeholder: "whsec_...",
+      secret: true,
+      required: false,
+      helpText: "Enables signed checkout.session.completed webhooks at /api/webhooks/payments/stripe/<org-slug> to auto-reconcile paid invoices.",
     },
   ],
   async testConnection(config) {

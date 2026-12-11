@@ -39,3 +39,27 @@ export const paymentProviderConfigsTable = pgTable("payment_provider_configs", {
 });
 
 export type PaymentProviderConfigRow = typeof paymentProviderConfigsTable.$inferSelect;
+
+export const emailProviderConfigsTable = pgTable(
+  "email_provider_configs",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .default(1)
+      .references(() => organizationsTable.id),
+    organizationKey: text("organization_key").notNull().default("tcf").unique(),
+    provider: text("provider").notNull().default("workspace_gmail"), // workspace_gmail | resend | postmark
+    fromName: text("from_name"),
+    fromEmail: text("from_email"),
+    replyToEmail: text("reply_to_email"),
+    encryptedCredentials: text("encrypted_credentials"),
+    credentialHint: text("credential_hint"),
+    enabled: boolean("enabled").notNull().default(true),
+    updatedBy: text("updated_by"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("email_provider_configs_org_id_uidx").on(table.organizationId)],
+);
+
+export type EmailProviderConfigRow = typeof emailProviderConfigsTable.$inferSelect;
