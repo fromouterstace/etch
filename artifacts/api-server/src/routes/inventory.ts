@@ -1106,7 +1106,24 @@ router.post("/slabs/:id/advance", async (req, res, next) => {
       });
       return;
     }
-    if (slab.movementStage >= 15 && slab.activeQuoteId == null) {
+    const requestedTarget = body.data.targetStage;
+    const isManualTcfSlabMove =
+      (requestedTarget === 14 || requestedTarget === 15) &&
+      (slab.movementStage === 14 || slab.movementStage === 15);
+
+    if (isManualTcfSlabMove && slab.activeQuoteId != null) {
+      res.status(400).json({
+        error: "This slab is locked by an active Sales Quote and cannot be moved manually.",
+      });
+      return;
+    }
+    if (isManualTcfSlabMove && requestedTarget === 15 && (body.data.whLocationId == null || body.data.whSlot == null)) {
+      res.status(400).json({
+        error: "Choose a destination TCF Showroom Den (2.1.0–2.10.9) before moving this slab.",
+      });
+      return;
+    }
+    if (!isManualTcfSlabMove && slab.movementStage >= 15 && slab.activeQuoteId == null) {
       res.status(400).json({
         error: "Slab is in Showroom Den 2.(1-10).(0-9). Attach it to a Sales Quote to advance into stages 16–20.",
       });
@@ -1117,7 +1134,7 @@ router.post("/slabs/:id/advance", async (req, res, next) => {
       return;
     }
 
-    const nextStage = slab.movementStage + 1;
+    const nextStage = isManualTcfSlabMove ? requestedTarget : slab.movementStage + 1;
     const nextDef = getStageDef(nextStage);
     const [bs] = await db
       .select()
