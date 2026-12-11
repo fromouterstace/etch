@@ -55,7 +55,7 @@ import { useInvalidateAll } from "@/lib/invalidate";
 import { usd, errMsg } from "@/lib/fmt";
 import { cn } from "@/lib/utils";
 
-type Tab = "birthstones" | "containers" | "invoices" | "slabs";
+type Tab = "birthstones" | "containers" | "invoices" | "packingLists" | "slabs";
 const blankPoc: SupplierPocInput = { name: "", title: "", email: "", phone: "" };
 
 export default function SupplierDetail() {
@@ -157,6 +157,24 @@ export default function SupplierDetail() {
 
   const { supplier, metrics, birthstones, containers, invoices, pocs, slabs } = data;
   const totalSqM = (metrics.totalSqFt * 0.092903).toFixed(2);
+  const tcfSlabs = slabs.filter((s) => s.whId === 2).length;
+  const tcfIntakeSlabs = Math.max(
+    0,
+    tcfSlabs - metrics.availableShowroomSlabs - metrics.lockedInQuotesSlabs,
+  );
+  const packingLists = invoices.flatMap((inv) =>
+    inv.packingList
+      ? [
+          {
+            ...inv.packingList,
+            vendorInvoiceNumber: inv.vendorInvoiceNumber,
+            containerNumber: inv.containerNumber,
+            supplierInvoiceRef: inv.supplierInvoiceRef,
+            invoiceDocumentUrl: inv.documentUrl,
+          },
+        ]
+      : [],
+  );
 
   const phaseCards = [
     {
@@ -172,11 +190,11 @@ export default function SupplierDetail() {
       count: metrics.houstonSlabs,
     },
     {
-      label: "Site TCF (Showroom + Quotes)",
+      label: "Site TCF (TCF Facility)",
       badge: "TCF",
       badgeCls: "bg-foreground text-background",
-      count: metrics.availableShowroomSlabs + metrics.lockedInQuotesSlabs,
-      sub: `${metrics.availableShowroomSlabs} available · ${metrics.lockedInQuotesSlabs} quoted`,
+      count: tcfSlabs,
+      sub: `${tcfIntakeSlabs > 0 ? `${tcfIntakeSlabs} intake · ` : ""}${metrics.availableShowroomSlabs} available · ${metrics.lockedInQuotesSlabs} quoted`,
     },
     {
       label: "Sold / Delivered",
@@ -445,7 +463,7 @@ export default function SupplierDetail() {
             {metrics.totalContainers}
           </div>
           <div className="text-[11px] text-muted-foreground mt-0.5">
-            {metrics.totalBundles} bundles · {metrics.invoiceCount} invoices
+            {metrics.totalBundles} bundles · {metrics.invoiceCount} invoices · {packingLists.length} packing {packingLists.length === 1 ? "list" : "lists"}
           </div>
         </div>
       </div>
@@ -477,6 +495,7 @@ export default function SupplierDetail() {
               ["birthstones", `Birthstones (${birthstones.length})`],
               ["containers", `Containers (${containers.length})`],
               ["invoices", `Invoices (${invoices.length})`],
+              ["packingLists", `Packing Lists (${packingLists.length})`],
               ["slabs", `Slabs (${slabs.length})`],
             ] as [Tab, string][]
           ).map(([key, label]) => (
@@ -639,6 +658,85 @@ export default function SupplierDetail() {
                         {invRow.totalAmount != null ? usd(invRow.totalAmount) : "—"}
                       </td>
                       <td className={td + " font-mono text-xs text-muted-foreground"}>{invRow.ingestedBy}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        )}
+
+        {tab === "packingLists" && (
+          packingLists.length === 0 ? (
+            <Empty
+              title="No supplier packing lists recorded yet"
+              hint="Ingest a supplier packing list with Claude from Warehouse Den 1.0.1 to track bundle and slab assignments."
+            />
+          ) : (
+            <div className="bg-card border border-card-border rounded-xl overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr>
+                    <th className={th}>Packing List / Document</th>
+                    <th className={th}>Linked Supplier Invoice</th>
+                    <th className={th}>Vendor Invoice #</th>
+                    <th className={th}>Container</th>
+                    <th className={th}>Reported Crates / Slabs</th>
+                    <th className={th}>Mapped IDs</th>
+                    <th className={th}>Ingested Date</th>
+                    <th className={th}>Ingested By</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {packingLists.map((pl) => (
+                    <tr key={pl.id} className={rowCls}>
+                      <td className={td}>
+                        <a
+                          href={pl.documentUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={pl.summary}
+                          className="font-mono font-semibold text-primary underline-offset-4 hover:underline"
+                          data-testid={`link-packing-list-tab-document-${pl.id}`}
+                        >
+                          {pl.documentFileName}
+                        </a>
+                        {pl.packingListNumber && (
+                          <div className="font-mono text-xs text-muted-foreground">
+                            Ref {pl.packingListNumber}
+                          </div>
+                        )}
+                      </td>
+                      <td className={td + " font-mono font-semibold whitespace-nowrap"}>
+                        {pl.supplierInvoiceRef ? (
+                          pl.invoiceDocumentUrl ? (
+                            <a
+                              href={pl.invoiceDocumentUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-primary underline-offset-4 hover:underline"
+                            >
+                              {pl.supplierInvoiceRef}
+                            </a>
+                          ) : (
+                            <span>{pl.supplierInvoiceRef}</span>
+                          )
+                        ) : "—"}
+                      </td>
+                      <td className={td + " font-mono font-semibold"}>{pl.vendorInvoiceNumber}</td>
+                      <td className={td + " font-mono text-xs"}>{pl.containerNumber}</td>
+                      <td className={td + " font-mono text-xs whitespace-nowrap"}>
+                        {pl.totalBundleCount} crates · {pl.totalSlabCount} slabs
+                      </td>
+                      <td className={td + " font-mono text-xs whitespace-nowrap"}>
+                        {pl.mappedBundleCount} bundles / {pl.mappedSlabCount} slabs
+                      </td>
+                      <td className={td + " font-mono text-xs text-muted-foreground"}>
+                        {pl.createdAt.slice(0, 10)}
+                      </td>
+                      <td className={td + " font-mono text-xs text-muted-foreground"}>
+                        {pl.ingestedBy}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
