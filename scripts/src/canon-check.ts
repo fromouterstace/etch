@@ -54,6 +54,7 @@ const REQUIRED_RLS_TABLES = [
   "organization_invitations",
   "organization_usage_events",
   "user_activity_events",
+  "bundle_photos",
 ];
 
 function walk(dir: string, files: string[] = []): string[] {
@@ -170,6 +171,57 @@ for (const tenantRouteRel of [
   const tenantRouteContent = readFileSync(join(ROOT, tenantRouteRel), "utf8");
   if (!/organizationId/.test(tenantRouteContent)) {
     failures.push(`Tenant scoping violation: ${tenantRouteRel} must scope queries by organizationId`);
+  }
+}
+
+// Guardrail: supplier packing lists must map last-page-up and persist/expose all 13 exact slab fields
+const packingIngestContent = readFileSync(
+  join(ROOT, "artifacts/api-server/src/routes/packing-list-ingest.ts"),
+  "utf8",
+);
+if (!/b\.rowNumber\s*-\s*a\.rowNumber/.test(packingIngestContent) || !/right\.rowNumber\s*-\s*left\.rowNumber/.test(packingIngestContent)) {
+  failures.push(
+    "Packing-list canon violation: artifacts/api-server/src/routes/packing-list-ingest.ts must sort rows last-page-up (descending rowNumber)",
+  );
+}
+const inventorySchemaContent = readFileSync(join(ROOT, "lib/db/src/schema/inventory.ts"), "utf8");
+for (const slabCol of [
+  "slab_no",
+  "slab_width",
+  "slab_height",
+  "slab_cm",
+  "slab_sqft",
+  "slab_sqm",
+  "slab_quantity",
+  "bundle_code",
+  "slab_net_kg",
+  "slab_gross_kg",
+  "block_code",
+  "slab_cost_basis",
+  "slab_set_retail_price",
+]) {
+  if (!inventorySchemaContent.includes(`"${slabCol}"`)) {
+    failures.push(`Slab packing-list schema violation: "${slabCol}" missing from lib/db/src/schema/inventory.ts`);
+  }
+}
+const inventoryRouteContent = readFileSync(join(ROOT, "artifacts/api-server/src/routes/inventory.ts"), "utf8");
+for (const slabField of [
+  "slabNo:",
+  "slabWidth:",
+  "slabHeight:",
+  "slabCm:",
+  "slabSqft:",
+  "slabSqm:",
+  "slabQuantity:",
+  "bundleCode:",
+  "slabNetKg:",
+  "slabGrossKg:",
+  "blockCode:",
+  "slabCostBasis:",
+  "slabSetRetailPrice:",
+]) {
+  if (!inventoryRouteContent.includes(slabField)) {
+    failures.push(`Slab API response violation: ${slabField} missing from formatSlab in artifacts/api-server/src/routes/inventory.ts`);
   }
 }
 

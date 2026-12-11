@@ -85,7 +85,10 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
 ## 5. Claude Ingestion & Commit Guardrails
 
 - **Stage 6 -> Stage 7 Gate:** Advancing an order from `1.0.1` to `1.0.2` requires a committed packing list whose `supplier_packing_list_items` map 100% of the order's active slabs.
+- **Last-Page-Up Packing-List Ordering:** Supplier packing lists are always read from the last page up (descending printed `rowNumber`: `b.rowNumber - a.rowNumber`) for both bundle discovery and within-bundle slab assignment. When a material has multiple crates with different slab counts (for example Black Diamond's 5-slab and 6-slab crates), unassigned invoice bundles are matched by equal slab count first. Canonical anchor: `126.1.THRQTEBELPOL.1.2` maps to `slab_no 09` in `169460TH`.
+- **Exact Per-Slab Packing-List Fields (13 fields):** Committing a packing list persists exact per-slab measurements, weights, supplier identifiers, and cost basis onto `supplier_packing_list_items` and `slabs`, syncing `length_in`, `width_in`, and `sq_ft` to the exact packing-list measurements. Every slab exposes `slab_no`, `slab_width`, `slab_height`, `slab_cm`, `slab_sqft`, `slab_sqm`, `slab_quantity`, `bundle_code`, `slab_net_kg`, `slab_gross_kg`, `block_code`, `slab_cost_basis`, and `slab_set_retail_price` (returned in `camelCase` by slab APIs; `slab_cost_basis` is internal and never exposed on public showroom endpoints).
 - **Deterministic Commit Revalidation:** `POST /api/suppliers/commit-packing-list` verifies an HMAC-signed analysis token and re-runs `comparePackingList`. It must preserve each row's original `rowNumber` and sort `slabItems` back by `rowNumber` ascending before revalidating so the assignment hash matches the initial ingest.
+- **Tenant-Scoped Bundle Photos:** Supplier bundle photos live in `bundle_photos` (covered by `TENANT_RLS_TABLES`) with tenant-prefixed App Storage object paths and authenticated serving via `/api/storage/bundle-photos/:id`.
 
 ---
 

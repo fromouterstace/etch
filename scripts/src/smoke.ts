@@ -27,6 +27,8 @@ const PROTECTED_API_ROUTES = [
   "/api/movements",
   "/api/reporting/overview",
   "/api/reporting/export",
+  "/api/suppliers/invoices/1/bundle-photos",
+  "/api/storage/bundle-photos/1",
 ];
 
 const CORE_WEB_ROUTES = [
@@ -35,6 +37,7 @@ const CORE_WEB_ROUTES = [
   "/onsite-inventory",
   "/showroom/tcf",
   "/inventory",
+  "/slabs/98",
   "/warehouse",
   "/procurement",
   "/clients",
@@ -127,6 +130,10 @@ async function main() {
     const invalidDen = data.slabs.find((s) => !/^2[A-Z]?\.[1-9]\d*\.\d+$/.test(s.denCode));
     if (invalidDen) {
       throw new Error(`Public showroom leaked non-showroom Den ${invalidDen.denCode}`);
+    }
+    const leakedCost = data.slabs.find((s) => "slabCostBasis" in s || "costBasis" in s);
+    if (leakedCost) {
+      throw new Error("Public showroom leaked internal slab cost basis");
     }
     const pageRes = await fetch(`${WEB_BASE}/showroom/tcf`);
     if (!pageRes.ok) throw new Error(`HTTP ${pageRes.status} on /showroom/tcf`);
