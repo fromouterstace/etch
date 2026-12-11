@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@workspace/replit-auth-web";
 import {
   Building2,
   Warehouse,
   Store,
   Loader2,
   LogOut,
+  LogIn,
   ArrowRight,
   Plus,
   Trash2,
@@ -49,13 +51,20 @@ function siteKeyFor(whId: 1 | 2, idx: number, total: number): string {
   return total === 1 ? String(whId) : `${whId}${String.fromCharCode(65 + idx)}`;
 }
 
+const ONBOARDING_DRAFT_KEY = "etch_onboarding_draft_v1";
+
 export default function OnboardingPage() {
   const { toast } = useToast();
   const qc = useQueryClient();
+  const auth = useAuth();
 
   const [step, setStep] = useState<WizardStep>(1);
+  const [providers, setProviders] = useState<{ google: boolean; microsoft: boolean }>({
+    google: false,
+    microsoft: false,
+  });
 
-  // Step 1: Organization & Facilities
+  // Step 1: Organization & Facilities (persisted in sessionStorage across OAuth return)
   const [companyName, setCompanyName] = useState("");
   const [slug, setSlug] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("");
@@ -67,6 +76,60 @@ export default function OnboardingPage() {
   ]);
   const [creatingOrg, setCreatingOrg] = useState(false);
   const [createdOrg, setCreatedOrg] = useState<{ name: string; slug: string } | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem(ONBOARDING_DRAFT_KEY);
+      if (saved) {
+        const draft = JSON.parse(saved) as {
+          companyName?: string;
+          slug?: string;
+          websiteUrl?: string;
+          warehouses?: FacilityDraft[];
+          storefronts?: FacilityDraft[];
+        };
+        if (draft.companyName) setCompanyName(draft.companyName);
+        if (draft.slug) setSlug(draft.slug);
+        if (draft.websiteUrl) setWebsiteUrl(draft.websiteUrl);
+        if (Array.isArray(draft.warehouses) && draft.warehouses.length > 0) setWarehouses(draft.warehouses);
+        if (Array.isArray(draft.storefronts) && draft.storefronts.length > 0) setStorefronts(draft.storefronts);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    fetch(apiUrl("/api/auth/providers"))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { google?: boolean; microsoft?: boolean } | null) => {
+        if (d) setProviders({ google: Boolean(d.google), microsoft: Boolean(d.microsoft) });
+      })
+      .catch(() => {});
+  }, []);
+
+  const persistDraft = () => {
+    try {
+      sessionStorage.setItem(
+        ONBOARDING_DRAFT_KEY,
+        JSON.stringify({ companyName, slug, websiteUrl, warehouses, storefronts }),
+      );
+    } catch {
+      // ignore
+    }
+  };
+
+  const triggerSocialSignIn = (provider: "google" | "microsoft") => {
+    persistDraft();
+    const url = apiUrl(`/api/auth/${provider}?returnTo=${encodeURIComponent("/onboarding")}`);
+    try {
+      if (window.self !== window.top) {
+        window.open(url, "_blank", "noopener,noreferrer");
+        return;
+      }
+    } catch {
+      window.open(url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    window.location.href = url;
+  };
 
   // Step 2: Public Inventory Audit with Claude -> Seed into Den 2.0.2
   const [hasPublicInventory, setHasPublicInventory] = useState<"unknown" | "yes" | "no">("unknown");
@@ -140,6 +203,11 @@ export default function OnboardingPage() {
       setCreatedOrg(json.organization ?? { name: companyName.trim(), slug: slug.trim() });
       if (websiteUrl.trim() && !inventoryUrl.trim()) {
         setInventoryUrl(websiteUrl.trim());
+      }
+      try {
+        sessionStorage.removeItem(ONBOARDING_DRAFT_KEY);
+      } catch {
+        // ignore
       }
       await qc.invalidateQueries();
       toast({
@@ -306,16 +374,29 @@ export default function OnboardingPage() {
               {step === 4 && "Everything is configured. Jump straight into your Interactive Warehouse Grid or Inventory."}
             </p>
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              window.location.href = apiUrl("/api/logout");
-            }}
-          >
-            <LogOut className="w-3.5 h-3.5 mr-1.5" />
-            Sign Out
-          </Button>
+          {auth.isAuthenticated ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                window.location.href = apiUrl("/api/logout");
+              }}
+            >
+              <LogOut className="w-3.5 h-3.5 mr-1.5" />
+              Sign Out
+            </Button>
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                window.location.href = apiUrl("/login");
+              }}
+            >
+              <LogIn className="w-3.5 h-3.5 mr-1.5" />
+              Existing Account? Log In
+            </Button>
+          )}
         </div>
 
         {/* Stepper */}
@@ -528,20 +609,68 @@ export default function OnboardingPage() {
               </div>
             </div>
 
-            <div className="flex justify-end pt-2">
-              <Button
-                type="submit"
-                disabled={creatingOrg || !companyName.trim()}
-                data-testid="button-create-organization"
-              >
-                {creatingOrg ? (
-                  <Loader2 className="w-4 h-4 animate-spin mr-1.5" />
-                ) : (
-                  <ArrowRight className="w-4 h-4 mr-1.5" />
-                )}
-                {creatingOrg ? "Creating workspace…" : "Start 30-Day Trial & Continue"}
-              </Button>
-            </div>
+            {!auth.isLoading && !auth.isAuthenticated ? (
+              <div className="rounded-lg border border-primary/25 bg-primary/5 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="text-xs font-semibold text-foreground">
+                    Verify your owner account to activate your 30-day free trial
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Your company &amp; site details above are saved automatically and will be ready when you return.
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {providers.google && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => triggerSocialSignIn("google")}
+                      data-testid="button-onb-signin-google"
+                    >
+                      Continue with Google
+                    </Button>
+                  )}
+                  {providers.microsoft && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => triggerSocialSignIn("microsoft")}
+                      data-testid="button-onb-signin-microsoft"
+                    >
+                      Continue with Microsoft
+                    </Button>
+                  )}
+                  {!providers.google && !providers.microsoft && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => {
+                        persistDraft();
+                        window.location.href = apiUrl("/login?returnTo=%2Fonboarding");
+                      }}
+                    >
+                      Sign In to Continue
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="flex justify-end pt-2">
+                <Button
+                  type="submit"
+                  disabled={creatingOrg || !companyName.trim()}
+                  data-testid="button-create-organization"
+                >
+                  {creatingOrg ? (
+                    <Loader2 className="w-4 h-4 animate-spin mr-1.5" />
+                  ) : (
+                    <ArrowRight className="w-4 h-4 mr-1.5" />
+                  )}
+                  {creatingOrg ? "Creating workspace…" : "Start 30-Day Trial & Continue"}
+                </Button>
+              </div>
+            )}
           </form>
         )}
 

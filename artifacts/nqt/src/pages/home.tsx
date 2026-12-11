@@ -193,14 +193,13 @@ export function EtchLandingSurface({ mode = "home" }: { mode?: EtchLandingMode }
             >
               Log In
             </button>
-            <button
-              type="button"
-              onClick={triggerReplitAuth}
+            <Link
+              href="/onboarding"
               data-testid="button-landing-trial"
               className="inline-flex items-center justify-center rounded-full bg-[#DF3E2E] px-5 py-1.5 text-sm font-medium text-white transition-colors hover:bg-[#C93425]"
             >
               Start your Organization&apos;s Freeish Trial
-            </button>
+            </Link>
           </>
         ) : (
           <>
@@ -212,7 +211,7 @@ export function EtchLandingSurface({ mode = "home" }: { mode?: EtchLandingMode }
               Log In
             </Link>
             <Link
-              href="/login?mode=trial"
+              href="/onboarding"
               data-testid="button-landing-trial"
               className="inline-flex items-center justify-center rounded-full bg-[#DF3E2E] px-5 py-1.5 text-sm font-medium text-white transition-colors hover:bg-[#C93425]"
             >
@@ -291,17 +290,26 @@ export function EtchLandingSurface({ mode = "home" }: { mode?: EtchLandingMode }
                           <MicrosoftIcon />
                           Continue with Microsoft
                         </button>
-                        <button
-                          type="button"
-                          data-testid="button-login-replit"
-                          onClick={triggerReplitAuth}
-                          className="inline-flex items-center gap-2 rounded-full bg-[#DF3E2E] px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#C93425]"
-                        >
-                          <LogIn className="h-4 w-4" />
-                          {mode === "trial"
-                            ? "Start your Organization's Freeish Trial"
-                            : "Log In"}
-                        </button>
+                        {mode === "trial" ? (
+                          <Link
+                            href="/onboarding"
+                            data-testid="button-start-trial-wizard"
+                            className="inline-flex items-center gap-2 rounded-full bg-[#DF3E2E] px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#C93425]"
+                          >
+                            <ArrowRight className="h-4 w-4" />
+                            Start your Organization&apos;s Freeish Trial
+                          </Link>
+                        ) : (
+                          <button
+                            type="button"
+                            data-testid="button-login-replit"
+                            onClick={triggerReplitAuth}
+                            className="inline-flex items-center gap-2 rounded-full bg-[#DF3E2E] px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#C93425]"
+                          >
+                            <LogIn className="h-4 w-4" />
+                            Log In
+                          </button>
+                        )}
                       </div>
                       {socialNotice && (
                         <p className="text-xs text-[#B42318] bg-white/95 border border-[#B42318]/20 rounded-lg px-3 py-1.5">

@@ -89,6 +89,7 @@ function Router() {
     <Switch>
       <Route path="/" component={Home} />
       <Route path="/login" component={Login} />
+      <Route path="/onboarding" component={OnboardingPage} />
       <Route path="/showroom/:slug">{(params) => <OnsiteInventory slug={params.slug} />}</Route>
       <Route path="/onsite-inventory">{() => <OnsiteInventory />}</Route>
       <Route path="/invite/:token">{(params) => <InviteAcceptPage token={params.token} />}</Route>
