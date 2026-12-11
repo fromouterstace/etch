@@ -6,6 +6,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
 import Home from '@/pages/home';
 import Login from '@/pages/login';
+import OnsiteInventory from '@/pages/onsite-inventory';
 import StoneInventory from '@/pages/stone-inventory';
 import Warehouse from '@/pages/warehouse';
 import Payments from '@/pages/payments';
@@ -51,6 +52,7 @@ function Router() {
     <Switch>
       <Route path="/" component={Home} />
       <Route path="/login" component={Login} />
+      <Route path="/onsite-inventory" component={OnsiteInventory} />
       <Route>{() => <WorkspaceRoutes />}</Route>
     </Switch>
   );

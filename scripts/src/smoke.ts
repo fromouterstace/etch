@@ -62,6 +62,22 @@ async function main() {
     return `${birthstones.data.length} birthstones, ${containers.data.length} material orders, ${bundles.data.length} bundles, ${slabs.data.length} slabs, ${denMap.data.slots.length} active dens, ${suppliers.data.length} suppliers (summary=${summary.status})`;
   });
 
+  await check("Public onsite-inventory API & page", async () => {
+    const { data } = await fetchJson<{
+      companyName: string;
+      companyWebsiteUrl: string;
+      totalAvailableSlabs: number;
+      slabs: Array<{ denCode: string }>;
+    }>(`${API_BASE}/api/public/onsite-inventory`);
+    const invalidDen = data.slabs.find((s) => !/^2\.([1-9]|10)\.[0-9]$/.test(s.denCode));
+    if (invalidDen) {
+      throw new Error(`Public onsite-inventory leaked non-showroom Den ${invalidDen.denCode}`);
+    }
+    const pageRes = await fetch(`${WEB_BASE}/onsite-inventory`);
+    if (!pageRes.ok) throw new Error(`HTTP ${pageRes.status} on /onsite-inventory`);
+    return `${data.totalAvailableSlabs} public showroom slab(s), website=${data.companyWebsiteUrl}`;
+  });
+
   await check("Web root & login HTML", async () => {
     for (const path of ["/", "/login"]) {
       const res = await fetch(`${WEB_BASE}${path}`);

@@ -47,6 +47,7 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
 - **Den `2.0.0` (TCF-IN):** Render each bundle card with its nested slabs and an **Accept bundle & move to 2.0.1** button that advances the bundle and its nested slabs to stage `13` (`2.0.1` TCF-DELTA).
 - **Den `2.0.1` (TCF-DELTA):** Render a **Confirm bundle details with Claude** button that verifies the bundle and every nested slab against the linked supplier packing list and supplier invoice, displays per-slab and total cost (`$/ft²` and `$`) alongside editable `sales_quote_price`, and once verified unpacks the slabs into Den `2.0.2` (stage `14`, TCF-HOLD-IN).
 - **Dens `2.0.2` & `2.(1-10).(0-9)` (TCF-HOLD-IN & TCF-LOCATION):** Render **individual unpacked slab cards** (not grouped by bundle) with quote price, sq ft, stage, and a per-slab destination selector + **Move slab** button supporting `2.0.2` and all `2.1.0`–`2.10.9` TCF Showroom Dens (disabled/hidden when locked by an active Sales Quote).
+- **Public Showroom Page (`/onsite-inventory` & `GET /api/public/onsite-inventory`):** Public, unauthenticated showroom catalog displaying **only** active, unheld stage-15 slabs in Dens `2.(1-10).(0-9)` (never intake `2.0.x`, quoted `2.11–2.13`, HOU `1.x.x`, OTW `0.x.x`, or sold `3.x.x`, and never exposing internal supplier cost or quote PII). Connects directly to the company website (`COMPANY_WEBSITE_URL`, defaulting to `https://texascounterfitters.com`) and supports `?embed=1` for iframe embedding on the company website.
 
 ---
 
