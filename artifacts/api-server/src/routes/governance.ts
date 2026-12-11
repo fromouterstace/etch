@@ -75,6 +75,19 @@ function isSystemAdmin(user: typeof systemUsersTable.$inferSelect): boolean {
     (user.canApproveDeletionKey === "owner" || user.canApproveDeletionKey === "finance_admin");
 }
 
+function canCreateSeat(
+  actor: typeof systemUsersTable.$inferSelect,
+  seatTeam: string,
+  destinationTeam = seatTeam,
+): boolean {
+  if (!actor.isActive) return false;
+  if (isSystemAdmin(actor)) return true;
+  return actor.team === "SALES" &&
+    (actor.role === "LEAD" || actor.role === "DIR") &&
+    seatTeam === "SALES" &&
+    destinationTeam === "SALES";
+}
+
 function canManageSeat(
   actor: typeof systemUsersTable.$inferSelect,
   seatTeam: string,
@@ -82,6 +95,10 @@ function canManageSeat(
 ): boolean {
   if (!actor.isActive) return false;
   if (isSystemAdmin(actor)) return true;
+  if (
+    (actor.team === "WH" && actor.role === "LEAD") ||
+    (actor.team === "OPS" && actor.role === "MGR")
+  ) return true;
   return actor.team === "SALES" &&
     (actor.role === "LEAD" || actor.role === "DIR") &&
     seatTeam === "SALES" &&
@@ -150,7 +167,7 @@ router.post("/governance/users", async (req, res, next): Promise<void> => {
       return;
     }
 
-    if (!canManageSeat(creator, input.team)) {
+    if (!canCreateSeat(creator, input.team)) {
       res.status(403).json({ error: "Only system admins or Sales Leaders and Directors can add this seat." });
       return;
     }

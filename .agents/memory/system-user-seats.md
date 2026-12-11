@@ -14,3 +14,9 @@ Seat removal supports reversible deactivation and permanent deletion. Deactivati
 **Why:** Quote ownership and audit rows refer to stable system-user codes, and the project keeps history rather than hard-deleting operational records. The user explicitly wants both deactivation and permanent removal options.
 
 **How to apply:** Keep user codes stable, permit role changes only within the existing team, and preserve inactive profile rows for historical attribution. For permanent removal, require Finance Admin or Owner authority and explicit user-code confirmation, then block deletion if any known reference exists.
+
+Seat creation and seat lifecycle management are separate permissions. Warehouse Leads and Operations Managers may edit and reversibly deactivate/reactivate seats across teams, but this does not grant them permission to add seats.
+
+**Why:** The requested expansion applies to existing seats only; changing who can add seats is explicitly out of scope.
+
+**How to apply:** Keep creation authorization separate from edit/deactivation/reactivation authorization so a broader management role cannot gain creation rights unintentionally.

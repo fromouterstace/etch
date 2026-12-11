@@ -44,6 +44,13 @@ export default function Governance() {
   const pending = (dels.data ?? []).filter((d) => d.status === "pending_keys").length;
   const canManageAllRoles = user?.canApproveDeletionKey === "finance_admin" || user?.canApproveDeletionKey === "owner";
   const isSalesManager = user?.team === "SALES" && (user.role === "LEAD" || user.role === "DIR");
+  const canManageAllSeats = Boolean(
+    user && (
+      canManageAllRoles ||
+      (user.team === "WH" && user.role === "LEAD") ||
+      (user.team === "OPS" && user.role === "MGR")
+    ),
+  );
   const canAddSeats = Boolean(code && (canManageAllRoles || isSalesManager));
   const seatRoles = [
     { key: "SALES/REP", team: "SALES", role: "REP", label: "Sales Representative" },
@@ -59,7 +66,9 @@ export default function Governance() {
   const emailIsValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(seatForm.email.trim());
   const seatFormValid = Boolean(seatForm.firstName.trim() && seatForm.lastName.trim() && emailIsValid && selectedSeatRole && code);
   const resetSeatForm = () => setSeatForm({ firstName: "", middleName: "", lastName: "", email: "", roleKey: "" });
-  const canManageProfile = (profile: SystemUser) => Boolean(code && (canManageAllRoles || (isSalesManager && profile.team === "SALES")));
+  const canManageProfile = (profile: SystemUser) => Boolean(
+    code && (canManageAllSeats || (isSalesManager && profile.team === "SALES")),
+  );
   const editRoles = seatRoles.filter((choice) =>
     choice.team === editingUser?.team && (canManageAllRoles || choice.team === "SALES"));
   const selectedEditRole = editRoles.find((choice) => choice.key === editForm.roleKey);
@@ -278,19 +287,31 @@ export default function Governance() {
                   return (
                   <Panel key={u.id} title={u.team || "Team not set"} meta={<div className="flex flex-col items-end gap-1">{u.canApproveDeletionKey !== "none" && <span className="inline-flex items-center gap-1 text-accent"><KeyRound className="w-3 h-3" />{u.canApproveDeletionKey.replaceAll("_", " ")}</span>}<span data-testid={"status-user-" + u.id} className={cn("inline-flex items-center gap-1 text-[10px] font-mono uppercase px-1.5 py-0.5 rounded-sm", u.isActive ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>{u.isActive ? "Active" : "Inactive"}</span></div>} className={cn(isCurrentOperator && "ring-1 ring-primary", !u.isActive && "opacity-75")}>
                     <div className="flex items-center gap-3"><div className={cn("w-10 h-10 grid place-items-center font-mono text-sm rounded-sm shrink-0", u.isActive ? "bg-foreground text-background" : "bg-muted text-muted-foreground")} aria-hidden="true">{u.initials || "—"}</div><div className="min-w-0"><div className="font-medium truncate" data-testid={"text-user-name-" + u.id}>{u.fullName || [u.firstName, u.middleName, u.lastName].filter(Boolean).join(" ") || "Name not provided"}</div><div className="font-mono text-[11px] text-primary" data-testid={"text-usercode-" + u.id}>{u.userCode}</div><div className="text-xs text-muted-foreground">{u.role || "Role not set"}</div>{u.email && <div className="text-[11px] text-muted-foreground truncate mt-1" data-testid={"text-user-email-" + u.id}>{u.email}</div>}</div></div>
-                    {profileEditable && <div className="mt-4 pt-3 border-t border-border/70 space-y-2">
-                      <div className="flex gap-2">
-                        <Button data-testid={"button-edit-user-" + u.id} variant="outline" size="sm" className="rounded-sm flex-1" onClick={() => openEditor(u)}><Pencil className="w-3.5 h-3.5" />Edit profile</Button>
-                        {u.isActive
-                          ? <Button data-testid={"button-deactivate-user-" + u.id} variant="outline" size="sm" className="rounded-sm text-destructive border-destructive/30 hover:bg-destructive/5" disabled={isCurrentOperator || deactivateUser.isPending} title={isCurrentOperator ? "Select a different operator profile before deactivation." : undefined} onClick={() => setDeactivatingUser(u)}><CircleOff className="w-3.5 h-3.5" /><span className="sr-only sm:not-sr-only">Deactivate</span></Button>
-                          : <Button data-testid={"button-reactivate-user-" + u.id} variant="outline" size="sm" className="rounded-sm" disabled={reactivateUser.isPending} onClick={() => reactivateProfile(u)}><RotateCcw className="w-3.5 h-3.5" />Reactivate</Button>}
-                      </div>
+                    <div className="mt-4 pt-3 border-t border-border/70 space-y-2">
+                      {profileEditable ? <>
+                        <div className="flex gap-2">
+                          <Button data-testid={"button-edit-user-" + u.id} variant="outline" size="sm" className="rounded-sm flex-1" onClick={() => openEditor(u)}><Pencil className="w-3.5 h-3.5" />Edit profile</Button>
+                          {u.isActive
+                            ? <Button data-testid={"button-deactivate-user-" + u.id} variant="outline" size="sm" className="rounded-sm text-destructive border-destructive/30 hover:bg-destructive/5" disabled={isCurrentOperator || deactivateUser.isPending} title={isCurrentOperator ? "Select a different operator profile before deactivation." : undefined} onClick={() => setDeactivatingUser(u)}><CircleOff className="w-3.5 h-3.5" /><span className="sr-only sm:not-sr-only">Deactivate</span></Button>
+                            : <Button data-testid={"button-reactivate-user-" + u.id} variant="outline" size="sm" className="rounded-sm" disabled={reactivateUser.isPending} onClick={() => reactivateProfile(u)}><RotateCcw className="w-3.5 h-3.5" />Reactivate</Button>}
+                        </div>
+                        {isCurrentOperator && u.isActive && <p className="text-[11px] text-muted-foreground" data-testid={"text-self-deactivation-guard-" + u.id}>Your selected operator seat cannot be deactivated.</p>}
+                      </> : <p className="text-[11px] text-muted-foreground" data-testid={"text-seat-management-permission-" + u.id}>
+                        {!code
+                          ? "Select an active operator profile to manage seats."
+                          : isSalesManager
+                            ? "Sales Leaders and Directors can edit and change status only for Sales seats."
+                            : "Editing and status changes are available to Warehouse Leads, Operations Managers, Finance Admins, Owners, Sales Leaders, and Sales Directors."}
+                      </p>}
                       {canManageAllRoles && !u.isActive && !isCurrentOperator && (
                         <Button data-testid={"button-permanently-delete-user-" + u.id} variant="outline" size="sm" className="w-full rounded-sm text-destructive border-destructive/30 hover:bg-destructive/5" onClick={() => { setPermanentlyDeletingUser(u); setDeleteConfirmationCode(""); }}>
                           <Trash2 className="w-3.5 h-3.5" />Permanently delete
                         </Button>
                       )}
-                    </div>}
+                      {canManageAllRoles && u.isActive
+                        ? <p className="text-[11px] text-muted-foreground" data-testid={"text-delete-permission-" + u.id}>Permanent deletion requires an inactive, unreferenced seat.</p>
+                        : !canManageAllRoles && <p className="text-[11px] text-muted-foreground" data-testid={"text-delete-permission-" + u.id}>Permanent deletion is restricted to Finance Admins and Owners and requires an inactive, unreferenced seat.</p>}
+                    </div>
                   </Panel>
                   );
                 })}</div>

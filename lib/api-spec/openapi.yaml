@@ -1102,7 +1102,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "403":
-          description: Current operator cannot edit this role
+          description: Operator lacks seat-edit permission. Warehouse Leads, Operations Managers, Finance Admins, and Owners can edit seats across teams; Sales Leaders and Directors can edit Sales seats only.
           content:
             application/json:
               schema:
@@ -1145,7 +1145,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "403":
-          description: Current operator cannot permanently delete profiles
+          description: Only Finance Admins and Owners can permanently delete profiles
           content:
             application/json:
               schema:
@@ -1188,7 +1188,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/SystemUser"
         "403":
-          description: Current operator cannot deactivate this role
+          description: Operator lacks seat-deactivation permission, or attempted to deactivate their selected operator profile. Warehouse Leads, Operations Managers, Finance Admins, and Owners can deactivate seats across teams; Sales Leaders and Directors can deactivate Sales seats only.
           content:
             application/json:
               schema:
@@ -1225,7 +1225,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/SystemUser"
         "403":
-          description: Current operator cannot reactivate this role
+          description: Operator lacks seat-reactivation permission. Warehouse Leads, Operations Managers, Finance Admins, and Owners can reactivate seats across teams; Sales Leaders and Directors can reactivate Sales seats only.
           content:
             application/json:
               schema:

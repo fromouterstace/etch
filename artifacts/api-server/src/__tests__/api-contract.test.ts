@@ -37,49 +37,79 @@ describe("API Contract — Health & Auth Boundaries", () => {
 });
 
 describe("API Contract — Internal System-User Seats", () => {
-  it("prevents a Warehouse operator from creating a system-user seat", async () => {
-    const response = await fetch(`${baseUrl}/api/governance/users`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        firstName: "Seat",
-        lastName: "Example",
-        email: "seat@example.invalid",
-        team: "SALES",
-        role: "REP",
-        createdBy: "WH_JM_LEAD",
-      }),
-    });
-    const result = (await response.json()) as { error: string };
+  it("prevents Warehouse and Operations operators from creating system-user seats", async () => {
+    const users = (await (await fetch(`${baseUrl}/api/governance/users`)).json()) as Array<{ id: number; userCode: string; isActive: boolean }>;
+    const operationsSeat = users.find((user) => user.userCode === "OPS_KD_MGR");
+    assert.ok(operationsSeat, "the seeded Operations Manager is available for a creation-permission check");
+    if (!operationsSeat.isActive) {
+      const activation = await fetch(`${baseUrl}/api/governance/users/${operationsSeat.id}/reactivate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ changedBy: "EXEC_TC_OWN" }),
+      });
+      assert.equal(activation.status, 200);
+    }
 
-    assert.equal(response.status, 403);
-    assert.match(result.error, /Sales Leaders and Directors/);
+    try {
+      for (const createdBy of ["WH_JM_LEAD", "OPS_KD_MGR"]) {
+        const response = await fetch(`${baseUrl}/api/governance/users`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            firstName: "Seat",
+            lastName: "Example",
+            email: "seat@example.invalid",
+            team: "SALES",
+            role: "REP",
+            createdBy,
+          }),
+        });
+        const result = (await response.json()) as { error: string };
+
+        assert.equal(response.status, 403, `${createdBy} cannot create a system-user seat`);
+        assert.match(result.error, /Sales Leaders and Directors/);
+      }
+    } finally {
+      if (!operationsSeat.isActive) {
+        await fetch(`${baseUrl}/api/governance/users/${operationsSeat.id}/deactivate`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ changedBy: "EXEC_TC_OWN" }),
+        });
+      }
+    }
   });
 
-  it("keeps a seat active when an unauthorized operator tries to deactivate it", async () => {
+  it("keeps a Warehouse seat active when a Sales Director tries to deactivate it", async () => {
     const usersResponse = await fetch(`${baseUrl}/api/governance/users`);
     const users = (await usersResponse.json()) as Array<{ id: number; team: string; isActive: boolean }>;
-    const salesSeat = users.find((user) => user.team === "SALES" && user.isActive);
-    assert.ok(salesSeat, "the seeded Sales seat is available for a non-mutating permission check");
+    const warehouseSeat = users.find((user) => user.team === "WH" && user.isActive);
+    assert.ok(warehouseSeat, "the seeded Warehouse seat is available for a non-mutating permission check");
 
-    const response = await fetch(`${baseUrl}/api/governance/users/${salesSeat.id}/deactivate`, {
+    const response = await fetch(`${baseUrl}/api/governance/users/${warehouseSeat.id}/deactivate`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ changedBy: "WH_JM_LEAD" }),
+      body: JSON.stringify({ changedBy: "SALES_SB_DIR" }),
+    });
+    const reactivateResponse = await fetch(`${baseUrl}/api/governance/users/${warehouseSeat.id}/reactivate`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ changedBy: "SALES_SB_DIR" }),
     });
     const seatsAfter = (await (await fetch(`${baseUrl}/api/governance/users`)).json()) as typeof users;
 
     assert.equal(response.status, 403);
-    assert.equal(seatsAfter.find((user) => user.id === salesSeat.id)?.isActive, true);
+    assert.equal(reactivateResponse.status, 403, "Sales Directors cannot reactivate seats outside Sales");
+    assert.equal(seatsAfter.find((user) => user.id === warehouseSeat.id)?.isActive, true);
   });
 
-  it("rejects edits to a Sales seat from a Warehouse operator", async () => {
+  it("rejects edits to a Warehouse seat from a Sales Director", async () => {
     const usersResponse = await fetch(`${baseUrl}/api/governance/users`);
     const users = (await usersResponse.json()) as Array<{ id: number; team: string; isActive: boolean }>;
-    const salesSeat = users.find((user) => user.team === "SALES" && user.isActive);
-    assert.ok(salesSeat, "the seeded Sales seat is available for a non-mutating permission check");
+    const warehouseSeat = users.find((user) => user.team === "WH" && user.isActive);
+    assert.ok(warehouseSeat, "the seeded Warehouse seat is available for a non-mutating permission check");
 
-    const response = await fetch(`${baseUrl}/api/governance/users/${salesSeat.id}`, {
+    const response = await fetch(`${baseUrl}/api/governance/users/${warehouseSeat.id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -87,13 +117,139 @@ describe("API Contract — Internal System-User Seats", () => {
         middleName: null,
         lastName: "Name",
         email: "changed-name@example.com",
-        team: "SALES",
-        role: "REP",
-        updatedBy: "WH_JM_LEAD",
+        team: "WH",
+        role: "LEAD",
+        updatedBy: "SALES_SB_DIR",
       }),
     });
 
     assert.equal(response.status, 403);
+  });
+
+  it("allows Warehouse and Operations operators to manage a seat across teams", async () => {
+    const beforeUsers = (await (await fetch(`${baseUrl}/api/governance/users`)).json()) as Array<{ id: number; userCode: string; isActive: boolean }>;
+    const operationsSeat = beforeUsers.find((user) => user.userCode === "OPS_KD_MGR");
+    assert.ok(operationsSeat, "the seeded Operations Manager is available for a permission check");
+    if (!operationsSeat.isActive) {
+      const activateResponse = await fetch(`${baseUrl}/api/governance/users/${operationsSeat.id}/reactivate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ changedBy: "EXEC_TC_OWN" }),
+      });
+      assert.equal(activateResponse.status, 200, "an Owner can activate the Operations Manager for this test");
+    }
+
+    const createdResponse = await fetch(`${baseUrl}/api/governance/users`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        firstName: "Cross",
+        lastName: "Team",
+        email: "cross-team-seat-test@example.invalid",
+        team: "SALES",
+        role: "REP",
+        createdBy: "EXEC_TC_OWN",
+      }),
+    });
+    const created = (await createdResponse.json()) as { id: number; userCode: string };
+    assert.equal(createdResponse.status, 201);
+
+    try {
+      const editResponse = await fetch(`${baseUrl}/api/governance/users/${created.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          firstName: "Cross",
+          middleName: null,
+          lastName: "TeamUpdated",
+          email: "cross-team-seat-test@example.invalid",
+          team: "SALES",
+          role: "REP",
+          updatedBy: "WH_JM_LEAD",
+        }),
+      });
+      const operationsEditResponse = await fetch(`${baseUrl}/api/governance/users/${created.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          firstName: "Cross",
+          middleName: null,
+          lastName: "TeamFinal",
+          email: "cross-team-seat-test@example.invalid",
+          team: "SALES",
+          role: "REP",
+          updatedBy: "OPS_KD_MGR",
+        }),
+      });
+      const deactivateResponse = await fetch(`${baseUrl}/api/governance/users/${created.id}/deactivate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ changedBy: "WH_JM_LEAD" }),
+      });
+      const reactivateResponse = await fetch(`${baseUrl}/api/governance/users/${created.id}/reactivate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ changedBy: "OPS_KD_MGR" }),
+      });
+      const opsDeactivateResponse = await fetch(`${baseUrl}/api/governance/users/${created.id}/deactivate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ changedBy: "OPS_KD_MGR" }),
+      });
+      const warehouseReactivateResponse = await fetch(`${baseUrl}/api/governance/users/${created.id}/reactivate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ changedBy: "WH_JM_LEAD" }),
+      });
+
+      assert.equal(editResponse.status, 200, "Warehouse Leads can edit seats across teams");
+      assert.equal(operationsEditResponse.status, 200, "Operations Managers can edit seats across teams");
+      assert.equal(deactivateResponse.status, 200, "Warehouse Leads can reversibly deactivate seats across teams");
+      assert.equal(reactivateResponse.status, 200, "Operations Managers can reactivate seats across teams");
+      assert.equal(opsDeactivateResponse.status, 200, "Operations Managers can reversibly deactivate seats across teams");
+      assert.equal(warehouseReactivateResponse.status, 200, "Warehouse Leads can reactivate seats across teams");
+    } finally {
+      const users = (await (await fetch(`${baseUrl}/api/governance/users`)).json()) as Array<{ id: number; isActive: boolean }>;
+      const seat = users.find((user) => user.id === created.id);
+      if (seat?.isActive) {
+        await fetch(`${baseUrl}/api/governance/users/${created.id}/deactivate`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ changedBy: "EXEC_TC_OWN" }),
+        });
+      }
+      await fetch(`${baseUrl}/api/governance/users/${created.id}`, {
+        method: "DELETE",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ deletedBy: "EXEC_TC_OWN", confirmUserCode: created.userCode }),
+      });
+      if (!operationsSeat.isActive) {
+        const currentUsers = (await (await fetch(`${baseUrl}/api/governance/users`)).json()) as Array<{ id: number; userCode: string }>;
+        const currentOperationsSeat = currentUsers.find((user) => user.userCode === operationsSeat.userCode);
+        if (currentOperationsSeat) {
+          await fetch(`${baseUrl}/api/governance/users/${currentOperationsSeat.id}/deactivate`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ changedBy: "EXEC_TC_OWN" }),
+          });
+        }
+      }
+    }
+  });
+
+  it("prevents operators from deactivating their selected seat", async () => {
+    const usersResponse = await fetch(`${baseUrl}/api/governance/users`);
+    const users = (await usersResponse.json()) as Array<{ id: number; userCode: string; isActive: boolean }>;
+    const warehouseSeat = users.find((user) => user.userCode === "WH_JM_LEAD");
+    assert.ok(warehouseSeat, "the seeded Warehouse operator is available for a self-deactivation check");
+
+    const response = await fetch(`${baseUrl}/api/governance/users/${warehouseSeat.id}/deactivate`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ changedBy: warehouseSeat.userCode }),
+    });
+
+    assert.equal(response.status, 403, "the currently selected operator cannot deactivate their own seat");
   });
 
   it("restricts permanent seat deletion to Finance Admins and Owners", async () => {
@@ -152,7 +308,7 @@ describe("API Contract — Internal System-User Seats", () => {
     const deleteResponse = await fetch(`${baseUrl}/api/governance/users/${created.id}`, {
       method: "DELETE",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ deletedBy: "EXEC_TC_OWN", confirmUserCode: created.userCode }),
+      body: JSON.stringify({ deletedBy: "FIN_AR_ADM", confirmUserCode: created.userCode }),
     });
     assert.equal(deleteResponse.status, 204);
   });
