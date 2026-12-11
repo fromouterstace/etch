@@ -44,6 +44,12 @@ describe("Onboarding Public Inventory Audit — Pure Unit Rules", () => {
     assert.doesNotMatch(extracted.text, /window\.secret/);
   });
 
+  it("keeps CSV export rows readable for Claude to audit", () => {
+    const csv = "Material,Finish,Slab ID,Length,Width,Price\nTaj Mahal,Polished,TM-001,120,74,3200";
+    const extracted = extractPageTextForAudit(csv);
+    assert.match(extracted.text, /Taj Mahal,Polished,TM-001,120,74,3200/);
+  });
+
   it("normalizes audited inventory items with editable 120x72 defaults and clamps quantities", () => {
     const items = normalizeAuditedInventoryItems([
       { speciesName: "Taj Mahal", stoneClassName: "Quartzite", slabCount: 3 },
@@ -80,6 +86,13 @@ describe("API Contract — Onboarding Public Inventory Seed into Den 2.0.2", () 
     const session = await createTestSession({ organizationId: org.id, role: "owner" });
 
     try {
+      const missingSourceRes = await fetch(`${baseUrl}/api/onboarding/audit-public-inventory`, {
+        method: "POST",
+        headers: { ...session.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      assert.equal(missingSourceRes.status, 400);
+
       const seedRes = await fetch(`${baseUrl}/api/onboarding/seed-inventory`, {
         method: "POST",
         headers: { ...session.headers, "Content-Type": "application/json" },

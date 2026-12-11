@@ -134,6 +134,9 @@ export default function OnboardingPage() {
   // Step 2: Public Inventory Audit with Claude -> Seed into Den 2.0.2
   const [hasPublicInventory, setHasPublicInventory] = useState<"unknown" | "yes" | "no">("unknown");
   const [inventoryUrl, setInventoryUrl] = useState("");
+  const [inventoryContent, setInventoryContent] = useState("");
+  const [inventorySourceName, setInventorySourceName] = useState("");
+  const [auditError, setAuditError] = useState<string | null>(null);
   const [auditing, setAuditing] = useState(false);
   const [auditSummary, setAuditSummary] = useState<string | null>(null);
   const [auditedItems, setAuditedItems] = useState<AuditedItemDraft[]>([]);
@@ -223,31 +226,62 @@ export default function OnboardingPage() {
   };
 
   const handleAuditPublicInventory = async () => {
-    if (!inventoryUrl.trim()) return;
+    if (!inventoryUrl.trim() && !inventoryContent.trim()) return;
     setAuditing(true);
+    setAuditError(null);
     try {
       const res = await fetch(apiUrl("/api/onboarding/audit-public-inventory"), {
         method: "POST",
         credentials: "include",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ url: inventoryUrl.trim() }),
+        body: JSON.stringify({
+          url: inventoryUrl.trim() || undefined,
+          content: inventoryContent.trim() || undefined,
+          sourceName: inventorySourceName.trim() || undefined,
+        }),
       });
       const json = (await res.json()) as {
         error?: string;
         summary?: string;
         items?: AuditedItemDraft[];
       };
-      if (!res.ok) throw new Error(json.error || `Audit failed (HTTP ${res.status})`);
+      if (!res.ok) {
+        const message = json.error || `Audit failed (HTTP ${res.status})`;
+        setAuditError(message);
+        throw new Error(message);
+      }
       setAuditSummary(json.summary ?? "Audit complete.");
       setAuditedItems(json.items ?? []);
+      setAuditError(null);
       toast({
         title: "Claude finished auditing your public inventory",
         description: `Found ${json.items?.length ?? 0} stone item(s). Review and approve to seed into Den 2.0.2.`,
       });
     } catch (err) {
+      if (!auditError) setAuditError(errMsg(err));
       toast({ title: "Could not audit inventory URL", description: errMsg(err), variant: "destructive" });
     } finally {
       setAuditing(false);
+    }
+  };
+
+  const handleInventoryExport = async (file?: File) => {
+    if (!file) return;
+    if (file.size > 250_000) {
+      setAuditError("The file is too large. Upload a CSV or text export up to 250 KB.");
+      return;
+    }
+    try {
+      const text = await file.text();
+      setInventoryContent(text);
+      setInventorySourceName(file.name);
+      setAuditError(null);
+      toast({
+        title: "Inventory export ready",
+        description: `${file.name} is ready for Claude to audit.`,
+      });
+    } catch {
+      setAuditError("Could not read that file. Please choose a CSV or text export.");
     }
   };
 
@@ -737,7 +771,7 @@ export default function OnboardingPage() {
                   </div>
                   <Button
                     type="button"
-                    disabled={auditing || !inventoryUrl.trim()}
+                    disabled={auditing || (!inventoryUrl.trim() && !inventoryContent.trim())}
                     onClick={() => void handleAuditPublicInventory()}
                     data-testid="button-audit-public-inventory"
                   >
@@ -749,6 +783,63 @@ export default function OnboardingPage() {
                     {auditing ? "Auditing with Claude…" : "Audit with Claude"}
                   </Button>
                 </div>
+
+                <div className="rounded-md border border-dashed border-border bg-secondary/20 p-4 space-y-3">
+                  <div>
+                    <div className="text-xs font-semibold">If the inventory site blocks access</div>
+                    <p className="text-[11px] text-muted-foreground mt-1">
+                      Some inventory platforms reject automated requests. Export the inventory as CSV or text from your site, then upload it here or paste the exported contents. Claude will audit the export instead; you can still approve the results into Den 2.0.2.
+                    </p>
+                  </div>
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                    <div className="space-y-1 flex-1">
+                      <Label htmlFor="onb-inventory-export" className="text-[11px]">Upload CSV or text export</Label>
+                      <Input
+                        id="onb-inventory-export"
+                        type="file"
+                        accept=".csv,.txt,.html,.json,text/csv,text/plain,text/html,application/json"
+                        onChange={(e) => void handleInventoryExport(e.target.files?.[0])}
+                        className="text-xs file:mr-3 file:rounded file:border-0 file:bg-secondary file:px-2 file:py-1"
+                        data-testid="input-onboarding-inventory-export"
+                      />
+                    </div>
+                    {inventorySourceName && (
+                      <span className="text-[11px] text-muted-foreground">{inventorySourceName} loaded</span>
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="onb-inventory-content" className="text-[11px]">
+                      Or paste inventory page text / CSV
+                    </Label>
+                    <textarea
+                      id="onb-inventory-content"
+                      value={inventoryContent}
+                      onChange={(e) => {
+                        setInventoryContent(e.target.value.slice(0, 250_000));
+                        setInventorySourceName("");
+                        setAuditError(null);
+                      }}
+                      placeholder={"Material,Finish,Slab ID,Length,Width,Price\nTaj Mahal,Polished,TM-001,120,74,3200"}
+                      rows={5}
+                      maxLength={250_000}
+                      className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs font-mono shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      data-testid="textarea-onboarding-inventory-content"
+                    />
+                    <div className="text-[10px] text-muted-foreground text-right">
+                      {inventoryContent.length.toLocaleString()} / 250,000 characters
+                    </div>
+                  </div>
+                </div>
+
+                {auditError && (
+                  <div
+                    role="alert"
+                    className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950"
+                    data-testid="text-onboarding-audit-error"
+                  >
+                    {auditError}
+                  </div>
+                )}
 
                 {auditSummary && (
                   <div className="rounded-md border border-primary/25 bg-primary/5 px-4 py-3 text-xs text-foreground">
