@@ -1,7 +1,6 @@
 import {
   index,
   integer,
-  pgTable,
   serial,
   text,
   timestamp,
@@ -9,8 +8,9 @@ import {
 } from "drizzle-orm/pg-core";
 import { bundlesTable } from "./inventory";
 import { organizationsTable } from "./organizations";
+import { inventorySchema } from "./schemas";
 
-export const bundlePhotosTable = pgTable(
+export const bundlePhotosTable = inventorySchema.table(
   "bundle_photos",
   {
     id: serial("id").primaryKey(),

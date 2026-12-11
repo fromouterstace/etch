@@ -2,36 +2,60 @@ import { sql } from "drizzle-orm";
 import { db } from "./index";
 
 export const TENANT_RLS_TABLES = [
-  "suppliers",
-  "supplier_invoices",
-  "birthstones",
-  "containers",
-  "bundles",
-  "slabs",
-  "movement_memos",
-  "clients",
-  "sales_quotes",
-  "sales_goals",
-  "procurement_plans",
-  "system_users",
-  "deletion_requests",
-  "app_settings",
-  "payment_provider_configs",
-  "email_provider_configs",
-  "organization_facilities",
-  "organization_invitations",
-  "organization_usage_events",
-  "user_activity_events",
-  "bundle_photos",
+  // public (core tenant & master catalogs)
+  "public.suppliers",
+  "public.birthstones",
+  "public.clients",
+  "public.system_users",
+  "public.deletion_requests",
+  "public.app_settings",
+  "public.email_provider_configs",
+  "public.organization_invitations",
+  "public.organization_usage_events",
+  "public.user_activity_events",
+  // procurement
+  "procurement.orders",
+  "procurement.supplier_invoices",
+  "procurement.supplier_invoice_items",
+  "procurement.containers",
+  "procurement.supplier_packing_lists",
+  "procurement.supplier_packing_list_items",
+  "procurement.procurement_plans",
+  "procurement.procurement_plan_lines",
+  // inventory
+  "inventory.bundles",
+  "inventory.slabs",
+  "inventory.bundle_photos",
+  // sales
+  "sales.sales_quotes",
+  "sales.quote_line_items",
+  "sales.sales_goals",
+  // operations
+  "operations.movement_memos",
+  // payments
+  "payments.payment_provider_configs",
+  "payments.payment_transactions",
+  // finance
+  "finance.slab_cost_ledger",
+  // warehouse
+  "warehouse.organization_facilities",
+  "warehouse.dens",
 ] as const;
 
+export function parseQualifiedTable(qualified: string): { schema: string; table: string } {
+  const [schema, table] = qualified.includes(".") ? qualified.split(".", 2) : ["public", qualified];
+  return { schema: schema!, table: table! };
+}
+
 export async function ensureTenantRlsPolicies(): Promise<void> {
-  for (const table of TENANT_RLS_TABLES) {
-    await db.execute(sql.raw(`ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY`));
-    await db.execute(sql.raw(`DROP POLICY IF EXISTS tenant_isolation_policy ON "${table}"`));
+  for (const qualified of TENANT_RLS_TABLES) {
+    const { schema, table } = parseQualifiedTable(qualified);
+    const target = `"${schema}"."${table}"`;
+    await db.execute(sql.raw(`ALTER TABLE ${target} ENABLE ROW LEVEL SECURITY`));
+    await db.execute(sql.raw(`DROP POLICY IF EXISTS tenant_isolation_policy ON ${target}`));
     await db.execute(
       sql.raw(`
-        CREATE POLICY tenant_isolation_policy ON "${table}"
+        CREATE POLICY tenant_isolation_policy ON ${target}
         USING (
           NULLIF(current_setting('app.current_organization_id', true), '') IS NULL
           OR organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer

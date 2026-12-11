@@ -1,6 +1,8 @@
-import { pgTable, serial, integer, text, doublePrecision, timestamp, jsonb, uniqueIndex, index } from "drizzle-orm/pg-core";
+import { serial, integer, text, doublePrecision, timestamp, jsonb, uniqueIndex, index } from "drizzle-orm/pg-core";
 import { supplierInvoicesTable } from "./birthstones";
 import { bundlesTable, slabsTable } from "./inventory";
+import { organizationsTable } from "./organizations";
+import { procurementSchema } from "./schemas";
 
 export type SupplierPackingListLine = {
   materialOrderCode: string;
@@ -10,8 +12,12 @@ export type SupplierPackingListLine = {
   supplierBundleCodes: string[];
 };
 
-export const supplierPackingListsTable = pgTable("supplier_packing_lists", {
+export const supplierPackingListsTable = procurementSchema.table("supplier_packing_lists", {
   id: serial("id").primaryKey(),
+  organizationId: integer("organization_id")
+    .notNull()
+    .default(1)
+    .references(() => organizationsTable.id),
   supplierInvoiceId: integer("supplier_invoice_id")
     .notNull()
     .unique()
@@ -31,10 +37,14 @@ export const supplierPackingListsTable = pgTable("supplier_packing_lists", {
 
 export type SupplierPackingListRow = typeof supplierPackingListsTable.$inferSelect;
 
-export const supplierPackingListItemsTable = pgTable(
+export const supplierPackingListItemsTable = procurementSchema.table(
   "supplier_packing_list_items",
   {
     id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .default(1)
+      .references(() => organizationsTable.id),
     supplierPackingListId: integer("supplier_packing_list_id")
       .notNull()
       .references(() => supplierPackingListsTable.id),

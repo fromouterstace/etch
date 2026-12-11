@@ -22,6 +22,14 @@ Authoritative engineering reference translating the **NQT Foundational Standards
 | Transaction ID | `<sales_invoice_id>_<MMDDYY>_<HHMMSS>` | `104012026SBR_040126_153045` | `buildTransactionId` in `nqt-standards.ts` |
 
 - **Database vs. API/UI Naming Symmetry:** PostgreSQL columns use `snake_case` (`order_ordinal`, `den_code`, `organization_id`); OpenAPI/JSON payloads and React state use `camelCase` (`orderOrdinal`, `denCode`, `organizationId`).
+- **Domain PostgreSQL Schemas (SSOT Layout):** Tables are organized into seven dedicated PostgreSQL schemas plus `public` for platform/tenant identity and master catalogs:
+  - `procurement`: `orders`, `supplier_invoices`, `supplier_invoice_items`, `containers` (Material Orders), `supplier_packing_lists`, `supplier_packing_list_items`, `procurement_plans`, `procurement_plan_lines`
+  - `inventory`: `bundles`, `slabs`, `bundle_photos`
+  - `sales`: `sales_quotes`, `quote_line_items`, `sales_goals`
+  - `operations`: `movement_memos`
+  - `payments`: `payment_provider_configs`, `payment_transactions`
+  - `finance`: `slab_cost_ledger`
+  - `warehouse`: `organization_facilities`, `dens`
 
 ---
 

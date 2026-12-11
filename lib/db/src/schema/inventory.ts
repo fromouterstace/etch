@@ -1,8 +1,10 @@
-import { pgTable, serial, integer, text, doublePrecision, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { serial, integer, text, doublePrecision, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { birthstonesTable, supplierInvoicesTable } from "./birthstones";
 import { organizationsTable } from "./organizations";
+import { ordersTable } from "./procurement";
+import { inventorySchema, procurementSchema } from "./schemas";
 
-export const containersTable = pgTable(
+export const containersTable = procurementSchema.table(
   "containers",
   {
     id: serial("id").primaryKey(),
@@ -10,6 +12,7 @@ export const containersTable = pgTable(
       .notNull()
       .default(1)
       .references(() => organizationsTable.id),
+    orderId: integer("order_id").references(() => ordersTable.id),
     containerNumber: text("container_number").notNull(),
     vendorInvoiceNumber: text("vendor_invoice_number").notNull(),
     supplierInvoiceId: integer("supplier_invoice_id").references(() => supplierInvoicesTable.id),
@@ -29,7 +32,9 @@ export const containersTable = pgTable(
   ],
 );
 
-export const bundlesTable = pgTable(
+export const materialOrdersTable = containersTable;
+
+export const bundlesTable = inventorySchema.table(
   "bundles",
   {
     id: serial("id").primaryKey(),
@@ -37,6 +42,7 @@ export const bundlesTable = pgTable(
       .notNull()
       .default(1)
       .references(() => organizationsTable.id),
+    orderId: integer("order_id").references(() => ordersTable.id),
     containerId: integer("container_id")
       .notNull()
       .references(() => containersTable.id),
@@ -58,7 +64,7 @@ export const bundlesTable = pgTable(
   ],
 );
 
-export const slabsTable = pgTable(
+export const slabsTable = inventorySchema.table(
   "slabs",
   {
     id: serial("id").primaryKey(),
@@ -66,6 +72,7 @@ export const slabsTable = pgTable(
       .notNull()
       .default(1)
       .references(() => organizationsTable.id),
+    packingListItemId: integer("packing_list_item_id"),
     bundleId: integer("bundle_id")
       .notNull()
       .references(() => bundlesTable.id),

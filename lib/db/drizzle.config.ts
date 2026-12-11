@@ -7,6 +7,16 @@ if (!process.env.DATABASE_URL) {
 
 export default defineConfig({
   schema: path.join(__dirname, "./src/schema/index.ts"),
+  schemaFilter: [
+    "public",
+    "procurement",
+    "inventory",
+    "sales",
+    "operations",
+    "payments",
+    "finance",
+    "warehouse",
+  ],
   dialect: "postgresql",
   dbCredentials: {
     url: process.env.DATABASE_URL,

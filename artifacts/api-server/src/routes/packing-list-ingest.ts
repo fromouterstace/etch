@@ -13,7 +13,9 @@ import {
   containersTable,
   movementMemosTable,
   slabsTable,
+  slabCostLedgerTable,
   supplierInvoicesTable,
+  supplierInvoiceItemsTable,
   supplierPackingListItemsTable,
   supplierPackingListsTable,
 } from "@workspace/db";
@@ -894,7 +896,9 @@ router.post("/suppliers/commit-packing-list", async (req, res, next) => {
         return { conflict: "The order, bundles, and slabs must all be unquoted and synchronized at Den 1.0.1 before advancing." } as const;
       }
 
+      const tenantOrgId = getTenantOrgId(req);
       const packingListValues = {
+        organizationId: tenantOrgId,
         supplierInvoiceId,
         packingListNumber: result.packingListNumber,
         documentObjectPath: document.objectPath,
@@ -916,48 +920,70 @@ router.post("/suppliers/commit-packing-list", async (req, res, next) => {
         : (await tx.insert(supplierPackingListsTable).values(packingListValues).returning())[0];
       if (!saved) return { conflict: "The packing list could not be stored." } as const;
 
-      await tx.insert(supplierPackingListItemsTable).values(
-        result.slabItems.map((item) => ({
-          supplierPackingListId: saved.id,
-          rowNumber: item.rowNumber,
-          supplierSlabNumber: item.supplierSlabNumber,
-          materialOrderCode: item.materialOrderCode,
-          supplierBundleCode: item.supplierBundleCode,
-          supplierBlockCode: item.supplierBlockCode,
-          productDescription: item.productDescription,
-          slabWidth: item.slabWidth ?? null,
-          slabHeight: item.slabHeight ?? null,
-          slabCm: item.slabCm ?? null,
-          slabSqft: item.slabSqft ?? null,
-          slabSqm: item.slabSqm ?? null,
-          slabQuantity: item.slabQuantity ?? null,
-          slabNetKg: item.slabNetKg ?? null,
-          slabGrossKg: item.slabGrossKg ?? null,
-          bundleId: item.bundleId,
-          bundleQbrId: item.bundleQbrId,
-          slabId: item.slabId,
-          slabQbrId: item.slabQbrId,
-          performedBy,
-        })),
-      );
+      const insertedPlItems = await tx
+        .insert(supplierPackingListItemsTable)
+        .values(
+          result.slabItems.map((item) => ({
+            organizationId: tenantOrgId,
+            supplierPackingListId: saved.id,
+            rowNumber: item.rowNumber,
+            supplierSlabNumber: item.supplierSlabNumber,
+            materialOrderCode: item.materialOrderCode,
+            supplierBundleCode: item.supplierBundleCode,
+            supplierBlockCode: item.supplierBlockCode,
+            productDescription: item.productDescription,
+            slabWidth: item.slabWidth ?? null,
+            slabHeight: item.slabHeight ?? null,
+            slabCm: item.slabCm ?? null,
+            slabSqft: item.slabSqft ?? null,
+            slabSqm: item.slabSqm ?? null,
+            slabQuantity: item.slabQuantity ?? null,
+            slabNetKg: item.slabNetKg ?? null,
+            slabGrossKg: item.slabGrossKg ?? null,
+            bundleId: item.bundleId,
+            bundleQbrId: item.bundleQbrId,
+            slabId: item.slabId,
+            slabQbrId: item.slabQbrId,
+            performedBy,
+          })),
+        )
+        .returning();
+      const plItemIdBySlabId = new Map(insertedPlItems.map((row) => [row.slabId, row.id]));
 
-      const birthstonesForCost = await tx
-        .select()
-        .from(birthstonesTable)
-        .where(eq(birthstonesTable.organizationId, getTenantOrgId(req)));
+      const [birthstonesForCost, invoiceItemsForCost] = await Promise.all([
+        tx
+          .select()
+          .from(birthstonesTable)
+          .where(eq(birthstonesTable.organizationId, tenantOrgId)),
+        tx
+          .select()
+          .from(supplierInvoiceItemsTable)
+          .where(eq(supplierInvoiceItemsTable.supplierInvoiceId, supplierInvoiceId)),
+      ]);
       const birthstoneById = new Map(birthstonesForCost.map((stone) => [stone.id, stone]));
+      const invoiceItemByMaterialId = new Map(
+        invoiceItemsForCost
+          .filter((row) => row.materialOrderId != null)
+          .map((row) => [row.materialOrderId!, row]),
+      );
 
       for (const item of result.slabItems) {
         const slab = slabById.get(item.slabId);
         if (!slab) continue;
         const bs = birthstoneById.get(slab.birthstoneId);
+        const invItem = invoiceItemByMaterialId.get(slab.containerId);
         const exactSqft = item.slabSqft ?? slab.sqFt;
-        const costBasis = bs
-          ? Math.round((bs.defaultPricePerSqFt || 0) * exactSqft * 100) / 100
-          : slab.slabCostBasis;
+        const unitSqftRate = invItem?.unitPricePerSqft ?? bs?.defaultPricePerSqFt ?? 0;
+        const costBasis =
+          invItem?.unitPricePerSqm != null && item.slabSqm != null
+            ? Math.round(invItem.unitPricePerSqm * item.slabSqm * 100) / 100
+            : unitSqftRate > 0
+              ? Math.round(unitSqftRate * exactSqft * 100) / 100
+              : slab.slabCostBasis;
         await tx
           .update(slabsTable)
           .set({
+            packingListItemId: plItemIdBySlabId.get(slab.id) ?? null,
             slabNo: item.supplierSlabNumber,
             slabWidth: item.slabWidth ?? null,
             slabHeight: item.slabHeight ?? null,
@@ -975,6 +1001,25 @@ router.post("/suppliers/commit-packing-list", async (req, res, next) => {
             sqFt: exactSqft,
           })
           .where(eq(slabsTable.id, slab.id));
+        await tx
+          .insert(slabCostLedgerTable)
+          .values({
+            organizationId: tenantOrgId,
+            slabId: slab.id,
+            supplierInvoiceItemId: invItem?.id ?? null,
+            unitCostPerSqft: unitSqftRate || null,
+            costBasis: costBasis ?? null,
+            setRetailPrice: slab.slabSetRetailPrice ?? slab.salesQuotePrice ?? null,
+          })
+          .onConflictDoUpdate({
+            target: slabCostLedgerTable.slabId,
+            set: {
+              supplierInvoiceItemId: invItem?.id ?? null,
+              unitCostPerSqft: unitSqftRate || null,
+              costBasis: costBasis ?? null,
+              updatedAt: new Date(),
+            },
+          });
       }
 
       for (const bundle of currentBundles) {

@@ -18,6 +18,11 @@ import {
   slabsTable,
   superAdminSeoAuditsTable,
   supplierInvoicesTable,
+  supplierInvoiceItemsTable,
+  ordersTable,
+  slabCostLedgerTable,
+  paymentTransactionsTable,
+  warehouseDensTable,
   suppliersTable,
   systemUsersTable,
   userActivityEventsTable,
@@ -342,17 +347,22 @@ router.delete("/super-admin/organizations/:orgId", async (req, res, next) => {
 
     await db.transaction(async (tx) => {
       await tx.delete(movementMemosTable).where(eq(movementMemosTable.organizationId, orgId));
+      await tx.delete(paymentTransactionsTable).where(eq(paymentTransactionsTable.organizationId, orgId));
       await tx.delete(salesQuotesTable).where(eq(salesQuotesTable.organizationId, orgId));
+      await tx.delete(slabCostLedgerTable).where(eq(slabCostLedgerTable.organizationId, orgId));
       await tx.delete(slabsTable).where(eq(slabsTable.organizationId, orgId));
       await tx.delete(bundlesTable).where(eq(bundlesTable.organizationId, orgId));
+      await tx.delete(supplierInvoiceItemsTable).where(eq(supplierInvoiceItemsTable.organizationId, orgId));
       await tx.delete(containersTable).where(eq(containersTable.organizationId, orgId));
       await tx.delete(supplierInvoicesTable).where(eq(supplierInvoicesTable.organizationId, orgId));
+      await tx.delete(ordersTable).where(eq(ordersTable.organizationId, orgId));
       await tx.delete(procurementPlansTable).where(eq(procurementPlansTable.organizationId, orgId));
       await tx.delete(birthstonesTable).where(eq(birthstonesTable.organizationId, orgId));
       await tx.delete(suppliersTable).where(eq(suppliersTable.organizationId, orgId));
       await tx.delete(clientsTable).where(eq(clientsTable.organizationId, orgId));
       await tx.delete(emailProviderConfigsTable).where(eq(emailProviderConfigsTable.organizationId, orgId));
       await tx.delete(organizationInvitationsTable).where(eq(organizationInvitationsTable.organizationId, orgId));
+      await tx.delete(warehouseDensTable).where(eq(warehouseDensTable.organizationId, orgId));
       await tx.delete(organizationFacilitiesTable).where(eq(organizationFacilitiesTable.organizationId, orgId));
       await tx.delete(organizationUsageEventsTable).where(eq(organizationUsageEventsTable.organizationId, orgId));
       await tx.delete(userActivityEventsTable).where(eq(userActivityEventsTable.organizationId, orgId));

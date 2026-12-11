@@ -1,7 +1,8 @@
-import { pgTable, serial, integer, text, boolean, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { serial, integer, text, boolean, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { organizationsTable } from "./organizations";
+import { warehouseSchema } from "./schemas";
 
-export const organizationFacilitiesTable = pgTable(
+export const organizationFacilitiesTable = warehouseSchema.table(
   "organization_facilities",
   {
     id: serial("id").primaryKey(),

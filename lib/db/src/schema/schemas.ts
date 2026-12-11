@@ -1,0 +1,9 @@
+import { pgSchema } from "drizzle-orm/pg-core";
+
+export const procurementSchema = pgSchema("procurement");
+export const inventorySchema = pgSchema("inventory");
+export const salesSchema = pgSchema("sales");
+export const operationsSchema = pgSchema("operations");
+export const paymentsSchema = pgSchema("payments");
+export const financeSchema = pgSchema("finance");
+export const warehouseSchema = pgSchema("warehouse");

@@ -10,6 +10,8 @@ function makeCanonicalInvoice() {
   return {
     id: 1,
     organizationId: 1,
+    orderId: 1,
+    supplierId: 1,
     orderCode: "126.7.THR",
     supplierCode: canonicalSupplierInvoice.supplierCode,
     supplierName: canonicalSupplierInvoice.supplierName,

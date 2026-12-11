@@ -257,7 +257,11 @@ router.post("/procurement/plans", async (req, res, next): Promise<void> => {
         })
         .returning();
       await tx.insert(procurementPlanLinesTable).values(
-        resolved.lines.map(({ birthstoneCode: _code, ...line }) => ({ ...line, planId: plan!.id })),
+        resolved.lines.map(({ birthstoneCode: _code, ...line }) => ({
+          ...line,
+          organizationId: orgId,
+          planId: plan!.id,
+        })),
       );
       await appendPlanMemo({
         tx,
@@ -344,7 +348,11 @@ router.patch(
           .delete(procurementPlanLinesTable)
           .where(eq(procurementPlanLinesTable.planId, plan.id));
         await tx.insert(procurementPlanLinesTable).values(
-          resolved.lines.map(({ birthstoneCode: _code, ...line }) => ({ ...line, planId: plan.id })),
+          resolved.lines.map(({ birthstoneCode: _code, ...line }) => ({
+            ...line,
+            organizationId: orgId,
+            planId: plan.id,
+          })),
         );
         const orderOrdinal = plan.orderOrdinal ?? buildOrderOrdinal(plan.id, plan.createdAt);
         await appendPlanMemo({

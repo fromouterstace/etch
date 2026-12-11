@@ -1,7 +1,8 @@
-import { pgTable, serial, integer, text, boolean, timestamp } from "drizzle-orm/pg-core";
+import { serial, integer, text, boolean, timestamp } from "drizzle-orm/pg-core";
 import { organizationsTable } from "./organizations";
+import { operationsSchema } from "./schemas";
 
-export const movementMemosTable = pgTable("movement_memos", {
+export const movementMemosTable = operationsSchema.table("movement_memos", {
   id: serial("id").primaryKey(),
   organizationId: integer("organization_id")
     .notNull()

@@ -8,10 +8,13 @@ import {
   suppliersTable,
   supplierContactsTable,
   supplierInvoicesTable,
+  supplierInvoiceItemsTable,
+  ordersTable,
   birthstonesTable,
   containersTable,
   bundlesTable,
   slabsTable,
+  slabCostLedgerTable,
   movementMemosTable,
   procurementPlansTable,
 } from "@workspace/db";
@@ -563,10 +566,36 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
     ]);
     const totalCrates = lineItems.reduce((sum, item) => sum + item.bundleCount, 0);
     const orderCode = `${nextOrderOrdinal}.${totalCrates}.${supplierCode}`;
+    const normalizedContainerNumber = invoiceMeta.containerNumber
+      .trim()
+      .toUpperCase()
+      .replace(/-\d+$/, "")
+      .replace(/[\s-]/g, "");
+    const [supplierRow] = await db
+      .select({ id: suppliersTable.id })
+      .from(suppliersTable)
+      .where(and(eq(suppliersTable.organizationId, orgId), eq(suppliersTable.supplierCode, supplierCode)));
+    const [orderRow] = await db
+      .insert(ordersTable)
+      .values({
+        organizationId: orgId,
+        orderCode,
+        supplierId: supplierRow?.id ?? null,
+        supplierCode,
+        supplierName,
+        containerNumber: normalizedContainerNumber,
+        denCode: "0.0.1",
+        movementStage: -1,
+        etaDate: invoiceMeta.etaDate ?? null,
+        status: 1,
+      })
+      .returning();
     const [invoiceRow] = await db
       .insert(supplierInvoicesTable)
       .values({
         organizationId: orgId,
+        orderId: orderRow!.id,
+        supplierId: supplierRow?.id ?? null,
         orderCode,
         supplierCode,
         supplierName,
@@ -650,6 +679,7 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         .insert(containersTable)
         .values({
           organizationId: orgId,
+          orderId: orderRow!.id,
           containerNumber: candidateContainerNum,
           vendorInvoiceNumber: invoiceMeta.vendorInvoiceNumber.trim(),
           supplierInvoiceId: invoiceRow!.id,
@@ -664,6 +694,27 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         .returning();
 
       const materialOrderCode = `${nextOrderOrdinal}.${item.bundleCount}.${bs.birthstoneCode}`;
+      const invoicedSqft = Math.round(item.totalSlabCount * item.sqFtPerSlab * 100) / 100;
+      const lineTotal = Math.round(invoicedSqft * item.pricePerSqFt * 100) / 100;
+      const [invoiceItemRow] = await db
+        .insert(supplierInvoiceItemsTable)
+        .values({
+          organizationId: orgId,
+          supplierInvoiceId: invoiceRow!.id,
+          materialOrderId: rawContainer!.id,
+          birthstoneId: bs.id,
+          lineNumber: idx + 1,
+          materialOrderCode,
+          productDescription: `${item.stoneSpeciesName} ${item.stoneFinishName}`,
+          bundleCount: item.bundleCount,
+          slabCount: item.totalSlabCount,
+          invoicedSqm: Math.round((invoicedSqft / 10.7639104167) * 10000) / 10000,
+          invoicedSqft,
+          unitPricePerSqm: Math.round(item.pricePerSqFt * 10.7639104167 * 100) / 100,
+          unitPricePerSqft: item.pricePerSqFt,
+          lineTotal,
+        })
+        .returning();
 
       containersCreated.push(candidateContainerNum);
 
@@ -675,6 +726,7 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
           .insert(bundlesTable)
           .values({
             organizationId: orgId,
+            orderId: orderRow!.id,
             containerId: rawContainer!.id,
             bundleSeq: bSeq,
             qbrBundleId: bundleQbrId,
@@ -699,6 +751,7 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         const slabsInCrate = slabsPerCrate + (bSeq <= extraSlabs ? 1 : 0);
         for (let sSeq = 1; sSeq <= slabsInCrate; sSeq++) {
           const qbrSlabId = `${materialOrderCode}.${bSeq}.${sSeq}`;
+          const estSqft = Math.round(item.sqFtPerSlab * 100) / 100;
           slabRows.push({
             organizationId: orgId,
             bundleId: bundle!.id,
@@ -709,7 +762,8 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
             qbrRightRef: `${bs.birthstoneCode}.${bSeq}.${sSeq}_${candidateContainerNum}`,
             lengthIn: 120,
             widthIn: 74,
-            sqFt: Math.round(item.sqFtPerSlab * 100) / 100,
+            sqFt: estSqft,
+            slabCostBasis: Math.round(estSqft * item.pricePerSqFt * 100) / 100,
             whId: 0,
             denCode: "0.0.1",
             movementStage: -1,
@@ -717,8 +771,17 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
           });
         }
         if (slabRows.length > 0) {
-          await db.insert(slabsTable).values(slabRows);
-          slabsCreated += slabRows.length;
+          const insertedSlabs = await db.insert(slabsTable).values(slabRows).returning();
+          slabsCreated += insertedSlabs.length;
+          await db.insert(slabCostLedgerTable).values(
+            insertedSlabs.map((slab) => ({
+              organizationId: orgId,
+              slabId: slab.id,
+              supplierInvoiceItemId: invoiceItemRow!.id,
+              unitCostPerSqft: item.pricePerSqFt,
+              costBasis: slab.slabCostBasis ?? Math.round(slab.sqFt * item.pricePerSqFt * 100) / 100,
+            })),
+          );
         }
       }
 

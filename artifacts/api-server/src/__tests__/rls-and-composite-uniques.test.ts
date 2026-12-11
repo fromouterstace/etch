@@ -36,17 +36,17 @@ after(async () => {
 });
 
 describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Routes", () => {
-  it("enables PostgreSQL Row-Level Security and tenant_isolation_policy on all 18 tenant tables", async () => {
+  it("enables PostgreSQL Row-Level Security and tenant_isolation_policy across all domain schemas", async () => {
     const rlsRows = await db.execute(sql`
-      SELECT c.relname, c.relrowsecurity
+      SELECT CONCAT(n.nspname, '.', c.relname) AS qualified_name, c.relrowsecurity
       FROM pg_class c
       JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = 'public' AND c.relname = ANY(ARRAY[${sql.join(TENANT_RLS_TABLES.map((t) => sql`${t}`), sql`, `)}])
+      WHERE CONCAT(n.nspname, '.', c.relname) = ANY(ARRAY[${sql.join(TENANT_RLS_TABLES.map((t) => sql`${t}`), sql`, `)}])
     `);
 
     const byTable = new Map(
-      (rlsRows.rows as Array<{ relname: string; relrowsecurity: boolean }>).map((r) => [
-        r.relname,
+      (rlsRows.rows as Array<{ qualified_name: string; relrowsecurity: boolean }>).map((r) => [
+        r.qualified_name,
         r.relrowsecurity,
       ]),
     );

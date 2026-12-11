@@ -1,7 +1,8 @@
-import { pgTable, serial, integer, text, doublePrecision, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { serial, integer, text, doublePrecision, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { organizationsTable } from "./organizations";
+import { salesSchema } from "./schemas";
 
-export const salesQuotesTable = pgTable(
+export const salesQuotesTable = salesSchema.table(
   "sales_quotes",
   {
     id: serial("id").primaryKey(),
@@ -35,8 +36,12 @@ export const salesQuotesTable = pgTable(
   ],
 );
 
-export const quoteLineItemsTable = pgTable("quote_line_items", {
+export const quoteLineItemsTable = salesSchema.table("quote_line_items", {
   id: serial("id").primaryKey(),
+  organizationId: integer("organization_id")
+    .notNull()
+    .default(1)
+    .references(() => organizationsTable.id),
   quoteId: integer("quote_id")
     .notNull()
     .references(() => salesQuotesTable.id, { onDelete: "cascade" }),

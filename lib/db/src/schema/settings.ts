@@ -1,5 +1,6 @@
 import { pgTable, serial, integer, text, doublePrecision, boolean, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { organizationsTable } from "./organizations";
+import { paymentsSchema } from "./schemas";
 
 export const appSettingsTable = pgTable(
   "app_settings",
@@ -20,7 +21,7 @@ export const appSettingsTable = pgTable(
 
 export type AppSettingsRow = typeof appSettingsTable.$inferSelect;
 
-export const paymentProviderConfigsTable = pgTable("payment_provider_configs", {
+export const paymentProviderConfigsTable = paymentsSchema.table("payment_provider_configs", {
   id: serial("id").primaryKey(),
   organizationId: integer("organization_id")
     .notNull()

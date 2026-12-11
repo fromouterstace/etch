@@ -1,5 +1,6 @@
 import { pgTable, serial, integer, text, doublePrecision, timestamp, unique, uniqueIndex } from "drizzle-orm/pg-core";
 import { organizationsTable } from "./organizations";
+import { procurementSchema } from "./schemas";
 
 export const suppliersTable = pgTable(
   "suppliers",
@@ -24,12 +25,14 @@ export const suppliersTable = pgTable(
 export type SupplierRow = typeof suppliersTable.$inferSelect;
 export type NewSupplierRow = typeof suppliersTable.$inferInsert;
 
-export const supplierInvoicesTable = pgTable("supplier_invoices", {
+export const supplierInvoicesTable = procurementSchema.table("supplier_invoices", {
   id: serial("id").primaryKey(),
   organizationId: integer("organization_id")
     .notNull()
     .default(1)
     .references(() => organizationsTable.id),
+  orderId: integer("order_id"),
+  supplierId: integer("supplier_id").references(() => suppliersTable.id),
   orderCode: text("order_code"),
   supplierCode: text("supplier_code").notNull(),
   supplierName: text("supplier_name").notNull(),

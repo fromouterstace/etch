@@ -1,7 +1,8 @@
-import { date, doublePrecision, integer, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { date, doublePrecision, integer, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { organizationsTable } from "./organizations";
+import { salesSchema } from "./schemas";
 
-export const salesGoalsTable = pgTable(
+export const salesGoalsTable = salesSchema.table(
   "sales_goals",
   {
     id: serial("id").primaryKey(),
