@@ -22,6 +22,7 @@ import {
   Warehouse,
   UserPlus,
   Trash2,
+  Plus,
 } from "lucide-react";
 import { Link } from "wouter";
 import { PageHeader, ErrorState, TableSkeleton } from "@/components/bits";
@@ -1229,6 +1230,8 @@ function EmailProviderSection() {
 type FacilityRow = {
   id: number;
   whId: number;
+  siteKey: string;
+  sortOrder?: number;
   code: string;
   name: string;
   zoneCount: number;
@@ -1251,13 +1254,68 @@ function FacilitiesSection() {
 
   const [rows, setRows] = useState<FacilityRow[]>([]);
   const [saving, setSaving] = useState(false);
+  const [addingWhId, setAddingWhId] = useState<1 | 2 | null>(null);
+  const [removingId, setRemovingId] = useState<number | null>(null);
 
   useEffect(() => {
     if (data?.facilities) setRows(data.facilities);
   }, [data]);
 
-  const updateRow = (whId: number, patch: Partial<FacilityRow>) => {
-    setRows((prev) => prev.map((r) => (r.whId === whId ? { ...r, ...patch } : r)));
+  const updateRow = (id: number, patch: Partial<FacilityRow>) => {
+    setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  };
+
+  const addFacility = async (whId: 1 | 2) => {
+    setAddingWhId(whId);
+    try {
+      const res = await fetch(apiUrl("/api/settings/facilities"), {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ whId }),
+      });
+      const json = (await res.json()) as { facilities?: FacilityRow[]; error?: string };
+      if (!res.ok) throw new Error(json.error || `Failed to add facility (HTTP ${res.status})`);
+      if (json.facilities) {
+        qc.setQueryData(["org-facilities"], json);
+        setRows(json.facilities);
+      }
+      toast({
+        title: whId === 1 ? "Warehouse added" : "Retail storefront added",
+        description:
+          whId === 1
+            ? "Warehouses are now indexed 1A, 1B, 1C… (bundles with nested slabs)."
+            : "Retail storefronts are now indexed 2A, 2B, 2C… (individual slabs).",
+      });
+    } catch (e) {
+      toast({ title: "Could not add facility", description: errMsg(e), variant: "destructive" });
+    } finally {
+      setAddingWhId(null);
+    }
+  };
+
+  const removeFacility = async (fac: FacilityRow) => {
+    setRemovingId(fac.id);
+    try {
+      const res = await fetch(apiUrl(`/api/settings/facilities/${fac.id}`), {
+        method: "DELETE",
+        credentials: "include",
+      });
+      const json = (await res.json()) as { facilities?: FacilityRow[]; error?: string };
+      if (!res.ok) throw new Error(json.error || `Failed to remove facility (HTTP ${res.status})`);
+      if (json.facilities) {
+        qc.setQueryData(["org-facilities"], json);
+        setRows(json.facilities);
+      }
+      toast({
+        title: "Facility removed",
+        description: `Removed ${fac.name} (${fac.code}) and updated site numbering.`,
+      });
+    } catch (e) {
+      toast({ title: "Could not remove facility", description: errMsg(e), variant: "destructive" });
+    } finally {
+      setRemovingId(null);
+    }
   };
 
   const saveFacilities = async () => {
@@ -1274,7 +1332,7 @@ function FacilitiesSection() {
       if (json.facilities) qc.setQueryData(["org-facilities"], json);
       toast({
         title: "Facilities saved",
-        description: "Warehouse and showroom names, codes, and zone counts updated.",
+        description: "Warehouse and retail storefront names, codes, and zone counts updated.",
       });
     } catch (e) {
       toast({ title: "Could not save facilities", description: errMsg(e), variant: "destructive" });
@@ -1283,87 +1341,136 @@ function FacilitiesSection() {
     }
   };
 
+  const warehouseCount = rows.filter((r) => r.whId === 1).length;
+  const storefrontCount = rows.filter((r) => r.whId === 2).length;
+
   return (
     <div className="rounded-lg border border-card-border bg-card p-6 space-y-5">
-      <div>
-        <h2 className="text-base font-semibold flex items-center gap-2">
-          <Warehouse className="h-4 w-4 text-primary" />
-          Facilities &amp; Warehouse Zones
-        </h2>
-        <p className="text-xs text-muted-foreground mt-1">
-          Configure your staging warehouse (Site 1) and public showroom yard (Site 2) names, short codes, and zone counts.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold flex items-center gap-2">
+            <Warehouse className="h-4 w-4 text-primary" />
+            Facilities &amp; Warehouse Zones
+          </h2>
+          <p className="text-xs text-muted-foreground mt-1">
+            Configure nonpublic warehouses (Site 1 / 1A, 1B… for bundles with nested slabs) and public retail storefronts (Site 2 / 2A, 2B… for individual slabs).
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="button-add-warehouse"
+            disabled={addingWhId !== null}
+            onClick={() => void addFacility(1)}
+          >
+            {addingWhId === 1 ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+            Add Warehouse
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="button-add-storefront"
+            disabled={addingWhId !== null}
+            onClick={() => void addFacility(2)}
+          >
+            {addingWhId === 2 ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+            Add Retail Storefront
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {rows.map((fac) => (
-          <div key={fac.whId} className="rounded-md border border-border bg-secondary/20 p-4 space-y-3">
-            <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Site {fac.whId} · {fac.isShowroom ? "Showroom Yard" : "Warehouse"}
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs">Facility Name</Label>
-              <Input
-                value={fac.name}
-                onChange={(e) => updateRow(fac.whId, { name: e.target.value })}
-                className="rounded-sm"
-                data-testid={`input-facility-name-${fac.whId}`}
-              />
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              <div className="space-y-1">
-                <Label className="text-[11px] text-muted-foreground">Code</Label>
+        {rows.map((fac) => {
+          const siteKey = fac.siteKey || String(fac.whId);
+          const canRemove = fac.whId === 1 ? warehouseCount > 1 : storefrontCount > 1;
+          return (
+            <div key={fac.id} className="rounded-md border border-border bg-secondary/20 p-4 space-y-3" data-testid={`facility-card-${siteKey}`}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Site {siteKey} · {fac.whId === 1 ? "Warehouse (Bundles)" : "Retail Storefront (Slabs)"}
+                </div>
+                {canRemove && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 px-2 text-xs text-muted-foreground hover:text-destructive"
+                    data-testid={`button-remove-facility-${siteKey}`}
+                    disabled={removingId === fac.id}
+                    onClick={() => void removeFacility(fac)}
+                  >
+                    {removingId === fac.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
+                    Remove
+                  </Button>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Facility Name</Label>
                 <Input
-                  value={fac.code}
-                  maxLength={6}
-                  onChange={(e) => updateRow(fac.whId, { code: e.target.value.toUpperCase() })}
-                  className="font-mono uppercase rounded-sm"
-                  data-testid={`input-facility-code-${fac.whId}`}
+                  value={fac.name}
+                  onChange={(e) => updateRow(fac.id, { name: e.target.value })}
+                  className="rounded-sm"
+                  data-testid={`input-facility-name-${siteKey}`}
                 />
               </div>
-              <div className="space-y-1">
-                <Label className="text-[11px] text-muted-foreground">Zones</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={fac.zoneCount}
-                  onChange={(e) => updateRow(fac.whId, { zoneCount: Number(e.target.value) || 1 })}
-                  className="font-mono rounded-sm"
-                  data-testid={`input-facility-zones-${fac.whId}`}
-                />
+              <div className="grid grid-cols-3 gap-2">
+                <div className="space-y-1">
+                  <Label className="text-[11px] text-muted-foreground">Code</Label>
+                  <Input
+                    value={fac.code}
+                    maxLength={6}
+                    onChange={(e) => updateRow(fac.id, { code: e.target.value.toUpperCase() })}
+                    className="font-mono uppercase rounded-sm"
+                    data-testid={`input-facility-code-${siteKey}`}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px] text-muted-foreground">Zones</Label>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={fac.zoneCount}
+                    onChange={(e) => updateRow(fac.id, { zoneCount: Number(e.target.value) || 1 })}
+                    className="font-mono rounded-sm"
+                    data-testid={`input-facility-zones-${siteKey}`}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px] text-muted-foreground">Bays/Zone</Label>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={fac.baysPerZone}
+                    onChange={(e) => updateRow(fac.id, { baysPerZone: Number(e.target.value) || 1 })}
+                    className="font-mono rounded-sm"
+                  />
+                </div>
               </div>
-              <div className="space-y-1">
-                <Label className="text-[11px] text-muted-foreground">Bays/Zone</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={fac.baysPerZone}
-                  onChange={(e) => updateRow(fac.whId, { baysPerZone: Number(e.target.value) || 1 })}
-                  className="font-mono rounded-sm"
-                />
+              <div className="rounded bg-background/80 border border-border/70 px-2.5 py-1.5 text-[11px] font-mono text-muted-foreground">
+                {fac.whId === 1 ? (
+                  <>
+                    Zone 0 Pipeline Dens: <span className="text-foreground font-semibold">{siteKey}.0.0–{siteKey}.0.6</span> (Hold-Out{" "}
+                    <span className="text-foreground font-semibold">{siteKey}.0.4.&lt;bundle_id&gt;</span> · Out{" "}
+                    <span className="text-foreground font-semibold">{siteKey}.0.5.&lt;bundle_id&gt;</span> · En Route{" "}
+                    <span className="text-foreground font-semibold">{siteKey}.0.6.&lt;bundle_id&gt;</span>)
+                  </>
+                ) : (
+                  <>
+                    Zone 0 Pipeline Dens: <span className="text-foreground font-semibold">{siteKey}.0.0–{siteKey}.0.6</span> (Quotes{" "}
+                    <span className="text-foreground font-semibold">{siteKey}.0.4.&lt;quote_id&gt;</span> · Invoices{" "}
+                    <span className="text-foreground font-semibold">{siteKey}.0.5.&lt;invoice_id&gt;</span> · In Payment{" "}
+                    <span className="text-foreground font-semibold">{siteKey}.0.6</span>)
+                  </>
+                )}
               </div>
             </div>
-            <div className="rounded bg-background/80 border border-border/70 px-2.5 py-1.5 text-[11px] font-mono text-muted-foreground">
-              {fac.whId === 1 ? (
-                <>
-                  Zone 0 Pipeline Dens: <span className="text-foreground font-semibold">1.0.0–1.0.6</span> (Hold-Out{" "}
-                  <span className="text-foreground font-semibold">1.0.4.&lt;bundle_id&gt;</span> · Out{" "}
-                  <span className="text-foreground font-semibold">1.0.5.&lt;bundle_id&gt;</span> · En Route{" "}
-                  <span className="text-foreground font-semibold">1.0.6.&lt;bundle_id&gt;</span>)
-                </>
-              ) : (
-                <>
-                  Zone 0 Pipeline Dens: <span className="text-foreground font-semibold">2.0.0–2.0.6</span> (Quotes{" "}
-                  <span className="text-foreground font-semibold">2.0.4.&lt;quote_id&gt;</span> · Invoices{" "}
-                  <span className="text-foreground font-semibold">2.0.5.&lt;invoice_id&gt;</span> · In Payment{" "}
-                  <span className="text-foreground font-semibold">2.0.6</span>)
-                </>
-              )}
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       <div className="flex justify-end">

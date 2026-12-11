@@ -16,7 +16,7 @@ import {
   usersTable,
 } from "@workspace/db";
 import app from "../app.js";
-import { validateFacilityInput } from "../lib/facilities.js";
+import { computeSiteKeysForGroup, validateFacilityInput } from "../lib/facilities.js";
 import { hashInviteToken, slugifyOrganizationName } from "../lib/invitations.js";
 import {
   createTestOrganization,
@@ -73,6 +73,13 @@ describe("Facilities & Invitations — Pure Unit Rules", () => {
 });
 
 describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff Invitations", () => {
+  it("assigns 1/2 for single sites and 1A, 1B, 1C / 2A, 2B, 2C for multiple warehouses and storefronts", () => {
+    assert.deepEqual(computeSiteKeysForGroup(1, 1), ["1"]);
+    assert.deepEqual(computeSiteKeysForGroup(1, 3), ["1A", "1B", "1C"]);
+    assert.deepEqual(computeSiteKeysForGroup(2, 1), ["2"]);
+    assert.deepEqual(computeSiteKeysForGroup(2, 3), ["2A", "2B", "2C"]);
+  });
+
   it("reads and updates organization-specific facility names and zone counts", async () => {
     const { org, cleanup: cleanupOrg } = await createTestOrganization("Denver Slab Co");
     const session = await createTestSession({ organizationId: org.id, role: "owner" });
@@ -98,6 +105,43 @@ describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff In
       assert.equal(updated.facilities[0]?.code, "DEN");
       assert.equal(updated.facilities[0]?.zoneCount, 6);
       assert.equal(updated.facilities[1]?.zoneCount, 12);
+
+      const addWh = await fetch(`${baseUrl}/api/settings/facilities`, {
+        method: "POST",
+        headers: { ...session.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ whId: 1, code: "WHB", name: "Denver North Warehouse", zoneCount: 8, baysPerZone: 10 }),
+      });
+      assert.equal(addWh.status, 201);
+      const afterWh = (await addWh.json()) as { facilities: Array<{ id: number; whId: number; siteKey: string; isShowroom: boolean }> };
+      assert.deepEqual(afterWh.facilities.filter((f) => f.whId === 1).map((f) => f.siteKey), ["1A", "1B"]);
+      assert.equal(afterWh.facilities.filter((f) => f.whId === 1).every((f) => f.isShowroom === false), true);
+      assert.deepEqual(afterWh.facilities.filter((f) => f.whId === 2).map((f) => f.siteKey), ["2"]);
+
+      const addSt = await fetch(`${baseUrl}/api/settings/facilities`, {
+        method: "POST",
+        headers: { ...session.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ whId: 2, code: "STB", name: "Boulder Retail Storefront", zoneCount: 6, baysPerZone: 10 }),
+      });
+      assert.equal(addSt.status, 201);
+      const afterSt = (await addSt.json()) as { facilities: Array<{ id: number; whId: number; siteKey: string; isShowroom: boolean }> };
+      assert.deepEqual(afterSt.facilities.filter((f) => f.whId === 2).map((f) => f.siteKey), ["2A", "2B"]);
+      assert.equal(afterSt.facilities.filter((f) => f.whId === 2).every((f) => f.isShowroom === true), true);
+
+      const whB = afterSt.facilities.find((f) => f.siteKey === "1B")!;
+      const delWhB = await fetch(`${baseUrl}/api/settings/facilities/${whB.id}`, {
+        method: "DELETE",
+        headers: session.headers,
+      });
+      assert.equal(delWhB.status, 200);
+      const afterDel = (await delWhB.json()) as { facilities: Array<{ id: number; whId: number; siteKey: string }> };
+      assert.deepEqual(afterDel.facilities.filter((f) => f.whId === 1).map((f) => f.siteKey), ["1"]);
+
+      const lastWh = afterDel.facilities.find((f) => f.whId === 1)!;
+      const delLast = await fetch(`${baseUrl}/api/settings/facilities/${lastWh.id}`, {
+        method: "DELETE",
+        headers: session.headers,
+      });
+      assert.equal(delLast.status, 409, "Cannot delete the last remaining warehouse");
     } finally {
       await db.delete(organizationFacilitiesTable).where(eq(organizationFacilitiesTable.organizationId, org.id));
       await session.cleanup();

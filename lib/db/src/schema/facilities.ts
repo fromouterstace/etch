@@ -9,7 +9,9 @@ export const organizationFacilitiesTable = pgTable(
       .notNull()
       .default(1)
       .references(() => organizationsTable.id),
-    whId: integer("wh_id").notNull(), // 1 = staging/port warehouse, 2 = showroom/main yard
+    whId: integer("wh_id").notNull(), // 1 = nonpublic warehouse (bundles + nested slabs), 2 = public retail storefront (slabs)
+    siteKey: text("site_key").notNull().default("1"), // "1" or "1A"/"1B"/"1C"... for warehouses; "2" or "2A"/"2B"/"2C"... for storefronts
+    sortOrder: integer("sort_order").notNull().default(0),
     code: text("code").notNull(), // e.g. "HOU", "TCF"
     name: text("name").notNull(), // e.g. "Houston Port Warehouse", "TCF Dallas Showroom"
     zoneCount: integer("zone_count").notNull().default(10),
@@ -18,7 +20,7 @@ export const organizationFacilitiesTable = pgTable(
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (table) => [
-    uniqueIndex("organization_facilities_org_wh_uidx").on(table.organizationId, table.whId),
+    uniqueIndex("organization_facilities_org_site_key_uidx").on(table.organizationId, table.siteKey),
   ],
 );
 

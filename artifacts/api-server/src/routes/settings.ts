@@ -11,6 +11,8 @@ import {
 } from "@workspace/db";
 import { getTenantActorCode, getTenantOrgId } from "../middlewares/tenantMiddleware";
 import {
+  addOrganizationFacility,
+  deleteOrganizationFacility,
   getOrCreateOrganizationFacilities,
   validateFacilityInput,
   type FacilityUpdateInput,
@@ -556,21 +558,64 @@ router.put("/settings/email-provider", async (req, res, next) => {
   }
 });
 
+function serializeFacility(f: Awaited<ReturnType<typeof getOrCreateOrganizationFacilities>>[number]) {
+  return {
+    id: f.id,
+    whId: f.whId,
+    siteKey: f.siteKey,
+    sortOrder: f.sortOrder,
+    code: f.code,
+    name: f.name,
+    zoneCount: f.zoneCount,
+    baysPerZone: f.baysPerZone,
+    isShowroom: f.isShowroom,
+    updatedAt: f.updatedAt.toISOString(),
+  };
+}
+
 router.get("/settings/facilities", async (req, res, next) => {
   try {
     const orgId = getTenantOrgId(req);
     const facilities = await getOrCreateOrganizationFacilities(orgId, req.tenant?.organizationName);
     res.json({
-      facilities: facilities.map((f) => ({
-        id: f.id,
-        whId: f.whId,
-        code: f.code,
-        name: f.name,
-        zoneCount: f.zoneCount,
-        baysPerZone: f.baysPerZone,
-        isShowroom: f.isShowroom,
-        updatedAt: f.updatedAt.toISOString(),
-      })),
+      facilities: facilities.map(serializeFacility),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/settings/facilities", async (req, res, next) => {
+  try {
+    const orgId = getTenantOrgId(req);
+    const body = req.body as {
+      whId?: number;
+      code?: string;
+      name?: string;
+      zoneCount?: number;
+      baysPerZone?: number;
+    };
+    if (body.whId !== 1 && body.whId !== 2) {
+      res.status(400).json({ error: "Facility whId must be 1 (Warehouse) or 2 (Retail Storefront)." });
+      return;
+    }
+    const result = await addOrganizationFacility(
+      orgId,
+      {
+        whId: body.whId,
+        code: body.code,
+        name: body.name,
+        zoneCount: body.zoneCount,
+        baysPerZone: body.baysPerZone,
+      },
+      req.tenant?.organizationName,
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({
+      facilities: result.facilities.map(serializeFacility),
     });
   } catch (err) {
     next(err);
@@ -598,6 +643,16 @@ router.put("/settings/facilities", async (req, res, next) => {
 
     await getOrCreateOrganizationFacilities(orgId, req.tenant?.organizationName);
     for (const fac of validated) {
+      const targetWhere =
+        fac.id != null
+          ? and(
+              eq(organizationFacilitiesTable.organizationId, orgId),
+              eq(organizationFacilitiesTable.id, fac.id),
+            )
+          : and(
+              eq(organizationFacilitiesTable.organizationId, orgId),
+              eq(organizationFacilitiesTable.whId, fac.whId),
+            );
       await db
         .update(organizationFacilitiesTable)
         .set({
@@ -605,29 +660,36 @@ router.put("/settings/facilities", async (req, res, next) => {
           name: fac.name,
           zoneCount: fac.zoneCount,
           baysPerZone: fac.baysPerZone,
-          isShowroom: fac.isShowroom,
+          isShowroom: fac.whId === 2,
           updatedAt: new Date(),
         })
-        .where(
-          and(
-            eq(organizationFacilitiesTable.organizationId, orgId),
-            eq(organizationFacilitiesTable.whId, fac.whId),
-          ),
-        );
+        .where(targetWhere);
     }
 
     const updated = await getOrCreateOrganizationFacilities(orgId, req.tenant?.organizationName);
     res.json({
-      facilities: updated.map((f) => ({
-        id: f.id,
-        whId: f.whId,
-        code: f.code,
-        name: f.name,
-        zoneCount: f.zoneCount,
-        baysPerZone: f.baysPerZone,
-        isShowroom: f.isShowroom,
-        updatedAt: f.updatedAt.toISOString(),
-      })),
+      facilities: updated.map(serializeFacility),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/settings/facilities/:id", async (req, res, next) => {
+  try {
+    const orgId = getTenantOrgId(req);
+    const facilityId = Number(req.params.id);
+    if (!Number.isInteger(facilityId) || facilityId <= 0) {
+      res.status(400).json({ error: "Invalid facility id." });
+      return;
+    }
+    const result = await deleteOrganizationFacility(orgId, facilityId);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({
+      facilities: result.facilities.map(serializeFacility),
     });
   } catch (err) {
     next(err);

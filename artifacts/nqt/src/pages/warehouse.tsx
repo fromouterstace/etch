@@ -50,14 +50,32 @@ export default function Warehouse() {
 function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes: Set<string> }) {
   const { data, isLoading, isError, error, refetch, isFetching } = useGetDenMap(undefined, { query: { queryKey: getGetDenMapQueryKey(), refetchInterval: 20000 } });
   const { data: facilitiesRes } = useQuery<{
-    facilities: Array<{ whId: number; code: string; name: string; zoneCount: number; baysPerZone: number }>;
+    facilities: Array<{
+      id: number;
+      whId: number;
+      siteKey?: string;
+      code: string;
+      name: string;
+      zoneCount: number;
+      baysPerZone: number;
+      isShowroom?: boolean;
+    }>;
   }>({
     queryKey: ["org-facilities"],
     queryFn: async () => {
       const res = await fetch(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/api/settings/facilities`, { credentials: "include" });
       if (!res.ok) return { facilities: [] };
       return (await res.json()) as {
-        facilities: Array<{ whId: number; code: string; name: string; zoneCount: number; baysPerZone: number }>;
+        facilities: Array<{
+          id: number;
+          whId: number;
+          siteKey?: string;
+          code: string;
+          name: string;
+          zoneCount: number;
+          baysPerZone: number;
+          isShowroom?: boolean;
+        }>;
       };
     },
   });
@@ -94,23 +112,62 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
     [wh2.zoneCount, wh2.baysPerZone],
   );
   const dynamicFacilities = useMemo(() => {
-    const byWh = new Map((facilitiesRes?.facilities ?? []).map((f) => [f.whId, f]));
-    return FACILITIES.map((f) => {
-      const custom = byWh.get(f.id);
-      if (!custom) return f;
-      const zone0 = f.zones[0] ?? { name: "Zone 0", codes: [] };
-      const physicalZones = Array.from({ length: custom.zoneCount }, (_, zIdx) => ({
+    const customList = facilitiesRes?.facilities ?? [];
+    const customWh1 = customList.filter((f) => f.whId === 1);
+    const customWh2 = customList.filter((f) => f.whId === 2);
+
+    type RenderedFacility = {
+      id: number;
+      siteKey: string;
+      isPrimaryOfType: boolean;
+      code: string;
+      name: string;
+      zoneCount: number;
+      baysPerZone: number;
+      zones: Array<{ name: string; codes: string[] }>;
+    };
+
+    const buildFacilityCard = (
+      whId: 1 | 2,
+      fac: { siteKey?: string; code: string; name: string; zoneCount: number; baysPerZone: number },
+      idx: number,
+    ): RenderedFacility => {
+      const siteKey = fac.siteKey || String(whId);
+      const zone0Codes = Array.from({ length: 7 }, (_, i) => `${siteKey}.0.${i}`);
+      const physicalZones = Array.from({ length: fac.zoneCount }, (_, zIdx) => ({
         name: `Zone ${zIdx + 1}`,
-        codes: Array.from({ length: custom.baysPerZone }, (_, bIdx) => `${custom.whId}.${zIdx + 1}.${bIdx}`),
+        codes: Array.from({ length: fac.baysPerZone }, (_, bIdx) => `${siteKey}.${zIdx + 1}.${bIdx}`),
       }));
       return {
-        ...f,
-        code: custom.code,
-        name: `${custom.name} (${custom.code})`,
-        zones: [zone0, ...physicalZones],
+        id: whId,
+        siteKey,
+        isPrimaryOfType: idx === 0,
+        code: fac.code,
+        name: `${fac.name} (${fac.code})`,
+        zoneCount: fac.zoneCount,
+        baysPerZone: fac.baysPerZone,
+        zones: [{ name: "Zone 0", codes: zone0Codes }, ...physicalZones],
       };
-    });
-  }, [facilitiesRes]);
+    };
+
+    const otw = FACILITIES[0]!;
+    const sold = FACILITIES[3]!;
+    const wh1Cards: RenderedFacility[] =
+      customWh1.length > 0
+        ? customWh1.map((f, idx) => buildFacilityCard(1, f, idx))
+        : [buildFacilityCard(1, { siteKey: "1", code: wh1.code, name: wh1.name, zoneCount: wh1.zoneCount, baysPerZone: wh1.baysPerZone }, 0)];
+    const wh2Cards: RenderedFacility[] =
+      customWh2.length > 0
+        ? customWh2.map((f, idx) => buildFacilityCard(2, f, idx))
+        : [buildFacilityCard(2, { siteKey: "2", code: wh2.code, name: wh2.name, zoneCount: wh2.zoneCount, baysPerZone: wh2.baysPerZone }, 0)];
+
+    return [
+      { ...otw, siteKey: "0", isPrimaryOfType: true, zoneCount: 0, baysPerZone: 7 },
+      ...wh1Cards,
+      ...wh2Cards,
+      { ...sold, siteKey: "3", isPrimaryOfType: true, zoneCount: 0, baysPerZone: 2 },
+    ];
+  }, [facilitiesRes, wh1, wh2]);
   const bundles = useListBundles();
   const { data: allQuotes = [] } = useListQuotes();
   const advanceContainer = useAdvanceContainerStage();
@@ -120,8 +177,8 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
   const { toast } = useToast();
   const invalidate = useInvalidateAll();
   const [sel, setSel] = useState<DenSlotSummary | null>(null);
-  const [expandedLocation, setExpandedLocation] = useState<{ 1: boolean; 2: boolean }>({ 1: false, 2: false });
-  const [occupiedOnly, setOccupiedOnly] = useState<{ 1: boolean; 2: boolean }>({ 1: false, 2: false });
+  const [expandedLocation, setExpandedLocation] = useState<Record<string, boolean>>({});
+  const [occupiedOnly, setOccupiedOnly] = useState<Record<string, boolean>>({});
   const [invoiceReviewed, setInvoiceReviewed] = useState<Record<number, boolean>>({});
   const [bundleTargets, setBundleTargets] = useState<Record<number, string>>({});
   const [slabTargets, setSlabTargets] = useState<Record<number, string>>({});
@@ -511,45 +568,84 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
     );
   };
 
-  const pipelineLabels: Record<string, string> = {
-    "0.0.0": "Open; Ordered",
-    "0.0.1": "Approved Orders",
-    "0.0.2": "En Route Port",
-    "0.0.3": "At Port",
-    "0.0.4": "Customs",
-    "0.0.5": "Released",
-    "0.0.6": `En Route ${wh1.code}`,
-    "1.0.0": `${wh1.code}-IN`,
-    "1.0.1": `${wh1.code}-DELTA`,
-    "1.0.2": `${wh1.code}-HOLD-IN`,
-    "1.0.3": `${wh1.code}-LOCATION`,
-    "1.0.4": `${wh1.code}-HOLD-OUT`,
-    "1.0.5": `${wh1.code}-OUT`,
-    "1.0.6": `En Route ${wh2.code}`,
-    "2.0.0": `${wh2.code}-IN`,
-    "2.0.1": `${wh2.code}-DELTA`,
-    "2.0.2": `${wh2.code}-HOLD-IN`,
-    "2.0.3": `${wh2.code}-LOCATION`,
-    "2.0.4": `${wh2.code}-HOLD-OUT`,
-    "2.0.5": `${wh2.code}-OUT`,
-    "2.0.6": "In Payment",
-    "3.0.0": "SOLD",
-    "3.0.1": "CLOSED",
+  const getPipelineSubtitle = (displayCode: string, facCode: string, whId: number): string | undefined => {
+    const suffix = displayCode.replace(/^[^.]+\./, "");
+    if (whId === 0) {
+      const otwMap: Record<string, string> = {
+        "0.0": "Open; Ordered",
+        "0.1": "Approved Orders",
+        "0.2": "En Route Port",
+        "0.3": "At Port",
+        "0.4": "Customs",
+        "0.5": "Released",
+        "0.6": `En Route ${wh1.code}`,
+      };
+      return otwMap[suffix];
+    }
+    if (whId === 1) {
+      const wh1Map: Record<string, string> = {
+        "0.0": `${facCode}-IN`,
+        "0.1": `${facCode}-DELTA`,
+        "0.2": `${facCode}-HOLD-IN`,
+        "0.3": `${facCode}-LOCATION`,
+        "0.4": `${facCode}-HOLD-OUT`,
+        "0.5": `${facCode}-OUT`,
+        "0.6": `En Route ${wh2.code}`,
+      };
+      return wh1Map[suffix];
+    }
+    if (whId === 2) {
+      const wh2Map: Record<string, string> = {
+        "0.0": `${facCode}-IN`,
+        "0.1": `${facCode}-DELTA`,
+        "0.2": `${facCode}-HOLD-IN`,
+        "0.3": `${facCode}-LOCATION`,
+        "0.4": `${facCode}-HOLD-OUT`,
+        "0.5": `${facCode}-OUT`,
+        "0.6": "In Payment",
+      };
+      return wh2Map[suffix];
+    }
+    if (whId === 3) {
+      return suffix === "0.0" ? "SOLD" : suffix === "0.1" ? "CLOSED" : undefined;
+    }
+    return undefined;
   };
 
-  const countPhysicalLocation = (whId: 1 | 2) =>
-    countPhysicalBayOccupancy(whId === 1 ? wh1StorageDens : wh2StorefrontDens, map);
+  const resolveLookupCode = (displayCode: string, whId: number, isPrimaryOfType: boolean) => {
+    if (rollupMap.has(displayCode) || map.has(displayCode)) return displayCode;
+    if (isPrimaryOfType && (whId === 1 || whId === 2)) {
+      const numericAlias = displayCode.replace(/^[12][A-Z]\./, `${whId}.`);
+      if (rollupMap.has(numericAlias) || map.has(numericAlias)) return numericAlias;
+    }
+    return displayCode;
+  };
 
-  const Cell = ({ code, subtitle }: { code: string; subtitle?: string }) => {
-    if (code === "1.0.3" || code === "2.0.3") {
-      const whId = code === "1.0.3" ? 1 : 2;
-      const stats = countPhysicalLocation(whId);
-      const isExpanded = expandedLocation[whId];
+  const Cell = ({
+    code,
+    subtitle,
+    whId,
+    siteKey,
+    isPrimaryOfType,
+    physicalCodes,
+  }: {
+    code: string;
+    subtitle?: string;
+    whId: number;
+    siteKey: string;
+    isPrimaryOfType: boolean;
+    physicalCodes?: string[];
+  }) => {
+    const isLocationContainer = code === `${siteKey}.0.3` && (whId === 1 || whId === 2);
+    if (isLocationContainer) {
+      const lookupCodes = (physicalCodes ?? []).map((c) => resolveLookupCode(c, whId, isPrimaryOfType));
+      const stats = countPhysicalBayOccupancy(lookupCodes, map);
+      const isExpanded = Boolean(expandedLocation[siteKey]);
       return (
         <button
           data-testid={"den-cell-" + code}
           title={`${code} — Click to ${isExpanded ? "collapse" : "expand"} physical Dens`}
-          onClick={() => setExpandedLocation((cur) => ({ ...cur, [whId]: !cur[whId] }))}
+          onClick={() => setExpandedLocation((cur) => ({ ...cur, [siteKey]: !cur[siteKey] }))}
           className={cn(
             "rounded-lg border px-2 py-2 text-center transition-all hover:-translate-y-0.5 hover:shadow-sm min-w-0",
             isExpanded
@@ -577,14 +673,16 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
       );
     }
 
-    const slot = rollupMap.get(code) ?? map.get(code);
-    const isDen102 = code === "1.0.2";
-    const isOutboundBundleDen = code === "1.0.4" || code === "1.0.5" || code === "1.0.6";
-    const isQuoteDen = code === "2.0.4";
-    const isInvoiceDen = code === "2.0.5" || code === "2.0.6";
+    const lookupCode = resolveLookupCode(code, whId, isPrimaryOfType);
+    const slot = rollupMap.get(lookupCode) ?? map.get(lookupCode);
+    const suffix = code.replace(/^[^.]+\./, "");
+    const isDen102 = whId === 1 && suffix === "0.2" && (isPrimaryOfType || lookupCode === "1.0.2");
+    const isOutboundBundleDen = whId === 1 && (suffix === "0.4" || suffix === "0.5" || suffix === "0.6");
+    const isQuoteDen = whId === 2 && suffix === "0.4";
+    const isInvoiceDen = whId === 2 && (suffix === "0.5" || suffix === "0.6");
 
     let n = 0;
-    let unit = "slabs";
+    let unit = whId === 1 ? "bundles" : "slabs";
     if (isDen102) {
       n = den102Bundles.length;
       unit = n === 1 ? "bundle" : "bundles";
@@ -607,6 +705,10 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
     } else if ((slot?.orderCount ?? 0) > 0) {
       n = slot!.orderCount;
       unit = n === 1 ? "order" : "orders";
+    } else if (whId === 1 && (slot?.slabs.length ?? 0) > 0) {
+      const bundleIds = new Set((slot?.slabs ?? []).map((s) => s.bundleId));
+      n = bundleIds.size;
+      unit = n === 1 ? "bundle" : "bundles";
     } else {
       n = slot?.slabCount ?? 0;
       unit = n === 1 ? "slab" : "slabs";
@@ -616,7 +718,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
       <button
         data-testid={"den-cell-" + code}
         title={subtitle ? `${code} — ${subtitle}` : code}
-        onClick={() => open(code)}
+        onClick={() => open(lookupCode)}
         className={cn(
           "rounded-lg border px-2 py-2 text-center transition-all hover:-translate-y-0.5 hover:shadow-sm min-w-0",
           n ? "bg-orange-50 border-orange-200" : "bg-secondary/60 border-border",
@@ -642,7 +744,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
         <div>
           <h3 className="text-lg font-bold">Warehouse Grid</h3>
           <p className="text-sm text-muted-foreground">
-            Symmetric 7-step Zone 0 lifecycle pipeline across facilities — click 1.0.3 or 2.0.3 to expand physical bays
+            Symmetric 7-step Zone 0 lifecycle pipeline across all warehouses (1 / 1A, 1B…) and retail storefronts (2 / 2A, 2B…) — click .0.3 to expand physical bays
           </p>
         </div>
         <div className="flex items-center gap-2"><Button data-testid="button-refresh-grid" variant="ghost" size="sm" onClick={() => refetch()}><RotateCw className={cn("w-4 h-4", isFetching && "animate-spin")} />Refresh</Button><span className="text-[11px] font-semibold bg-secondary border border-border px-2.5 py-1 rounded-full">Auto-refresh: 20s</span></div>
@@ -652,43 +754,52 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
           {dynamicFacilities.map((f) => {
             const zone0 = f.zones[0];
             const physicalZones = f.zones.slice(1);
+            const allPhysicalCodes = physicalZones.flatMap((z) => z.codes);
             const isPhysicalFacility = f.id === 1 || f.id === 2;
-            const whId = f.id as 1 | 2;
-            const isExpanded = isPhysicalFacility ? expandedLocation[whId] : false;
-            const onlyOccupied = isPhysicalFacility ? occupiedOnly[whId] : false;
+            const isExpanded = isPhysicalFacility ? Boolean(expandedLocation[f.siteKey]) : false;
+            const onlyOccupied = isPhysicalFacility ? Boolean(occupiedOnly[f.siteKey]) : false;
+            const isBayOccupied = (displayCode: string) =>
+              isPhysicalDenOccupied(resolveLookupCode(displayCode, f.id, f.isPrimaryOfType));
             return (
-              <div key={f.id} className="border border-border rounded-xl p-4" data-testid={"facility-" + f.code}>
-                <h4 className="font-bold flex items-center gap-2 mb-3">
+              <div key={`${f.id}-${f.siteKey}`} className="border border-border rounded-xl p-4" data-testid={"facility-" + f.siteKey}>
+                <h4 className="font-bold flex flex-wrap items-center gap-2 mb-3">
                   <Grid3x3 className="w-4 h-4" />
-                  {f.name}
+                  <span>{f.name}</span>
                   {f.id === 1 && (
                     <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-secondary text-muted-foreground border border-border">
-                      Nonpublic Warehouse
+                      Site {f.siteKey} · Nonpublic Warehouse · Bundles &amp; Nested Slabs
                     </span>
                   )}
                   {f.id === 2 && (
                     <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-                      Public Retail Storefront
+                      Site {f.siteKey} · Public Retail Storefront · Slabs
                     </span>
                   )}
                 </h4>
                 {zone0 && (
                   <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
                     {zone0.codes.map((c) => (
-                      <Cell key={c} code={c} subtitle={pipelineLabels[c]} />
+                      <Cell
+                        key={c}
+                        code={c}
+                        subtitle={getPipelineSubtitle(c, f.code, f.id)}
+                        whId={f.id}
+                        siteKey={f.siteKey}
+                        isPrimaryOfType={f.isPrimaryOfType}
+                        physicalCodes={allPhysicalCodes}
+                      />
                     ))}
                   </div>
                 )}
                 {isPhysicalFacility && isExpanded && (
                   <div
-                    data-testid={`expanded-location-${f.id}`}
+                    data-testid={`expanded-location-${f.siteKey}`}
                     className="mt-4 pt-3 border-t border-border/80 space-y-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="text-xs font-medium text-foreground">
-                        {f.id === 1 ? `${wh1.code} Physical Storage Bays` : `${wh2.code} Physical Showroom Bays`} (
-                        {f.id}.1.0 – {f.id}.{f.id === 1 ? wh1.zoneCount : wh2.zoneCount}.
-                        {(f.id === 1 ? wh1.baysPerZone : wh2.baysPerZone) - 1})
+                        {f.id === 1 ? `${f.code} Physical Storage Bays (Bundles)` : `${f.code} Physical Showroom Bays (Slabs)`} (
+                        {f.siteKey}.1.0 – {f.siteKey}.{f.zoneCount}.{f.baysPerZone - 1})
                       </div>
                       <div className="flex items-center gap-2">
                         <Button
@@ -697,7 +808,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                           variant={onlyOccupied ? "default" : "outline"}
                           className="h-7 text-xs"
                           onClick={() =>
-                            setOccupiedOnly((cur) => ({ ...cur, [whId]: !cur[whId] }))
+                            setOccupiedOnly((cur) => ({ ...cur, [f.siteKey]: !cur[f.siteKey] }))
                           }
                         >
                           {onlyOccupied ? "Showing occupied only" : "Show occupied only"}
@@ -708,7 +819,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                           variant="ghost"
                           className="h-7 text-xs"
                           onClick={() =>
-                            setExpandedLocation((cur) => ({ ...cur, [whId]: false }))
+                            setExpandedLocation((cur) => ({ ...cur, [f.siteKey]: false }))
                           }
                         >
                           Collapse bays
@@ -717,7 +828,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                     </div>
                     {physicalZones.map((z) => {
                       const visibleCodes = onlyOccupied
-                        ? z.codes.filter((c) => isPhysicalDenOccupied(c))
+                        ? z.codes.filter((c) => isBayOccupied(c))
                         : z.codes;
                       if (onlyOccupied && visibleCodes.length === 0) return null;
                       return (
@@ -725,14 +836,20 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                           <div className="text-xs text-muted-foreground mb-1.5">{z.name}</div>
                           <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-8 xl:grid-cols-10 gap-2">
                             {visibleCodes.map((c) => (
-                              <Cell key={c} code={c} />
+                              <Cell
+                                key={c}
+                                code={c}
+                                whId={f.id}
+                                siteKey={f.siteKey}
+                                isPrimaryOfType={f.isPrimaryOfType}
+                              />
                             ))}
                           </div>
                         </div>
                       );
                     })}
                     {onlyOccupied &&
-                      physicalZones.every((z) => z.codes.every((c) => !isPhysicalDenOccupied(c))) && (
+                      physicalZones.every((z) => z.codes.every((c) => !isBayOccupied(c))) && (
                         <div className="text-xs text-muted-foreground border border-dashed border-border rounded-lg p-3">
                           No physical bays are currently occupied in {f.code}.
                         </div>
