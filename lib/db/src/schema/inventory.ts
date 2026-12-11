@@ -1,7 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
   check,
-  foreignKey,
   serial,
   integer,
   text,
@@ -134,17 +133,12 @@ export const slabsTable = inventorySchema.table(
     denCode: text("den_code").notNull().default("0.0.0"),
     originalDenCode: text("original_den_code"),
     movementStage: integer("movement_stage").notNull().default(-2),
-    activeQuoteId: integer("active_quote_id"),
+    activeQuoteId: integer("active_quote_id").references(() => salesQuotesTable.id),
     status: integer("status").notNull().default(1),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [
     uniqueIndex("slabs_org_qbr_uidx").on(table.organizationId, table.qbrSlabId),
-    foreignKey({
-      columns: [table.organizationId, table.activeQuoteId],
-      foreignColumns: [salesQuotesTable.organizationId, salesQuotesTable.id],
-      name: "slabs_active_quote_org_fk",
-    }),
     check(
       "slabs_wh_den_parity_chk",
       sql`CASE

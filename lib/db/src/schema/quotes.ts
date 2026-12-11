@@ -33,7 +33,6 @@ export const salesQuotesTable = salesSchema.table(
   },
   (table) => [
     uniqueIndex("sales_quotes_org_code_uidx").on(table.organizationId, table.quoteCode),
-    uniqueIndex("sales_quotes_org_id_id_uidx").on(table.organizationId, table.id),
   ],
 );
 

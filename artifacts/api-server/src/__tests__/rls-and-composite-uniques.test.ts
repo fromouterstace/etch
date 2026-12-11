@@ -67,8 +67,8 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
         'bundles_status_chk',
         'slabs_wh_den_parity_chk',
         'slabs_status_chk',
-        'slabs_active_quote_org_fk',
-        'supplier_invoices_org_supplier_fk'
+        'slabs_active_quote_id_sales_quotes_id_fk',
+        'supplier_invoices_supplier_id_fkey'
       ])
     `);
     const rows = constraints.rows as Array<{
@@ -83,14 +83,14 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
       [
         "bundles_status_chk",
         "bundles_wh_den_parity_chk",
-        "slabs_active_quote_org_fk",
+        "slabs_active_quote_id_sales_quotes_id_fk",
         "slabs_status_chk",
         "slabs_wh_den_parity_chk",
-        "supplier_invoices_org_supplier_fk",
+        "supplier_invoices_supplier_id_fkey",
       ],
     );
-    assert.equal(byName.get("slabs_active_quote_org_fk")?.schema_name, "inventory");
-    assert.equal(byName.get("supplier_invoices_org_supplier_fk")?.schema_name, "procurement");
+    assert.equal(byName.get("slabs_active_quote_id_sales_quotes_id_fk")?.schema_name, "inventory");
+    assert.equal(byName.get("supplier_invoices_supplier_id_fkey")?.schema_name, "procurement");
     assert.match(byName.get("slabs_wh_den_parity_chk")?.definition ?? "", /split_part/);
   });
 

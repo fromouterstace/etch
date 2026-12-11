@@ -202,10 +202,8 @@ for (const slabCol of [
   "slab_sqft",
   "slab_sqm",
   "slab_quantity",
-  "bundle_code",
   "slab_net_kg",
   "slab_gross_kg",
-  "block_code",
   "slab_cost_basis",
   "slab_set_retail_price",
 ]) {
@@ -213,7 +211,21 @@ for (const slabCol of [
     failures.push(`Slab packing-list schema violation: "${slabCol}" missing from lib/db/src/schema/inventory.ts`);
   }
 }
+for (const bundleOwnedField of [
+  'supplierBundleCode: text("supplier_bundle_code")',
+  'supplierBlockCode: text("supplier_block_code")',
+]) {
+  if (!inventorySchemaContent.includes(bundleOwnedField)) {
+    failures.push(`Slab/bundle SSOT violation: "${bundleOwnedField}" missing from inventory bundle schema`);
+  }
+}
 const inventoryRouteContent = readFileSync(join(ROOT, "artifacts/api-server/src/routes/inventory.ts"), "utf8");
+if (
+  !inventoryRouteContent.includes("bundleCode: bundle?.supplierBundleCode") ||
+  !inventoryRouteContent.includes("blockCode: bundle?.supplierBlockCode")
+) {
+  failures.push("Slab/bundle SSOT violation: slab API must format supplier codes from the parent bundle");
+}
 for (const slabField of [
   "slabNo:",
   "slabWidth:",
