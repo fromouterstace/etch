@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 import { getOrCreateOrganizationFacilities } from "../lib/facilities";
+import { checkAiIngestQuota, recordUsageEvent } from "../lib/usageQuotas";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
 import { and, eq, inArray } from "drizzle-orm";
@@ -538,8 +539,14 @@ router.post("/suppliers/ingest-packing-list", async (req, res, next) => {
         expectedSlabs: bundle.slabs.length,
       })),
     }));
+    const orgId = getTenantOrgId(req);
+    const aiQuota = await checkAiIngestQuota(orgId, 1);
+    if (!aiQuota.allowed) {
+      res.status(402).json({ code: aiQuota.code, error: aiQuota.error });
+      return;
+    }
     const facilities = await getOrCreateOrganizationFacilities(
-      getTenantOrgId(req),
+      orgId,
       req.tenant?.organizationName,
     );
     const warehouse = facilities.find((f) => f.whId === 1);
@@ -631,6 +638,7 @@ If a row's material cannot be matched, use an empty materialOrderCode. Do not ch
       return;
     }
 
+    await recordUsageEvent(orgId, "ai_packing_list_ingest", 1, fileName);
     const result = comparePackingList(invoiceContext.invoice, invoiceContext.expectedMaterials, extracted);
     if (!process.env.SESSION_SECRET) {
       res.status(500).json({ error: "Server cannot sign the packing-list analysis." });

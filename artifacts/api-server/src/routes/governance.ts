@@ -1,4 +1,6 @@
 import { Router, type IRouter } from "express";
+import { getTenantOrgId } from "../middlewares/tenantMiddleware";
+import { checkSeatQuota } from "../lib/usageQuotas";
 import { and, desc, eq, ne, or } from "drizzle-orm";
 import {
   db,
@@ -175,11 +177,19 @@ router.post("/governance/users", async (req, res, next): Promise<void> => {
       return;
     }
 
+    const orgId = getTenantOrgId(req);
+    const seatQuota = await checkSeatQuota(orgId, 1);
+    if (!seatQuota.allowed) {
+      res.status(402).json({ code: seatQuota.code, error: seatQuota.error });
+      return;
+    }
+
     const initials = `${firstName[0]}${lastName[0]}`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
     const userCode = `${input.team}_${initials}_${input.role}`;
     const [created] = await db
       .insert(systemUsersTable)
       .values({
+        organizationId: orgId,
         userCode,
         fullName: [firstName, middleName, lastName].filter(Boolean).join(" "),
         firstName,

@@ -11,6 +11,7 @@ import {
   systemUsersTable,
 } from "@workspace/db";
 import { requireAuth } from "../middlewares/tenantMiddleware";
+import { DEFAULT_TRIAL_DAYS } from "../lib/usageQuotas";
 import { validateFacilityInput } from "../lib/facilities";
 import { hashInviteToken, slugifyOrganizationName } from "../lib/invitations";
 
@@ -149,12 +150,15 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
       }
     }
 
+    const trialEndsAt = new Date(Date.now() + DEFAULT_TRIAL_DAYS * 24 * 60 * 60 * 1000);
     const [org] = await db
       .insert(organizationsTable)
       .values({
         slug: desiredSlug,
         name: companyName,
         websiteUrl,
+        planTier: "trial",
+        trialEndsAt,
         status: "active",
       })
       .returning();

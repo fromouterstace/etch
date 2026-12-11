@@ -860,6 +860,31 @@ function TenantBillingSection() {
     },
   });
 
+  const usageQuery = useQuery<{
+    planTier: string;
+    planLabel: string;
+    trialEndsAt: string | null;
+    trialExpired: boolean;
+    trialDaysRemaining: number | null;
+    limits: { maxSeats: number | null; maxActiveSlabs: number | null; maxMonthlyAiIngests: number | null };
+    usage: { seats: number; activeSlabs: number; monthlyAiIngests: number; billingPeriodStart: string };
+  }>({
+    queryKey: ["billing-usage"],
+    queryFn: async () => {
+      const res = await fetch(apiUrl("/api/billing/usage"), { credentials: "include" });
+      if (!res.ok) throw new Error(`Failed to load usage (HTTP ${res.status})`);
+      return (await res.json()) as {
+        planTier: string;
+        planLabel: string;
+        trialEndsAt: string | null;
+        trialExpired: boolean;
+        trialDaysRemaining: number | null;
+        limits: { maxSeats: number | null; maxActiveSlabs: number | null; maxMonthlyAiIngests: number | null };
+        usage: { seats: number; activeSlabs: number; monthlyAiIngests: number; billingPeriodStart: string };
+      };
+    },
+  });
+
   const startCheckout = async (priceId: string) => {
     setBusyPriceId(priceId);
     try {
@@ -932,6 +957,55 @@ function TenantBillingSection() {
           )}
         </div>
       </div>
+
+      {usageQuery.data && (
+        <div className="rounded-md border border-border bg-secondary/20 p-4 space-y-3" data-testid="card-usage-quotas">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-sm font-semibold">{usageQuery.data.planLabel}</div>
+              <div className="text-xs text-muted-foreground">
+                {usageQuery.data.trialExpired
+                  ? "Trial expired — workspace is read-only until you select a paid plan below."
+                  : usageQuery.data.trialDaysRemaining != null
+                    ? `${usageQuery.data.trialDaysRemaining} day${usageQuery.data.trialDaysRemaining === 1 ? "" : "s"} remaining in your free trial`
+                    : "Active plan quotas"}
+              </div>
+            </div>
+            {usageQuery.data.trialExpired && (
+              <span className="text-xs font-mono font-semibold px-2.5 py-1 rounded-sm bg-destructive/15 text-destructive border border-destructive/30">
+                TRIAL EXPIRED · READ-ONLY
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {[
+              { label: "Active Seats", used: usageQuery.data.usage.seats, limit: usageQuery.data.limits.maxSeats },
+              { label: "Active Slabs", used: usageQuery.data.usage.activeSlabs, limit: usageQuery.data.limits.maxActiveSlabs },
+              { label: "Monthly AI Ingests", used: usageQuery.data.usage.monthlyAiIngests, limit: usageQuery.data.limits.maxMonthlyAiIngests },
+            ].map((m) => {
+              const pct = m.limit ? Math.min(100, Math.round((m.used / m.limit) * 100)) : 0;
+              return (
+                <div key={m.label} className="rounded-sm border border-border bg-card p-3 space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">{m.label}</span>
+                    <span className="font-mono font-semibold">
+                      {m.used.toLocaleString()} / {m.limit == null ? "∞" : m.limit.toLocaleString()}
+                    </span>
+                  </div>
+                  {m.limit != null && (
+                    <div className="h-1.5 w-full rounded-full bg-secondary overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${pct >= 90 ? "bg-destructive" : "bg-primary"}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {plans.length === 0 ? (
         <div className="text-xs text-muted-foreground rounded-sm border border-dashed border-border p-4">

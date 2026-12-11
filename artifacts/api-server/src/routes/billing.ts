@@ -7,6 +7,7 @@ import {
   listSyncedBillingPlans,
 } from "../lib/stripeBilling";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
+import { getOrganizationUsageSnapshot } from "../lib/usageQuotas";
 
 const router: IRouter = Router();
 
@@ -20,6 +21,20 @@ router.get("/billing/plans", async (_req, res, next) => {
   try {
     const plans = await listSyncedBillingPlans();
     res.json({ plans });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/billing/usage", async (req, res, next) => {
+  try {
+    const orgId = getTenantOrgId(req);
+    const snapshot = await getOrganizationUsageSnapshot(orgId);
+    if (!snapshot) {
+      res.status(404).json({ error: "Organization not found." });
+      return;
+    }
+    res.json(snapshot);
   } catch (err) {
     next(err);
   }

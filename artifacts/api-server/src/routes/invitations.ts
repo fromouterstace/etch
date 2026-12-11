@@ -8,6 +8,7 @@ import {
   hashInviteToken,
 } from "../lib/invitations";
 import { deliverTenantEmail } from "../lib/gmail-sender";
+import { checkSeatQuota } from "../lib/usageQuotas";
 
 const router: IRouter = Router();
 
@@ -87,6 +88,12 @@ router.post("/invitations", async (req, res, next) => {
     const team = typeof body.team === "string" ? body.team.trim().toUpperCase() : "SALES";
     const resolvedTeam = ALLOWED_TEAMS.has(team) ? team : "SALES";
     const seatRole = role === "admin" ? "DIR" : role === "manager" ? "LDR" : "REP";
+
+    const seatQuota = await checkSeatQuota(tenant.organizationId, 1);
+    if (!seatQuota.allowed) {
+      res.status(402).json({ code: seatQuota.code, error: seatQuota.error });
+      return;
+    }
 
     const rawToken = generateInviteToken();
     const tokenHash = hashInviteToken(rawToken);

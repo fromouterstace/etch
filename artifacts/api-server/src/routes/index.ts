@@ -22,6 +22,7 @@ import storageRouter from "./storage";
 import clientsRouter from "./clients";
 import procurementRouter from "./procurement";
 import { requireAuth, requireTenant } from "../middlewares/tenantMiddleware";
+import { requireActiveTrialForWrites } from "../middlewares/trialEnforcementMiddleware";
 
 const router: IRouter = Router();
 
@@ -38,8 +39,9 @@ router.use((req, res, next) => {
   next();
 });
 
-// All operational API routes require an authenticated session and active tenant membership
-router.use(requireAuth, requireTenant);
+// All operational API routes require an authenticated session, active tenant membership,
+// and an active (non-expired) trial or paid subscription for mutating writes.
+router.use(requireAuth, requireTenant, requireActiveTrialForWrites);
 
 router.use(storageRouter);
 router.use(clientsRouter);

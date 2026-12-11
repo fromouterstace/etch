@@ -11,6 +11,7 @@ export * from "./organizations";
 export * from "./memberships";
 export * from "./facilities";
 export * from "./invitations";
+export * from "./usage";
 export * from "./clients";
 export * from "./settings";
 export * from "./sales-goals";

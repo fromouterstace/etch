@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { and, eq } from "drizzle-orm";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
+import { checkAiIngestQuota, checkSlabQuota, recordUsageEvent } from "../lib/usageQuotas";
 import { anthropic } from "@workspace/integrations-anthropic-ai";
 import {
   db,
@@ -87,6 +88,11 @@ router.post("/suppliers/ingest-invoice", async (req, res, next) => {
     }
 
     const orgId = getTenantOrgId(req);
+    const aiQuota = await checkAiIngestQuota(orgId, 1);
+    if (!aiQuota.allowed) {
+      res.status(402).json({ code: aiQuota.code, error: aiQuota.error });
+      return;
+    }
     const orgName = req.tenant?.organizationName ?? "Natural Stone Distributor";
     const orgSlug = (req.tenant?.organizationSlug ?? "ORG").toUpperCase();
 
@@ -407,6 +413,7 @@ Always include at least 1 helpful integrityPrompt (especially if a new supplier 
       });
     }
 
+    await recordUsageEvent(orgId, "ai_invoice_ingest", 1, fileName ?? "pasted-invoice");
     res.json({
       summary: String(
         extracted["summary"] ?? "Invoice parsed by Claude. Review and verify all fields below.",
@@ -526,6 +533,13 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
 
     if (lineItems.some((item) => item.totalSlabCount < item.bundleCount)) {
       res.status(400).json({ error: "Each crate must contain at least one slab. Check the material-line crate and total-slab counts." });
+      return;
+    }
+
+    const totalIncomingSlabs = lineItems.reduce((sum, item) => sum + item.totalSlabCount, 0);
+    const slabQuota = await checkSlabQuota(orgId, totalIncomingSlabs);
+    if (!slabQuota.allowed) {
+      res.status(402).json({ code: slabQuota.code, error: slabQuota.error });
       return;
     }
 

@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 import { getOrCreateOrganizationFacilities } from "../lib/facilities";
+import { checkAiIngestQuota, recordUsageEvent } from "../lib/usageQuotas";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
 import { anthropic } from "@workspace/integrations-anthropic-ai";
@@ -417,8 +418,14 @@ router.post("/bundles/:id/verify-details", async (req, res, next) => {
       res.status(404).json({ error: "Bundle not found." });
       return;
     }
+    const orgId = getTenantOrgId(req);
+    const aiQuota = await checkAiIngestQuota(orgId, 1);
+    if (!aiQuota.allowed) {
+      res.status(402).json({ code: aiQuota.code, error: aiQuota.error });
+      return;
+    }
     const facilities = await getOrCreateOrganizationFacilities(
-      getTenantOrgId(req),
+      orgId,
       req.tenant?.organizationName,
     );
     const storefront = facilities.find((f) => f.whId === 2);
@@ -519,6 +526,7 @@ router.post("/bundles/:id/verify-details", async (req, res, next) => {
       claudeSummary = rawText;
     }
 
+    await recordUsageEvent(orgId, "ai_bundle_audit", 1, ctx.bundle.qbrBundleId);
     const allDiscrepancies = Array.from(new Set([...check.discrepancies, ...claudeDiscrepancies]));
     const verified =
       check.packingListMatches &&
