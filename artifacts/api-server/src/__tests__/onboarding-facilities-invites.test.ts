@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -160,6 +161,7 @@ describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff In
         headers: { ...ownerSession.headers, "Content-Type": "application/json" },
         body: JSON.stringify({
           companyName: "Phoenix Marble House",
+          websiteUrl: "https://phoenixmarble.example",
           employeeCount: 24,
           companyAddress: "123 Stone Way, Phoenix, AZ 85001",
           phoneNumber: "+1 602 555 0142",
@@ -174,6 +176,7 @@ describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff In
         organization: {
           id: number;
           slug: string;
+          onboardingComplete: boolean;
           employeeCount: number | null;
           companyAddress: string | null;
           phoneNumber: string | null;
@@ -181,6 +184,7 @@ describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff In
         facilities: Array<{ name: string; code: string; whId: number; zoneCount: number }>;
       };
       createdOrgId = created.organization.id;
+      assert.equal(created.organization.onboardingComplete, false);
       assert.equal(created.organization.employeeCount, 24);
       assert.equal(created.organization.companyAddress, "123 Stone Way, Phoenix, AZ 85001");
       assert.equal(created.organization.phoneNumber, "+1 602 555 0142");
@@ -243,6 +247,14 @@ describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff In
       const authRes = await fetch(`${baseUrl}/api/auth/user`, { headers: staffSession.headers });
       const authBody = (await authRes.json()) as { organization: { id: number } | null };
       assert.equal(authBody.organization?.id, createdOrgId);
+
+      const completeRes = await fetch(`${baseUrl}/api/onboarding/complete`, {
+        method: "POST",
+        headers: { ...ownerSession.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ slug: created.organization.slug }),
+      });
+      assert.equal(completeRes.status, 200);
+      assert.deepEqual(await completeRes.json(), { completed: true, slug: created.organization.slug });
     } finally {
       if (createdOrgId != null) {
         await db.delete(organizationInvitationsTable).where(eq(organizationInvitationsTable.organizationId, createdOrgId));
@@ -257,6 +269,57 @@ describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff In
       await db.delete(sessionsTable).where(eq(sessionsTable.sid, staffSession.sid));
       await db.delete(usersTable).where(eq(usersTable.id, ownerSession.userId));
       await db.delete(usersTable).where(eq(usersTable.id, staffSession.userId));
+    }
+  });
+
+  it("allows same-name organizations only when both the website and owner email domain differ", async () => {
+    const nonce = randomBytes(4).toString("hex");
+    const sessions = await Promise.all([
+      createTestSession({ skipMembership: true, email: `owner-${nonce}@stone-one.example` }),
+      createTestSession({ skipMembership: true, email: `owner-primary-${nonce}@stone-two.example` }),
+      createTestSession({ skipMembership: true, email: `owner-secondary-${nonce}@stone-two.example` }),
+      createTestSession({ skipMembership: true, email: `owner-${nonce}@stone-four.example` }),
+    ]);
+    const createdOrgIds: number[] = [];
+
+    const createCompany = async (session: (typeof sessions)[number], websiteUrl: string) => {
+      const response = await fetch(`${baseUrl}/api/onboarding/organization`, {
+        method: "POST",
+        headers: { ...session.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          companyName: "Citrine Stone",
+          websiteUrl,
+          employeeCount: 4,
+          companyAddress: "1 Test Way",
+          phoneNumber: "555-0100",
+        }),
+      });
+      const body = (await response.json()) as { error?: string; organization?: { id: number; slug: string } };
+      if (body.organization) createdOrgIds.push(body.organization.id);
+      return { response, body };
+    };
+
+    try {
+      const first = await createCompany(sessions[0]!, "https://stone-one.example");
+      assert.equal(first.response.status, 201);
+      const second = await createCompany(sessions[1]!, "https://stone-two.example");
+      assert.equal(second.response.status, 201);
+      assert.equal(second.body.organization?.slug, "citrine-stone-2");
+
+      const sharedEmailDomain = await createCompany(sessions[2]!, "https://stone-three.example");
+      assert.equal(sharedEmailDomain.response.status, 409);
+      const sharedWebsite = await createCompany(sessions[3]!, "https://stone-two.example");
+      assert.equal(sharedWebsite.response.status, 409);
+    } finally {
+      for (const organizationId of createdOrgIds) {
+        await db.delete(organizationMembershipsTable).where(eq(organizationMembershipsTable.organizationId, organizationId));
+        await db.delete(systemUsersTable).where(eq(systemUsersTable.organizationId, organizationId));
+        await db.delete(organizationFacilitiesTable).where(eq(organizationFacilitiesTable.organizationId, organizationId));
+        await db.delete(emailProviderConfigsTable).where(eq(emailProviderConfigsTable.organizationId, organizationId));
+        await db.delete(appSettingsTable).where(eq(appSettingsTable.organizationId, organizationId));
+        await db.delete(organizationsTable).where(eq(organizationsTable.id, organizationId));
+      }
+      await Promise.all(sessions.map((session) => session.cleanup()));
     }
   });
 });

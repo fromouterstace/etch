@@ -125,13 +125,28 @@ router.get("/super-admin/overview", async (_req, res, next) => {
 
     const slabMap = new Map(slabs.map((r) => [r.organizationId, Number(r.total)]));
     const aiMap = new Map(usageEvents.map((r) => [r.organizationId, Number(r.total)]));
-    const activeMetrics = computeActiveUserMetrics(activityEvents, now);
+    const completedOrgs = orgs.filter((org) => org.onboardingComplete);
+    const completedOrganizationIds = new Set(completedOrgs.map((org) => org.id));
+    const incompleteSignups = orgs
+      .filter((org) => !org.onboardingComplete)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .map((org) => ({
+        id: org.id,
+        slug: org.slug,
+        name: org.name,
+        createdAt: org.createdAt.toISOString(),
+      }));
+    const activeMetrics = computeActiveUserMetrics(
+      activityEvents.filter((event) => completedOrganizationIds.has(event.organizationId)),
+      now,
+    );
 
     const abandonedByOrg = new Map<number, { count: number; valueUsd: number }>();
     let totalAbandonedCount = 0;
     let totalAbandonedValueUsd = 0;
 
     for (const q of quotes) {
+      if (!completedOrganizationIds.has(q.organizationId)) continue;
       if (!isAbandonedCart(q, now)) continue;
       totalAbandonedCount += 1;
       totalAbandonedValueUsd += q.totalAmount ?? 0;
@@ -141,7 +156,7 @@ router.get("/super-admin/overview", async (_req, res, next) => {
       abandonedByOrg.set(q.organizationId, cur);
     }
 
-    const organizationRows = orgs.map((org) => {
+    const organizationRows = completedOrgs.map((org) => {
       const planTier = resolveEffectivePlanTier({
         storedTier: org.planTier,
         stripeSubscriptionId: org.stripeSubscriptionId,
@@ -178,15 +193,17 @@ router.get("/super-admin/overview", async (_req, res, next) => {
         dau: activeMetrics.overall.dau,
         wau: activeMetrics.overall.wau,
         mau: activeMetrics.overall.mau,
-        totalOrganizations: orgs.length,
-        activeOrganizations: orgs.filter((o) => o.status === "active").length,
-        suspendedOrganizations: orgs.filter((o) => o.status === "suspended").length,
+        totalOrganizations: organizationRows.length,
+        activeOrganizations: completedOrgs.filter((o) => o.status === "active").length,
+        suspendedOrganizations: completedOrgs.filter((o) => o.status === "suspended").length,
+        incompleteOrganizations: incompleteSignups.length,
         totalActiveSlabs: organizationRows.reduce((s, o) => s + o.activeSlabs, 0),
         totalMonthlyAiIngests: organizationRows.reduce((s, o) => s + o.monthlyAiIngests, 0),
         abandonedCartsCount: totalAbandonedCount,
         abandonedCartsValueUsd: Math.round(totalAbandonedValueUsd * 100) / 100,
       },
       organizations: organizationRows,
+      incompleteSignups,
     });
   } catch (err) {
     next(err);

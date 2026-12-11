@@ -71,6 +71,7 @@ describe("API Contract — Tenant Showroom & Organization Branding", () => {
   it("updates organization branding independently per tenant via PATCH /api/settings/organization", async () => {
     const { org, cleanup: cleanupOrg } = await createTestOrganization("Hill Country Stone");
     const session = await createTestSession({ organizationId: org.id, role: "owner" });
+    const websiteUrl = `https://hillcountrystone-${org.id}.example`;
 
     try {
       const patchRes = await fetch(`${baseUrl}/api/settings/organization`, {
@@ -78,8 +79,8 @@ describe("API Contract — Tenant Showroom & Organization Branding", () => {
         headers: { ...session.headers, "Content-Type": "application/json" },
         body: JSON.stringify({
           name: "Hill Country Stone Co",
-          websiteUrl: "https://hillcountrystone.example",
-          logoUrl: "https://hillcountrystone.example/logo.png",
+          websiteUrl,
+          logoUrl: `${websiteUrl}/logo.png`,
         }),
       });
       assert.equal(patchRes.status, 200);
@@ -92,7 +93,7 @@ describe("API Contract — Tenant Showroom & Organization Branding", () => {
         totalAvailableSlabs: number;
       };
       assert.equal(showroom.companyName, "Hill Country Stone Co");
-      assert.equal(showroom.companyLogoUrl, "https://hillcountrystone.example/logo.png");
+      assert.equal(showroom.companyLogoUrl, `${websiteUrl}/logo.png`);
       assert.equal(showroom.totalAvailableSlabs, 0);
     } finally {
       await session.cleanup();

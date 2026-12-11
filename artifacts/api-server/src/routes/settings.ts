@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
 import { and, eq } from "drizzle-orm";
+import { findDuplicateOrganizationIdentity } from "../lib/organization-identity";
 import {
   db,
   appSettingsTable,
@@ -157,6 +158,19 @@ router.patch("/settings/organization", async (req, res, next) => {
         : (current.websiteUrl ?? null);
     if (nextWebsite === "invalid") {
       res.status(400).json({ error: "Website URL must be a valid http(s) URL." });
+      return;
+    }
+    if (
+      await findDuplicateOrganizationIdentity({
+        name: nextName,
+        websiteUrl: nextWebsite,
+        emailDomain: current.ownerEmailDomain,
+        excludeOrganizationId: orgId,
+      })
+    ) {
+      res.status(409).json({
+        error: "A company with this name already uses the same website or owner email domain.",
+      });
       return;
     }
 

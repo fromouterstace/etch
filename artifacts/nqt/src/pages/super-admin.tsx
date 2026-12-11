@@ -55,12 +55,19 @@ type SuperAdminOverview = {
     totalOrganizations: number;
     activeOrganizations: number;
     suspendedOrganizations: number;
+    incompleteOrganizations: number;
     totalActiveSlabs: number;
     totalMonthlyAiIngests: number;
     abandonedCartsCount: number;
     abandonedCartsValueUsd: number;
   };
   organizations: OrgHealthRow[];
+  incompleteSignups: Array<{
+    id: number;
+    slug: string;
+    name: string;
+    createdAt: string;
+  }>;
 };
 
 type SeoAuditRow = {
@@ -213,6 +220,7 @@ export default function SuperAdminPage() {
 
   const summary = overview.data?.summary;
   const orgs = overview.data?.organizations ?? [];
+  const incompleteSignups = overview.data?.incompleteSignups ?? [];
 
   return (
     <div className="space-y-6">
@@ -268,7 +276,7 @@ export default function SuperAdminPage() {
               </div>
               <div className="text-2xl font-bold font-mono">{summary?.totalOrganizations ?? 0}</div>
               <div className="text-xs text-muted-foreground">
-                {summary?.activeOrganizations ?? 0} active · {summary?.suspendedOrganizations ?? 0} suspended
+                {summary?.activeOrganizations ?? 0} active · {summary?.suspendedOrganizations ?? 0} suspended · {summary?.incompleteOrganizations ?? 0} incomplete
               </div>
             </div>
 
@@ -284,7 +292,7 @@ export default function SuperAdminPage() {
             </div>
           </div>
 
-          <Panel title="All Organizations — Health, Engagement & Support Actions" icon={ShieldAlert}>
+          <Panel title="Completed Organizations — Health, Engagement & Support Actions" icon={ShieldAlert}>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
@@ -398,6 +406,24 @@ export default function SuperAdminPage() {
               </table>
             </div>
           </Panel>
+
+          {incompleteSignups.length > 0 && (
+            <Panel title={`Incomplete Signups (${incompleteSignups.length}) — excluded from organization totals`} icon={Building2}>
+              <div className="divide-y divide-border" data-testid="panel-incomplete-signups">
+                {incompleteSignups.map((signup) => (
+                  <div key={signup.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0" data-testid={`super-admin-incomplete-${signup.slug}`}>
+                    <div>
+                      <div className="font-semibold">{signup.name}</div>
+                      <div className="text-xs font-mono text-muted-foreground">/{signup.slug} · ID {signup.id}</div>
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      Onboarding not launched · Started {new Date(signup.createdAt).toLocaleDateString()}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Panel>
+          )}
 
           <Panel title="SEO & AEO / GEO Monitoring (Claude-Powered)" icon={Globe}>
             <div className="space-y-4" data-testid="panel-seo-aeo-geo">

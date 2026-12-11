@@ -110,6 +110,11 @@ describe("Super-Admin Console — Auth Guard, Overview, Suspend, Export & Delete
     assert.equal(seededAdmin?.isSuperAdmin, true);
 
     const { org: targetOrg, cleanup: cleanupTarget } = await createTestOrganization("Delinquent Stone");
+    const { org: pendingOrg, cleanup: cleanupPending } = await createTestOrganization("Incomplete Signup");
+    await db
+      .update(organizationsTable)
+      .set({ onboardingComplete: false })
+      .where(eq(organizationsTable.id, pendingOrg.id));
     const normalSession = await createTestSession({ organizationId: targetOrg.id, role: "owner" });
     const superSession = await createTestSession({ organizationId: 1, role: "owner" });
 
@@ -153,14 +158,18 @@ describe("Super-Admin Console — Auth Guard, Overview, Suspend, Export & Delete
       });
       assert.equal(overviewRes.status, 200);
       const overview = (await overviewRes.json()) as {
-        summary: { dau: number; abandonedCartsCount: number };
+        summary: { dau: number; abandonedCartsCount: number; incompleteOrganizations: number };
         organizations: Array<{ id: number; dau: number; abandonedCartsCount: number; abandonedCartsValueUsd: number }>;
+        incompleteSignups: Array<{ id: number; slug: string; name: string }>;
       };
       const row = overview.organizations.find((o) => o.id === targetOrg.id);
       assert.ok(row);
       assert.equal(row.dau, 1);
       assert.equal(row.abandonedCartsCount, 1);
       assert.equal(row.abandonedCartsValueUsd, 4200);
+      assert.ok(!overview.organizations.some((o) => o.id === pendingOrg.id));
+      assert.ok(overview.incompleteSignups.some((org) => org.id === pendingOrg.id));
+      assert.ok(overview.summary.incompleteOrganizations >= 1);
 
       // 3. Suspend targetOrg
       const suspendRes = await fetch(`${baseUrl}/api/super-admin/organizations/${targetOrg.id}/status`, {
@@ -215,6 +224,7 @@ describe("Super-Admin Console — Auth Guard, Overview, Suspend, Export & Delete
       await normalSession.cleanup();
       await superSession.cleanup();
       await cleanupTarget().catch(() => {});
+      await cleanupPending().catch(() => {});
     }
   });
 });

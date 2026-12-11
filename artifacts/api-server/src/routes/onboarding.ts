@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { and, eq } from "drizzle-orm";
+import { and, eq, like } from "drizzle-orm";
 import { anthropic } from "@workspace/integrations-anthropic-ai";
 import { batchProcess } from "@workspace/integrations-anthropic-ai/batch";
 import {
@@ -33,6 +33,10 @@ import {
 } from "../lib/usageQuotas";
 import { computeSiteKeysForGroup, validateFacilityInput } from "../lib/facilities";
 import { hashInviteToken, slugifyOrganizationName } from "../lib/invitations";
+import {
+  extractEmailDomain,
+  findDuplicateOrganizationIdentity,
+} from "../lib/organization-identity";
 import { buildBirthstoneCode } from "../lib/nqt-standards";
 import {
   extractPageTextForAudit,
@@ -166,20 +170,54 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
       return;
     }
 
-    const desiredSlug =
+    const slugBase =
       typeof body.slug === "string" && body.slug.trim()
         ? slugifyOrganizationName(body.slug)
         : slugifyOrganizationName(companyName);
 
-    const [existingSlug] = await db
-      .select({ id: organizationsTable.id })
-      .from(organizationsTable)
-      .where(eq(organizationsTable.slug, desiredSlug))
-      .limit(1);
-
-    if (existingSlug) {
-      res.status(409).json({ error: `The showroom URL slug "${desiredSlug}" is already taken.` });
+    if (body.websiteUrl != null && typeof body.websiteUrl !== "string") {
+      res.status(400).json({ error: "Website URL must be a valid http(s) URL." });
       return;
+    }
+
+    let websiteUrl: string | null = null;
+    if (typeof body.websiteUrl === "string" && body.websiteUrl.trim()) {
+      try {
+        const u = new URL(body.websiteUrl.trim());
+        if (u.protocol !== "http:" && u.protocol !== "https:") {
+          res.status(400).json({ error: "Website URL must be a valid http(s) URL." });
+          return;
+        }
+        websiteUrl = u.toString();
+      } catch {
+        res.status(400).json({ error: "Website URL must be a valid http(s) URL." });
+        return;
+      }
+    }
+    const ownerEmailDomain = extractEmailDomain(user.email);
+    if (
+      await findDuplicateOrganizationIdentity({
+        name: companyName,
+        websiteUrl,
+        emailDomain: ownerEmailDomain,
+      })
+    ) {
+      res.status(409).json({
+        error: "A company with this name already uses the same website or owner email domain.",
+      });
+      return;
+    }
+
+    const existingSlugs = await db
+      .select({ slug: organizationsTable.slug })
+      .from(organizationsTable)
+      .where(like(organizationsTable.slug, `${slugBase}%`));
+    const usedSlugs = new Set(existingSlugs.map((row) => row.slug));
+    let desiredSlug = slugBase;
+    let suffix = 2;
+    while (usedSlugs.has(desiredSlug)) {
+      desiredSlug = `${slugBase}-${suffix}`;
+      suffix += 1;
     }
 
     if (body.facilities !== undefined && !Array.isArray(body.facilities)) {
@@ -281,17 +319,6 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
       validatedFacilities.push({ ...check.value, sortOrder: i });
     }
 
-    let websiteUrl: string | null = null;
-    if (typeof body.websiteUrl === "string" && body.websiteUrl.trim()) {
-      try {
-        const u = new URL(body.websiteUrl.trim());
-        if (u.protocol === "http:" || u.protocol === "https:") websiteUrl = u.toString();
-      } catch {
-        res.status(400).json({ error: "Website URL must be a valid http(s) URL." });
-        return;
-      }
-    }
-
     const trialEndsAt = new Date(Date.now() + DEFAULT_TRIAL_DAYS * 24 * 60 * 60 * 1000);
     const [org] = await db
       .insert(organizationsTable)
@@ -299,6 +326,8 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
         slug: desiredSlug,
         name: companyName,
         websiteUrl,
+        ownerEmailDomain,
+        onboardingComplete: false,
         employeeCount,
         companyAddress,
         phoneNumber,
@@ -363,6 +392,7 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
         id: org!.id,
         slug: org!.slug,
         name: org!.name,
+        onboardingComplete: org!.onboardingComplete,
         websiteUrl: org!.websiteUrl ?? null,
         employeeCount: org!.employeeCount ?? null,
         companyAddress: org!.companyAddress ?? null,
@@ -370,6 +400,49 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
       },
       facilities: validatedFacilities,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/onboarding/complete", requireAuth, async (req, res, next) => {
+  try {
+    const body = req.body as { slug?: unknown };
+    const slug = typeof body.slug === "string" ? body.slug.trim() : "";
+    if (!slug) {
+      res.status(400).json({ error: "Organization slug is required." });
+      return;
+    }
+
+    const [membership] = await db
+      .select({ organizationId: organizationsTable.id })
+      .from(organizationMembershipsTable)
+      .innerJoin(
+        organizationsTable,
+        eq(organizationMembershipsTable.organizationId, organizationsTable.id),
+      )
+      .where(
+        and(
+          eq(organizationsTable.slug, slug),
+          eq(organizationMembershipsTable.userId, req.user!.id),
+          eq(organizationMembershipsTable.role, "owner"),
+          eq(organizationMembershipsTable.isActive, true),
+        ),
+      )
+      .limit(1);
+
+    if (!membership) {
+      res.status(404).json({ error: "Onboarding organization not found." });
+      return;
+    }
+
+    const [organization] = await db
+      .update(organizationsTable)
+      .set({ onboardingComplete: true, updatedAt: new Date() })
+      .where(eq(organizationsTable.id, membership.organizationId))
+      .returning({ slug: organizationsTable.slug });
+
+    res.json({ completed: true, slug: organization!.slug });
   } catch (err) {
     next(err);
   }

@@ -106,6 +106,7 @@ export default function OnboardingPage() {
   ]);
   const [creatingOrg, setCreatingOrg] = useState(false);
   const [createdOrg, setCreatedOrg] = useState<{ name: string; slug: string } | null>(null);
+  const [launching, setLaunching] = useState(false);
 
   const [inventoryUrl, setInventoryUrl] = useState("");
   const [inventoryContent, setInventoryContent] = useState("");
@@ -223,6 +224,7 @@ export default function OnboardingPage() {
           employeeCount: Number(employeeCount),
           companyAddress: companyAddress.trim(),
           phoneNumber: phoneNumber.trim(),
+          websiteUrl: websiteUrl.trim() || undefined,
           facilities,
         }),
       });
@@ -412,6 +414,29 @@ export default function OnboardingPage() {
       toast({ title: "Could not save your website", description: errMsg(error), variant: "destructive" });
     } finally {
       setSavingWebsite(false);
+    }
+  };
+
+  const finishOnboarding = async (destination: "/warehouse" | "/inventory") => {
+    if (!createdOrg?.slug) {
+      toast({ title: "Your organization is not ready yet", variant: "destructive" });
+      return;
+    }
+    setLaunching(true);
+    try {
+      const response = await fetch(apiUrl("/api/onboarding/complete"), {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ slug: createdOrg.slug }),
+      });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(result.error || `Could not finish onboarding (HTTP ${response.status})`);
+      window.location.href = apiUrl(destination);
+    } catch (error) {
+      toast({ title: "Could not launch your workspace", description: errMsg(error), variant: "destructive" });
+    } finally {
+      setLaunching(false);
     }
   };
 
@@ -695,6 +720,22 @@ export default function OnboardingPage() {
                             placeholder="Street, city, state, ZIP"
                             className="h-11 rounded-xl border-[#d9ddd4] bg-white pl-10"
                             data-testid="input-onboarding-company-address"
+                          />
+                        </div>
+                      </Field>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <Field label="Company website" htmlFor="onb-company-website" hint="We use the website domain and your sign-in email domain to distinguish companies with the same name.">
+                        <div className="relative">
+                          <Globe className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#829087]" />
+                          <Input
+                            id="onb-company-website"
+                            type="url"
+                            value={websiteUrl}
+                            onChange={(event) => setWebsiteUrl(event.target.value)}
+                            placeholder="https://yourstonecompany.com"
+                            className="h-11 rounded-xl border-[#d9ddd4] bg-white pl-10"
+                            data-testid="input-onboarding-company-website"
                           />
                         </div>
                       </Field>
@@ -1130,10 +1171,10 @@ export default function OnboardingPage() {
                     {paymentConnected && <p className="flex items-center gap-2 px-1 text-xs text-[#6e8075]"><CheckCircle2 className="h-4 w-4 text-[#71926f]" />Payments connected: {paymentConnected}</p>}
                   </div>
                   <div className="mt-auto grid gap-3 border-t border-[#e8e8df] pt-5 sm:grid-cols-2">
-                    <Button type="button" variant="outline" onClick={() => (window.location.href = apiUrl("/warehouse"))} className="h-12 rounded-xl border-[#d9ddd4] bg-white font-semibold text-[#354c44] transition duration-200 hover:-translate-y-0.5 hover:border-[#aebdb1]" data-testid="button-launch-warehouse">
-                      <Warehouse className="mr-2 h-4 w-4 text-[#6f887a]" /> Open warehouse
+                    <Button type="button" variant="outline" disabled={launching} onClick={() => void finishOnboarding("/warehouse")} className="h-12 rounded-xl border-[#d9ddd4] bg-white font-semibold text-[#354c44] transition duration-200 hover:-translate-y-0.5 hover:border-[#aebdb1]" data-testid="button-launch-warehouse">
+                      {launching ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <Warehouse className="mr-2 h-4 w-4 text-[#6f887a]" />} Open warehouse
                     </Button>
-                    <Button type="button" onClick={() => (window.location.href = apiUrl("/inventory"))} className="h-12 rounded-xl bg-[#d5e36c] font-semibold text-[#193c35] shadow-sm transition duration-200 hover:-translate-y-0.5 hover:bg-[#c9d95b]" data-testid="button-launch-inventory">
+                    <Button type="button" disabled={launching} onClick={() => void finishOnboarding("/inventory")} className="h-12 rounded-xl bg-[#d5e36c] font-semibold text-[#193c35] shadow-sm transition duration-200 hover:-translate-y-0.5 hover:bg-[#c9d95b]" data-testid="button-launch-inventory">
                       <LayoutDashboard className="mr-2 h-4 w-4" /> Go to inventory <ArrowRight className="ml-2 h-4 w-4" />
                     </Button>
                   </div>
