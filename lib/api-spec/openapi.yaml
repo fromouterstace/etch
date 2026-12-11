@@ -122,6 +122,30 @@ paths:
               schema:
                 $ref: "#/components/schemas/Supplier"
 
+  /suppliers/{id}:
+    delete:
+      operationId: deleteSupplier
+      tags: [birthstones]
+      summary: Delete a supplier with no active inventory, orders, invoices, or procurement plans
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Deleted supplier
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierDeleteResponse"
+        "404":
+          description: Supplier not found
+        "409":
+          description: Supplier has active inventory, orders, invoices, or procurement plans
+
   /suppliers/{supplierName}/performance:
     get:
       operationId: getSupplierPerformance
@@ -3426,6 +3450,15 @@ components:
         deleted: { type: boolean }
         id: { type: integer }
         planCode: { type: string }
+
+    SupplierDeleteResponse:
+      type: object
+      required: [deleted, id, supplierCode, name]
+      properties:
+        deleted: { type: boolean }
+        id: { type: integer }
+        supplierCode: { type: string }
+        name: { type: string }
 
     ProcurementPlanLine:
       type: object

@@ -1,12 +1,14 @@
 import { useState, useMemo } from "react";
 import { Link } from "wouter";
-import { Plus, Search, Building2, Globe, Mail, Phone, User, FileUp, ArrowUpRight } from "lucide-react";
+import { Plus, Search, Building2, Globe, Mail, Phone, User, FileUp, ArrowUpRight, Trash2 } from "lucide-react";
 import {
   useListSuppliers,
   useCreateSupplier,
+  useDeleteSupplier,
   useListBirthstones,
   useCreateBirthstone,
   type BirthstoneInput,
+  type Supplier,
   type SupplierInput,
 } from "@workspace/api-client-react";
 import { PageHeader, Empty, ErrorState, TableSkeleton, Birth, th, td, rowCls } from "@/components/bits";
@@ -80,6 +82,8 @@ export default function Birthstones() {
   const [supplierOpen, setSupplierOpen] = useState(false);
   const [supplierForm, setSupplierForm] = useState<SupplierInput>(blankSupplier);
   const createSupplier = useCreateSupplier();
+  const [deletingSupplier, setDeletingSupplier] = useState<Supplier | null>(null);
+  const deleteSupplier = useDeleteSupplier();
 
   // Claude Invoice Ingest dialog state
   const [invoiceOpen, setInvoiceOpen] = useState(false);
@@ -119,6 +123,35 @@ export default function Birthstones() {
         },
         onError: (e) =>
           toast({ title: "Could not add supplier", description: errMsg(e), variant: "destructive" }),
+      },
+    );
+  };
+
+  const confirmDeleteSupplier = () => {
+    if (!deletingSupplier) return;
+    const target = deletingSupplier;
+    deleteSupplier.mutate(
+      { id: target.id },
+      {
+        onSuccess: () => {
+          inv();
+          if (selectedSupplier.toUpperCase() === target.supplierCode.toUpperCase()) {
+            setSelectedSupplier("");
+          }
+          setDeletingSupplier(null);
+          toast({
+            title: "Supplier deleted",
+            description: `${target.supplierCode} — ${target.name} removed.`,
+          });
+        },
+        onError: (e) => {
+          setDeletingSupplier(null);
+          toast({
+            title: "Could not delete supplier",
+            description: errMsg(e),
+            variant: "destructive",
+          });
+        },
       },
     );
   };
@@ -247,7 +280,7 @@ export default function Birthstones() {
                     className="block focus:outline-none"
                     data-testid={"link-supplier-" + s.supplierCode}
                   >
-                    <div className="flex items-start justify-between gap-2 mb-2 pr-24">
+                    <div className="flex items-start justify-between gap-2 mb-2 pr-32">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-foreground text-background font-mono text-xs font-semibold shrink-0">
@@ -301,15 +334,27 @@ export default function Birthstones() {
                     </div>
                   </Link>
 
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 px-2 text-xs absolute top-3.5 right-3.5 z-10"
-                    onClick={() => openBirthstoneForSupplier(s.supplierCode, s.name)}
-                  >
-                    <Plus className="w-3 h-3" />
-                    Birthstone
-                  </Button>
+                  <div className="flex items-center gap-1 absolute top-3.5 right-3.5 z-10">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-xs"
+                      onClick={() => openBirthstoneForSupplier(s.supplierCode, s.name)}
+                    >
+                      <Plus className="w-3 h-3" />
+                      Birthstone
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      data-testid={"button-delete-supplier-" + s.supplierCode}
+                      aria-label={`Delete ${s.name}`}
+                      className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                      onClick={() => setDeletingSupplier(s)}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </Button>
+                  </div>
                 </div>
               );
             })}
@@ -624,6 +669,67 @@ export default function Birthstones() {
               onClick={submit}
             >
               {create.isPending ? "Registering" : "Register"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Supplier Confirmation Dialog */}
+      <Dialog
+        open={deletingSupplier !== null}
+        onOpenChange={(isOpen) => {
+          if (!isOpen && !deleteSupplier.isPending) setDeletingSupplier(null);
+        }}
+      >
+        <DialogContent className="rounded-xl max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold">
+              Delete {deletingSupplier?.name}?
+            </DialogTitle>
+          </DialogHeader>
+          {deletingSupplier && (
+            <div className="space-y-2 text-sm text-muted-foreground">
+              {deletingSupplier.slabCount > 0 ? (
+                <p className="text-destructive">
+                  <span className="font-mono font-semibold">{deletingSupplier.supplierCode}</span>{" "}
+                  still has {deletingSupplier.slabCount} active{" "}
+                  {deletingSupplier.slabCount === 1 ? "slab" : "slabs"} in inventory and cannot be
+                  deleted.
+                </p>
+              ) : (
+                <p>
+                  This will remove{" "}
+                  <span className="font-mono font-semibold text-foreground">
+                    {deletingSupplier.supplierCode}
+                  </span>{" "}
+                  and its {deletingSupplier.birthstoneCount} unused Birthstone catalog{" "}
+                  {deletingSupplier.birthstoneCount === 1 ? "entry" : "entries"} from your
+                  organization.
+                </p>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              className="rounded-lg"
+              disabled={deleteSupplier.isPending}
+              onClick={() => setDeletingSupplier(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              data-testid="button-confirm-delete-supplier"
+              variant="destructive"
+              className="rounded-lg"
+              disabled={
+                deleteSupplier.isPending ||
+                !deletingSupplier ||
+                deletingSupplier.slabCount > 0
+              }
+              onClick={confirmDeleteSupplier}
+            >
+              {deleteSupplier.isPending ? "Deleting..." : "Delete Supplier"}
             </Button>
           </DialogFooter>
         </DialogContent>

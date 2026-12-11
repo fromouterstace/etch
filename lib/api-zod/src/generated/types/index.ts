@@ -123,6 +123,7 @@ export * from './softDeleteInputEntityType';
 export * from './stageRollbackInput';
 export * from './stageTransitionInput';
 export * from './supplier';
+export * from './supplierDeleteResponse';
 export * from './supplierInput';
 export * from './supplierInvoiceBundle';
 export * from './supplierInvoiceBundlePhotos';

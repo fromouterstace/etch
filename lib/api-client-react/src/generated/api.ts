@@ -94,6 +94,7 @@ import type {
   StageRollbackInput,
   StageTransitionInput,
   Supplier,
+  SupplierDeleteResponse,
   SupplierInput,
   SupplierInvoiceBundlePhotos,
   SupplierPerformance,
@@ -737,6 +738,78 @@ export const useCreateSupplier = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getCreateSupplierMutationOptions(options), queryClient);
+    }
+
+export const getDeleteSupplierUrl = (id: number,) => {
+
+
+
+
+  return `/api/suppliers/${id}`
+}
+
+/**
+ * @summary Delete a supplier with no active inventory, orders, invoices, or procurement plans
+ */
+export const deleteSupplier = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<SupplierDeleteResponse> => {
+
+  return customFetch<SupplierDeleteResponse>(getDeleteSupplierUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteSupplierMutationKey = () => ['deleteSupplier'] as const;
+
+export const getDeleteSupplierMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteSupplier>>, TError,DeleteSupplierMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteSupplier>>, TError,DeleteSupplierMutationVariables, TContext> => {
+
+const mutationKey = getDeleteSupplierMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteSupplier>>, DeleteSupplierMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  deleteSupplier(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteSupplierMutationResult = NonNullable<Awaited<ReturnType<typeof deleteSupplier>>>
+
+    export type DeleteSupplierMutationError = ErrorType<void>
+    export type DeleteSupplierMutationVariables = {id: number}
+
+    /** @summary Delete a supplier with no active inventory, orders, invoices, or procurement plans */
+export const useDeleteSupplier = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteSupplier>>, TError,DeleteSupplierMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteSupplier>>,
+        TError,
+        DeleteSupplierMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteSupplierMutationOptions(options), queryClient);
     }
 
 export const getGetSupplierPerformanceUrl = (supplierName: string,) => {

@@ -223,6 +223,25 @@ export const CreateSupplierResponse = zod.object({
 
 
 /**
+ * @summary Delete a supplier with no active inventory, orders, invoices, or procurement plans
+ */
+export const deleteSupplierPathIdMin = 1;
+
+
+
+export const DeleteSupplierParams = zod.object({
+  "id": zod.coerce.number().int().min(deleteSupplierPathIdMin)
+})
+
+export const DeleteSupplierResponse = zod.object({
+  "deleted": zod.boolean(),
+  "id": zod.int(),
+  "supplierCode": zod.string(),
+  "name": zod.string()
+})
+
+
+/**
  * @summary Get detailed performance metrics, containers, invoices, birthstones, and slabs for a supplier
  */
 export const GetSupplierPerformanceParams = zod.object({

@@ -1619,6 +1619,13 @@ export interface ProcurementPlanDeleteResponse {
   planCode: string;
 }
 
+export interface SupplierDeleteResponse {
+  deleted: boolean;
+  id: number;
+  supplierCode: string;
+  name: string;
+}
+
 export interface ProcurementPlanLine {
   id: number;
   materialOrderCode: string;

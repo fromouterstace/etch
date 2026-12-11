@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, or } from "drizzle-orm";
 import {
   db,
   suppliersTable,
@@ -13,11 +13,18 @@ import {
   bundlesTable,
   slabsTable,
   salesQuotesTable,
+  quoteLineItemsTable,
+  salesInvoiceItemsTable,
+  procurementPlansTable,
+  procurementPlanLinesTable,
+  ordersTable,
 } from "@workspace/db";
 import {
   ListBirthstonesQueryParams,
   CreateBirthstoneBody,
   CreateSupplierBody,
+  DeleteSupplierParams,
+  DeleteSupplierResponse,
   AddSupplierPocBody,
   AddSupplierPocParams,
   RemoveSupplierPocParams,
@@ -215,6 +222,236 @@ router.post("/suppliers", async (req, res, next) => {
       slabCount: 0,
       createdAt: created!.createdAt.toISOString(),
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/suppliers/:id", async (req, res, next) => {
+  try {
+    const parsedParams = DeleteSupplierParams.safeParse({
+      id: Number(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id),
+    });
+    if (!parsedParams.success) {
+      res.status(400).json({ error: parsedParams.error.message });
+      return;
+    }
+
+    const orgId = getTenantOrgId(req);
+    const [supplier] = await db
+      .select()
+      .from(suppliersTable)
+      .where(
+        and(
+          eq(suppliersTable.organizationId, orgId),
+          eq(suppliersTable.id, parsedParams.data.id),
+        ),
+      );
+    if (!supplier) {
+      res.status(404).json({ error: "Supplier not found." });
+      return;
+    }
+
+    const supplierBirthstones = await db
+      .select({ id: birthstonesTable.id })
+      .from(birthstonesTable)
+      .where(
+        and(
+          eq(birthstonesTable.organizationId, orgId),
+          eq(birthstonesTable.supplierId, supplier.supplierCode),
+        ),
+      );
+    const birthstoneIds = supplierBirthstones.map((b) => b.id);
+
+    const [
+      activeSlabs,
+      activeContainers,
+      activePlans,
+      invoices,
+      orders,
+    ] = await Promise.all([
+      birthstoneIds.length > 0
+        ? db
+            .select({ id: slabsTable.id })
+            .from(slabsTable)
+            .where(
+              and(
+                eq(slabsTable.organizationId, orgId),
+                eq(slabsTable.status, 1),
+                inArray(slabsTable.birthstoneId, birthstoneIds),
+              ),
+            )
+            .limit(1)
+        : Promise.resolve([]),
+      birthstoneIds.length > 0
+        ? db
+            .select({ id: containersTable.id })
+            .from(containersTable)
+            .where(
+              and(
+                eq(containersTable.organizationId, orgId),
+                eq(containersTable.status, 1),
+                inArray(containersTable.birthstoneId, birthstoneIds),
+              ),
+            )
+            .limit(1)
+        : Promise.resolve([]),
+      db
+        .select({ id: procurementPlansTable.id })
+        .from(procurementPlansTable)
+        .where(
+          and(
+            eq(procurementPlansTable.organizationId, orgId),
+            eq(procurementPlansTable.supplierCode, supplier.supplierCode),
+            inArray(procurementPlansTable.status, ["draft", "approved"]),
+          ),
+        )
+        .limit(1),
+      db
+        .select({ id: supplierInvoicesTable.id })
+        .from(supplierInvoicesTable)
+        .where(
+          and(
+            eq(supplierInvoicesTable.organizationId, orgId),
+            or(
+              eq(supplierInvoicesTable.supplierId, supplier.id),
+              eq(supplierInvoicesTable.supplierCode, supplier.supplierCode),
+            ),
+          ),
+        )
+        .limit(1),
+      db
+        .select({ id: ordersTable.id })
+        .from(ordersTable)
+        .where(
+          and(
+            eq(ordersTable.organizationId, orgId),
+            or(
+              eq(ordersTable.supplierId, supplier.id),
+              eq(ordersTable.supplierCode, supplier.supplierCode),
+            ),
+          ),
+        )
+        .limit(1),
+    ]);
+
+    if (activeSlabs.length > 0 || activeContainers.length > 0) {
+      res.status(409).json({
+        error: `Cannot delete ${supplier.supplierCode} while it has active inventory in the warehouse.`,
+      });
+      return;
+    }
+    if (activePlans.length > 0) {
+      res.status(409).json({
+        error: `Cannot delete ${supplier.supplierCode} while it has active procurement plans. Delete or reject those plans first.`,
+      });
+      return;
+    }
+    if (invoices.length > 0) {
+      res.status(409).json({
+        error: `Cannot delete ${supplier.supplierCode} because it has recorded supplier invoices.`,
+      });
+      return;
+    }
+    if (orders.length > 0) {
+      res.status(409).json({
+        error: `Cannot delete ${supplier.supplierCode} because it has recorded procurement orders.`,
+      });
+      return;
+    }
+
+    await db.transaction(async (tx) => {
+      const archivedPlans = await tx
+        .select({ id: procurementPlansTable.id })
+        .from(procurementPlansTable)
+        .where(
+          and(
+            eq(procurementPlansTable.organizationId, orgId),
+            eq(procurementPlansTable.supplierCode, supplier.supplierCode),
+          ),
+        );
+      if (archivedPlans.length > 0) {
+        const archivedPlanIds = archivedPlans.map((p) => p.id);
+        await tx
+          .delete(procurementPlanLinesTable)
+          .where(inArray(procurementPlanLinesTable.planId, archivedPlanIds));
+        await tx
+          .delete(procurementPlansTable)
+          .where(inArray(procurementPlansTable.id, archivedPlanIds));
+      }
+
+      if (birthstoneIds.length > 0) {
+        const inactiveSlabs = await tx
+          .select({ id: slabsTable.id })
+          .from(slabsTable)
+          .where(
+            and(
+              eq(slabsTable.organizationId, orgId),
+              ne(slabsTable.status, 1),
+              inArray(slabsTable.birthstoneId, birthstoneIds),
+            ),
+          );
+        if (inactiveSlabs.length > 0) {
+          const inactiveSlabIds = inactiveSlabs.map((s) => s.id);
+          await tx
+            .update(quoteLineItemsTable)
+            .set({ slabId: null })
+            .where(inArray(quoteLineItemsTable.slabId, inactiveSlabIds));
+          await tx
+            .update(salesInvoiceItemsTable)
+            .set({ slabId: null })
+            .where(inArray(salesInvoiceItemsTable.slabId, inactiveSlabIds));
+          await tx.delete(slabsTable).where(inArray(slabsTable.id, inactiveSlabIds));
+        }
+
+        const inactiveContainers = await tx
+          .select({ id: containersTable.id })
+          .from(containersTable)
+          .where(
+            and(
+              eq(containersTable.organizationId, orgId),
+              ne(containersTable.status, 1),
+              inArray(containersTable.birthstoneId, birthstoneIds),
+            ),
+          );
+        if (inactiveContainers.length > 0) {
+          const inactiveContainerIds = inactiveContainers.map((c) => c.id);
+          await tx
+            .delete(bundlesTable)
+            .where(inArray(bundlesTable.containerId, inactiveContainerIds));
+          await tx
+            .delete(containersTable)
+            .where(inArray(containersTable.id, inactiveContainerIds));
+        }
+
+        await tx
+          .delete(birthstonesTable)
+          .where(
+            and(
+              eq(birthstonesTable.organizationId, orgId),
+              inArray(birthstonesTable.id, birthstoneIds),
+            ),
+          );
+      }
+
+      await tx
+        .delete(suppliersTable)
+        .where(
+          and(
+            eq(suppliersTable.organizationId, orgId),
+            eq(suppliersTable.id, supplier.id),
+          ),
+        );
+    });
+
+    res.json(
+      DeleteSupplierResponse.parse({
+        deleted: true,
+        id: supplier.id,
+        supplierCode: supplier.supplierCode,
+        name: supplier.name,
+      }),
+    );
   } catch (err) {
     next(err);
   }
