@@ -208,6 +208,52 @@ if (
 ) {
   failures.push("RLS data backfill violation: supplier contact organizations must be backfilled before RLS policy setup");
 }
+if (!/Failed to seed database or apply RLS policies[\s\S]{0,120}process\.exit\(1\)/.test(serverIndexContent)) {
+  failures.push("Startup fail-closed violation: API server must exit(1) if seeding, backfill, or RLS setup fails");
+}
+
+// Guardrail: every Drizzle schema table declaring organization_id (except platform/auth tables) must be in TENANT_RLS_TABLES
+const NON_TENANT_RLS_EXEMPT = new Set([
+  "public.organization_memberships",
+  "public.super_admin_seo_audits",
+]);
+const SCHEMA_VAR_TO_NAME: Record<string, string> = {
+  communitySchema: "community",
+  procurementSchema: "procurement",
+  inventorySchema: "inventory",
+  salesSchema: "sales",
+  operationsSchema: "operations",
+  paymentsSchema: "payments",
+  financeSchema: "finance",
+  warehouseSchema: "warehouse",
+};
+const schemaDir = join(ROOT, "lib/db/src/schema");
+for (const fileName of readdirSync(schemaDir)) {
+  if (!fileName.endsWith(".ts") || fileName === "index.ts" || fileName === "schemas.ts") continue;
+  const content = readFileSync(join(schemaDir, fileName), "utf8");
+  const tableDecls = Array.from(
+    content.matchAll(/export\s+const\s+\w+\s*=\s*(pgTable|(\w+Schema)\.table)\(\s*"([a-z_]+)"/g),
+  );
+  for (let i = 0; i < tableDecls.length; i++) {
+    const match = tableDecls[i]!;
+    const start = match.index ?? 0;
+    const end = tableDecls[i + 1]?.index ?? content.length;
+    const block = content.slice(start, end);
+    if (!block.includes('"organization_id"')) continue;
+    const schemaName = match[1] === "pgTable" ? "public" : (SCHEMA_VAR_TO_NAME[match[2] ?? ""] ?? "public");
+    const qualified = `${schemaName}.${match[3]}`;
+    if (NON_TENANT_RLS_EXEMPT.has(qualified)) continue;
+    if (!rlsContent.includes(`"${qualified}"`)) {
+      failures.push(`Unregistered tenant table: "${qualified}" (in lib/db/src/schema/${fileName}) has organization_id but is missing from TENANT_RLS_TABLES`);
+    }
+  }
+}
+
+// Guardrail: public showroom route must never leak internal slab cost basis
+const publicInventoryContent = readFileSync(join(ROOT, "artifacts/api-server/src/routes/public-inventory.ts"), "utf8");
+if (/\bslabCostBasis\b/.test(publicInventoryContent)) {
+  failures.push("Public showroom privacy violation: public-inventory.ts must never expose slabCostBasis");
+}
 const dbIndexContent = readFileSync(join(ROOT, "lib/db/src/index.ts"), "utf8");
 if (
   !dbIndexContent.includes("AsyncLocalStorage") ||

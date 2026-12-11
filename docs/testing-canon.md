@@ -49,8 +49,9 @@ Every contract test, regression test, and smoke run must protect these codified 
 
 ## Commands & Validation Gates
 
-- `pnpm run canon-check` — automated secret hygiene, test focus/skip, tenant gate, RLS registry, and dynamic facility/prompt guardrail check
+- `pnpm run canon-check` — automated secret hygiene, test focus/skip, tenant gate, schema-to-RLS coverage, startup fail-closed, and dynamic facility/prompt guardrail check
 - `pnpm run typecheck` — full workspace TypeScript project check
 - `pnpm run test` — unit and API contract test suite (`node:test` + `tsx`)
-- `pnpm run smoke` — live API (`8080`) and Web (`25843`) health + SSOT invariant smoke check
+- `pnpm run smoke` — live API (`8080`), Web (`25843`), and PostgreSQL SSOT + forced-RLS invariant smoke check
 - `pnpm run build` — production build check for API server and web app
+- `pnpm run check` — runs all five gates in sequence (`canon-check`, `typecheck`, `test`, `smoke`, `build`)

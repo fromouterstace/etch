@@ -9,7 +9,8 @@ Multi-tenant SaaS natural stone inventory, warehouse Den tracking, 23-stage Move
 - `pnpm run canon-check` — automated canon, secret hygiene, RLS registry, tenant gate, and dynamic facility guardrail check
 - `pnpm run typecheck` — full TypeScript check across libs, artifacts, and scripts
 - `pnpm run test` — run unit and in-process API contract tests (`node:test` + `tsx`)
-- `pnpm run smoke` — run live smoke checks against running API (`8080`) and web (`25843`) servers
+- `pnpm run smoke` — run live smoke checks against running API (`8080`), web (`25843`), and PostgreSQL SSOT/RLS invariants
+- `pnpm run check` — run all five gates in sequence (`canon-check`, `typecheck`, `test`, `smoke`, `build`)
 - `PORT=25843 BASE_PATH=/ pnpm --filter @workspace/nqt run build` — production web build
 - `pnpm --filter @workspace/api-server run build` — production API bundle (`esbuild`)
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate OpenAPI Zod schemas and React Query hooks
@@ -23,7 +24,7 @@ Multi-tenant SaaS natural stone inventory, warehouse Den tracking, 23-stage Move
 - DB: PostgreSQL + Drizzle ORM (`lib/db`)
 - Validation & API Contract: OpenAPI 3.1 (`lib/api-spec/openapi.yaml`), Zod v4 (`lib/api-zod`), Orval React Query client (`lib/api-client-react`)
 - Web: React + Vite + Tailwind CSS + shadcn/ui + wouter (`artifacts/nqt`)
-- Tests & Gates: Node built-in `node:test` + `tsx`, registered validation gates (`typecheck`, `test`, `smoke`, `build`)
+- Tests & Gates: Node built-in `node:test` + `tsx`, registered validation gates (`canon-check`, `typecheck`, `test`, `smoke`, `build`)
 
 ## Where things live
 

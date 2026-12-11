@@ -8,6 +8,7 @@
     "test": "pnpm --filter @workspace/api-server run test && pnpm --filter @workspace/api-server exec node --import tsx --test ../nqt/src/lib/*.test.ts",
     "smoke": "pnpm --filter @workspace/scripts run smoke",
     "canon-check": "pnpm --filter @workspace/scripts run canon-check",
+    "check": "pnpm run canon-check && pnpm run typecheck && pnpm run test && pnpm run smoke && pnpm run build",
     "typecheck:libs": "tsc --build",
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck"
   },

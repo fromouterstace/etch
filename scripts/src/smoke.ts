@@ -1,5 +1,10 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+
 const API_BASE = process.env.SMOKE_API_URL ?? "http://127.0.0.1:8080";
 const WEB_BASE = process.env.SMOKE_WEB_URL ?? "http://127.0.0.1:25843";
+const ROOT = resolve(process.cwd(), "..");
 
 const PROTECTED_API_ROUTES = [
   "/api/birthstones",
@@ -13,6 +18,8 @@ const PROTECTED_API_ROUTES = [
   "/api/dashboard/summary",
   "/api/clients",
   "/api/quotes",
+  "/api/invoices",
+  "/api/sales/stacy/dashboard",
   "/api/settings",
   "/api/settings/organization",
   "/api/settings/facilities",
@@ -25,6 +32,8 @@ const PROTECTED_API_ROUTES = [
   "/api/super-admin/overview",
   "/api/super-admin/seo-audits",
   "/api/governance/users",
+  "/api/governance/deletions",
+  "/api/standards/stages",
   "/api/movements",
   "/api/reporting/overview",
   "/api/reporting/export",
@@ -32,18 +41,29 @@ const PROTECTED_API_ROUTES = [
   "/api/storage/bundle-photos/1",
 ];
 
+const PROTECTED_POST_ROUTES = [
+  "/api/onboarding/audit-public-inventory",
+  "/api/onboarding/seed-inventory",
+];
+
 const CORE_WEB_ROUTES = [
   "/",
   "/login",
+  "/onboarding",
   "/onsite-inventory",
   "/showroom/tcf",
   "/inventory",
   "/slabs/98",
   "/warehouse",
+  "/dens",
   "/procurement",
+  "/suppliers",
+  "/birthstones",
   "/clients",
+  "/quotes",
   "/sales-quote-builder",
   "/sales-invoicing",
+  "/sales/stacy",
   "/payments",
   "/reporting",
   "/governance",
@@ -108,13 +128,24 @@ async function main() {
     for (const path of PROTECTED_API_ROUTES) {
       const res = await fetch(`${API_BASE}${path}`);
       if (res.status !== 401) {
-        failures.push(`${path} returned HTTP ${res.status} (expected 401)`);
+        failures.push(`GET ${path} returned HTTP ${res.status} (expected 401)`);
+      }
+    }
+    for (const path of PROTECTED_POST_ROUTES) {
+      const res = await fetch(`${API_BASE}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      });
+      if (res.status !== 401) {
+        failures.push(`POST ${path} returned HTTP ${res.status} (expected 401)`);
       }
     }
     if (failures.length > 0) {
       throw new Error(`Unauthenticated access allowed: ${failures.join("; ")}`);
     }
-    return `${PROTECTED_API_ROUTES.length}/${PROTECTED_API_ROUTES.length} protected routes enforce HTTP 401`;
+    const total = PROTECTED_API_ROUTES.length + PROTECTED_POST_ROUTES.length;
+    return `${total}/${total} protected routes enforce HTTP 401`;
   });
 
   await check("Public showroom & onsite-inventory API & page", async () => {
@@ -167,6 +198,66 @@ async function main() {
       }
     }
     return `${CORE_WEB_ROUTES.length}/${CORE_WEB_ROUTES.length} core routes return 200 HTML with etch branding`;
+  });
+
+  await check("Database SSOT & forced RLS invariants", async () => {
+    const databaseUrl = process.env.DATABASE_URL;
+    if (!databaseUrl) {
+      throw new Error("DATABASE_URL is not set; cannot verify live DB SSOT invariants");
+    }
+    const rlsFile = readFileSync(join(ROOT, "lib/db/src/rls.ts"), "utf8");
+    const rlsArrayMatch = rlsFile.match(/TENANT_RLS_TABLES\s*=\s*\[([\s\S]*?)\]\s*as const/);
+    const rlsTables = Array.from((rlsArrayMatch?.[1] ?? "").matchAll(/"([a-z_]+\.[a-z_]+)"/g), (m) => m[1]);
+    if (rlsTables.length === 0) {
+      throw new Error("Failed to parse TENANT_RLS_TABLES from lib/db/src/rls.ts");
+    }
+    const tableListSql = rlsTables.map((t) => `'${t}'`).join(", ");
+    const query = `
+      SELECT
+        (SELECT COUNT(*) FROM inventory.bundles b
+          WHERE b.status = 1
+            AND NOT EXISTS (SELECT 1 FROM inventory.slabs s WHERE s.bundle_id = b.id AND s.status = 1)) AS orphan_bundles,
+        (SELECT COUNT(*) FROM inventory.slabs
+          WHERE status = 1 AND (split_part(den_code, '.', 1) !~ '^[0-9]+$' OR wh_id <> split_part(den_code, '.', 1)::integer)) AS slab_den_drift,
+        (SELECT COUNT(*) FROM inventory.bundles
+          WHERE status = 1 AND (split_part(den_code, '.', 1) !~ '^[0-9]+$' OR wh_id <> split_part(den_code, '.', 1)::integer)) AS bundle_den_drift,
+        (SELECT COUNT(*) FROM inventory.slabs WHERE status NOT IN (-1, 1)) AS invalid_slab_status,
+        (SELECT COUNT(*) FROM inventory.bundles WHERE status NOT IN (-1, 1)) AS invalid_bundle_status,
+        (SELECT COUNT(*) FROM public.supplier_contacts WHERE organization_id IS NULL) AS orphan_supplier_contacts,
+        (SELECT COUNT(*) FROM pg_class c
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          JOIN pg_policy p ON p.polrelid = c.oid AND p.polname = 'tenant_isolation_policy'
+          WHERE CONCAT(n.nspname, '.', c.relname) IN (${tableListSql})
+            AND c.relrowsecurity AND c.relforcerowsecurity) AS enforced_rls_tables;
+    `;
+    const raw = execFileSync("psql", [databaseUrl, "-t", "-A", "-F", "|", "-c", query], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+    const [
+      orphanBundles,
+      slabDenDrift,
+      bundleDenDrift,
+      invalidSlabStatus,
+      invalidBundleStatus,
+      orphanSupplierContacts,
+      enforcedRlsTables,
+    ] = raw.split("|").map(Number);
+
+    const problems: string[] = [];
+    if (orphanBundles !== 0) problems.push(`${orphanBundles} orphaned active bundle(s)`);
+    if (slabDenDrift !== 0) problems.push(`${slabDenDrift} slab wh_id/Den mismatch(es)`);
+    if (bundleDenDrift !== 0) problems.push(`${bundleDenDrift} bundle wh_id/Den mismatch(es)`);
+    if (invalidSlabStatus !== 0) problems.push(`${invalidSlabStatus} slab(s) with non-canonical status`);
+    if (invalidBundleStatus !== 0) problems.push(`${invalidBundleStatus} bundle(s) with non-canonical status`);
+    if (orphanSupplierContacts !== 0) problems.push(`${orphanSupplierContacts} supplier contact(s) missing organization_id`);
+    if (enforcedRlsTables !== rlsTables.length) {
+      problems.push(`forced RLS policies on ${enforcedRlsTables}/${rlsTables.length} tenant tables`);
+    }
+    if (problems.length > 0) {
+      throw new Error(problems.join("; "));
+    }
+    return `0 orphan bundles, 0 Den/status drift, 0 unscoped contacts, ${enforcedRlsTables}/${rlsTables.length} forced RLS tables`;
   });
 
   const failed = results.filter((r) => !r.ok);
