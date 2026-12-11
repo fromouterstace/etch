@@ -95,7 +95,10 @@ async function loadTenantReport(req: Request) {
         name: f.name,
         isShowroom: f.isShowroom,
       })),
-      slabs,
+      slabs: slabs.map((slab) => ({
+        ...slab,
+        sqFt: slab.slabSqft ?? slab.sqFt,
+      })),
       containers,
       birthstones,
       suppliers,

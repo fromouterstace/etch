@@ -39,8 +39,24 @@ import {
 import { mapMemoRow } from "./dashboard";
 import { getFacilityZoneCounts } from "../lib/facilities";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
+import {
+  getPhysicalContainerNumber,
+  getPhysicalOrderKey,
+  loadTenantInventoryRollups,
+} from "../lib/inventory-rollups";
 
 const router: IRouter = Router();
+
+router.get("/inventory/rollups", async (req, res, next) => {
+  try {
+    const orgId = getTenantOrgId(req);
+    const supplierCode =
+      typeof req.query.supplierCode === "string" ? req.query.supplierCode.trim() : undefined;
+    res.json(await loadTenantInventoryRollups(orgId, supplierCode || undefined));
+  } catch (err) {
+    next(err);
+  }
+});
 
 async function recordMemo(input: {
   entityType: "container" | "bundle" | "slab";
@@ -172,17 +188,29 @@ router.get("/containers", async (req, res, next) => {
       return;
     }
 
+    const orgId = getTenantOrgId(req);
     const [containers, birthstones, bundles, slabs] = await Promise.all([
       parsed.data.includeDeleted
-        ? db.select().from(containersTable).orderBy(desc(containersTable.createdAt))
+        ? db.select().from(containersTable)
+            .where(eq(containersTable.organizationId, orgId))
+            .orderBy(desc(containersTable.createdAt))
         : db
             .select()
             .from(containersTable)
-            .where(eq(containersTable.status, 1))
+            .where(and(
+              eq(containersTable.organizationId, orgId),
+              eq(containersTable.status, 1),
+            ))
             .orderBy(desc(containersTable.createdAt)),
-      db.select().from(birthstonesTable),
-      db.select().from(bundlesTable).where(eq(bundlesTable.status, 1)),
-      db.select().from(slabsTable).where(eq(slabsTable.status, 1)),
+      db.select().from(birthstonesTable).where(eq(birthstonesTable.organizationId, orgId)),
+      db.select().from(bundlesTable).where(and(
+        eq(bundlesTable.organizationId, orgId),
+        eq(bundlesTable.status, 1),
+      )),
+      db.select().from(slabsTable).where(and(
+        eq(slabsTable.organizationId, orgId),
+        eq(slabsTable.status, 1),
+      )),
     ]);
 
     const bsMap = new Map(birthstones.map((b) => [b.id, b]));
@@ -200,6 +228,9 @@ router.get("/containers", async (req, res, next) => {
         const bs = bsMap.get(c.birthstoneId);
         return {
           id: c.id,
+          orderId: c.orderId ?? null,
+          physicalOrderKey: getPhysicalOrderKey(c),
+          physicalContainerNumber: getPhysicalContainerNumber(c.containerNumber),
           containerNumber: c.containerNumber,
           vendorInvoiceNumber: c.vendorInvoiceNumber,
           birthstoneId: c.birthstoneId,

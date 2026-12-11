@@ -82,11 +82,15 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
 
 1. **1 Physical Container -> N Material Orders -> M Bundles -> K Slabs:**
    - The `containers` table holds one row per Birthstone material line (using `-1..-N` suffixes on `container_number` for DB uniqueness).
-   - UI views (`/inventory`, `/suppliers/:supplierName`) must group by normalized physical container (`FCIU6384095`) for the **Containers** tab and KPI counts, and display the individual Birthstone lines under **Material Orders**.
-2. **Soft-Delete Only (`status = -1`):**
+   - The shared backend rollup service groups material orders by canonical `order_id`; legacy container-number/invoice grouping stays in the backend helper only. UI views consume the server's `physicalOrderKey` and never reimplement normalization.
+   - UI views (`/inventory`, `/suppliers/:supplierName`) display individual Birthstone lines under **Material Orders** while using the canonical physical-order grouping for container cards and KPI counts.
+2. **Unified Inventory Rollups:**
+   - `/inventory`, `/warehouse`, `/suppliers/:supplierName`, and `/reporting` use the shared tenant-scoped rollup rules for physical orders, material orders, bundles, active slabs, and slab square footage.
+   - Slab area comes from the canonical `slab_sqft` field; warehouse-level counts include Site 2 intake stages and keep sold slabs in Site 3.
+3. **Soft-Delete Only (`status = -1`):**
    - Never hard-delete inventory rows.
    - Never leave an active (`status = 1`) bundle with `0` active slabs or an active container with `0` active bundles/slabs.
-3. **Supplier Page Document Parity:**
+4. **Supplier Page Document Parity:**
    - Both **Invoices** and **Packing Lists** must have dedicated tabs and KPI counts on `/suppliers/:supplierName`, each linking to its stored PDF via its canonical ID (`supplierInvoiceRef` / `supplierPackingListRef`).
 
 ---

@@ -162,6 +162,29 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
     }
   });
 
+  it("returns zero canonical inventory rollups to a tenant with no inventory", async () => {
+    const { org, cleanup } = await createTestOrganization("Empty Rollup Tenant");
+    const session = await createTestSession({ organizationId: org.id, role: "owner" });
+    try {
+      const response = await fetch(`${baseUrl}/api/inventory/rollups`, { headers: session.headers });
+      assert.equal(response.status, 200);
+      const rollups = await response.json() as {
+        totalOrders: number;
+        totalMaterialOrders: number;
+        totalBundles: number;
+        totalSlabs: number;
+        totalSquareFeet: number;
+      };
+      assert.deepEqual(
+        [rollups.totalOrders, rollups.totalMaterialOrders, rollups.totalBundles, rollups.totalSlabs, rollups.totalSquareFeet],
+        [0, 0, 0, 0, 0],
+      );
+    } finally {
+      await session.cleanup();
+      await cleanup();
+    }
+  });
+
   it("serves invoice snapshots and records a payment through the API contract", async () => {
     const { org, cleanup } = await createTestOrganization("Invoice Snapshot Tenant");
     const session = await createTestSession({ organizationId: org.id, role: "owner" });

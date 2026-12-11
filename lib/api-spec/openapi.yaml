@@ -796,6 +796,25 @@ paths:
               schema:
                 $ref: "#/components/schemas/Container"
 
+  /inventory/rollups:
+    get:
+      operationId: getInventoryRollups
+      tags: [inventory]
+      summary: Get canonical tenant-scoped inventory totals
+      parameters:
+        - name: supplierCode
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Canonical counts and square footage by warehouse and movement stage
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryRollups"
+
   /containers/{id}/advance:
     post:
       operationId: advanceContainerStage
@@ -2331,6 +2350,9 @@ components:
         - createdAt
       properties:
         id: { type: integer }
+        orderId: { type: ["integer", "null"] }
+        physicalOrderKey: { type: string }
+        physicalContainerNumber: { type: string }
         containerNumber: { type: string }
         vendorInvoiceNumber: { type: string }
         birthstoneId: { type: integer }
@@ -2345,6 +2367,36 @@ components:
         slabCount: { type: integer }
         etaDate: { type: ["string", "null"] }
         createdAt: { type: string }
+
+    InventoryRollups:
+      type: object
+      required: [totalOrders, totalMaterialOrders, totalBundles, totalSlabs, totalSquareFeet, byWarehouse, byStage]
+      properties:
+        totalOrders: { type: integer }
+        totalMaterialOrders: { type: integer }
+        totalBundles: { type: integer }
+        totalSlabs: { type: integer }
+        totalSquareFeet: { type: number }
+        byWarehouse:
+          type: array
+          items:
+            type: object
+            required: [whId, physicalOrderCount, materialOrderCount, bundleCount, slabCount, squareFeet]
+            properties:
+              whId: { type: integer }
+              physicalOrderCount: { type: integer }
+              materialOrderCount: { type: integer }
+              bundleCount: { type: integer }
+              slabCount: { type: integer }
+              squareFeet: { type: number }
+        byStage:
+          type: array
+          items:
+            type: object
+            required: [stage, count]
+            properties:
+              stage: { type: integer }
+              count: { type: integer }
 
     ContainerInput:
       type: object

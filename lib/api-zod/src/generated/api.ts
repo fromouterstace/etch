@@ -276,6 +276,9 @@ export const GetSupplierPerformanceResponse = zod.object({
 })),
   "containers": zod.array(zod.object({
   "id": zod.int(),
+  "orderId": zod.int().nullish(),
+  "physicalOrderKey": zod.string().optional(),
+  "physicalContainerNumber": zod.string().optional(),
   "containerNumber": zod.string(),
   "vendorInvoiceNumber": zod.string(),
   "birthstoneId": zod.int(),
@@ -1407,6 +1410,9 @@ export const ListContainersQueryParams = zod.object({
 
 export const ListContainersResponseItem = zod.object({
   "id": zod.int(),
+  "orderId": zod.int().nullish(),
+  "physicalOrderKey": zod.string().optional(),
+  "physicalContainerNumber": zod.string().optional(),
   "containerNumber": zod.string(),
   "vendorInvoiceNumber": zod.string(),
   "birthstoneId": zod.int(),
@@ -1452,6 +1458,9 @@ export const CreateContainerBody = zod.object({
 
 export const CreateContainerResponse = zod.object({
   "id": zod.int(),
+  "orderId": zod.int().nullish(),
+  "physicalOrderKey": zod.string().optional(),
+  "physicalContainerNumber": zod.string().optional(),
   "containerNumber": zod.string(),
   "vendorInvoiceNumber": zod.string(),
   "birthstoneId": zod.int(),
@@ -1466,6 +1475,34 @@ export const CreateContainerResponse = zod.object({
   "slabCount": zod.int(),
   "etaDate": zod.string().nullish(),
   "createdAt": zod.string()
+})
+
+
+/**
+ * @summary Get canonical tenant-scoped inventory totals
+ */
+export const GetInventoryRollupsQueryParams = zod.object({
+  "supplierCode": zod.coerce.string().optional()
+})
+
+export const GetInventoryRollupsResponse = zod.object({
+  "totalOrders": zod.int(),
+  "totalMaterialOrders": zod.int(),
+  "totalBundles": zod.int(),
+  "totalSlabs": zod.int(),
+  "totalSquareFeet": zod.number(),
+  "byWarehouse": zod.array(zod.object({
+  "whId": zod.int(),
+  "physicalOrderCount": zod.int(),
+  "materialOrderCount": zod.int(),
+  "bundleCount": zod.int(),
+  "slabCount": zod.int(),
+  "squareFeet": zod.number()
+})),
+  "byStage": zod.array(zod.object({
+  "stage": zod.int(),
+  "count": zod.int()
+}))
 })
 
 
@@ -1505,6 +1542,9 @@ export const AdvanceContainerStageBody = zod.object({
 
 export const AdvanceContainerStageResponse = zod.object({
   "id": zod.int(),
+  "orderId": zod.int().nullish(),
+  "physicalOrderKey": zod.string().optional(),
+  "physicalContainerNumber": zod.string().optional(),
   "containerNumber": zod.string(),
   "vendorInvoiceNumber": zod.string(),
   "birthstoneId": zod.int(),

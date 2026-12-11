@@ -46,8 +46,10 @@ import type {
   DenMapResponse,
   ErrorEnvelope,
   GetDenMapParams,
+  GetInventoryRollupsParams,
   GetSalesInvoice200,
   HealthStatus,
+  InventoryRollups,
   InvoiceCommitInput,
   InvoiceCommitResult,
   InvoiceIngestInput,
@@ -3134,6 +3136,114 @@ export const useCreateContainer = <TError = ErrorType<unknown>,
       > => {
       return useMutation(getCreateContainerMutationOptions(options), queryClient);
     }
+
+export const getGetInventoryRollupsUrl = (params?: GetInventoryRollupsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/inventory/rollups?${stringifiedParams}` : `/api/inventory/rollups`
+}
+
+/**
+ * @summary Get canonical tenant-scoped inventory totals
+ */
+export const getInventoryRollups = async (params?: GetInventoryRollupsParams, options?: Parameters<typeof customFetch>[1]): Promise<InventoryRollups> => {
+
+  return customFetch<InventoryRollups>(getGetInventoryRollupsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetInventoryRollupsQueryKey = (params?: GetInventoryRollupsParams,) => {
+    return [
+    `/api/inventory/rollups`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetInventoryRollupsQueryOptions = <TData = Awaited<ReturnType<typeof getInventoryRollups>>, TError = ErrorType<unknown>>(params?: GetInventoryRollupsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInventoryRollups>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetInventoryRollupsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getInventoryRollups>>> = ({ signal }) => getInventoryRollups(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getInventoryRollups>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetInventoryRollupsQueryResult = NonNullable<Awaited<ReturnType<typeof getInventoryRollups>>>
+export type GetInventoryRollupsQueryError = ErrorType<unknown>
+
+
+/** @summary Get canonical tenant-scoped inventory totals */
+export function useGetInventoryRollups<TData = Awaited<ReturnType<typeof getInventoryRollups>>, TError = ErrorType<unknown>>(
+ params: undefined |  GetInventoryRollupsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInventoryRollups>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getInventoryRollups>>,
+          TError,
+          Awaited<ReturnType<typeof getInventoryRollups>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get canonical tenant-scoped inventory totals */
+export function useGetInventoryRollups<TData = Awaited<ReturnType<typeof getInventoryRollups>>, TError = ErrorType<unknown>>(
+ params?: GetInventoryRollupsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInventoryRollups>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getInventoryRollups>>,
+          TError,
+          Awaited<ReturnType<typeof getInventoryRollups>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get canonical tenant-scoped inventory totals */
+export function useGetInventoryRollups<TData = Awaited<ReturnType<typeof getInventoryRollups>>, TError = ErrorType<unknown>>(
+ params?: GetInventoryRollupsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInventoryRollups>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get canonical tenant-scoped inventory totals */
+export function useGetInventoryRollups<TData = Awaited<ReturnType<typeof getInventoryRollups>>, TError = ErrorType<unknown>>(
+ params?: GetInventoryRollupsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInventoryRollups>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetInventoryRollupsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getAdvanceContainerStageUrl = (id: number,) => {
 

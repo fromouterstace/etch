@@ -257,6 +257,10 @@ export interface Birthstone {
 
 export interface Container {
   id: number;
+  /** @nullable */
+  orderId?: number | null;
+  physicalOrderKey?: string;
+  physicalContainerNumber?: string;
   containerNumber: string;
   vendorInvoiceNumber: string;
   birthstoneId: number;
@@ -558,6 +562,30 @@ export interface BirthstoneInput {
   stoneFinishName: string;
   /** @minimum 0 */
   defaultPricePerSqFt: number;
+}
+
+export type InventoryRollupsByWarehouseItem = {
+  whId: number;
+  physicalOrderCount: number;
+  materialOrderCount: number;
+  bundleCount: number;
+  slabCount: number;
+  squareFeet: number;
+};
+
+export type InventoryRollupsByStageItem = {
+  stage: number;
+  count: number;
+};
+
+export interface InventoryRollups {
+  totalOrders: number;
+  totalMaterialOrders: number;
+  totalBundles: number;
+  totalSlabs: number;
+  totalSquareFeet: number;
+  byWarehouse: InventoryRollupsByWarehouseItem[];
+  byStage: InventoryRollupsByStageItem[];
 }
 
 export interface ContainerInput {
@@ -1669,6 +1697,10 @@ export type ListBirthstonesParams = {
 
 export type ListContainersParams = {
   includeDeleted?: boolean;
+};
+
+export type GetInventoryRollupsParams = {
+  supplierCode?: string;
 };
 
 export type ListBundlesParams = {

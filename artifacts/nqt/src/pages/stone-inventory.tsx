@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 import { Mountain, Building2, RotateCw, Filter, Layers, Grid3x3, Ship, Package, Square, Globe } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useListSlabs, useListBundles, useListContainers, useListBirthstones } from "@workspace/api-client-react";
-import { PageHeader, Tile, Pill } from "@/components/bits";
+import { useGetInventoryRollups, useListBirthstones } from "@workspace/api-client-react";
+import { PageHeader, Tile, Pill, ErrorState } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -19,44 +19,41 @@ export default function StoneInventory() {
   const qc = useQueryClient();
   const [supplier, setSupplier] = useState("all");
   const [details, setDetails] = useState(true);
-  const slabsQ = useListSlabs();
-  const bundlesQ = useListBundles();
-  const containersQ = useListContainers();
   const { data: stones = [] } = useListBirthstones();
   const suppliers = useMemo(() => Array.from(new Set(stones.map((s) => s.supplierName))).sort(), [stones]);
-  const codesForSupplier = useMemo(() => new Set(stones.filter((s) => supplier === "all" || s.supplierName === supplier).map((s) => s.birthstoneCode)), [stones, supplier]);
-  const keep = (code: string) => supplier === "all" || codesForSupplier.has(code);
-  const slabs = (slabsQ.data ?? []).filter((s) => keep(s.birthstoneCode));
-  const bundles = (bundlesQ.data ?? []).filter((b) => keep(b.birthstoneCode));
-  const materialOrders = (containersQ.data ?? []).filter((c) => keep(c.birthstoneCode));
-  const physicalOrders = useMemo(() => {
-    const groups = new Map<string, { whId: number }>();
-    for (const c of materialOrders) {
-      const normalized = c.containerNumber.replace(/-\d+$/, "").replace(/[\s-]/g, "");
-      const key = `${normalized}::${c.vendorInvoiceNumber}`;
-      if (!groups.has(key)) {
-        groups.set(key, { whId: c.whId });
-      }
-    }
-    return Array.from(groups.values());
-  }, [materialOrders]);
-  const loading = slabsQ.isLoading || bundlesQ.isLoading || containersQ.isLoading;
+  const supplierCodes = useMemo(
+    () => Array.from(new Set(stones
+      .filter((stone) => supplier === "all" || stone.supplierName === supplier)
+      .map((stone) => stone.supplierId))),
+    [stones, supplier],
+  );
+  const rollupsQ = useGetInventoryRollups(
+    supplier === "all" ? undefined : { supplierCode: supplierCodes.join(",") },
+    { query: { staleTime: 15_000 } },
+  );
+  const rollups = rollupsQ.data;
+  const loading = rollupsQ.isLoading;
   const totalDens = [0, 1, 2, 3].reduce((a, w) => a + denCountFor(w), 0);
-  const materials = materialOrders.length;
+  const materials = rollups?.totalMaterialOrders ?? 0;
   const site = (wh: number) => {
-    const s = slabs.filter((x) => x.whId === wh);
-    const ft = s.reduce((a, x) => a + (x.slabSqft ?? x.sqFt), 0);
-    const m = s.reduce((a, x) => a + (x.slabSqm ?? (x.slabSqft ?? x.sqFt) * 0.092903), 0);
-    return { dens: denCountFor(wh), bundles: bundles.filter((b) => b.whId === wh).length, slabs: s.length, ft, m };
+    const warehouse = rollups?.byWarehouse.find((row) => row.whId === wh);
+    const ft = warehouse?.squareFeet ?? 0;
+    return {
+      dens: denCountFor(wh),
+      bundles: warehouse?.bundleCount ?? 0,
+      slabs: warehouse?.slabCount ?? 0,
+      ft,
+      m: ft * 0.092903,
+    };
   };
   const sites = SITES.map((s) => ({ ...s, ...site(s.wh) }));
   const kpis = [
     { label: "Total Sites", value: 3, sub: "Active warehouse sites", icon: Building2 },
     { label: "Total Dens", value: totalDens, sub: "OTW + HOU + TCF + post-sale", icon: Grid3x3 },
-    { label: "Orders/Containers", value: physicalOrders.length, sub: sites.map((s) => physicalOrders.filter((o) => o.whId === s.wh).length).join(" + ") + " = " + physicalOrders.length, icon: Ship },
+    { label: "Orders/Containers", value: rollups?.totalOrders ?? 0, sub: sites.map((s) => rollups?.byWarehouse.find((row) => row.whId === s.wh)?.physicalOrderCount ?? 0).join(" + ") + " = " + (rollups?.totalOrders ?? 0), icon: Ship },
     { label: "Material Orders", value: materials, sub: "distinct Birthstones", icon: Layers },
-    { label: "Bundles", value: bundles.length, sub: sites.map((s) => s.bundles).join(" + ") + " = " + bundles.length, icon: Package },
-    { label: "Total Slabs", value: slabs.length, sub: sites.map((s) => s.slabs).join(" + ") + " = " + slabs.length, icon: Square },
+    { label: "Bundles", value: rollups?.totalBundles ?? 0, sub: sites.map((s) => s.bundles).join(" + ") + " = " + (rollups?.totalBundles ?? 0), icon: Package },
+    { label: "Total Slabs", value: rollups?.totalSlabs ?? 0, sub: sites.map((s) => s.slabs).join(" + ") + " = " + (rollups?.totalSlabs ?? 0), icon: Square },
   ];
   return (
     <div>
@@ -67,6 +64,7 @@ export default function StoneInventory() {
         </Select>
         <Button data-testid="button-refresh" variant="outline" className="bg-card rounded-lg" onClick={() => qc.invalidateQueries()}><RotateCw className="w-4 h-4" />Refresh</Button>
       </PageHeader>
+      {rollupsQ.isError && <ErrorState onRetry={() => rollupsQ.refetch()} msg="Could not load canonical inventory totals." />}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 mb-6">
         {kpis.map((k) => loading ? <Skeleton key={k.label} className="h-[104px] rounded-xl" /> : <Tile key={k.label} testId={"kpi-" + k.label.toLowerCase().replace(/[^a-z]/g, "")} label={k.label} value={k.value} sub={k.sub} icon={k.icon} />)}
       </div>
@@ -88,8 +86,8 @@ export default function StoneInventory() {
         <div className="bg-card border border-border rounded-xl p-5">
           <div className="grid md:grid-cols-3 gap-3 mb-5">
             <Tile tone="sky" label="Total Materials" value={materials} />
-            <Tile tone="mint" label="Total Bundles" value={bundles.length} />
-            <Tile tone="gray" label="Total Slabs" value={slabs.length} />
+            <Tile tone="mint" label="Total Bundles" value={rollups?.totalBundles ?? 0} />
+            <Tile tone="gray" label="Total Slabs" value={rollups?.totalSlabs ?? 0} />
           </div>
           <Inventory />
         </div>

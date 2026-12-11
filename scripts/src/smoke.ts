@@ -6,6 +6,7 @@ const PROTECTED_API_ROUTES = [
   "/api/containers",
   "/api/bundles",
   "/api/slabs",
+  "/api/inventory/rollups",
   "/api/dens/map",
   "/api/suppliers",
   "/api/procurement/plans",

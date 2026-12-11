@@ -15,6 +15,7 @@ import {
   procurementPlansTable,
   procurementPlanLinesTable,
 } from "@workspace/db";
+import { buildInventoryRollups } from "../lib/inventory-rollups";
 import { GetDenMapQueryParams } from "@workspace/api-zod";
 import {
   LIFECYCLE_STAGES,
@@ -74,7 +75,16 @@ router.get("/dashboard/summary", async (req, res, next) => {
         .where(and(eq(deletionRequestsTable.organizationId, orgId), eq(deletionRequestsTable.status, "pending_keys"))),
     ]);
 
-    const totalSlabs = slabs.length;
+    const inventoryRollups = buildInventoryRollups({
+      slabs: slabs.map((slab) => ({
+        id: slab.id,
+        whId: slab.whId,
+        movementStage: slab.movementStage,
+        status: slab.status,
+        sqFt: slab.slabSqft ?? slab.sqFt,
+      })),
+    });
+    const totalSlabs = inventoryRollups.totalSlabs;
     const availableShowroomSlabs = slabs.filter(
       (s) => s.movementStage === 15 && s.activeQuoteId == null,
     ).length;
@@ -85,9 +95,9 @@ router.get("/dashboard/summary", async (req, res, next) => {
         s.movementStage === 17 ||
         s.movementStage === 18,
     ).length;
-    const inTransitSlabs = slabs.filter((s) => s.whId === 0).length;
-    const houstonSlabs = slabs.filter((s) => s.whId === 1).length;
-    const soldSlabs = slabs.filter((s) => s.whId === 3).length;
+    const inTransitSlabs = inventoryRollups.byWarehouse.find((row) => row.whId === 0)?.slabCount ?? 0;
+    const houstonSlabs = inventoryRollups.byWarehouse.find((row) => row.whId === 1)?.slabCount ?? 0;
+    const soldSlabs = inventoryRollups.byWarehouse.find((row) => row.whId === 3)?.slabCount ?? 0;
 
     const activeQuotes = quotes.filter((q) => q.stage === -1 || q.stage === 1 || q.stage === 2 || q.stage === 3);
     const paidQuotes = quotes.filter((q) => q.stage === 4 || q.stage === 5);
@@ -95,16 +105,17 @@ router.get("/dashboard/summary", async (req, res, next) => {
     const pipelineQuoteValue = activeQuotes.reduce((acc, q) => acc + q.totalAmount, 0);
     const paidRevenue = paidQuotes.reduce((acc, q) => acc + q.totalAmount, 0);
 
-    const phaseCounts = [0, 1, 2, 3].map((whId) => ({
+    const phaseCounts = inventoryRollups.byWarehouse.map(({ whId, slabCount }) => ({
       whId,
       label: WAREHOUSE_NAMES[whId] ?? `Phase ${whId}`,
-      count: slabs.filter((s) => s.whId === whId).length,
+      count: slabCount,
     }));
 
+    const countByStage = new Map(inventoryRollups.byStage.map((row) => [row.stage, row.count]));
     const stageCounts = LIFECYCLE_STAGES.map((def) => ({
       stage: def.stage,
       label: `${def.denPattern} — ${def.warehouseEvent}`,
-      count: slabs.filter((s) => s.movementStage === def.stage).length,
+      count: countByStage.get(def.stage) ?? 0,
     })).filter((s) => s.count > 0 || s.stage >= 0);
 
     res.json({
@@ -160,11 +171,11 @@ router.get("/dens/map", async (req, res, next) => {
       db.select().from(supplierInvoicesTable).where(eq(supplierInvoicesTable.organizationId, orgId)),
       db.select().from(containersTable).where(and(eq(containersTable.organizationId, orgId), eq(containersTable.status, 1))),
       db.select().from(bundlesTable).where(and(eq(bundlesTable.organizationId, orgId), eq(bundlesTable.status, 1))),
-      db.select().from(supplierPackingListsTable),
-      db.select().from(supplierPackingListItemsTable),
+      db.select().from(supplierPackingListsTable).where(eq(supplierPackingListsTable.organizationId, orgId)),
+      db.select().from(supplierPackingListItemsTable).where(eq(supplierPackingListItemsTable.organizationId, orgId)),
       getOrCreateOrganizationFacilities(orgId, req.tenant?.organizationName),
       db.select().from(procurementPlansTable).where(eq(procurementPlansTable.organizationId, orgId)),
-      db.select().from(procurementPlanLinesTable),
+      db.select().from(procurementPlanLinesTable).where(eq(procurementPlanLinesTable.organizationId, orgId)),
     ]);
     const facilityByWhId = new Map(facilities.map((f) => [f.whId, f]));
 
@@ -358,13 +369,25 @@ router.get("/dens/map", async (req, res, next) => {
       });
     }
 
-    const warehouses = [0, 1, 2, 3].map((whId) => {
+    const inventoryRollups = buildInventoryRollups({
+      orders: orderRows.map((order) => ({ id: order.id, denCode: order.denCode, status: 1 })),
+      slabs: allSlabs
+        .filter((slab) => slab.movementStage >= 8)
+        .map((slab) => ({
+          id: slab.id,
+          whId: slab.whId,
+          movementStage: slab.movementStage,
+          status: slab.status,
+          sqFt: slab.slabSqft ?? slab.sqFt,
+        })),
+    });
+    const warehouses = inventoryRollups.byWarehouse.map(({ whId, slabCount, physicalOrderCount }) => {
       const fac = facilityByWhId.get(whId);
       return {
         whId,
         name: fac ? `${fac.name} (${fac.code})` : (WAREHOUSE_NAMES[whId] ?? `Warehouse ${whId}`),
-        slabCount: allSlabs.filter((s) => s.movementStage >= 8 && s.whId === whId).length,
-        orderCount: orderRows.filter((order) => Number(order.denCode.split(".")[0]) === whId).length,
+        slabCount,
+        orderCount: physicalOrderCount,
       };
     });
 

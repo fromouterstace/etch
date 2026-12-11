@@ -24,6 +24,7 @@ import {
   AddSupplierPocResponse,
 } from "@workspace/api-zod";
 import { buildBirthstoneCode, getStageDef } from "../lib/nqt-standards";
+import { buildInventoryRollups } from "../lib/inventory-rollups";
 
 const router: IRouter = Router();
 
@@ -471,6 +472,34 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
     const supContainerIds = new Set(supContainers.map((c) => c.id));
     const supBundles = allBundles.filter((b) => supContainerIds.has(b.containerId));
     const supSlabs = allSlabs.filter((s) => bsIds.has(s.birthstoneId));
+    const inventoryRollups = buildInventoryRollups({
+      materialOrders: supContainers.map((row) => ({
+        id: row.id,
+        orderId: row.orderId,
+        supplierInvoiceId: row.supplierInvoiceId,
+        containerNumber: row.containerNumber,
+        vendorInvoiceNumber: row.vendorInvoiceNumber,
+        denCode: row.denCode,
+        whId: row.whId,
+        status: row.status,
+        supplierCode: sup.supplierCode,
+      })),
+      bundles: supBundles.map((row) => ({
+        id: row.id,
+        containerId: row.containerId,
+        whId: row.whId,
+        status: row.status,
+        supplierCode: sup.supplierCode,
+      })),
+      slabs: supSlabs.map((row) => ({
+        id: row.id,
+        whId: row.whId,
+        movementStage: row.movementStage,
+        status: row.status,
+        sqFt: row.slabSqft ?? row.sqFt,
+        supplierCode: sup.supplierCode,
+      })),
+    });
 
     const slabCountByBs = new Map<number, number>();
     const slabCountByContainer = new Map<number, number>();
@@ -483,9 +512,8 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
       slabCountByContainer.set(s.containerId, (slabCountByContainer.get(s.containerId) ?? 0) + 1);
     }
 
-    const totalSlabs = supSlabs.length;
-    const totalSqFt =
-      Math.round(supSlabs.reduce((acc, s) => acc + s.sqFt, 0) * 100) / 100;
+    const totalSlabs = inventoryRollups.totalSlabs;
+    const totalSqFt = Math.round(inventoryRollups.totalSquareFeet * 100) / 100;
     const availableShowroomSlabs = supSlabs.filter(
       (s) => s.movementStage === 15 && s.activeQuoteId == null,
     ).length;
@@ -496,9 +524,10 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
         s.movementStage === 17 ||
         s.movementStage === 18,
     ).length;
-    const soldSlabs = supSlabs.filter((s) => s.whId === 3).length;
-    const inTransitSlabs = supSlabs.filter((s) => s.whId === 0).length;
-    const houstonSlabs = supSlabs.filter((s) => s.whId === 1).length;
+    const slabsByWarehouse = new Map(inventoryRollups.byWarehouse.map((row) => [row.whId, row.slabCount]));
+    const soldSlabs = slabsByWarehouse.get(3) ?? 0;
+    const inTransitSlabs = slabsByWarehouse.get(0) ?? 0;
+    const houstonSlabs = slabsByWarehouse.get(1) ?? 0;
 
     const sellThroughRate =
       totalSlabs > 0
@@ -635,7 +664,7 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
             (c) => `${c.containerNumber.replace(/-\d+$/, "").replace(/[\s-]/g, "")}::${c.vendorInvoiceNumber}`,
           ),
         ).size,
-        totalBundles: supBundles.length,
+        totalBundles: inventoryRollups.totalBundles,
         totalSlabs,
         totalSqFt,
         availableShowroomSlabs,

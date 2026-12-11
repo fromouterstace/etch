@@ -86,13 +86,11 @@ export default function Inventory() {
     }
     return counts;
   }, [allBundles]);
-  const normalizeContainerNumber = (raw: string) =>
-    raw.replace(/-\d+$/, "").replace(/[\s-]/g, "");
   const materialOrders = (containers.data ?? []).filter(
     (c) =>
       (whId === undefined || c.whId === whId) &&
       (!q ||
-        [normalizeContainerNumber(c.containerNumber), c.containerNumber, c.qbrContainerId, c.birthstoneCode, c.vendorInvoiceNumber]
+        [c.physicalContainerNumber ?? c.containerNumber, c.containerNumber, c.qbrContainerId, c.birthstoneCode, c.vendorInvoiceNumber]
           .join(" ")
           .toLowerCase()
           .includes(q)),
@@ -116,8 +114,8 @@ export default function Inventory() {
       }
     >();
     for (const c of materialOrders) {
-      const physical = normalizeContainerNumber(c.containerNumber);
-      const key = `${physical}::${c.vendorInvoiceNumber}`;
+      const physical = c.physicalContainerNumber ?? c.containerNumber;
+      const key = c.physicalOrderKey ?? `material:${c.orderId ?? c.id}`;
       const in102 = remainingIn102ByContainer.get(c.id) ?? 0;
       const existing = groups.get(key);
       if (existing) {
@@ -238,7 +236,7 @@ export default function Inventory() {
                 return (
                 <tr key={c.id} className={rowCls} data-testid={"row-material-order-" + c.id}>
                   <td className={td}><Qbr value={c.qbrContainerId} /></td>
-                  <td className={td + " font-mono text-xs"}>{normalizeContainerNumber(c.containerNumber)}</td>
+                  <td className={td + " font-mono text-xs"}>{c.physicalContainerNumber ?? c.containerNumber}</td>
                   <td className={td + " font-mono text-[11px] text-muted-foreground"}>{c.vendorInvoiceNumber}</td>
                   <td className={td}><Birth code={c.birthstoneCode} /></td>
                   <td className={td}><Den code={c.denCode} /></td>

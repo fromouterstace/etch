@@ -8,6 +8,10 @@
 
 export interface Container {
   id: number;
+  /** @nullable */
+  orderId?: number | null;
+  physicalOrderKey?: string;
+  physicalContainerNumber?: string;
   containerNumber: string;
   vendorInvoiceNumber: string;
   birthstoneId: number;

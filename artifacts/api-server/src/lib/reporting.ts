@@ -1,4 +1,5 @@
 import { getStageDef, WAREHOUSE_NAMES } from "./nqt-standards";
+import { buildInventoryRollups } from "./inventory-rollups";
 
 function normalizePhysicalContainerNumber(raw: string | null | undefined): string {
   return String(raw ?? "").trim().replace(/-\d+$/, "").toUpperCase();
@@ -411,8 +412,35 @@ export function buildBusinessReport(
   // Inventory Valuation (on-hand = whId !== 3)
   const onHandSlabs = filteredSlabs.filter((s) => s.whId !== 3);
   const soldSlabs = filteredSlabs.filter((s) => s.whId === 3);
-  const onHandSqFt = round2(onHandSlabs.reduce((s, x) => s + x.sqFt, 0));
-  const soldSqFt = round2(soldSlabs.reduce((s, x) => s + x.sqFt, 0));
+  const onHandRollup = buildInventoryRollups({
+    slabs: onHandSlabs.map((slab) => ({
+      id: slab.id,
+      whId: slab.whId,
+      movementStage: slab.movementStage,
+      status: slab.status,
+      sqFt: slab.sqFt,
+    })),
+  });
+  const soldRollup = buildInventoryRollups({
+    slabs: soldSlabs.map((slab) => ({
+      id: slab.id,
+      whId: slab.whId,
+      movementStage: slab.movementStage,
+      status: slab.status,
+      sqFt: slab.sqFt,
+    })),
+  });
+  const filteredInventoryRollup = buildInventoryRollups({
+    slabs: filteredSlabs.map((slab) => ({
+      id: slab.id,
+      whId: slab.whId,
+      movementStage: slab.movementStage,
+      status: slab.status,
+      sqFt: slab.sqFt,
+    })),
+  });
+  const onHandSqFt = round2(onHandRollup.totalSquareFeet);
+  const soldSqFt = round2(soldRollup.totalSquareFeet);
   const inventoryRetailValue = round2(
     onHandSlabs.reduce((s, x) => s + effectiveSlabValue(x, bsMap.get(x.birthstoneId)), 0),
   );
@@ -657,15 +685,17 @@ export function buildBusinessReport(
   );
 
   // 5. Facility Breakdown (dynamic organization_facilities)
+  const rollupByWarehouse = new Map(filteredInventoryRollup.byWarehouse.map((row) => [row.whId, row]));
   const facilityBreakdown = [0, 1, 2, 3].map((whId) => {
     const rows = filteredSlabs.filter((s) => s.whId === whId);
-    const sqFt = round2(rows.reduce((sum, s) => sum + s.sqFt, 0));
+    const rollup = rollupByWarehouse.get(whId);
+    const sqFt = round2(rollup?.squareFeet ?? 0);
     const value = round2(rows.reduce((sum, s) => sum + effectiveSlabValue(s, bsMap.get(s.birthstoneId)), 0));
     return {
       whId,
       code: facilityCode(whId, facilityMap),
       name: facilityLabel(whId, facilityMap),
-      slabCount: rows.length,
+      slabCount: rollup?.slabCount ?? 0,
       sqFt,
       estimatedValue: value,
       sharePct: filteredSlabs.length > 0 ? round1((rows.length / filteredSlabs.length) * 100) : 0,
@@ -1035,8 +1065,8 @@ export function buildBusinessReport(
       soldRetailValue,
       onHandSqFt,
       soldSqFt,
-      onHandSlabsCount: onHandSlabs.length,
-      soldSlabsCount: soldSlabs.length,
+      onHandSlabsCount: onHandRollup.totalSlabs,
+      soldSlabsCount: soldRollup.totalSlabs,
       availableShowroomSlabs,
       lockedSlabsCount,
       landedSpendPeriod,

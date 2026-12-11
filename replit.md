@@ -37,6 +37,7 @@ Multi-tenant SaaS natural stone inventory, warehouse Den tracking, 23-stage Move
 - `artifacts/api-server/src/routes/packing-list-ingest.ts` — Claude packing-list ingestion, deterministic slab mapping, and signed commit revalidation
 - `artifacts/api-server/src/routes/birthstones.ts` — suppliers, POCs, Birthstones, and supplier performance (`supplierInvoiceRef`, `supplierPackingListRef`)
 - `artifacts/api-server/src/routes/dashboard.ts` — `/api/dens/map` and `/api/dashboard/summary`
+- `artifacts/api-server/src/lib/inventory-rollups.ts` — shared tenant-scoped order, material-order, bundle, slab, and square-foot rollups
 - `artifacts/nqt/src/pages/warehouse.tsx` — Interactive Warehouse Grid and Den drawers
 - `artifacts/nqt/src/pages/inventory.tsx` — Natural Stone Inventory (Slabs, Bundles, Material Orders, Containers)
 - `artifacts/nqt/src/pages/supplier-detail.tsx` — Supplier detail ledger (Site breakdown, Birthstones, Containers, Invoices, Packing Lists, Slabs)
@@ -50,6 +51,7 @@ Multi-tenant SaaS natural stone inventory, warehouse Den tracking, 23-stage Move
 - **Direct Bundle Moves (`targetStage`):** `POST /api/bundles/:id/advance` defaults to `+1` stage when `targetStage` is omitted and supports direct moves across stages `7..15` (`1.0.2`, `1.(1-N).(0-M)`, `1.0.4.<bundle_id>`, `1.0.5.<bundle_id>`, `1.0.6.<bundle_id>`, `2.0.0`).
 - **Soft-Delete Hierarchy:** Records are soft-deleted via `status = -1` (never hard-deleted), and parent rows must never remain active (`status = 1`) with 0 active children.
 - **Multi-Tenant Isolation & RLS:** Operational routes enforce `requireAuth, requireTenant, requireActiveTrialForWrites`, explicit `organization_id` filters, composite per-tenant unique indexes, and PostgreSQL RLS across all `TENANT_RLS_TABLES`. Client master records live in `community.clients`; quotes, invoices, immutable invoice items, and payment transactions live in their sales/payment schemas. Bundles and slabs have database CHECK constraints for `wh_id`/Den parity and `status IN (-1, 1)`, and slab active-quote and invoice-supplier links are tenant-scoped. Site 1 (`wh_id = 1`) is a nonpublic-facing warehouse; Site 2 (`wh_id = 2`) is a public-facing retail storefront powering `/showroom/:slug`.
+- **Canonical Inventory Rollups:** Inventory summary, Den-map warehouse totals, supplier performance, and reporting use the shared rollup rules; use `slab_sqft` for area and count physical orders by `order_id` with legacy grouping isolated to the backend.
 - **SaaS Billing, Quotas & Super-Admin:** Organizations have `plan_tier` (`trial`, `starter`, `pro`, `enterprise`) and `trial_ends_at` enforcing active seat, active slab, and monthly AI-ingest limits (HTTP `402`) plus read-only expired-trial enforcement. Super-admin (`etch.rocks@gmail.com`) accesses `/super-admin` for DAU/WAU/MAU, abandoned carts, tenant suspension/export/deletion, and Claude-powered SEO/AEO/GEO monitoring.
 
 ## Product
