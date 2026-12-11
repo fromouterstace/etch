@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Link } from "wouter";
-import { KeyRound, Trash2, Undo2, ChevronRight, Check } from "lucide-react";
-import { useListMovementMemos, useListLifecycleStages, useListSystemUsers, useListDeletionRequests, useRequestSoftDelete, useApproveDeletionKey, type SoftDeleteInputEntityType } from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { KeyRound, Trash2, Undo2, ChevronRight, Check, UserPlus, Mail, ShieldCheck, Users } from "lucide-react";
+import { useListMovementMemos, useListLifecycleStages, useListSystemUsers, useListDeletionRequests, useRequestSoftDelete, useApproveDeletionKey, useCreateSystemUser, getListSystemUsersQueryKey, type SoftDeleteInputEntityType, type SystemUserInput } from "@workspace/api-client-react";
 import { PageHeader, Panel, Empty, ErrorState, TableSkeleton, Den, th, td, rowCls } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,12 +23,54 @@ export default function Governance() {
   const dels = useListDeletionRequests();
   const req = useRequestSoftDelete();
   const appr = useApproveDeletionKey();
+  const createUser = useCreateSystemUser();
+  const queryClient = useQueryClient();
   const { code, user } = useOperator();
   const { toast } = useToast();
   const inv = useInvalidateAll();
   const [open, setOpen] = useState(false);
+  const [seatOpen, setSeatOpen] = useState(false);
+  const [seatForm, setSeatForm] = useState({ firstName: "", middleName: "", lastName: "", email: "", roleKey: "" });
   const [df, setDf] = useState<{ entityType: SoftDeleteInputEntityType; entityId: string; reason: string }>({ entityType: "slab", entityId: "", reason: "" });
   const pending = (dels.data ?? []).filter((d) => d.status === "pending_keys").length;
+  const canManageAllRoles = user?.canApproveDeletionKey === "finance_admin" || user?.canApproveDeletionKey === "owner";
+  const isSalesManager = user?.team === "SALES" && (user.role === "LEAD" || user.role === "DIR");
+  const canAddSeats = Boolean(code && (canManageAllRoles || isSalesManager));
+  const seatRoles = [
+    { key: "SALES/REP", team: "SALES", role: "REP", label: "Sales Representative" },
+    { key: "SALES/LEAD", team: "SALES", role: "LEAD", label: "Sales Leader" },
+    { key: "SALES/DIR", team: "SALES", role: "DIR", label: "Sales Director" },
+    { key: "WH/LEAD", team: "WH", role: "LEAD", label: "Warehouse Lead" },
+    { key: "OPS/MGR", team: "OPS", role: "MGR", label: "Operations Manager" },
+    { key: "FIN/ADM", team: "FIN", role: "ADM", label: "Finance Admin" },
+    { key: "EXEC/OWN", team: "EXEC", role: "OWN", label: "Owner" },
+  ];
+  const availableSeatRoles = canManageAllRoles ? seatRoles : seatRoles.filter((choice) => choice.team === "SALES");
+  const selectedSeatRole = availableSeatRoles.find((choice) => choice.key === seatForm.roleKey);
+  const emailIsValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(seatForm.email.trim());
+  const seatFormValid = Boolean(seatForm.firstName.trim() && seatForm.lastName.trim() && emailIsValid && selectedSeatRole && code);
+  const resetSeatForm = () => setSeatForm({ firstName: "", middleName: "", lastName: "", email: "", roleKey: "" });
+  const submitSeat = () => {
+    if (!seatFormValid || !selectedSeatRole) return;
+    const data: SystemUserInput = {
+      firstName: seatForm.firstName.trim(),
+      ...(seatForm.middleName.trim() ? { middleName: seatForm.middleName.trim() } : {}),
+      lastName: seatForm.lastName.trim(),
+      email: seatForm.email.trim().toLowerCase(),
+      team: selectedSeatRole.team as SystemUserInput["team"],
+      role: selectedSeatRole.role as SystemUserInput["role"],
+      createdBy: code,
+    };
+    createUser.mutate({ data }, {
+      onSuccess: async () => {
+        await queryClient.invalidateQueries({ queryKey: getListSystemUsersQueryKey() });
+        setSeatOpen(false);
+        resetSeatForm();
+        toast({ title: "Profile seat added", description: "The internal profile is now listed. No sign-in invitation was sent." });
+      },
+      onError: (e) => toast({ title: "Could not add profile seat", description: errMsg(e), variant: "destructive" }),
+    });
+  };
 
   const approve = (id: number) => appr.mutate({ id, data: { approverUserCode: code } }, {
     onSuccess: (d) => { inv(); toast({ title: "Key applied", description: d.entityRef + " · " + d.status.replace("_", " ") }); },
@@ -118,12 +161,31 @@ export default function Governance() {
         </TabsContent>
 
         <TabsContent value="users">
-          {users.isError ? <ErrorState onRetry={() => users.refetch()} msg={errMsg(users.error)} /> : users.isLoading ? <TableSkeleton /> : (
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">{(users.data ?? []).map((u) => (
-              <Panel key={u.id} title={u.team} meta={u.canApproveDeletionKey !== "none" ? <span className="inline-flex items-center gap-1 text-accent"><KeyRound className="w-3 h-3" />{u.canApproveDeletionKey.replace("_", " ")}</span> : undefined} className={u.userCode === code ? "ring-1 ring-primary" : ""}>
-                <div className="flex items-center gap-3"><div className="w-10 h-10 grid place-items-center bg-foreground text-background font-mono text-sm rounded-sm">{u.initials}</div><div className="min-w-0"><div className="font-medium truncate">{u.fullName}</div><div className="font-mono text-[11px] text-primary" data-testid={"text-usercode-" + u.id}>{u.userCode}</div><div className="text-xs text-muted-foreground">{u.role}</div></div></div>
-              </Panel>))}</div>
-          )}
+          <section className="border border-card-border bg-card rounded-sm mb-4 overflow-hidden" data-testid="section-system-users">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 sm:px-5 border-b border-border bg-secondary/35">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 grid place-items-center bg-primary/10 text-primary rounded-sm shrink-0"><Users className="w-4 h-4" /></div>
+                <div>
+                  <h2 className="font-semibold text-sm">System users</h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">Internal profiles for inventory and sales work.</p>
+                </div>
+              </div>
+              {canAddSeats && <Button data-testid="button-add-seat" className="rounded-sm w-full sm:w-auto" onClick={() => setSeatOpen(true)}><UserPlus className="w-4 h-4" />Add seat</Button>}
+            </div>
+            {!canAddSeats && <div className="px-5 py-2.5 text-xs text-muted-foreground border-b border-border/70" data-testid="text-seat-permission">
+              {code ? "Seat creation is available to Sales Leaders, Sales Directors, Finance Admins, and Owners." : "Select an operator profile to manage seats."}
+            </div>}
+            <div className="p-4 sm:p-5">
+              {users.isError ? <ErrorState onRetry={() => users.refetch()} msg={errMsg(users.error)} /> : users.isLoading ? <TableSkeleton /> : !users.data?.length ? (
+                <Empty title="No system profiles yet" hint="Internal profiles added here are recorded for operations. Adding a seat does not send an invitation or enable sign-in." />
+              ) : (
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">{users.data.map((u) => (
+                  <Panel key={u.id} title={u.team || "Team not set"} meta={u.canApproveDeletionKey !== "none" ? <span className="inline-flex items-center gap-1 text-accent"><KeyRound className="w-3 h-3" />{u.canApproveDeletionKey.replaceAll("_", " ")}</span> : undefined} className={u.userCode === code ? "ring-1 ring-primary" : ""}>
+                    <div className="flex items-center gap-3"><div className="w-10 h-10 grid place-items-center bg-foreground text-background font-mono text-sm rounded-sm" aria-hidden="true">{u.initials || "—"}</div><div className="min-w-0"><div className="font-medium truncate" data-testid={"text-user-name-" + u.id}>{u.fullName || [u.firstName, u.middleName, u.lastName].filter(Boolean).join(" ") || "Name not provided"}</div><div className="font-mono text-[11px] text-primary" data-testid={"text-usercode-" + u.id}>{u.userCode}</div><div className="text-xs text-muted-foreground">{u.role || "Role not set"}</div>{u.email && <div className="text-[11px] text-muted-foreground truncate mt-1" data-testid={"text-user-email-" + u.id}>{u.email}</div>}</div></div>
+                  </Panel>))}</div>
+              )}
+            </div>
+          </section>
         </TabsContent>
       </Tabs>
 
@@ -139,6 +201,52 @@ export default function Governance() {
             <p className="text-xs text-muted-foreground">Requested by <span className="font-mono">{code}</span>. Completes only after both keys are turned.</p>
           </div>
           <DialogFooter><Button variant="outline" className="rounded-sm" onClick={() => setOpen(false)}>Cancel</Button><Button data-testid="button-submit-delete" variant="destructive" className="rounded-sm" disabled={req.isPending || !df.entityId || df.reason.length < 3} onClick={submit}>Submit request</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={seatOpen} onOpenChange={(next) => { setSeatOpen(next); if (!next && !createUser.isPending) resetSeatForm(); }}>
+        <DialogContent className="rounded-sm max-w-lg max-h-[90dvh] overflow-y-auto" data-testid="dialog-add-seat">
+          <DialogHeader>
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 grid place-items-center bg-primary/10 text-primary rounded-sm"><UserPlus className="w-5 h-5" /></div>
+              <div><DialogTitle className="font-display text-2xl">Add a profile seat</DialogTitle><p className="text-xs text-muted-foreground mt-1">Create an internal system-user profile.</p></div>
+            </div>
+          </DialogHeader>
+          <form onSubmit={(event) => { event.preventDefault(); submitSeat(); }} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-1">
+                <Label htmlFor="seat-first-name" className="text-[10px] font-mono uppercase">First name <span className="text-destructive">*</span></Label>
+                <Input id="seat-first-name" data-testid="input-seat-first-name" autoComplete="given-name" required maxLength={80} className="rounded-sm mt-1" value={seatForm.firstName} onChange={(e) => setSeatForm({ ...seatForm, firstName: e.target.value })} />
+              </div>
+              <div>
+                <Label htmlFor="seat-middle-name" className="text-[10px] font-mono uppercase">Middle name <span className="text-muted-foreground normal-case">(optional)</span></Label>
+                <Input id="seat-middle-name" data-testid="input-seat-middle-name" autoComplete="additional-name" maxLength={80} className="rounded-sm mt-1" value={seatForm.middleName} onChange={(e) => setSeatForm({ ...seatForm, middleName: e.target.value })} />
+              </div>
+              <div>
+                <Label htmlFor="seat-last-name" className="text-[10px] font-mono uppercase">Last name <span className="text-destructive">*</span></Label>
+                <Input id="seat-last-name" data-testid="input-seat-last-name" autoComplete="family-name" required maxLength={80} className="rounded-sm mt-1" value={seatForm.lastName} onChange={(e) => setSeatForm({ ...seatForm, lastName: e.target.value })} />
+              </div>
+              <div className="sm:col-span-2">
+                <Label htmlFor="seat-email" className="text-[10px] font-mono uppercase">Email <span className="text-destructive">*</span></Label>
+                <div className="relative mt-1"><Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" /><Input id="seat-email" data-testid="input-seat-email" type="email" autoComplete="email" required maxLength={254} className="rounded-sm pl-9" value={seatForm.email} onChange={(e) => setSeatForm({ ...seatForm, email: e.target.value })} aria-describedby="seat-email-note" /></div>
+                <p id="seat-email-note" className="text-[11px] text-muted-foreground mt-1">Recorded on the profile. No invitation will be sent.</p>
+              </div>
+            </div>
+            <div>
+              <Label htmlFor="seat-role" className="text-[10px] font-mono uppercase">Assigned role <span className="text-destructive">*</span></Label>
+              <Select value={seatForm.roleKey} onValueChange={(value) => setSeatForm({ ...seatForm, roleKey: value })}>
+                <SelectTrigger id="seat-role" data-testid="select-seat-role" className="rounded-sm mt-1"><SelectValue placeholder="Choose a team and role" /></SelectTrigger>
+                <SelectContent>{availableSeatRoles.map((choice) => <SelectItem key={choice.key} value={choice.key}>{choice.team}/{choice.role} — {choice.label}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-start gap-2.5 border border-primary/20 bg-primary/[0.04] p-3 rounded-sm" data-testid="notice-seat-access">
+              <ShieldCheck className="w-4 h-4 text-primary mt-0.5 shrink-0" />
+              <p className="text-xs text-muted-foreground">This creates a profile record only. The person cannot sign in from this action, and no invitation is sent.</p>
+            </div>
+            <DialogFooter className="gap-2 sm:gap-2">
+              <Button type="button" data-testid="button-cancel-seat" variant="outline" className="rounded-sm" disabled={createUser.isPending} onClick={() => { setSeatOpen(false); resetSeatForm(); }}>Cancel</Button>
+              <Button type="submit" data-testid="button-submit-seat" className="rounded-sm" disabled={!seatFormValid || createUser.isPending}>{createUser.isPending ? "Adding profile…" : "Add profile seat"}</Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

@@ -14,9 +14,39 @@ import {
   RequestSoftDeleteBody,
   ApproveDeletionKeyParams,
   ApproveDeletionKeyBody,
+  CreateSystemUserBody,
+  ListSystemUsersResponse,
+  CreateSystemUserResponse,
 } from "@workspace/api-zod";
 
 const router: IRouter = Router();
+
+const SYSTEM_USER_ASSIGNMENTS = new Set([
+  "SALES:REP",
+  "SALES:LEAD",
+  "SALES:DIR",
+  "WH:LEAD",
+  "OPS:MGR",
+  "FIN:ADM",
+  "EXEC:OWN",
+]);
+
+function mapSystemUser(u: typeof systemUsersTable.$inferSelect) {
+  return {
+    id: u.id,
+    userCode: u.userCode,
+    fullName: u.fullName,
+    firstName: u.firstName ?? null,
+    middleName: u.middleName ?? null,
+    lastName: u.lastName ?? null,
+    email: u.email ?? null,
+    team: u.team,
+    initials: u.initials,
+    role: u.role,
+    canApproveDeletionKey: u.canApproveDeletionKey as "none" | "finance_admin" | "owner",
+    createdBy: u.createdBy ?? null,
+  };
+}
 
 function mapDeletionRow(r: typeof deletionRequestsTable.$inferSelect) {
   return {
@@ -36,17 +66,85 @@ function mapDeletionRow(r: typeof deletionRequestsTable.$inferSelect) {
 router.get("/governance/users", async (_req, res, next) => {
   try {
     const users = await db.select().from(systemUsersTable);
-    res.json(
-      users.map((u) => ({
-        id: u.id,
-        userCode: u.userCode,
-        fullName: u.fullName,
-        team: u.team,
-        initials: u.initials,
-        role: u.role,
-        canApproveDeletionKey: u.canApproveDeletionKey as "none" | "finance_admin" | "owner",
-      })),
-    );
+    res.json(ListSystemUsersResponse.parse(users.map(mapSystemUser)));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/governance/users", async (req, res, next): Promise<void> => {
+  try {
+    const parsed = CreateSystemUserBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+
+    const input = parsed.data;
+    const firstName = input.firstName.trim();
+    const middleName = input.middleName?.trim() || null;
+    const lastName = input.lastName.trim();
+    const email = input.email.trim().toLowerCase();
+    if (!firstName || !lastName) {
+      res.status(400).json({ error: "First and last name are required." });
+      return;
+    }
+    if (!SYSTEM_USER_ASSIGNMENTS.has(`${input.team}:${input.role}`)) {
+      res.status(400).json({ error: "The selected role is not available for that team." });
+      return;
+    }
+
+    const [creator] = await db
+      .select()
+      .from(systemUsersTable)
+      .where(eq(systemUsersTable.userCode, input.createdBy))
+      .limit(1);
+    if (!creator) {
+      res.status(403).json({ error: "Select an authorized operator before adding a seat." });
+      return;
+    }
+
+    const isSystemAdmin =
+      creator.canApproveDeletionKey === "owner" ||
+      creator.canApproveDeletionKey === "finance_admin";
+    const isSalesManager =
+      creator.team === "SALES" && (creator.role === "LEAD" || creator.role === "DIR");
+    if (!isSystemAdmin && (!isSalesManager || input.team !== "SALES")) {
+      res.status(403).json({ error: "Only system admins or Sales Leaders and Directors can add this seat." });
+      return;
+    }
+
+    const initials = `${firstName[0]}${lastName[0]}`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+    const userCode = `${input.team}_${initials}_${input.role}`;
+    const [created] = await db
+      .insert(systemUsersTable)
+      .values({
+        userCode,
+        fullName: [firstName, middleName, lastName].filter(Boolean).join(" "),
+        firstName,
+        middleName,
+        lastName,
+        email,
+        team: input.team,
+        initials,
+        role: input.role,
+        canApproveDeletionKey:
+          input.team === "FIN" && input.role === "ADM"
+            ? "finance_admin"
+            : input.team === "EXEC" && input.role === "OWN"
+              ? "owner"
+              : "none",
+        createdBy: creator.userCode,
+      })
+      .onConflictDoNothing()
+      .returning();
+
+    if (!created) {
+      res.status(409).json({ error: "A system-user code or email for this seat already exists." });
+      return;
+    }
+
+    res.status(201).json(CreateSystemUserResponse.parse(mapSystemUser(created)));
   } catch (err) {
     next(err);
   }

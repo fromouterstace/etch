@@ -83,6 +83,7 @@ import type {
   SupplierPoc,
   SupplierPocInput,
   SystemUser,
+  SystemUserInput,
   UploadUrlRequest,
   UploadUrlResponse
 } from './api.schemas';
@@ -4185,6 +4186,78 @@ export function useListSystemUsers<TData = Awaited<ReturnType<typeof listSystemU
 
 
 
+
+export const getCreateSystemUserUrl = () => {
+
+
+
+
+  return `/api/governance/users`
+}
+
+/**
+ * @summary Add an internal system-user profile without sending an invitation
+ */
+export const createSystemUser = async (systemUserInput: SystemUserInput, options?: Parameters<typeof customFetch>[1]): Promise<SystemUser> => {
+
+  return customFetch<SystemUser>(getCreateSystemUserUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(systemUserInput)
+  }
+);}
+
+
+
+
+
+export const getCreateSystemUserMutationKey = () => ['createSystemUser'] as const;
+
+export const getCreateSystemUserMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSystemUser>>, TError,CreateSystemUserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createSystemUser>>, TError,CreateSystemUserMutationVariables, TContext> => {
+
+const mutationKey = getCreateSystemUserMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createSystemUser>>, CreateSystemUserMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createSystemUser(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateSystemUserMutationResult = NonNullable<Awaited<ReturnType<typeof createSystemUser>>>
+    export type CreateSystemUserMutationBody = BodyType<SystemUserInput>
+    export type CreateSystemUserMutationError = ErrorType<ErrorEnvelope>
+    export type CreateSystemUserMutationVariables = {data: BodyType<SystemUserInput>}
+
+    /** @summary Add an internal system-user profile without sending an invitation */
+export const useCreateSystemUser = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSystemUser>>, TError,CreateSystemUserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createSystemUser>>,
+        TError,
+        CreateSystemUserMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateSystemUserMutationOptions(options), queryClient);
+    }
 
 export const getListDeletionRequestsUrl = () => {
 

@@ -1,15 +1,24 @@
-import { pgTable, serial, integer, text, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
-export const systemUsersTable = pgTable("system_users", {
-  id: serial("id").primaryKey(),
-  userCode: text("user_code").notNull().unique(), // (TEAM)_(INITIALS)_(ROLE)
-  fullName: text("full_name").notNull(),
-  team: text("team").notNull(),
-  initials: text("initials").notNull(),
-  role: text("role").notNull(),
-  canApproveDeletionKey: text("can_approve_deletion_key").notNull().default("none"), // none | finance_admin | owner
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+export const systemUsersTable = pgTable(
+  "system_users",
+  {
+    id: serial("id").primaryKey(),
+    userCode: text("user_code").notNull().unique(), // (TEAM)_(INITIALS)_(ROLE)
+    fullName: text("full_name").notNull(),
+    firstName: text("first_name"),
+    middleName: text("middle_name"),
+    lastName: text("last_name"),
+    email: text("email"),
+    team: text("team").notNull(),
+    initials: text("initials").notNull(),
+    role: text("role").notNull(),
+    canApproveDeletionKey: text("can_approve_deletion_key").notNull().default("none"), // none | finance_admin | owner
+    createdBy: text("created_by"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("system_users_email_unique").on(table.email)],
+);
 
 export const deletionRequestsTable = pgTable("deletion_requests", {
   id: serial("id").primaryKey(),

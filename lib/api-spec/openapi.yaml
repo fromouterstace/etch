@@ -1035,6 +1035,41 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/SystemUser"
+    post:
+      operationId: createSystemUser
+      tags: [governance]
+      summary: Add an internal system-user profile without sending an invitation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SystemUserInput"
+      responses:
+        "201":
+          description: Created system-user profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemUser"
+        "400":
+          description: Invalid name, email, team, or role assignment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Current operator cannot add this role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Email or system-user code already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
 
   /governance/deletions:
     get:
@@ -2091,15 +2126,32 @@ components:
 
     SystemUser:
       type: object
-      required: [id, userCode, fullName, team, initials, role, canApproveDeletionKey]
+      required: [id, userCode, fullName, firstName, middleName, lastName, email, team, initials, role, canApproveDeletionKey, createdBy]
       properties:
         id: { type: integer }
         userCode: { type: string }
         fullName: { type: string }
+        firstName: { type: ["string", "null"] }
+        middleName: { type: ["string", "null"] }
+        lastName: { type: ["string", "null"] }
+        email: { type: ["string", "null"], format: email }
         team: { type: string }
         initials: { type: string }
         role: { type: string }
         canApproveDeletionKey: { type: string, enum: [none, finance_admin, owner] }
+        createdBy: { type: ["string", "null"] }
+
+    SystemUserInput:
+      type: object
+      required: [firstName, lastName, email, team, role, createdBy]
+      properties:
+        firstName: { type: string, minLength: 1, maxLength: 80 }
+        middleName: { type: string, maxLength: 80 }
+        lastName: { type: string, minLength: 1, maxLength: 80 }
+        email: { type: string, format: email, maxLength: 254 }
+        team: { type: string, enum: [SALES, WH, OPS, FIN, EXEC] }
+        role: { type: string, enum: [REP, LEAD, DIR, MGR, ADM, OWN] }
+        createdBy: { type: string, minLength: 1 }
 
     DeletionRequest:
       type: object

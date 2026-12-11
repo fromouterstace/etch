@@ -36,6 +36,27 @@ describe("API Contract — Health & Auth Boundaries", () => {
   });
 });
 
+describe("API Contract — Internal System-User Seats", () => {
+  it("prevents a Warehouse operator from creating a system-user seat", async () => {
+    const response = await fetch(`${baseUrl}/api/governance/users`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        firstName: "Seat",
+        lastName: "Example",
+        email: "seat@example.invalid",
+        team: "SALES",
+        role: "REP",
+        createdBy: "WH_JM_LEAD",
+      }),
+    });
+    const result = (await response.json()) as { error: string };
+
+    assert.equal(response.status, 403);
+    assert.match(result.error, /Sales Leaders and Directors/);
+  });
+});
+
 describe("API Contract — Inventory SSOT & Den Parity Invariants", () => {
   it("returns no orphaned 0-slab active bundles from GET /api/bundles", async () => {
     const res = await fetch(`${baseUrl}/api/bundles`);

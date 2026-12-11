@@ -813,10 +813,64 @@ export interface SystemUser {
   id: number;
   userCode: string;
   fullName: string;
+  /** @nullable */
+  firstName: string | null;
+  /** @nullable */
+  middleName: string | null;
+  /** @nullable */
+  lastName: string | null;
+  /** @nullable */
+  email: string | null;
   team: string;
   initials: string;
   role: string;
   canApproveDeletionKey: SystemUserCanApproveDeletionKey;
+  /** @nullable */
+  createdBy: string | null;
+}
+
+export type SystemUserInputTeam = typeof SystemUserInputTeam[keyof typeof SystemUserInputTeam];
+
+
+export const SystemUserInputTeam = {
+  SALES: 'SALES',
+  WH: 'WH',
+  OPS: 'OPS',
+  FIN: 'FIN',
+  EXEC: 'EXEC',
+} as const;
+
+export type SystemUserInputRole = typeof SystemUserInputRole[keyof typeof SystemUserInputRole];
+
+
+export const SystemUserInputRole = {
+  REP: 'REP',
+  LEAD: 'LEAD',
+  DIR: 'DIR',
+  MGR: 'MGR',
+  ADM: 'ADM',
+  OWN: 'OWN',
+} as const;
+
+export interface SystemUserInput {
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  firstName: string;
+  /** @maxLength 80 */
+  middleName?: string;
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  lastName: string;
+  /** @maxLength 254 */
+  email: string;
+  team: SystemUserInputTeam;
+  role: SystemUserInputRole;
+  /** @minLength 1 */
+  createdBy: string;
 }
 
 export type DeletionRequestEntityType = typeof DeletionRequestEntityType[keyof typeof DeletionRequestEntityType];

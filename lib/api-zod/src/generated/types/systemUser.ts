@@ -11,8 +11,18 @@ export interface SystemUser {
   id: number;
   userCode: string;
   fullName: string;
+  /** @nullable */
+  firstName: string | null;
+  /** @nullable */
+  middleName: string | null;
+  /** @nullable */
+  lastName: string | null;
+  /** @nullable */
+  email: string | null;
   team: string;
   initials: string;
   role: string;
   canApproveDeletionKey: SystemUserCanApproveDeletionKey;
+  /** @nullable */
+  createdBy: string | null;
 }

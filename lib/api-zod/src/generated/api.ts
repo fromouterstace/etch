@@ -1974,12 +1974,60 @@ export const ListSystemUsersResponseItem = zod.object({
   "id": zod.int(),
   "userCode": zod.string(),
   "fullName": zod.string(),
+  "firstName": zod.string().nullable(),
+  "middleName": zod.string().nullable(),
+  "lastName": zod.string().nullable(),
+  "email": zod.email().nullable(),
   "team": zod.string(),
   "initials": zod.string(),
   "role": zod.string(),
-  "canApproveDeletionKey": zod.enum(['none', 'finance_admin', 'owner'])
+  "canApproveDeletionKey": zod.enum(['none', 'finance_admin', 'owner']),
+  "createdBy": zod.string().nullable()
 })
 export const ListSystemUsersResponse = zod.array(ListSystemUsersResponseItem)
+
+
+/**
+ * @summary Add an internal system-user profile without sending an invitation
+ */
+export const createSystemUserBodyFirstNameMin = 1;
+export const createSystemUserBodyFirstNameMax = 80;
+
+export const createSystemUserBodyMiddleNameMax = 80;
+
+export const createSystemUserBodyLastNameMin = 1;
+export const createSystemUserBodyLastNameMax = 80;
+
+export const createSystemUserBodyEmailMax = 254;
+
+export const createSystemUserBodyCreatedByMin = 1;
+
+
+
+export const CreateSystemUserBody = zod.object({
+  "firstName": zod.string().min(createSystemUserBodyFirstNameMin).max(createSystemUserBodyFirstNameMax),
+  "middleName": zod.string().max(createSystemUserBodyMiddleNameMax).optional(),
+  "lastName": zod.string().min(createSystemUserBodyLastNameMin).max(createSystemUserBodyLastNameMax),
+  "email": zod.email().max(createSystemUserBodyEmailMax),
+  "team": zod.enum(['SALES', 'WH', 'OPS', 'FIN', 'EXEC']),
+  "role": zod.enum(['REP', 'LEAD', 'DIR', 'MGR', 'ADM', 'OWN']),
+  "createdBy": zod.string().min(createSystemUserBodyCreatedByMin)
+})
+
+export const CreateSystemUserResponse = zod.object({
+  "id": zod.int(),
+  "userCode": zod.string(),
+  "fullName": zod.string(),
+  "firstName": zod.string().nullable(),
+  "middleName": zod.string().nullable(),
+  "lastName": zod.string().nullable(),
+  "email": zod.email().nullable(),
+  "team": zod.string(),
+  "initials": zod.string(),
+  "role": zod.string(),
+  "canApproveDeletionKey": zod.enum(['none', 'finance_admin', 'owner']),
+  "createdBy": zod.string().nullable()
+})
 
 
 /**
