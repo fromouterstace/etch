@@ -10,6 +10,8 @@ export interface SalesQuote {
   id: number;
   quoteCode: string;
   /** @nullable */
+  clientId?: number | null;
+  /** @nullable */
   invoiceCode?: string | null;
   /** @nullable */
   transactionId?: string | null;

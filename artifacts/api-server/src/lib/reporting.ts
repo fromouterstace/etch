@@ -89,6 +89,7 @@ export interface ReportingQuote {
   id: number;
   quoteCode: string;
   invoiceCode: string | null;
+  clientId?: number | null;
   clientName: string;
   employeeInitials: string;
   salesRepUserId: string;
@@ -306,6 +307,7 @@ export function buildBusinessReport(
   const bsMap = new Map(dataset.birthstones.map((b) => [b.id, b]));
   const userByCode = new Map(dataset.users.map((u) => [u.userCode, u]));
   const clientByKey = new Map(dataset.clients.map((c) => [c.nameKey, c]));
+  const clientById = new Map(dataset.clients.map((c) => [c.id, c]));
 
   const supplierFilter = filters.supplierCode?.trim().toUpperCase() || null;
   const facilityFilter =
@@ -597,8 +599,12 @@ export function buildBusinessReport(
     }
   >();
   for (const q of periodQuotes) {
-    const key = q.clientName.trim().toLowerCase();
-    const matchedClient = clientByKey.get(key);
+    const nameKey = q.clientName.trim().toLowerCase();
+    const matchedClient =
+      q.stage < 2 && q.clientId != null
+        ? clientById.get(q.clientId)
+        : clientByKey.get(nameKey);
+    const key = q.stage < 2 && q.clientId != null ? `client:${q.clientId}` : `name:${nameKey}`;
     let entry = clientAggMap.get(key);
     if (!entry) {
       entry = {

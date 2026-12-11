@@ -8,6 +8,11 @@ import {
   db,
   ensureTenantRlsPolicies,
   organizationFacilitiesTable,
+  paymentTransactionsTable,
+  quoteLineItemsTable,
+  salesInvoiceItemsTable,
+  salesInvoicesTable,
+  salesQuotesTable,
   suppliersTable,
   TENANT_RLS_TABLES,
 } from "@workspace/db";
@@ -92,6 +97,140 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
     assert.equal(byName.get("slabs_active_quote_id_sales_quotes_id_fk")?.schema_name, "inventory");
     assert.equal(byName.get("supplier_invoices_supplier_id_fkey")?.schema_name, "procurement");
     assert.match(byName.get("slabs_wh_den_parity_chk")?.definition ?? "", /split_part/);
+  });
+
+  it("keeps community clients and the Phase 3 invoice ledger linked", async () => {
+    const tables = await db.execute(sql`
+      SELECT CONCAT(table_schema, '.', table_name) AS qualified_name
+      FROM information_schema.tables
+      WHERE (table_schema, table_name) IN (
+        ('community', 'clients'),
+        ('sales', 'sales_invoices'),
+        ('sales', 'sales_invoice_items'),
+        ('payments', 'payment_transactions')
+      )
+    `);
+    assert.deepEqual(
+      (tables.rows as Array<{ qualified_name: string }>).map((row) => row.qualified_name).sort(),
+      ["community.clients", "payments.payment_transactions", "sales.sales_invoice_items", "sales.sales_invoices"],
+    );
+
+    const constraints = await db.execute(sql`
+      SELECT CONCAT(n.nspname, '.', r.relname) AS qualified_name,
+             pg_get_constraintdef(c.oid) AS definition
+      FROM pg_constraint c
+      JOIN pg_class r ON r.oid = c.conrelid
+      JOIN pg_namespace n ON n.oid = r.relnamespace
+      WHERE (n.nspname, r.relname) IN (
+        ('sales', 'sales_quotes'),
+        ('sales', 'quote_line_items'),
+        ('sales', 'sales_invoices'),
+        ('sales', 'sales_invoice_items'),
+        ('payments', 'payment_transactions')
+      )
+    `);
+    const definitions = (constraints.rows as Array<{ qualified_name: string; definition: string }>)
+      .map((row) => `${row.qualified_name} ${row.definition}`)
+      .join("\n");
+    assert.match(definitions, /sales_quotes.*FOREIGN KEY \(client_id\).*community\.clients/i);
+    assert.match(definitions, /quote_line_items.*FOREIGN KEY \(slab_id\).*inventory\.slabs/i);
+    assert.match(definitions, /sales_invoices.*FOREIGN KEY \(source_quote_id\).*sales\.sales_quotes/i);
+    assert.match(definitions, /sales_invoice_items.*FOREIGN KEY \(invoice_id\).*sales\.sales_invoices/i);
+    assert.match(definitions, /payment_transactions.*FOREIGN KEY \(sales_invoice_id\).*sales\.sales_invoices/i);
+  });
+
+  it("isolates invoice reads by tenant and validates payment entries", async () => {
+    const { org, cleanup } = await createTestOrganization("Invoice Ledger Tenant");
+    const session = await createTestSession({ organizationId: org.id, role: "owner" });
+    try {
+      const list = await fetch(`${baseUrl}/api/invoices`, { headers: session.headers });
+      assert.equal(list.status, 200);
+      assert.deepEqual(await list.json(), { invoices: [] });
+
+      const foreignInvoice = await fetch(`${baseUrl}/api/invoices/1`, { headers: session.headers });
+      assert.equal(foreignInvoice.status, 404);
+
+      const invalidPayment = await fetch(`${baseUrl}/api/invoices/1/payments`, {
+        method: "POST",
+        headers: { ...session.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ amount: -1, provider: "manual", paymentMethod: "cash" }),
+      });
+      assert.equal(invalidPayment.status, 400);
+    } finally {
+      await session.cleanup();
+      await cleanup();
+    }
+  });
+
+  it("serves invoice snapshots and records a payment through the API contract", async () => {
+    const { org, cleanup } = await createTestOrganization("Invoice Snapshot Tenant");
+    const session = await createTestSession({ organizationId: org.id, role: "owner" });
+    const [quote] = await db
+      .insert(salesQuotesTable)
+      .values({
+        organizationId: org.id,
+        quoteCode: "TST120120261",
+        clientName: "Snapshot Client",
+        employeeInitials: "TST",
+        salesRepUserId: "TST",
+        stage: 2,
+        subtotal: 100,
+        totalAmount: 100,
+      })
+      .returning();
+    const [invoice] = await db
+      .insert(salesInvoicesTable)
+      .values({
+        organizationId: org.id,
+        sourceQuoteId: quote!.id,
+        invoiceCode: "112012026TST",
+        quoteCode: quote!.quoteCode,
+        clientName: "Snapshot Client",
+        employeeInitials: "TST",
+        salesRepUserId: "TST",
+        status: "issued",
+        currency: "USD",
+        subtotal: 100,
+        discountTotal: 0,
+        salesTaxRatePercent: 0,
+        salesTaxAmount: 0,
+        processingFeeRatePercent: 0,
+        processingFeeAmount: 0,
+        cashTotal: 100,
+        totalAmount: 100,
+        pricingSnapshotVersion: 1,
+      })
+      .returning();
+
+    try {
+      await db.insert(salesInvoiceItemsTable).values({
+        organizationId: org.id,
+        invoiceId: invoice!.id,
+        lineNumber: 1,
+        lineType: "sales_metadata",
+        description: "Snapshot line",
+        amount: 100,
+      });
+      const list = await fetch(`${baseUrl}/api/invoices`, { headers: session.headers });
+      assert.equal((await list.json() as { invoices: Array<{ id: number }> }).invoices[0]?.id, invoice!.id);
+      const detail = await fetch(`${baseUrl}/api/invoices/${invoice!.id}`, { headers: session.headers });
+      assert.equal((await detail.json() as { items: unknown[] }).items.length, 1);
+      const payment = await fetch(`${baseUrl}/api/invoices/${invoice!.id}/payments`, {
+        method: "POST",
+        headers: { ...session.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ amount: 100, provider: "manual", paymentMethod: "cash" }),
+      });
+      assert.equal(payment.status, 201);
+      assert.equal((await payment.json() as { invoiceStatus: string }).invoiceStatus, "paid");
+    } finally {
+      await session.cleanup();
+      await db.delete(paymentTransactionsTable).where(eq(paymentTransactionsTable.organizationId, org.id));
+      await db.delete(salesInvoiceItemsTable).where(eq(salesInvoiceItemsTable.organizationId, org.id));
+      await db.delete(salesInvoicesTable).where(eq(salesInvoicesTable.organizationId, org.id));
+      await db.delete(quoteLineItemsTable).where(eq(quoteLineItemsTable.organizationId, org.id));
+      await db.delete(salesQuotesTable).where(eq(salesQuotesTable.organizationId, org.id));
+      await cleanup();
+    }
   });
 
   it("keeps legacy slab fields generated and bundle codes owned by bundles", async () => {

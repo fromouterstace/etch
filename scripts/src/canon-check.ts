@@ -36,7 +36,7 @@ const PUBLIC_AUTH_UI_FILES = [
 const REQUIRED_RLS_TABLES = [
   "public.suppliers",
   "public.birthstones",
-  "public.clients",
+  "community.clients",
   "public.system_users",
   "public.deletion_requests",
   "public.app_settings",

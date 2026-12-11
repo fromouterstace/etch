@@ -22,10 +22,11 @@ Authoritative engineering reference translating the **NQT Foundational Standards
 | Transaction ID | `<sales_invoice_id>_<MMDDYY>_<HHMMSS>` | `104012026SBR_040126_153045` | `buildTransactionId` in `nqt-standards.ts` |
 
 - **Database vs. API/UI Naming Symmetry:** PostgreSQL columns use `snake_case` (`order_ordinal`, `den_code`, `organization_id`); OpenAPI/JSON payloads and React state use `camelCase` (`orderOrdinal`, `denCode`, `organizationId`).
-- **Domain PostgreSQL Schemas (SSOT Layout):** Tables are organized into seven dedicated PostgreSQL schemas plus `public` for platform/tenant identity and master catalogs:
+- **Domain PostgreSQL Schemas (SSOT Layout):** Tables are organized into eight dedicated PostgreSQL schemas plus `public` for platform/tenant identity and shared catalogs:
+  - `community`: `clients`
   - `procurement`: `orders`, `supplier_invoices`, `supplier_invoice_items`, `containers` (Material Orders), `supplier_packing_lists`, `supplier_packing_list_items`, `procurement_plans`, `procurement_plan_lines`
   - `inventory`: `bundles`, `slabs`, `bundle_photos`
-  - `sales`: `sales_quotes`, `quote_line_items`, `sales_goals`
+  - `sales`: `sales_quotes`, `quote_line_items`, `sales_invoices`, `sales_invoice_items`, `sales_goals`
   - `operations`: `movement_memos`
   - `payments`: `payment_provider_configs`, `payment_transactions`
   - `finance`: `slab_cost_ledger`
@@ -97,6 +98,7 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
 - **Canonical Slab Measurements & Price:** `slab_width`, `slab_height`, `slab_sqft`, and `slab_set_retail_price` are the writable source-of-truth fields. `length_in`, `width_in`, `sq_ft`, and `sales_quote_price` remain read-compatible PostgreSQL generated aliases; application writes must not target aliases. `supplier_bundle_code` and `supplier_block_code` are owned by `inventory.bundles`; slab APIs join them from the parent bundle.
 - **Exact Per-Slab Packing-List Fields (13 fields):** Committing a packing list persists exact per-slab measurements, weights, supplier identifiers, and cost basis onto `supplier_packing_list_items` and `slabs`. Every slab exposes `slab_no`, `slab_width`, `slab_height`, `slab_cm`, `slab_sqft`, `slab_sqm`, `slab_quantity`, `bundle_code`, `slab_net_kg`, `slab_gross_kg`, `block_code`, `slab_cost_basis`, and `slab_set_retail_price` (returned in `camelCase` by slab APIs; `slab_cost_basis` is internal and never exposed on public showroom endpoints).
 - **Database-Level Inventory Guardrails:** `inventory.bundles` and `inventory.slabs` enforce `wh_id = leading Den segment` and `status IN (-1, 1)` as PostgreSQL CHECK constraints. Supplier invoices reference suppliers in the same organization, and an active slab quote must reference a quote in the same organization.
+- **Client, Quote & Invoice SSOT:** `community.clients` owns current tenant client details. Sales quotes link with `client_id`; changing a client updates open quote snapshots, while issued invoices keep frozen client, line-item, tax, fee, cash, and card totals in `sales.sales_invoices` and `sales.sales_invoice_items`. New invoice payments link to `sales_invoice_id`; quote links remain only for legacy/pre-invoice payments.
 - **Deterministic Commit Revalidation:** `POST /api/suppliers/commit-packing-list` verifies an HMAC-signed analysis token and re-runs `comparePackingList`. It must preserve each row's original `rowNumber` and sort `slabItems` back by `rowNumber` ascending before revalidating so the assignment hash matches the initial ingest.
 - **Tenant-Scoped Bundle Photos:** Supplier bundle photos live in `bundle_photos` (covered by `TENANT_RLS_TABLES`) with tenant-prefixed App Storage object paths and authenticated serving via `/api/storage/bundle-photos/:id`.
 

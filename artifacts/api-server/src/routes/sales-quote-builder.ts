@@ -5,6 +5,7 @@ import {
   birthstonesTable,
   clientsTable,
   movementMemosTable,
+  paymentTransactionsTable,
   quoteLineItemsTable,
   salesQuotesTable,
   slabsTable,
@@ -99,11 +100,16 @@ export function nextQuoteSequenceForRepDate(
   return maxSeq + 1;
 }
 
-async function resolveRepProfile(salesRepUserId: string) {
+async function resolveRepProfile(salesRepUserId: string, organizationId: number) {
   const [user] = await db
     .select()
     .from(systemUsersTable)
-    .where(eq(systemUsersTable.userCode, salesRepUserId));
+    .where(
+      and(
+        eq(systemUsersTable.organizationId, organizationId),
+        eq(systemUsersTable.userCode, salesRepUserId),
+      ),
+    );
   const fullName = user?.fullName ?? salesRepUserId;
   const initials = user
     ? deriveThreeLetterInitials(user.initials, user.fullName)
@@ -112,6 +118,7 @@ async function resolveRepProfile(salesRepUserId: string) {
 }
 
 async function recordSlabMemo(input: {
+  organizationId: number;
   slabId: number;
   slabRef: string;
   fromDen: string;
@@ -125,8 +132,15 @@ async function recordSlabMemo(input: {
   const existing = await db
     .select({ id: movementMemosTable.id })
     .from(movementMemosTable)
-    .where(and(eq(movementMemosTable.entityType, "slab"), eq(movementMemosTable.entityId, input.slabId)));
+    .where(
+      and(
+        eq(movementMemosTable.organizationId, input.organizationId),
+        eq(movementMemosTable.entityType, "slab"),
+        eq(movementMemosTable.entityId, input.slabId),
+      ),
+    );
   await db.insert(movementMemosTable).values({
+    organizationId: input.organizationId,
     entityType: "slab",
     entityId: input.slabId,
     entityRef: input.slabRef,
@@ -208,6 +222,7 @@ async function buildBuilderDetail(quoteId: number, organizationId: number) {
     quote: {
       id: quote.id,
       quoteCode: quote.quoteCode,
+      clientId: quote.clientId ?? null,
       invoiceCode: quote.invoiceCode ?? null,
       transactionId: quote.transactionId ?? null,
       clientName: quote.clientName,
@@ -259,7 +274,7 @@ router.post("/quotes/draft", async (req, res, next) => {
       return;
     }
 
-    const rep = await resolveRepProfile(salesRepUserId);
+    const rep = await resolveRepProfile(salesRepUserId, req.tenant!.organizationId);
     const existing = await db
       .select({ quoteCode: salesQuotesTable.quoteCode })
       .from(salesQuotesTable)
@@ -402,7 +417,12 @@ router.post("/quotes/:id/attach-slab", async (req, res, next) => {
     const [bs] = await db
       .select()
       .from(birthstonesTable)
-      .where(eq(birthstonesTable.id, slab.birthstoneId));
+      .where(
+        and(
+          eq(birthstonesTable.id, slab.birthstoneId),
+          eq(birthstonesTable.organizationId, quote.organizationId),
+        ),
+      );
     const price = slab.salesQuotePrice ?? Math.round((bs?.defaultPricePerSqFt ?? 100) * slab.sqFt);
 
     const existingItems = await db
@@ -424,7 +444,7 @@ router.post("/quotes/:id/attach-slab", async (req, res, next) => {
         activeQuoteId: quote.id,
         slabSetRetailPrice: price,
       })
-      .where(eq(slabsTable.id, slab.id));
+      .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.organizationId, quote.organizationId)));
 
     await db.insert(quoteLineItemsTable).values({
       organizationId: quote.organizationId,
@@ -437,6 +457,7 @@ router.post("/quotes/:id/attach-slab", async (req, res, next) => {
     });
 
     await recordSlabMemo({
+      organizationId: quote.organizationId,
       slabId: slab.id,
       slabRef: slab.qbrSlabId,
       fromDen: slab.denCode,
@@ -504,7 +525,7 @@ router.delete("/quotes/:id/attach-slab/:slabId", async (req, res, next) => {
         movementStage: 15,
         activeQuoteId: null,
       })
-      .where(eq(slabsTable.id, slab.id));
+      .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.organizationId, quote.organizationId)));
 
     await db
       .delete(quoteLineItemsTable)
@@ -517,6 +538,7 @@ router.delete("/quotes/:id/attach-slab/:slabId", async (req, res, next) => {
       );
 
     await recordSlabMemo({
+      organizationId: quote.organizationId,
       slabId: slab.id,
       slabRef: slab.qbrSlabId,
       fromDen: slab.denCode,
@@ -583,9 +605,10 @@ router.post("/quotes/:id/cancel-draft", async (req, res, next) => {
           movementStage: 15,
           activeQuoteId: null,
         })
-        .where(eq(slabsTable.id, slab.id));
+        .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.organizationId, quote.organizationId)));
 
       await recordSlabMemo({
+        organizationId: quote.organizationId,
         slabId: slab.id,
         slabRef: slab.qbrSlabId,
         fromDen: slab.denCode,
@@ -603,7 +626,12 @@ router.post("/quotes/:id/cancel-draft", async (req, res, next) => {
     await db
       .update(salesQuotesTable)
       .set({ stage: 0, status: -1 })
-      .where(eq(salesQuotesTable.id, quote.id));
+      .where(
+        and(
+          eq(salesQuotesTable.id, quote.id),
+          eq(salesQuotesTable.organizationId, quote.organizationId),
+        ),
+      );
 
     res.json({
       cancelled: true,
@@ -749,7 +777,12 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
         discountTotal: pricing.discountAmount,
         totalAmount: pricing.totalAmount,
       })
-      .where(eq(salesQuotesTable.id, quote.id));
+      .where(
+        and(
+          eq(salesQuotesTable.id, quote.id),
+          eq(salesQuotesTable.organizationId, quote.organizationId),
+        ),
+      );
 
     const { wh2ZoneCount } = await getFacilityZoneCounts(
       req.tenant!.organizationId,
@@ -770,9 +803,10 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
           whSlot: null,
           movementStage: 16,
         })
-        .where(eq(slabsTable.id, slab.id));
+        .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.organizationId, quote.organizationId)));
 
       await recordSlabMemo({
+        organizationId: quote.organizationId,
         slabId: slab.id,
         slabRef: slab.qbrSlabId,
         fromDen: slab.denCode,
@@ -788,10 +822,15 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
     await db
       .update(salesQuotesTable)
       .set({ stage: 1, quotedAt: new Date() })
-      .where(eq(salesQuotesTable.id, quote.id));
+      .where(
+        and(
+          eq(salesQuotesTable.id, quote.id),
+          eq(salesQuotesTable.organizationId, quote.organizationId),
+        ),
+      );
 
     const detail = (await buildBuilderDetail(quote.id, quote.organizationId))!;
-    const rep = await resolveRepProfile(quote.salesRepUserId);
+    const rep = await resolveRepProfile(quote.salesRepUserId, quote.organizationId);
 
     const providerConfig = await loadDecryptedPaymentProvider(
       req.tenant!.organizationSlug,
@@ -817,7 +856,22 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
           paymentUrl: paymentLink.paymentUrl,
           paymentProviderName: paymentLink.providerName,
         })
-        .where(eq(salesQuotesTable.id, quote.id));
+        .where(
+          and(
+            eq(salesQuotesTable.id, quote.id),
+            eq(salesQuotesTable.organizationId, quote.organizationId),
+          ),
+        );
+      await db.insert(paymentTransactionsTable).values({
+        organizationId: quote.organizationId,
+        salesQuoteId: quote.id,
+        provider: providerConfig.provider,
+        paymentMethod: "card",
+        status: "pending",
+        amount: pricing.totalAmount,
+        currency: "USD",
+        recordedBy: performedBy,
+      });
     }
 
     let emailResult: QuoteEmailResult = {

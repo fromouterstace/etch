@@ -22,6 +22,8 @@ import {
   ordersTable,
   slabCostLedgerTable,
   paymentTransactionsTable,
+  salesInvoiceItemsTable,
+  salesInvoicesTable,
   warehouseDensTable,
   suppliersTable,
   systemUsersTable,
@@ -348,6 +350,8 @@ router.delete("/super-admin/organizations/:orgId", async (req, res, next) => {
     await db.transaction(async (tx) => {
       await tx.delete(movementMemosTable).where(eq(movementMemosTable.organizationId, orgId));
       await tx.delete(paymentTransactionsTable).where(eq(paymentTransactionsTable.organizationId, orgId));
+      await tx.delete(salesInvoiceItemsTable).where(eq(salesInvoiceItemsTable.organizationId, orgId));
+      await tx.delete(salesInvoicesTable).where(eq(salesInvoicesTable.organizationId, orgId));
       await tx.delete(salesQuotesTable).where(eq(salesQuotesTable.organizationId, orgId));
       await tx.delete(slabCostLedgerTable).where(eq(slabCostLedgerTable.organizationId, orgId));
       await tx.delete(slabsTable).where(eq(slabsTable.organizationId, orgId));

@@ -1,11 +1,22 @@
 import { Router, type IRouter } from "express";
-import { and, eq, inArray } from "drizzle-orm";
+import {
+  GetSalesInvoiceParams,
+  GetSalesInvoiceResponse,
+  ListSalesInvoicesResponse,
+  RecordInvoicePaymentBody,
+  RecordInvoicePaymentParams,
+  RecordInvoicePaymentResponse,
+} from "@workspace/api-zod";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import {
   db,
   birthstonesTable,
   movementMemosTable,
   quoteLineItemsTable,
+  salesInvoiceItemsTable,
+  salesInvoicesTable,
   salesQuotesTable,
+  paymentTransactionsTable,
   slabsTable,
   systemUsersTable,
 } from "@workspace/db";
@@ -22,6 +33,11 @@ import { computeQuotePricing, parseShowroomDen } from "./sales-quote-builder";
 import { getOrCreateAppSettings, loadDecryptedPaymentProvider } from "./settings";
 import { PAYMENT_PROVIDER_REGISTRY } from "../lib/payment-providers";
 import { getFacilityZoneCounts } from "../lib/facilities";
+import {
+  createSalesInvoiceSnapshot,
+  ensureQuoteClientLink,
+  type FrozenInvoiceLine,
+} from "../lib/sales-invoice-ledger";
 
 const router: IRouter = Router();
 
@@ -45,11 +61,16 @@ export function nextInvoiceSequenceForRepDate(
   return maxSeq + 1;
 }
 
-async function resolveRepProfile(salesRepUserId: string) {
+async function resolveRepProfile(salesRepUserId: string, organizationId: number) {
   const [user] = await db
     .select()
     .from(systemUsersTable)
-    .where(eq(systemUsersTable.userCode, salesRepUserId));
+    .where(
+      and(
+        eq(systemUsersTable.organizationId, organizationId),
+        eq(systemUsersTable.userCode, salesRepUserId),
+      ),
+    );
   const fullName = user?.fullName ?? salesRepUserId;
   const initials = user
     ? deriveThreeLetterInitials(user.initials, user.fullName)
@@ -58,6 +79,7 @@ async function resolveRepProfile(salesRepUserId: string) {
 }
 
 async function recordSlabMemo(input: {
+  organizationId: number;
   slabId: number;
   slabRef: string;
   fromDen: string;
@@ -71,8 +93,15 @@ async function recordSlabMemo(input: {
   const existing = await db
     .select({ id: movementMemosTable.id })
     .from(movementMemosTable)
-    .where(and(eq(movementMemosTable.entityType, "slab"), eq(movementMemosTable.entityId, input.slabId)));
+    .where(
+      and(
+        eq(movementMemosTable.organizationId, input.organizationId),
+        eq(movementMemosTable.entityType, "slab"),
+        eq(movementMemosTable.entityId, input.slabId),
+      ),
+    );
   await db.insert(movementMemosTable).values({
+    organizationId: input.organizationId,
     entityType: "slab",
     entityId: input.slabId,
     entityRef: input.slabRef,
@@ -89,24 +118,78 @@ async function recordSlabMemo(input: {
   });
 }
 
-async function buildInvoiceQuoteDetail(quoteId: number) {
-  const [quote] = await db.select().from(salesQuotesTable).where(eq(salesQuotesTable.id, quoteId));
+async function buildInvoiceQuoteDetail(quoteId: number, organizationId: number) {
+  const [quote] = await db
+    .select()
+    .from(salesQuotesTable)
+    .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, organizationId)));
   if (!quote) return null;
 
-  const items = await db
+  const quoteItems = await db
     .select()
     .from(quoteLineItemsTable)
-    .where(eq(quoteLineItemsTable.quoteId, quoteId));
+    .where(
+      and(
+        eq(quoteLineItemsTable.quoteId, quoteId),
+        eq(quoteLineItemsTable.organizationId, organizationId),
+      ),
+    );
+  const [invoice] = await db
+    .select()
+    .from(salesInvoicesTable)
+    .where(
+      and(
+        eq(salesInvoicesTable.sourceQuoteId, quoteId),
+        eq(salesInvoicesTable.organizationId, organizationId),
+      ),
+    )
+    .limit(1);
+  const invoiceItems = invoice
+    ? await db
+        .select()
+        .from(salesInvoiceItemsTable)
+        .where(
+          and(
+            eq(salesInvoiceItemsTable.invoiceId, invoice.id),
+            eq(salesInvoiceItemsTable.organizationId, organizationId),
+          ),
+        )
+    : [];
+  const items = invoice
+    ? invoiceItems.map((item) => ({
+        id: item.id,
+        quoteId: quote.id,
+        lineNumber: item.lineNumber,
+        lineType: item.lineType,
+        slabId: item.slabId,
+        description: item.description,
+        amount: item.amount,
+        qbrSlabId: item.slabQbrId,
+        sqFt: item.slabSqFt,
+      }))
+    : quoteItems;
   items.sort((a, b) => a.lineNumber - b.lineNumber);
 
   const slabIds = items.map((i) => i.slabId).filter((id): id is number => id != null);
-  const slabs = slabIds.length > 0 ? await db.select().from(slabsTable).where(inArray(slabsTable.id, slabIds)) : [];
+  const slabs =
+    slabIds.length > 0
+      ? await db
+          .select()
+          .from(slabsTable)
+          .where(
+            and(
+              eq(slabsTable.organizationId, organizationId),
+              inArray(slabsTable.id, slabIds),
+            ),
+          )
+      : [];
   const slabMap = new Map(slabs.map((s) => [s.id, s]));
 
   return {
     quote: {
       id: quote.id,
       quoteCode: quote.quoteCode,
+      clientId: quote.clientId ?? null,
       invoiceCode: quote.invoiceCode ?? null,
       transactionId: quote.transactionId ?? null,
       clientName: quote.clientName,
@@ -127,6 +210,26 @@ async function buildInvoiceQuoteDetail(quoteId: number) {
       paidAt: quote.paidAt ? quote.paidAt.toISOString() : null,
       createdAt: quote.createdAt.toISOString(),
     },
+    invoice: invoice
+      ? {
+          id: invoice.id,
+          invoiceCode: invoice.invoiceCode,
+          status: invoice.status,
+          subtotal: invoice.subtotal,
+          discountTotal: invoice.discountTotal,
+          salesTaxRatePercent: invoice.salesTaxRatePercent,
+          salesTaxAmount: invoice.salesTaxAmount,
+          processingFeeRatePercent: invoice.processingFeeRatePercent,
+          processingFeeAmount: invoice.processingFeeAmount,
+          cashTotal: invoice.cashTotal,
+          totalAmount: invoice.totalAmount,
+          pricingSnapshotVersion: invoice.pricingSnapshotVersion,
+          paymentUrl: invoice.paymentUrl,
+          paymentProviderName: invoice.paymentProviderName,
+          issuedAt: invoice.issuedAt.toISOString(),
+          paidAt: invoice.paidAt?.toISOString() ?? null,
+        }
+      : null,
     lineItems: items.map((i) => {
       const s = i.slabId ? slabMap.get(i.slabId) : undefined;
       return {
@@ -146,6 +249,251 @@ async function buildInvoiceQuoteDetail(quoteId: number) {
   };
 }
 
+router.get("/invoices", async (req, res, next): Promise<void> => {
+  try {
+    const organizationId = req.tenant!.organizationId;
+    const invoices = await db
+      .select()
+      .from(salesInvoicesTable)
+      .where(eq(salesInvoicesTable.organizationId, organizationId))
+      .orderBy(desc(salesInvoicesTable.issuedAt), desc(salesInvoicesTable.id));
+    const quoteIds = invoices.map((invoice) => invoice.sourceQuoteId);
+    const quotes = quoteIds.length
+      ? await db
+          .select({
+            id: salesQuotesTable.id,
+            stage: salesQuotesTable.stage,
+          })
+          .from(salesQuotesTable)
+          .where(
+            and(
+              eq(salesQuotesTable.organizationId, organizationId),
+              inArray(salesQuotesTable.id, quoteIds),
+            ),
+          )
+      : [];
+    const quoteStages = new Map(quotes.map((quote) => [quote.id, quote.stage]));
+    const invoiceIds = invoices.map((invoice) => invoice.id);
+    const invoiceItems = invoiceIds.length
+      ? await db
+          .select({
+            invoiceId: salesInvoiceItemsTable.invoiceId,
+            lineType: salesInvoiceItemsTable.lineType,
+            slabId: salesInvoiceItemsTable.slabId,
+          })
+          .from(salesInvoiceItemsTable)
+          .where(
+            and(
+              eq(salesInvoiceItemsTable.organizationId, organizationId),
+              inArray(salesInvoiceItemsTable.invoiceId, invoiceIds),
+            ),
+          )
+      : [];
+    const slabCounts = new Map<number, number>();
+    for (const item of invoiceItems) {
+      if (item.lineType === "inventory" && item.slabId != null) {
+        slabCounts.set(item.invoiceId, (slabCounts.get(item.invoiceId) ?? 0) + 1);
+      }
+    }
+    res.json(ListSalesInvoicesResponse.parse({
+      invoices: invoices.map((invoice) => ({
+        id: invoice.id,
+        sourceQuoteId: invoice.sourceQuoteId,
+        invoiceCode: invoice.invoiceCode,
+        quoteCode: invoice.quoteCode,
+        clientName: invoice.clientName,
+        clientEmail: invoice.clientEmail,
+        employeeInitials: invoice.employeeInitials,
+        salesRepUserId: invoice.salesRepUserId,
+        status: invoice.status,
+        stage: quoteStages.get(invoice.sourceQuoteId) ?? 2,
+        stageLabel: QUOTE_STAGE_LABELS[quoteStages.get(invoice.sourceQuoteId) ?? 2] ?? "Invoice",
+        slabCount: slabCounts.get(invoice.id) ?? 0,
+        subtotal: invoice.subtotal,
+        totalAmount: invoice.totalAmount,
+        createdAt: invoice.issuedAt.toISOString(),
+      })),
+    }));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/invoices/:invoiceId", async (req, res, next): Promise<void> => {
+  try {
+    const parsedParams = GetSalesInvoiceParams.safeParse(req.params);
+    if (!parsedParams.success) {
+      res.status(400).json({ error: parsedParams.error.message });
+      return;
+    }
+    const invoiceId = parsedParams.data.invoiceId;
+    const organizationId = req.tenant!.organizationId;
+    const [invoice] = await db
+      .select()
+      .from(salesInvoicesTable)
+      .where(
+        and(
+          eq(salesInvoicesTable.id, invoiceId),
+          eq(salesInvoicesTable.organizationId, organizationId),
+        ),
+      );
+    if (!invoice) {
+      res.status(404).json({ error: "Sales invoice not found." });
+      return;
+    }
+    const items = await db
+      .select()
+      .from(salesInvoiceItemsTable)
+      .where(
+        and(
+          eq(salesInvoiceItemsTable.invoiceId, invoice.id),
+          eq(salesInvoiceItemsTable.organizationId, organizationId),
+        ),
+      )
+      .orderBy(salesInvoiceItemsTable.lineNumber);
+    const payments = await db
+      .select()
+      .from(paymentTransactionsTable)
+      .where(
+        and(
+          eq(paymentTransactionsTable.salesInvoiceId, invoice.id),
+          eq(paymentTransactionsTable.organizationId, organizationId),
+        ),
+      )
+      .orderBy(desc(paymentTransactionsTable.createdAt), desc(paymentTransactionsTable.id));
+    res.json(GetSalesInvoiceResponse.parse({ invoice, items, payments }));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/invoices/:invoiceId/payments", async (req, res, next): Promise<void> => {
+  try {
+    const parsedParams = RecordInvoicePaymentParams.safeParse(req.params);
+    if (!parsedParams.success) {
+      res.status(400).json({ error: parsedParams.error.message });
+      return;
+    }
+    const parsedBody = RecordInvoicePaymentBody.safeParse(req.body);
+    if (!parsedBody.success) {
+      res.status(400).json({ error: parsedBody.error.message });
+      return;
+    }
+    const invoiceId = parsedParams.data.invoiceId;
+    const organizationId = req.tenant!.organizationId;
+    const { amount, status } = parsedBody.data;
+    const provider = parsedBody.data.provider.trim();
+    const paymentMethod = parsedBody.data.paymentMethod.trim();
+    const externalReference =
+      typeof parsedBody.data.externalReference === "string" && parsedBody.data.externalReference.trim()
+        ? parsedBody.data.externalReference.trim()
+        : null;
+    const recordedBy =
+      typeof parsedBody.data.recordedBy === "string" && parsedBody.data.recordedBy.trim()
+        ? parsedBody.data.recordedBy.trim()
+        : "SALES_REP";
+    if (!provider || !paymentMethod) {
+      res.status(400).json({ error: "invoiceId, positive amount, provider, payment method, and valid status are required." });
+      return;
+    }
+    const [invoice] = await db
+      .select()
+      .from(salesInvoicesTable)
+      .where(
+        and(
+          eq(salesInvoicesTable.id, invoiceId),
+          eq(salesInvoicesTable.organizationId, organizationId),
+        ),
+      );
+    if (!invoice) {
+      res.status(404).json({ error: "Sales invoice not found." });
+      return;
+    }
+    if (externalReference) {
+      const [duplicate] = await db
+        .select({ id: paymentTransactionsTable.id })
+        .from(paymentTransactionsTable)
+        .where(
+          and(
+            eq(paymentTransactionsTable.organizationId, organizationId),
+            eq(paymentTransactionsTable.provider, provider),
+            eq(paymentTransactionsTable.externalReference, externalReference),
+          ),
+        )
+        .limit(1);
+      if (duplicate) {
+        res.status(409).json({ error: "A payment with that provider reference already exists." });
+        return;
+      }
+    }
+    const paidAt = status === "paid" ? new Date() : null;
+    const [payment] = await db
+      .insert(paymentTransactionsTable)
+      .values({
+        organizationId,
+        salesInvoiceId: invoice.id,
+        provider,
+        paymentMethod,
+        status,
+        amount: Math.round(amount * 100) / 100,
+        currency: invoice.currency,
+        externalReference,
+        recordedBy,
+        paidAt,
+      })
+      .returning();
+
+    const ledger = await db
+      .select({
+        status: paymentTransactionsTable.status,
+        amount: paymentTransactionsTable.amount,
+      })
+      .from(paymentTransactionsTable)
+      .where(
+        and(
+          eq(paymentTransactionsTable.organizationId, organizationId),
+          eq(paymentTransactionsTable.salesInvoiceId, invoice.id),
+        ),
+      );
+    const paidTotal = ledger
+      .filter((row) => row.status === "paid")
+      .reduce((sum, row) => sum + row.amount, 0);
+    const refundedTotal = ledger
+      .filter((row) => row.status === "refunded")
+      .reduce((sum, row) => sum + row.amount, 0);
+    const netPaid = Math.max(0, Math.round((paidTotal - refundedTotal) * 100) / 100);
+    const invoiceStatus =
+      refundedTotal > 0 && netPaid === 0
+        ? "refunded"
+        : netPaid >= invoice.totalAmount
+          ? "paid"
+          : netPaid > 0
+            ? "partially_paid"
+            : "issued";
+    await db
+      .update(salesInvoicesTable)
+      .set({
+        status: invoiceStatus,
+        paidAt: invoiceStatus === "paid" ? paidAt ?? invoice.paidAt : null,
+      })
+      .where(
+        and(
+          eq(salesInvoicesTable.id, invoice.id),
+          eq(salesInvoicesTable.organizationId, organizationId),
+        ),
+      );
+    res.status(201).json(
+      RecordInvoicePaymentResponse.parse({
+        payment,
+        invoiceStatus,
+        paidTotal: netPaid,
+      }),
+    );
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.post("/invoices/:quoteId/add-slab", async (req, res, next) => {
   try {
     const quoteId = Number(req.params.quoteId);
@@ -159,13 +507,19 @@ router.post("/invoices/:quoteId/add-slab", async (req, res, next) => {
       return;
     }
 
-    const [quote] = await db.select().from(salesQuotesTable).where(eq(salesQuotesTable.id, quoteId));
+    const [quote] = await db
+      .select()
+      .from(salesQuotesTable)
+      .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, req.tenant!.organizationId)));
     if (!quote || quote.status !== 1 || quote.stage !== 1) {
       res.status(400).json({ error: "Additional slabs can only be added to an open Sales Quote (stage 1)." });
       return;
     }
 
-    const [slab] = await db.select().from(slabsTable).where(eq(slabsTable.id, slabId));
+    const [slab] = await db
+      .select()
+      .from(slabsTable)
+      .where(and(eq(slabsTable.id, slabId), eq(slabsTable.organizationId, req.tenant!.organizationId)));
     if (!slab || slab.status !== 1) {
       res.status(404).json({ error: "Slab not found." });
       return;
@@ -185,13 +539,18 @@ router.post("/invoices/:quoteId/add-slab", async (req, res, next) => {
     const [bs] = await db
       .select()
       .from(birthstonesTable)
-      .where(eq(birthstonesTable.id, slab.birthstoneId));
+      .where(
+        and(
+          eq(birthstonesTable.id, slab.birthstoneId),
+          eq(birthstonesTable.organizationId, quote.organizationId),
+        ),
+      );
     const price = slab.salesQuotePrice ?? Math.round((bs?.defaultPricePerSqFt ?? 100) * slab.sqFt);
 
     const existingItems = await db
       .select()
       .from(quoteLineItemsTable)
-      .where(eq(quoteLineItemsTable.quoteId, quote.id));
+      .where(and(eq(quoteLineItemsTable.quoteId, quote.id), eq(quoteLineItemsTable.organizationId, quote.organizationId)));
     const oddNums = existingItems.filter((i) => i.lineType === "inventory").map((i) => i.lineNumber);
     const nextOddLine = oddNums.length > 0 ? Math.max(...oddNums) + 2 : 1;
 
@@ -216,9 +575,10 @@ router.post("/invoices/:quoteId/add-slab", async (req, res, next) => {
         activeQuoteId: quote.id,
         slabSetRetailPrice: price,
       })
-      .where(eq(slabsTable.id, slab.id));
+      .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.organizationId, quote.organizationId)));
 
     await db.insert(quoteLineItemsTable).values({
+      organizationId: quote.organizationId,
       quoteId: quote.id,
       lineNumber: nextOddLine,
       lineType: "inventory",
@@ -228,6 +588,7 @@ router.post("/invoices/:quoteId/add-slab", async (req, res, next) => {
     });
 
     await recordSlabMemo({
+      organizationId: quote.organizationId,
       slabId: slab.id,
       slabRef: slab.qbrSlabId,
       fromDen: slab.denCode,
@@ -242,14 +603,25 @@ router.post("/invoices/:quoteId/add-slab", async (req, res, next) => {
     const updatedItems = await db
       .select()
       .from(quoteLineItemsTable)
-      .where(and(eq(quoteLineItemsTable.quoteId, quote.id), eq(quoteLineItemsTable.lineType, "inventory")));
+      .where(
+        and(
+          eq(quoteLineItemsTable.quoteId, quote.id),
+          eq(quoteLineItemsTable.organizationId, quote.organizationId),
+          eq(quoteLineItemsTable.lineType, "inventory"),
+        ),
+      );
     const newSubtotal = Math.round(updatedItems.reduce((sum, i) => sum + i.amount, 0) * 100) / 100;
     await db
       .update(salesQuotesTable)
       .set({ subtotal: newSubtotal })
-      .where(eq(salesQuotesTable.id, quote.id));
+      .where(
+        and(
+          eq(salesQuotesTable.id, quote.id),
+          eq(salesQuotesTable.organizationId, quote.organizationId),
+        ),
+      );
 
-    res.json(await buildInvoiceQuoteDetail(quote.id));
+    res.json(await buildInvoiceQuoteDetail(quote.id, quote.organizationId));
   } catch (err) {
     next(err);
   }
@@ -269,7 +641,10 @@ router.delete("/invoices/:quoteId/remove-slab/:slabId", async (req, res, next) =
       return;
     }
 
-    const [quote] = await db.select().from(salesQuotesTable).where(eq(salesQuotesTable.id, quoteId));
+    const [quote] = await db
+      .select()
+      .from(salesQuotesTable)
+      .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, req.tenant!.organizationId)));
     if (!quote || quote.status !== 1 || quote.stage !== 1) {
       res.status(400).json({ error: "Slabs can only be removed from an open Sales Quote (stage 1)." });
       return;
@@ -278,7 +653,12 @@ router.delete("/invoices/:quoteId/remove-slab/:slabId", async (req, res, next) =
     const attached = await db
       .select()
       .from(slabsTable)
-      .where(eq(slabsTable.activeQuoteId, quote.id));
+      .where(
+        and(
+          eq(slabsTable.organizationId, quote.organizationId),
+          eq(slabsTable.activeQuoteId, quote.id),
+        ),
+      );
     if (attached.length <= 1) {
       res.status(400).json({ error: "A sales quote must keep at least one slab." });
       return;
@@ -301,13 +681,20 @@ router.delete("/invoices/:quoteId/remove-slab/:slabId", async (req, res, next) =
         movementStage: 15,
         activeQuoteId: null,
       })
-      .where(eq(slabsTable.id, slab.id));
+      .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.organizationId, quote.organizationId)));
 
     await db
       .delete(quoteLineItemsTable)
-      .where(and(eq(quoteLineItemsTable.quoteId, quote.id), eq(quoteLineItemsTable.slabId, slab.id)));
+      .where(
+        and(
+          eq(quoteLineItemsTable.quoteId, quote.id),
+          eq(quoteLineItemsTable.organizationId, quote.organizationId),
+          eq(quoteLineItemsTable.slabId, slab.id),
+        ),
+      );
 
     await recordSlabMemo({
+      organizationId: quote.organizationId,
       slabId: slab.id,
       slabRef: slab.qbrSlabId,
       fromDen: slab.denCode,
@@ -322,14 +709,25 @@ router.delete("/invoices/:quoteId/remove-slab/:slabId", async (req, res, next) =
     const remainingItems = await db
       .select()
       .from(quoteLineItemsTable)
-      .where(and(eq(quoteLineItemsTable.quoteId, quote.id), eq(quoteLineItemsTable.lineType, "inventory")));
+      .where(
+        and(
+          eq(quoteLineItemsTable.quoteId, quote.id),
+          eq(quoteLineItemsTable.organizationId, quote.organizationId),
+          eq(quoteLineItemsTable.lineType, "inventory"),
+        ),
+      );
     const newSubtotal = Math.round(remainingItems.reduce((sum, i) => sum + i.amount, 0) * 100) / 100;
     await db
       .update(salesQuotesTable)
       .set({ subtotal: newSubtotal })
-      .where(eq(salesQuotesTable.id, quote.id));
+      .where(
+        and(
+          eq(salesQuotesTable.id, quote.id),
+          eq(salesQuotesTable.organizationId, quote.organizationId),
+        ),
+      );
 
-    res.json(await buildInvoiceQuoteDetail(quote.id));
+    res.json(await buildInvoiceQuoteDetail(quote.id, quote.organizationId));
   } catch (err) {
     next(err);
   }
@@ -353,7 +751,10 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
       return;
     }
 
-    const [quote] = await db.select().from(salesQuotesTable).where(eq(salesQuotesTable.id, quoteId));
+    const [quote] = await db
+      .select()
+      .from(salesQuotesTable)
+      .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, req.tenant!.organizationId)));
     if (!quote || quote.status !== 1 || quote.stage !== 1) {
       res.status(400).json({ error: "Only an open Sales Quote (stage 1) can be finalized into a Sales Invoice." });
       return;
@@ -362,16 +763,22 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
     const attachedSlabs = await db
       .select()
       .from(slabsTable)
-      .where(eq(slabsTable.activeQuoteId, quote.id));
+      .where(
+        and(
+          eq(slabsTable.organizationId, quote.organizationId),
+          eq(slabsTable.activeQuoteId, quote.id),
+        ),
+      );
     if (attachedSlabs.length === 0) {
       res.status(400).json({ error: "No slabs are attached to this Sales Quote." });
       return;
     }
 
-    const rep = await resolveRepProfile(performedBy);
+    const rep = await resolveRepProfile(performedBy, quote.organizationId);
     const existingInvoices = await db
-      .select({ invoiceCode: salesQuotesTable.invoiceCode })
-      .from(salesQuotesTable);
+      .select({ invoiceCode: salesInvoicesTable.invoiceCode })
+      .from(salesInvoicesTable)
+      .where(eq(salesInvoicesTable.organizationId, quote.organizationId));
     const seq = nextInvoiceSequenceForRepDate(
       existingInvoices.map((r) => r.invoiceCode),
       rep.initials,
@@ -381,7 +788,13 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
     const inventoryItems = await db
       .select()
       .from(quoteLineItemsTable)
-      .where(and(eq(quoteLineItemsTable.quoteId, quote.id), eq(quoteLineItemsTable.lineType, "inventory")));
+      .where(
+        and(
+          eq(quoteLineItemsTable.organizationId, quote.organizationId),
+          eq(quoteLineItemsTable.quoteId, quote.id),
+          eq(quoteLineItemsTable.lineType, "inventory"),
+        ),
+      );
     const inventorySubtotal = inventoryItems.reduce((sum, i) => sum + i.amount, 0);
 
     const settings = await getOrCreateAppSettings(req.tenant!.organizationId);
@@ -401,17 +814,20 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
       paymentProcessingFeePercent: settings.paymentProcessingFeePercent,
     });
 
-    await db
-      .delete(quoteLineItemsTable)
-      .where(and(eq(quoteLineItemsTable.quoteId, quote.id), eq(quoteLineItemsTable.lineType, "sales_metadata")));
-
+    const invoiceLines: FrozenInvoiceLine[] = inventoryItems.map((item) => ({
+      sourceQuoteLineItemId: item.id,
+      lineNumber: item.lineNumber,
+      lineType: item.lineType,
+      slabId: item.slabId,
+      description: item.description,
+      amount: item.amount,
+    }));
     if (pricing.discountAmount > 0) {
       const label =
         pricing.discountPercent != null
           ? `${discountDescription} (${pricing.discountPercent}%)`
           : discountDescription;
-      await db.insert(quoteLineItemsTable).values({
-        quoteId: quote.id,
+      invoiceLines.push({
         lineNumber: 2,
         lineType: "sales_metadata",
         slabId: null,
@@ -421,8 +837,7 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
     }
 
     if (pricing.salesTaxAmount > 0) {
-      await db.insert(quoteLineItemsTable).values({
-        quoteId: quote.id,
+      invoiceLines.push({
         lineNumber: 4,
         lineType: "sales_metadata",
         slabId: null,
@@ -432,8 +847,7 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
     }
 
     if (pricing.processingFeeAmount > 0) {
-      await db.insert(quoteLineItemsTable).values({
-        quoteId: quote.id,
+      invoiceLines.push({
         lineNumber: 6,
         lineType: "sales_metadata",
         slabId: null,
@@ -441,6 +855,19 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
         amount: pricing.processingFeeAmount,
       });
     }
+
+    const clientId = await ensureQuoteClientLink(quote);
+    if (clientId == null) {
+      res.status(400).json({ error: "Select a saved client before finalizing this invoice." });
+      return;
+    }
+    const invoice = await createSalesInvoiceSnapshot({
+      quote,
+      clientId,
+      invoiceCode,
+      pricing,
+      lines: invoiceLines,
+    });
 
     const { wh2ZoneCount } = await getFacilityZoneCounts(
       req.tenant!.organizationId,
@@ -461,9 +888,10 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
           whSlot: null,
           movementStage: 17,
         })
-        .where(eq(slabsTable.id, slab.id));
+        .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.organizationId, quote.organizationId)));
 
       await recordSlabMemo({
+        organizationId: quote.organizationId,
         slabId: slab.id,
         slabRef: slab.qbrSlabId,
         fromDen: slab.denCode,
@@ -482,13 +910,13 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
         invoiceCode,
         stage: 2,
         invoicedAt: new Date(),
-        subtotal: pricing.subtotal,
-        discountTotal: pricing.discountAmount,
-        totalAmount: pricing.totalAmount,
       })
-      .where(eq(salesQuotesTable.id, quote.id));
-
-    const detail = (await buildInvoiceQuoteDetail(quote.id))!;
+      .where(
+        and(
+          eq(salesQuotesTable.id, quote.id),
+          eq(salesQuotesTable.organizationId, quote.organizationId),
+        ),
+      );
 
     const providerConfig = await loadDecryptedPaymentProvider(
       req.tenant!.organizationSlug,
@@ -509,13 +937,29 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
 
     if (paymentLink?.paymentUrl) {
       await db
-        .update(salesQuotesTable)
+        .update(salesInvoicesTable)
         .set({
           paymentUrl: paymentLink.paymentUrl,
           paymentProviderName: paymentLink.providerName,
         })
-        .where(eq(salesQuotesTable.id, quote.id));
+        .where(
+          and(
+            eq(salesInvoicesTable.id, invoice.id),
+            eq(salesInvoicesTable.organizationId, quote.organizationId),
+          ),
+        );
+      await db.insert(paymentTransactionsTable).values({
+        organizationId: quote.organizationId,
+        salesInvoiceId: invoice.id,
+        provider: providerConfig.provider,
+        paymentMethod: "card",
+        status: "pending",
+        amount: pricing.totalAmount,
+        currency: "USD",
+        recordedBy: performedBy,
+      });
     }
+    const detail = (await buildInvoiceQuoteDetail(quote.id, quote.organizationId))!;
 
     let emailResult: QuoteEmailResult = {
       sent: false,

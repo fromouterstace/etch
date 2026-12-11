@@ -760,6 +760,8 @@ export interface SalesQuote {
   id: number;
   quoteCode: string;
   /** @nullable */
+  clientId?: number | null;
+  /** @nullable */
   invoiceCode?: string | null;
   /** @nullable */
   transactionId?: string | null;
@@ -811,6 +813,143 @@ export interface QuotePaymentLinkResponse {
   /** @nullable */
   externalInvoiceId?: string | null;
   message: string;
+}
+
+export interface SalesInvoiceSummary {
+  id: number;
+  sourceQuoteId: number;
+  invoiceCode: string;
+  quoteCode: string;
+  clientName: string;
+  /** @nullable */
+  clientEmail?: string | null;
+  employeeInitials: string;
+  salesRepUserId: string;
+  status: string;
+  stage: number;
+  stageLabel: string;
+  slabCount: number;
+  subtotal: number;
+  totalAmount: number;
+  createdAt: string;
+}
+
+export interface SalesInvoice {
+  id: number;
+  organizationId: number;
+  sourceQuoteId: number;
+  /** @nullable */
+  clientId?: number | null;
+  invoiceCode: string;
+  quoteCode: string;
+  clientName: string;
+  /** @nullable */
+  clientEmail?: string | null;
+  /** @nullable */
+  clientPhone?: string | null;
+  employeeInitials: string;
+  salesRepUserId: string;
+  status: string;
+  currency: string;
+  subtotal: number;
+  discountTotal: number;
+  salesTaxRatePercent: number;
+  salesTaxAmount: number;
+  processingFeeRatePercent: number;
+  processingFeeAmount: number;
+  cashTotal: number;
+  totalAmount: number;
+  pricingSnapshotVersion: number;
+  /** @nullable */
+  paymentUrl?: string | null;
+  /** @nullable */
+  paymentProviderName?: string | null;
+  issuedAt: string;
+  /** @nullable */
+  paidAt?: string | null;
+  createdAt: string;
+}
+
+export interface SalesInvoiceItem {
+  id: number;
+  organizationId: number;
+  invoiceId: number;
+  /** @nullable */
+  sourceQuoteLineItemId?: number | null;
+  lineNumber: number;
+  lineType: string;
+  /** @nullable */
+  slabId?: number | null;
+  /** @nullable */
+  slabQbrId?: string | null;
+  /** @nullable */
+  slabSqFt?: number | null;
+  description: string;
+  amount: number;
+  createdAt: string;
+}
+
+export type PaymentTransactionStatus = typeof PaymentTransactionStatus[keyof typeof PaymentTransactionStatus];
+
+
+export const PaymentTransactionStatus = {
+  pending: 'pending',
+  paid: 'paid',
+  refunded: 'refunded',
+  voided: 'voided',
+  failed: 'failed',
+} as const;
+
+export interface PaymentTransaction {
+  id: number;
+  organizationId: number;
+  /** @nullable */
+  salesQuoteId?: number | null;
+  /** @nullable */
+  salesInvoiceId?: number | null;
+  provider: string;
+  paymentMethod: string;
+  status: PaymentTransactionStatus;
+  amount: number;
+  currency: string;
+  /** @nullable */
+  externalReference?: string | null;
+  /** @nullable */
+  recordedBy?: string | null;
+  /** @nullable */
+  paidAt?: string | null;
+  createdAt: string;
+}
+
+export type PaymentTransactionInputStatus = typeof PaymentTransactionInputStatus[keyof typeof PaymentTransactionInputStatus];
+
+
+export const PaymentTransactionInputStatus = {
+  pending: 'pending',
+  paid: 'paid',
+  refunded: 'refunded',
+  voided: 'voided',
+  failed: 'failed',
+} as const;
+
+export interface PaymentTransactionInput {
+  /** @exclusiveMinimum 0 */
+  amount: number;
+  /** @minLength 1 */
+  provider: string;
+  /** @minLength 1 */
+  paymentMethod: string;
+  status?: PaymentTransactionInputStatus;
+  /** @nullable */
+  externalReference?: string | null;
+  /** @nullable */
+  recordedBy?: string | null;
+}
+
+export interface PaymentTransactionResult {
+  payment: PaymentTransaction;
+  invoiceStatus: string;
+  paidTotal: number;
 }
 
 export interface SalesRepQuote {
@@ -1547,6 +1686,16 @@ export type ListSlabsParams = {
 export type ListMovementMemosParams = {
   slabId?: number;
   limit?: number;
+};
+
+export type ListSalesInvoices200 = {
+  invoices: SalesInvoiceSummary[];
+};
+
+export type GetSalesInvoice200 = {
+  invoice: SalesInvoice;
+  items: SalesInvoiceItem[];
+  payments: PaymentTransaction[];
 };
 
 export type ListQuotesParams = {

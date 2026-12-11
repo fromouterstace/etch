@@ -2118,6 +2118,144 @@ export const ArchiveClientResponse = zod.object({
 
 
 /**
+ * @summary List tenant sales invoices from the invoice ledger
+ */
+export const ListSalesInvoicesResponse = zod.object({
+  "invoices": zod.array(zod.object({
+  "id": zod.int(),
+  "sourceQuoteId": zod.int(),
+  "invoiceCode": zod.string(),
+  "quoteCode": zod.string(),
+  "clientName": zod.string(),
+  "clientEmail": zod.string().nullish(),
+  "employeeInitials": zod.string(),
+  "salesRepUserId": zod.string(),
+  "status": zod.string(),
+  "stage": zod.int(),
+  "stageLabel": zod.string(),
+  "slabCount": zod.int(),
+  "subtotal": zod.number(),
+  "totalAmount": zod.number(),
+  "createdAt": zod.coerce.date()
+}))
+})
+
+
+/**
+ * @summary Get frozen invoice totals, item snapshots, and payment transactions
+ */
+export const GetSalesInvoiceParams = zod.object({
+  "invoiceId": zod.coerce.number().int()
+})
+
+export const GetSalesInvoiceResponse = zod.object({
+  "invoice": zod.object({
+  "id": zod.int(),
+  "organizationId": zod.int(),
+  "sourceQuoteId": zod.int(),
+  "clientId": zod.int().nullish(),
+  "invoiceCode": zod.string(),
+  "quoteCode": zod.string(),
+  "clientName": zod.string(),
+  "clientEmail": zod.string().nullish(),
+  "clientPhone": zod.string().nullish(),
+  "employeeInitials": zod.string(),
+  "salesRepUserId": zod.string(),
+  "status": zod.string(),
+  "currency": zod.string(),
+  "subtotal": zod.number(),
+  "discountTotal": zod.number(),
+  "salesTaxRatePercent": zod.number(),
+  "salesTaxAmount": zod.number(),
+  "processingFeeRatePercent": zod.number(),
+  "processingFeeAmount": zod.number(),
+  "cashTotal": zod.number(),
+  "totalAmount": zod.number(),
+  "pricingSnapshotVersion": zod.int(),
+  "paymentUrl": zod.string().nullish(),
+  "paymentProviderName": zod.string().nullish(),
+  "issuedAt": zod.coerce.date(),
+  "paidAt": zod.coerce.date().nullish(),
+  "createdAt": zod.coerce.date()
+}),
+  "items": zod.array(zod.object({
+  "id": zod.int(),
+  "organizationId": zod.int(),
+  "invoiceId": zod.int(),
+  "sourceQuoteLineItemId": zod.int().nullish(),
+  "lineNumber": zod.int(),
+  "lineType": zod.string(),
+  "slabId": zod.int().nullish(),
+  "slabQbrId": zod.string().nullish(),
+  "slabSqFt": zod.number().nullish(),
+  "description": zod.string(),
+  "amount": zod.number(),
+  "createdAt": zod.coerce.date()
+})),
+  "payments": zod.array(zod.object({
+  "id": zod.int(),
+  "organizationId": zod.int(),
+  "salesQuoteId": zod.int().nullish(),
+  "salesInvoiceId": zod.int().nullish(),
+  "provider": zod.string(),
+  "paymentMethod": zod.string(),
+  "status": zod.enum(['pending', 'paid', 'refunded', 'voided', 'failed']),
+  "amount": zod.number(),
+  "currency": zod.string(),
+  "externalReference": zod.string().nullish(),
+  "recordedBy": zod.string().nullish(),
+  "paidAt": zod.coerce.date().nullish(),
+  "createdAt": zod.coerce.date()
+}))
+})
+
+
+/**
+ * @summary Record a payment, refund, retry, void, or failed attempt for an invoice
+ */
+export const RecordInvoicePaymentParams = zod.object({
+  "invoiceId": zod.coerce.number().int()
+})
+
+export const recordInvoicePaymentBodyAmountExclusiveMin = 0;
+
+export const recordInvoicePaymentBodyProviderMin = 1;
+
+export const recordInvoicePaymentBodyPaymentMethodMin = 1;
+
+export const recordInvoicePaymentBodyStatusDefault = `paid`;
+
+export const RecordInvoicePaymentBody = zod.object({
+  "amount": zod.number().gt(recordInvoicePaymentBodyAmountExclusiveMin),
+  "provider": zod.string().min(recordInvoicePaymentBodyProviderMin),
+  "paymentMethod": zod.string().min(recordInvoicePaymentBodyPaymentMethodMin),
+  "status": zod.enum(['pending', 'paid', 'refunded', 'voided', 'failed']).default(recordInvoicePaymentBodyStatusDefault),
+  "externalReference": zod.string().nullish(),
+  "recordedBy": zod.string().nullish()
+})
+
+export const RecordInvoicePaymentResponse = zod.object({
+  "payment": zod.object({
+  "id": zod.int(),
+  "organizationId": zod.int(),
+  "salesQuoteId": zod.int().nullish(),
+  "salesInvoiceId": zod.int().nullish(),
+  "provider": zod.string(),
+  "paymentMethod": zod.string(),
+  "status": zod.enum(['pending', 'paid', 'refunded', 'voided', 'failed']),
+  "amount": zod.number(),
+  "currency": zod.string(),
+  "externalReference": zod.string().nullish(),
+  "recordedBy": zod.string().nullish(),
+  "paidAt": zod.coerce.date().nullish(),
+  "createdAt": zod.coerce.date()
+}),
+  "invoiceStatus": zod.string(),
+  "paidTotal": zod.number()
+})
+
+
+/**
  * @summary List sales quotes and invoices
  */
 export const ListQuotesQueryParams = zod.object({
@@ -2127,6 +2265,7 @@ export const ListQuotesQueryParams = zod.object({
 export const ListQuotesResponseItem = zod.object({
   "id": zod.int(),
   "quoteCode": zod.string(),
+  "clientId": zod.int().nullish(),
   "invoiceCode": zod.string().nullish(),
   "transactionId": zod.string().nullish(),
   "paymentUrl": zod.string().nullish(),
@@ -2177,6 +2316,7 @@ export const CreateQuoteResponse = zod.object({
   "quote": zod.object({
   "id": zod.int(),
   "quoteCode": zod.string(),
+  "clientId": zod.int().nullish(),
   "invoiceCode": zod.string().nullish(),
   "transactionId": zod.string().nullish(),
   "paymentUrl": zod.string().nullish(),
@@ -2332,6 +2472,7 @@ export const GetQuoteResponse = zod.object({
   "quote": zod.object({
   "id": zod.int(),
   "quoteCode": zod.string(),
+  "clientId": zod.int().nullish(),
   "invoiceCode": zod.string().nullish(),
   "transactionId": zod.string().nullish(),
   "paymentUrl": zod.string().nullish(),
@@ -2405,6 +2546,7 @@ export const AddQuoteLineItemResponse = zod.object({
   "quote": zod.object({
   "id": zod.int(),
   "quoteCode": zod.string(),
+  "clientId": zod.int().nullish(),
   "invoiceCode": zod.string().nullish(),
   "transactionId": zod.string().nullish(),
   "paymentUrl": zod.string().nullish(),
@@ -2480,6 +2622,7 @@ export const TransitionQuoteStageResponse = zod.object({
   "quote": zod.object({
   "id": zod.int(),
   "quoteCode": zod.string(),
+  "clientId": zod.int().nullish(),
   "invoiceCode": zod.string().nullish(),
   "transactionId": zod.string().nullish(),
   "paymentUrl": zod.string().nullish(),

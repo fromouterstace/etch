@@ -46,6 +46,7 @@ import type {
   DenMapResponse,
   ErrorEnvelope,
   GetDenMapParams,
+  GetSalesInvoice200,
   HealthStatus,
   InvoiceCommitInput,
   InvoiceCommitResult,
@@ -57,6 +58,7 @@ import type {
   ListContainersParams,
   ListMovementMemosParams,
   ListQuotesParams,
+  ListSalesInvoices200,
   ListSlabsParams,
   LogoutBrowserSessionParams,
   LogoutSuccess,
@@ -67,6 +69,8 @@ import type {
   PackingListCommitResult,
   PackingListIngestInput,
   PackingListIngestResult,
+  PaymentTransactionInput,
+  PaymentTransactionResult,
   ProcurementPlan,
   ProcurementPlanApproval,
   ProcurementPlanInput,
@@ -4236,6 +4240,281 @@ export const useArchiveClient = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getArchiveClientMutationOptions(options), queryClient);
+    }
+
+export const getListSalesInvoicesUrl = () => {
+
+
+
+
+  return `/api/invoices`
+}
+
+/**
+ * @summary List tenant sales invoices from the invoice ledger
+ */
+export const listSalesInvoices = async ( options?: Parameters<typeof customFetch>[1]): Promise<ListSalesInvoices200> => {
+
+  return customFetch<ListSalesInvoices200>(getListSalesInvoicesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListSalesInvoicesQueryKey = () => {
+    return [
+    `/api/invoices`
+    ] as const;
+    }
+
+
+export const getListSalesInvoicesQueryOptions = <TData = Awaited<ReturnType<typeof listSalesInvoices>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSalesInvoices>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListSalesInvoicesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listSalesInvoices>>> = ({ signal }) => listSalesInvoices({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSalesInvoices>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListSalesInvoicesQueryResult = NonNullable<Awaited<ReturnType<typeof listSalesInvoices>>>
+export type ListSalesInvoicesQueryError = ErrorType<unknown>
+
+
+/** @summary List tenant sales invoices from the invoice ledger */
+export function useListSalesInvoices<TData = Awaited<ReturnType<typeof listSalesInvoices>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSalesInvoices>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSalesInvoices>>,
+          TError,
+          Awaited<ReturnType<typeof listSalesInvoices>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List tenant sales invoices from the invoice ledger */
+export function useListSalesInvoices<TData = Awaited<ReturnType<typeof listSalesInvoices>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSalesInvoices>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSalesInvoices>>,
+          TError,
+          Awaited<ReturnType<typeof listSalesInvoices>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List tenant sales invoices from the invoice ledger */
+export function useListSalesInvoices<TData = Awaited<ReturnType<typeof listSalesInvoices>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSalesInvoices>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List tenant sales invoices from the invoice ledger */
+export function useListSalesInvoices<TData = Awaited<ReturnType<typeof listSalesInvoices>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSalesInvoices>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListSalesInvoicesQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetSalesInvoiceUrl = (invoiceId: number,) => {
+
+
+
+
+  return `/api/invoices/${invoiceId}`
+}
+
+/**
+ * @summary Get frozen invoice totals, item snapshots, and payment transactions
+ */
+export const getSalesInvoice = async (invoiceId: number, options?: Parameters<typeof customFetch>[1]): Promise<GetSalesInvoice200> => {
+
+  return customFetch<GetSalesInvoice200>(getGetSalesInvoiceUrl(invoiceId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSalesInvoiceQueryKey = (invoiceId: number,) => {
+    return [
+    `/api/invoices/${invoiceId}`
+    ] as const;
+    }
+
+
+export const getGetSalesInvoiceQueryOptions = <TData = Awaited<ReturnType<typeof getSalesInvoice>>, TError = ErrorType<ErrorEnvelope>>(invoiceId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSalesInvoice>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSalesInvoiceQueryKey(invoiceId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSalesInvoice>>> = ({ signal }) => getSalesInvoice(invoiceId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: invoiceId !== null && invoiceId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSalesInvoice>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetSalesInvoiceQueryResult = NonNullable<Awaited<ReturnType<typeof getSalesInvoice>>>
+export type GetSalesInvoiceQueryError = ErrorType<ErrorEnvelope>
+
+
+/** @summary Get frozen invoice totals, item snapshots, and payment transactions */
+export function useGetSalesInvoice<TData = Awaited<ReturnType<typeof getSalesInvoice>>, TError = ErrorType<ErrorEnvelope>>(
+ invoiceId: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSalesInvoice>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSalesInvoice>>,
+          TError,
+          Awaited<ReturnType<typeof getSalesInvoice>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get frozen invoice totals, item snapshots, and payment transactions */
+export function useGetSalesInvoice<TData = Awaited<ReturnType<typeof getSalesInvoice>>, TError = ErrorType<ErrorEnvelope>>(
+ invoiceId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSalesInvoice>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSalesInvoice>>,
+          TError,
+          Awaited<ReturnType<typeof getSalesInvoice>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get frozen invoice totals, item snapshots, and payment transactions */
+export function useGetSalesInvoice<TData = Awaited<ReturnType<typeof getSalesInvoice>>, TError = ErrorType<ErrorEnvelope>>(
+ invoiceId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSalesInvoice>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get frozen invoice totals, item snapshots, and payment transactions */
+export function useGetSalesInvoice<TData = Awaited<ReturnType<typeof getSalesInvoice>>, TError = ErrorType<ErrorEnvelope>>(
+ invoiceId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSalesInvoice>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetSalesInvoiceQueryOptions(invoiceId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getRecordInvoicePaymentUrl = (invoiceId: number,) => {
+
+
+
+
+  return `/api/invoices/${invoiceId}/payments`
+}
+
+/**
+ * @summary Record a payment, refund, retry, void, or failed attempt for an invoice
+ */
+export const recordInvoicePayment = async (invoiceId: number,
+    paymentTransactionInput: PaymentTransactionInput, options?: Parameters<typeof customFetch>[1]): Promise<PaymentTransactionResult> => {
+
+  return customFetch<PaymentTransactionResult>(getRecordInvoicePaymentUrl(invoiceId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(paymentTransactionInput)
+  }
+);}
+
+
+
+
+
+export const getRecordInvoicePaymentMutationKey = () => ['recordInvoicePayment'] as const;
+
+export const getRecordInvoicePaymentMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordInvoicePayment>>, TError,RecordInvoicePaymentMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof recordInvoicePayment>>, TError,RecordInvoicePaymentMutationVariables, TContext> => {
+
+const mutationKey = getRecordInvoicePaymentMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof recordInvoicePayment>>, RecordInvoicePaymentMutationVariables> = (props) => {
+          const {invoiceId,data} = props ?? {};
+
+          return  recordInvoicePayment(invoiceId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RecordInvoicePaymentMutationResult = NonNullable<Awaited<ReturnType<typeof recordInvoicePayment>>>
+    export type RecordInvoicePaymentMutationBody = BodyType<PaymentTransactionInput>
+    export type RecordInvoicePaymentMutationError = ErrorType<ErrorEnvelope>
+    export type RecordInvoicePaymentMutationVariables = {invoiceId: number;data: BodyType<PaymentTransactionInput>}
+
+    /** @summary Record a payment, refund, retry, void, or failed attempt for an invoice */
+export const useRecordInvoicePayment = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordInvoicePayment>>, TError,RecordInvoicePaymentMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof recordInvoicePayment>>,
+        TError,
+        RecordInvoicePaymentMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRecordInvoicePaymentMutationOptions(options), queryClient);
     }
 
 export const getListQuotesUrl = (params?: ListQuotesParams,) => {

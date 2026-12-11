@@ -1,4 +1,5 @@
 import {
+  check,
   doublePrecision,
   integer,
   serial,
@@ -6,6 +7,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { organizationsTable } from "./organizations";
 import { clientsTable } from "./clients";
 import { salesSchema } from "./schemas";
@@ -49,6 +51,10 @@ export const salesInvoicesTable = salesSchema.table(
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [
+    check(
+      "sales_invoices_status_chk",
+      sql`${table.status} IN ('issued', 'partially_paid', 'paid', 'refunded', 'voided', 'cancelled', 'closed')`,
+    ),
     uniqueIndex("sales_invoices_org_code_uidx").on(table.organizationId, table.invoiceCode),
     uniqueIndex("sales_invoices_org_source_quote_uidx").on(table.organizationId, table.sourceQuoteId),
   ],

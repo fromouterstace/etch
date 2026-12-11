@@ -1112,6 +1112,105 @@ paths:
               schema:
                 $ref: "#/components/schemas/ClientDirectoryEntry"
 
+  /invoices:
+    get:
+      operationId: listSalesInvoices
+      tags: [quotes]
+      summary: List tenant sales invoices from the invoice ledger
+      responses:
+        "200":
+          description: Sales invoice ledger entries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invoices]
+                properties:
+                  invoices:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SalesInvoiceSummary"
+
+  /invoices/{invoiceId}:
+    get:
+      operationId: getSalesInvoice
+      tags: [quotes]
+      summary: Get frozen invoice totals, item snapshots, and payment transactions
+      parameters:
+        - name: invoiceId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Sales invoice ledger detail
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invoice, items, payments]
+                properties:
+                  invoice:
+                    $ref: "#/components/schemas/SalesInvoice"
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SalesInvoiceItem"
+                  payments:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PaymentTransaction"
+        "404":
+          description: Sales invoice not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /invoices/{invoiceId}/payments:
+    post:
+      operationId: recordInvoicePayment
+      tags: [quotes]
+      summary: Record a payment, refund, retry, void, or failed attempt for an invoice
+      parameters:
+        - name: invoiceId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentTransactionInput"
+      responses:
+        "201":
+          description: Payment transaction recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentTransactionResult"
+        "400":
+          description: Invalid transaction
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Sales invoice not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Provider reference already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
   /quotes:
     get:
       operationId: listQuotes
@@ -2522,6 +2621,7 @@ components:
       properties:
         id: { type: integer }
         quoteCode: { type: string }
+        clientId: { type: ["integer", "null"] }
         invoiceCode: { type: ["string", "null"] }
         transactionId: { type: ["string", "null"] }
         paymentUrl: { type: ["string", "null"] }
@@ -2556,6 +2656,113 @@ components:
         paymentUrl: { type: ["string", "null"] }
         externalInvoiceId: { type: ["string", "null"] }
         message: { type: string }
+
+    SalesInvoiceSummary:
+      type: object
+      required: [id, sourceQuoteId, invoiceCode, quoteCode, clientName, employeeInitials, salesRepUserId, status, stage, stageLabel, slabCount, subtotal, totalAmount, createdAt]
+      properties:
+        id: { type: integer }
+        sourceQuoteId: { type: integer }
+        invoiceCode: { type: string }
+        quoteCode: { type: string }
+        clientName: { type: string }
+        clientEmail: { type: ["string", "null"] }
+        employeeInitials: { type: string }
+        salesRepUserId: { type: string }
+        status: { type: string }
+        stage: { type: integer }
+        stageLabel: { type: string }
+        slabCount: { type: integer }
+        subtotal: { type: number }
+        totalAmount: { type: number }
+        createdAt: { type: string, format: date-time }
+
+    SalesInvoice:
+      type: object
+      required: [id, organizationId, sourceQuoteId, invoiceCode, quoteCode, clientName, employeeInitials, salesRepUserId, status, currency, subtotal, discountTotal, salesTaxRatePercent, salesTaxAmount, processingFeeRatePercent, processingFeeAmount, cashTotal, totalAmount, pricingSnapshotVersion, issuedAt, createdAt]
+      properties:
+        id: { type: integer }
+        organizationId: { type: integer }
+        sourceQuoteId: { type: integer }
+        clientId: { type: ["integer", "null"] }
+        invoiceCode: { type: string }
+        quoteCode: { type: string }
+        clientName: { type: string }
+        clientEmail: { type: ["string", "null"] }
+        clientPhone: { type: ["string", "null"] }
+        employeeInitials: { type: string }
+        salesRepUserId: { type: string }
+        status: { type: string }
+        currency: { type: string }
+        subtotal: { type: number }
+        discountTotal: { type: number }
+        salesTaxRatePercent: { type: number }
+        salesTaxAmount: { type: number }
+        processingFeeRatePercent: { type: number }
+        processingFeeAmount: { type: number }
+        cashTotal: { type: number }
+        totalAmount: { type: number }
+        pricingSnapshotVersion: { type: integer }
+        paymentUrl: { type: ["string", "null"] }
+        paymentProviderName: { type: ["string", "null"] }
+        issuedAt: { type: string, format: date-time }
+        paidAt: { type: ["string", "null"], format: date-time }
+        createdAt: { type: string, format: date-time }
+
+    SalesInvoiceItem:
+      type: object
+      required: [id, organizationId, invoiceId, lineNumber, lineType, description, amount, createdAt]
+      properties:
+        id: { type: integer }
+        organizationId: { type: integer }
+        invoiceId: { type: integer }
+        sourceQuoteLineItemId: { type: ["integer", "null"] }
+        lineNumber: { type: integer }
+        lineType: { type: string }
+        slabId: { type: ["integer", "null"] }
+        slabQbrId: { type: ["string", "null"] }
+        slabSqFt: { type: ["number", "null"] }
+        description: { type: string }
+        amount: { type: number }
+        createdAt: { type: string, format: date-time }
+
+    PaymentTransaction:
+      type: object
+      required: [id, organizationId, provider, paymentMethod, status, amount, currency, createdAt]
+      properties:
+        id: { type: integer }
+        organizationId: { type: integer }
+        salesQuoteId: { type: ["integer", "null"] }
+        salesInvoiceId: { type: ["integer", "null"] }
+        provider: { type: string }
+        paymentMethod: { type: string }
+        status: { type: string, enum: [pending, paid, refunded, voided, failed] }
+        amount: { type: number }
+        currency: { type: string }
+        externalReference: { type: ["string", "null"] }
+        recordedBy: { type: ["string", "null"] }
+        paidAt: { type: ["string", "null"], format: date-time }
+        createdAt: { type: string, format: date-time }
+
+    PaymentTransactionInput:
+      type: object
+      required: [amount, provider, paymentMethod]
+      properties:
+        amount: { type: number, exclusiveMinimum: 0 }
+        provider: { type: string, minLength: 1 }
+        paymentMethod: { type: string, minLength: 1 }
+        status: { type: string, enum: [pending, paid, refunded, voided, failed], default: paid }
+        externalReference: { type: string, nullable: true }
+        recordedBy: { type: string, nullable: true }
+
+    PaymentTransactionResult:
+      type: object
+      required: [payment, invoiceStatus, paidTotal]
+      properties:
+        payment:
+          $ref: "#/components/schemas/PaymentTransaction"
+        invoiceStatus: { type: string }
+        paidTotal: { type: number }
 
     SalesRepQuote:
       type: object

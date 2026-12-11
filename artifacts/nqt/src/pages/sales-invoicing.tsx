@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import {
   useListQuotes,
+  useListSalesInvoices,
   useListSlabs,
   getListSlabsQueryKey,
 } from "@workspace/api-client-react";
@@ -89,7 +90,20 @@ export default function SalesInvoicing() {
   const [scope, setScope] = useState<"mine" | "all">("mine");
   const [open, setOpen] = useState(false);
 
-  const { data: allQuotes = [], isLoading, isError, error, refetch } = useListQuotes();
+  const {
+    data: allQuotes = [],
+    isLoading: isQuotesLoading,
+    isError: isQuotesError,
+    error: quotesError,
+    refetch: refetchQuotes,
+  } = useListQuotes();
+  const {
+    data: invoicePayload,
+    isLoading: isInvoicesLoading,
+    isError: isInvoicesError,
+    error: invoicesError,
+    refetch: refetchInvoices,
+  } = useListSalesInvoices();
   const { data: facilitiesPayload } = useQuery<{
     facilities: Array<{ whId: number; zoneCount: number }>;
   }>({
@@ -102,7 +116,7 @@ export default function SalesInvoicing() {
   });
   const invoiceDenLoc = (facilitiesPayload?.facilities.find((f) => f.whId === 2)?.zoneCount ?? 10) + 2;
 
-  const invoices = useMemo(() => allQuotes.filter((q) => q.stage >= 2), [allQuotes]);
+  const invoices = invoicePayload?.invoices ?? [];
   const openQuotes = useMemo(() => allQuotes.filter((q) => q.stage === 1), [allQuotes]);
   const myInvoices = useMemo(
     () => invoices.filter((q) => q.salesRepUserId === salesRepCode),
@@ -198,9 +212,15 @@ export default function SalesInvoicing() {
         </button>
       </div>
 
-      {isError ? (
-        <ErrorState onRetry={() => refetch()} msg={errMsg(error)} />
-      ) : isLoading ? (
+      {isQuotesError || isInvoicesError ? (
+        <ErrorState
+          onRetry={() => {
+            void refetchQuotes();
+            void refetchInvoices();
+          }}
+          msg={errMsg(invoicesError ?? quotesError)}
+        />
+      ) : isQuotesLoading || isInvoicesLoading ? (
         <TableSkeleton />
       ) : !visibleInvoices.length ? (
         <Empty
@@ -231,7 +251,7 @@ export default function SalesInvoicing() {
                 <tr key={invRow.id} className={rowCls} data-testid={`row-invoice-${invRow.id}`}>
                   <td className={td}>
                     <Link
-                      href={`/quotes/${invRow.id}`}
+                      href={`/quotes/${invRow.sourceQuoteId}`}
                       className="font-mono text-[12px] font-semibold text-primary hover:underline"
                     >
                       {invRow.invoiceCode ?? "—"}
