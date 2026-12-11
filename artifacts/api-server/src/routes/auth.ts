@@ -26,6 +26,15 @@ import {
   resolveTenantContextForUser,
 } from '../middlewares/tenantMiddleware';
 import { isSuperAdminUser, SUPER_ADMIN_EMAIL } from '../lib/superAdmin';
+import {
+  buildSocialAuthorizeUrl,
+  createPkcePair,
+  exchangeSocialCodeForProfile,
+  getConfiguredSocialProviders,
+  getSocialProviderConfig,
+  upsertSocialUser,
+  type SocialProvider,
+} from '../lib/socialOAuth';
 
 const OIDC_COOKIE_TTL = 10 * 60 * 1000;
 
@@ -236,6 +245,107 @@ router.post('/auth/switch-organization', async (req: Request, res: Response, nex
     next(err);
   }
 });
+
+router.get('/auth/providers', (_req: Request, res: Response) => {
+  res.json(getConfiguredSocialProviders());
+});
+
+for (const provider of ['google', 'microsoft'] as const satisfies readonly SocialProvider[]) {
+  router.get(`/auth/${provider}`, (req: Request, res: Response) => {
+    const config = getSocialProviderConfig(provider);
+    if (!config) {
+      res.status(503).json({
+        error: `${provider === 'google' ? 'Google' : 'Microsoft'} sign-in is not configured yet. Add ${
+          provider === 'google'
+            ? 'GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET'
+            : 'MICROSOFT_OAUTH_CLIENT_ID and MICROSOFT_OAUTH_CLIENT_SECRET'
+        } in Secrets.`,
+      });
+      return;
+    }
+
+    const origin = getOrigin(req);
+    const redirectUri = `${origin}/api/auth/${provider}/callback`;
+    const returnTo = getSafeReturnTo(req.query.returnTo);
+    const state = oidc.randomState();
+    const { codeVerifier, codeChallenge } = createPkcePair();
+
+    const cookieOpts = {
+      httpOnly: true,
+      secure: origin.startsWith('https://'),
+      sameSite: 'lax' as const,
+      path: '/',
+      maxAge: OIDC_COOKIE_TTL,
+    };
+
+    res.cookie(`social_${provider}_state`, state, cookieOpts);
+    res.cookie(`social_${provider}_verifier`, codeVerifier, cookieOpts);
+    res.cookie(`social_${provider}_return_to`, returnTo, cookieOpts);
+
+    const authorizeUrl = buildSocialAuthorizeUrl({
+      provider,
+      clientId: config.clientId,
+      redirectUri,
+      state,
+      codeChallenge,
+      tenantId: config.tenantId,
+    });
+    res.redirect(authorizeUrl);
+  });
+
+  router.get(`/auth/${provider}/callback`, async (req: Request, res: Response) => {
+    const config = getSocialProviderConfig(provider);
+    const savedState = req.cookies?.[`social_${provider}_state`];
+    const codeVerifier = req.cookies?.[`social_${provider}_verifier`];
+    const returnTo = getSafeReturnTo(req.cookies?.[`social_${provider}_return_to`]);
+
+    res.clearCookie(`social_${provider}_state`, { path: '/' });
+    res.clearCookie(`social_${provider}_verifier`, { path: '/' });
+    res.clearCookie(`social_${provider}_return_to`, { path: '/' });
+
+    if (!config) {
+      res.redirect(`/login?auth_error=${encodeURIComponent(`${provider}_not_configured`)}`);
+      return;
+    }
+
+    const code = typeof req.query.code === 'string' ? req.query.code : '';
+    const state = typeof req.query.state === 'string' ? req.query.state : '';
+    if (!code || !state || !savedState || state !== savedState || !codeVerifier) {
+      res.redirect(`/login?auth_error=${encodeURIComponent('invalid_oauth_state')}`);
+      return;
+    }
+
+    try {
+      const origin = getOrigin(req);
+      const redirectUri = `${origin}/api/auth/${provider}/callback`;
+      const profile = await exchangeSocialCodeForProfile({
+        config,
+        code,
+        redirectUri,
+        codeVerifier,
+      });
+      const dbUser = await upsertSocialUser(profile);
+
+      const sessionId = await createSession({
+        user: {
+          id: dbUser.id,
+          email: dbUser.email,
+          firstName: dbUser.firstName,
+          lastName: dbUser.lastName,
+          profileImageUrl: dbUser.profileImageUrl,
+        },
+        access_token: `${provider}_oauth`,
+        expires_at: Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60,
+      });
+
+      setSessionCookie(res, sessionId);
+      res.redirect(returnTo);
+    } catch (err) {
+      req.log.error({ err, provider }, 'Social OAuth callback failed');
+      res.redirect(`/login?auth_error=${encodeURIComponent(`${provider}_login_failed`)}`);
+    }
+  });
+}
 
 router.get('/login', async (req: Request, res: Response) => {
   const config = await getOidcConfig();

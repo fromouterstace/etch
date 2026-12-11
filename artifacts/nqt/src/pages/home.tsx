@@ -1,7 +1,30 @@
+import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { ArrowRight, LogIn, LogOut, ShieldCheck } from "lucide-react";
 import { useAuth } from "@workspace/replit-auth-web";
 import { EtchPattern } from "@/components/etch-pattern";
+
+function GoogleIcon() {
+  return (
+    <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.01h3.88c2.27-2.09 3.54-5.17 3.54-8.88Z" />
+      <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.88-3.01c-1.07.72-2.45 1.15-4.05 1.15-3.12 0-5.76-2.11-6.7-4.94H1.3v3.1A12 12 0 0 0 12 24Z" />
+      <path fill="#FBBC05" d="M5.3 14.29A7.2 7.2 0 0 1 4.92 12c0-.8.14-1.57.38-2.29V6.61H1.3A12 12 0 0 0 0 12c0 1.94.46 3.77 1.3 5.39l4-3.1Z" />
+      <path fill="#EA4335" d="M12 4.77c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.3 6.61l4 3.1c.94-2.83 3.58-4.94 6.7-4.94Z" />
+    </svg>
+  );
+}
+
+function MicrosoftIcon() {
+  return (
+    <svg className="h-4 w-4 shrink-0" viewBox="0 0 21 21" aria-hidden="true">
+      <rect x="1" y="1" width="9" height="9" fill="#F25022" />
+      <rect x="11" y="1" width="9" height="9" fill="#7FBA00" />
+      <rect x="1" y="11" width="9" height="9" fill="#00A4EF" />
+      <rect x="11" y="11" width="9" height="9" fill="#FFB900" />
+    </svg>
+  );
+}
 
 export type EtchLandingMode = "home" | "login" | "trial";
 
@@ -93,6 +116,55 @@ function FooterCtaPattern() {
 export function EtchLandingSurface({ mode = "home" }: { mode?: EtchLandingMode }) {
   const auth = useAuth();
   const isAuthPage = mode === "login" || mode === "trial";
+  const [providers, setProviders] = useState<{ google: boolean; microsoft: boolean }>({
+    google: false,
+    microsoft: false,
+  });
+  const [socialNotice, setSocialNotice] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    const err = new URLSearchParams(window.location.search).get("auth_error");
+    if (!err) return null;
+    return "Sign-in could not be completed. Please try again.";
+  });
+
+  useEffect(() => {
+    if (!isAuthPage) return;
+    fetch(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/api/auth/providers`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && typeof data.google === "boolean" && typeof data.microsoft === "boolean") {
+          setProviders(data);
+        }
+      })
+      .catch(() => {});
+  }, [isAuthPage]);
+
+  const navigateAuthUrl = (url: string) => {
+    try {
+      if (window.self !== window.top) {
+        window.open(url, "_blank", "noopener,noreferrer");
+        return;
+      }
+    } catch {
+      window.open(url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    window.location.href = url;
+  };
+
+  const triggerSocialLogin = (provider: "google" | "microsoft") => {
+    setSocialNotice(null);
+    if (!providers[provider]) {
+      setSocialNotice(
+        `${provider === "google" ? "Google" : "Microsoft"} sign-in is ready once its OAuth Client ID and Secret are added in project Secrets.`,
+      );
+      return;
+    }
+    const returnTo =
+      (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("returnTo")) ||
+      "/inventory";
+    navigateAuthUrl(`/api/auth/${provider}?returnTo=${encodeURIComponent(returnTo)}`);
+  };
 
   const triggerReplitAuth = () => {
     const loginUrl = `/api/login?returnTo=${encodeURIComponent("/inventory")}`;
@@ -199,17 +271,44 @@ export function EtchLandingSurface({ mode = "home" }: { mode?: EtchLandingMode }
                       </button>
                     </div>
                   ) : (
-                    <button
-                      type="button"
-                      data-testid="button-login-replit"
-                      onClick={triggerReplitAuth}
-                      className="inline-flex items-center gap-2 rounded-full bg-[#DF3E2E] px-7 py-3 text-sm font-medium text-white transition-colors hover:bg-[#C93425]"
-                    >
-                      <LogIn className="h-4 w-4" />
-                      {mode === "trial"
-                        ? "Start your Organization's Freeish Trial"
-                        : "Log In"}
-                    </button>
+                    <div className="flex flex-col items-start lg:items-end gap-2.5">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <button
+                          type="button"
+                          data-testid="button-login-google"
+                          onClick={() => triggerSocialLogin("google")}
+                          className="inline-flex items-center gap-2 rounded-full border border-black/15 bg-white px-5 py-2.5 text-sm font-medium text-[#181818] shadow-xs transition-colors hover:bg-black/5"
+                        >
+                          <GoogleIcon />
+                          Continue with Google
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="button-login-microsoft"
+                          onClick={() => triggerSocialLogin("microsoft")}
+                          className="inline-flex items-center gap-2 rounded-full border border-black/15 bg-white px-5 py-2.5 text-sm font-medium text-[#181818] shadow-xs transition-colors hover:bg-black/5"
+                        >
+                          <MicrosoftIcon />
+                          Continue with Microsoft
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="button-login-replit"
+                          onClick={triggerReplitAuth}
+                          className="inline-flex items-center gap-2 rounded-full bg-[#DF3E2E] px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#C93425]"
+                        >
+                          <LogIn className="h-4 w-4" />
+                          {mode === "trial"
+                            ? "Start your Organization's Freeish Trial"
+                            : "Log In"}
+                        </button>
+                      </div>
+                      {socialNotice && (
+                        <p className="text-xs text-[#B42318] bg-white/95 border border-[#B42318]/20 rounded-lg px-3 py-1.5">
+                          {socialNotice}
+                        </p>
+                      )}
+                    </div>
                   )}
                 </div>
               )}
