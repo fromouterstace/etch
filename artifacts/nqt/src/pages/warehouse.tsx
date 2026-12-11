@@ -72,6 +72,10 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
     (data?.slots ?? []).forEach((s) => { const slabs = supplier === "all" ? s.slabs : s.slabs.filter((x) => supplierCodes.has(x.birthstoneCode)); m.set(s.denCode, { ...s, slabs, slabCount: supplier === "all" ? s.slabCount : slabs.length }); });
     return m;
   }, [data, supplier, supplierCodes]);
+  const isPhysicalDenOccupied = (denCode: string) => {
+    const slot = map.get(denCode);
+    return Boolean(slot && (slot.slabCount > 0 || slot.orderCount > 0));
+  };
   const selected = sel ? map.get(sel.denCode) ?? sel : null;
   const isUnpackedSlabDen = Boolean(
     selected &&
@@ -339,7 +343,9 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
       { value: `1.13.${bundle.qbrBundleId}`, label: `1.13.${bundle.qbrBundleId} (En Route to TCF)` },
       { value: "2.0.0", label: "2.0.0 (TCF-IN)" },
     ].filter((opt) => opt.value !== bundle.denCode);
-    const houDens = HOU_STORAGE_DENS.filter((denCode) => denCode !== bundle.denCode);
+    const houDens = HOU_STORAGE_DENS.filter(
+      (denCode) => denCode !== bundle.denCode && !isPhysicalDenOccupied(denCode),
+    );
     const selectedTarget = bundleTargets[bundle.id] ?? "";
     return (
       <div className="mt-2 grid grid-cols-[1fr_auto] gap-2">
@@ -598,7 +604,9 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                   sortedSelectedSlabs.map((s) => {
                     const canMoveSlab = s.movementStage >= 14 && s.movementStage <= 18;
                     const selectedTarget = slabTargets[s.id] ?? "";
-                    const showroomOptions = TCF_SHOWROOM_DENS.filter((d) => d !== selected?.denCode);
+                    const showroomOptions = TCF_SHOWROOM_DENS.filter(
+                      (d) => d !== selected?.denCode && !isPhysicalDenOccupied(d),
+                    );
                     return (
                       <div key={s.id} data-testid={`den-slab-card-${s.id}`} className="border border-border rounded-lg bg-card p-3 space-y-2">
                         <div className="flex items-start justify-between gap-2">

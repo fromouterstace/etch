@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import {
   db,
   birthstonesTable,
@@ -923,6 +923,37 @@ router.post("/bundles/:id/advance", async (req, res, next) => {
       bundleRef: bundle.qbrBundleId,
     });
 
+    if (nextStage === 8) {
+      const [occupiedBundle] = await db
+        .select({ id: bundlesTable.id })
+        .from(bundlesTable)
+        .where(
+          and(
+            eq(bundlesTable.status, 1),
+            eq(bundlesTable.denCode, den.denCode),
+            ne(bundlesTable.id, bundle.id),
+          ),
+        )
+        .limit(1);
+      const [occupiedSlab] = await db
+        .select({ id: slabsTable.id })
+        .from(slabsTable)
+        .where(
+          and(
+            eq(slabsTable.status, 1),
+            eq(slabsTable.denCode, den.denCode),
+            ne(slabsTable.bundleId, bundle.id),
+          ),
+        )
+        .limit(1);
+      if (occupiedBundle || occupiedSlab) {
+        res.status(409).json({
+          error: `Den ${den.denCode} is already occupied. Choose an empty HOU Storage Den.`,
+        });
+        return;
+      }
+    }
+
     const [updated] = await db
       .update(bundlesTable)
       .set({
@@ -1141,6 +1172,26 @@ router.post("/slabs/:id/advance", async (req, res, next) => {
       whSlot: body.data.whSlot ?? slab.whSlot ?? (slab.slabSeq - 1) % 10,
       bundleRef: `B${slab.bundleId}`,
     });
+
+    if (nextStage === 15) {
+      const [occupiedSlab] = await db
+        .select({ id: slabsTable.id })
+        .from(slabsTable)
+        .where(
+          and(
+            eq(slabsTable.status, 1),
+            eq(slabsTable.denCode, den.denCode),
+            ne(slabsTable.id, slab.id),
+          ),
+        )
+        .limit(1);
+      if (occupiedSlab) {
+        res.status(409).json({
+          error: `Den ${den.denCode} is already occupied. Choose an empty TCF Showroom Den.`,
+        });
+        return;
+      }
+    }
 
     const nextPrice =
       body.data.salesQuotePrice !== undefined
