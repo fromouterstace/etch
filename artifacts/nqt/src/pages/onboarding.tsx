@@ -259,7 +259,7 @@ export default function OnboardingPage() {
       });
     } catch (err) {
       if (!auditError) setAuditError(errMsg(err));
-      toast({ title: "Could not audit inventory URL", description: errMsg(err), variant: "destructive" });
+      toast({ title: "Could not audit inventory source", description: errMsg(err), variant: "destructive" });
     } finally {
       setAuditing(false);
     }

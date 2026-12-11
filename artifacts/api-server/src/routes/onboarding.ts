@@ -512,8 +512,7 @@ router.post(
 
       const message = await anthropic.messages.create({
         model: "claude-sonnet-5-5",
-        max_tokens: 4096,
-        temperature: 0,
+        max_tokens: 8192,
         messages: [
           {
             role: "user",
