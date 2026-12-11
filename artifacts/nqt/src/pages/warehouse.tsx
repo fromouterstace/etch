@@ -66,6 +66,18 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
     return m;
   }, [data, supplier, supplierCodes]);
   const selected = sel ? map.get(sel.denCode) ?? sel : null;
+  const den102Bundles = useMemo(
+    () =>
+      (bundles.data ?? [])
+        .filter(
+          (bundle) =>
+            bundle.denCode === "1.0.2" &&
+            bundle.movementStage === 7 &&
+            (supplier === "all" || supplierCodes.has(bundle.birthstoneCode)),
+        )
+        .sort((a, b) => a.containerId - b.containerId || a.bundleSeq - b.bundleSeq),
+    [bundles.data, supplier, supplierCodes],
+  );
   const known = new Set(FACILITIES.flatMap((f) => f.zones.flatMap((z) => z.codes)));
   const virtual = Array.from(map.values()).filter((s) => !known.has(s.denCode));
   const open = (code: string) => setSel(map.get(code) ?? { denCode: code, whId: Number(code[0]), label: "Empty Den", isVirtual: false, slabCount: 0, slabs: [], orderCount: 0, orders: [] });
@@ -105,12 +117,23 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
   };
   const Cell = ({ code }: { code: string }) => {
     const slot = map.get(code);
-    const orderCount = slot?.orderCount ?? 0;
-    const n = orderCount > 0 ? orderCount : slot?.slabCount ?? 0;
+    const isDen102 = code === "1.0.2";
+    const bundleCount = isDen102 ? den102Bundles.length : 0;
+    const orderCount = isDen102 ? 0 : slot?.orderCount ?? 0;
+    const n = isDen102 ? bundleCount : orderCount > 0 ? orderCount : slot?.slabCount ?? 0;
+    const unit = isDen102
+      ? n === 1
+        ? "bundle"
+        : "bundles"
+      : orderCount > 0
+        ? n === 1
+          ? "order"
+          : "orders"
+        : "slabs";
     return (
     <button data-testid={"den-cell-" + code} onClick={() => open(code)} className={cn("rounded-lg border px-2 py-2 text-center transition-all hover:-translate-y-0.5 hover:shadow-sm", n ? "bg-orange-50 border-orange-200" : "bg-secondary/60 border-border")}>
       <div className="font-mono text-[12px] text-foreground/80">{code}</div>
-      <span className={cn("inline-flex items-center gap-1 mt-1.5 text-[10.5px] font-medium px-2 py-0.5 rounded-full", n ? "bg-blue-500 text-white" : "bg-gray-200/80 text-foreground/70")}><Package className="w-3 h-3" />{n} {orderCount > 0 ? (n === 1 ? "order" : "orders") : "slabs"}</span>
+      <span className={cn("inline-flex items-center gap-1 mt-1.5 text-[10.5px] font-medium px-2 py-0.5 rounded-full", n ? "bg-blue-500 text-white" : "bg-gray-200/80 text-foreground/70")}><Package className="w-3 h-3" />{n} {unit}</span>
     </button>); };
   return (
     <Panel title="Interactive Warehouse Grid" icon={Grid3x3}>
@@ -137,215 +160,224 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
       )}
       <Sheet open={!!sel} onOpenChange={(o) => !o && setSel(null)}>
         <SheetContent className="w-full sm:max-w-md">
-          <SheetHeader><SheetTitle className="font-mono text-2xl">{selected?.denCode}</SheetTitle><p className="text-sm text-muted-foreground">{selected?.label} · {selected?.isVirtual ? "virtual" : "physical"} · {selected?.orderCount ? `${selected.orderCount} ${selected.orderCount === 1 ? "order" : "orders"}` : `${selected?.slabCount ?? 0} slabs`}</p></SheetHeader>
+          <SheetHeader>
+            <SheetTitle className="font-mono text-2xl">{selected?.denCode}</SheetTitle>
+            <p className="text-sm text-muted-foreground">
+              {selected?.denCode === "1.0.2"
+                ? `HOU-HOLD-IN: Bundles & nested slabs awaiting HOU Den assignment · physical · ${den102Bundles.length} ${den102Bundles.length === 1 ? "bundle" : "bundles"}`
+                : `${selected?.label} · ${selected?.isVirtual ? "virtual" : "physical"} · ${selected?.orderCount ? `${selected.orderCount} ${selected.orderCount === 1 ? "order" : "orders"}` : `${selected?.slabCount ?? 0} slabs`}`}
+            </p>
+          </SheetHeader>
           <div className="mt-4 space-y-2 overflow-y-auto max-h-[80vh]">
-            {selected?.orders.map((order) => (
-              <div key={`order-${order.id}`} className="border border-blue-200 bg-blue-50/60 rounded-lg p-3 space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="font-mono font-semibold text-sm">{order.orderCode}</div>
-                    <div className="text-xs text-muted-foreground">{order.supplierName} · Invoice {order.vendorInvoiceNumber}</div>
-                    {order.invoiceDocumentUrl ? (
-                      <a
-                        href={order.invoiceDocumentUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mt-1 inline-flex items-center gap-1 text-xs text-primary underline-offset-4 hover:underline"
-                        data-testid={`link-order-invoice-${order.id}`}
-                      >
-                        <FileText className="h-3.5 w-3.5" />
-                        Review supplier invoice
-                      </a>
-                    ) : order.stage === 5 ? (
-                      <div className="mt-1 text-xs text-amber-700">No invoice document is attached; verify the supplier copy before approving.</div>
-                    ) : null}
-                    <div className="text-xs text-muted-foreground">Container {order.containerNumber} · {order.totalCrates} crates · {order.totalSlabs} slabs ordered</div>
-                  </div>
-                  <Stage n={order.stage} label={order.stageLabel} />
-                </div>
-                {nextDenForStage(order.stage) && order.materials.length > 0 && (
-                  <div className="rounded-md border border-blue-200 bg-white p-2.5">
-                    {order.stage === 5 && (
-                      <div className="mb-2 rounded-md bg-amber-50 p-2 text-xs leading-relaxed text-amber-900">
-                        Arrival review at 1.0.0. Check the supplier invoice against the material orders before unpacking.
-                      </div>
-                    )}
-                    {order.stage === 5 && (
-                      <label htmlFor={`invoice-reviewed-${order.id}`} className="mb-2 flex items-start gap-2 text-xs leading-relaxed text-foreground">
-                        <Checkbox
-                          id={`invoice-reviewed-${order.id}`}
-                          checked={invoiceReviewed[order.id] ?? false}
-                          onCheckedChange={(checked) =>
-                            setInvoiceReviewed((current) => ({ ...current, [order.id]: checked === true }))
-                          }
-                        />
-                        <span>I reviewed the supplier invoice and confirmed it matches these material orders.</span>
-                      </label>
-                    )}
-                    {order.stage === 6 && order.id > 0 && !order.packingListMapped ? (
-                      <Button
-                        data-testid={`button-ingest-packing-list-${order.id}`}
-                        size="sm"
-                        className="w-full"
-                        onClick={() => setPackingListOrder(order)}
-                      >
-                        <Sparkles className="w-4 h-4" />
-                        Ingest Supplier Packing List with Claude
-                      </Button>
-                    ) : (
-                      <Button
-                        data-testid={`button-advance-order-${order.id}`}
-                        size="sm"
-                        className="w-full"
-                        disabled={advanceContainer.isPending || (order.stage === 5 && !invoiceReviewed[order.id])}
-                        onClick={() => advanceOrder(order)}
-                      >
-                        <ArrowRight className="w-4 h-4" />
-                        {order.stage === 5
-                          ? "Approve invoice & unpack to 1.0.1"
-                          : order.stage === 6
-                            ? "Advance mapped bundles to 1.0.2"
-                          : `Advance entire order to ${nextDenForStage(order.stage)}`}
-                      </Button>
-                    )}
-                    <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-                      {order.stage === 5
-                        ? "Approval moves the supplier order and four material orders to Den 1.0.1; each material's bundles and slabs stay nested."
-                        : order.stage === 6 && order.id > 0 && !order.packingListMapped
-                          ? "Ingest the supplier packing list with Claude to assign bundle_id and slab_id to each item, then report the unpacked bundles and nested slabs in Den 1.0.2."
-                          : order.stage === 6
-                            ? "Packing-list bundle_id and slab_id assignments are saved. Advance to report the unpacked bundles and nested slabs in Den 1.0.2."
-                            : `Moves the parent order, all ${order.materials.length} material orders, and their nested crates and slabs one stage. ${Math.max(0, 5 - order.stage)} ${5 - order.stage === 1 ? "step" : "steps"} to 1.0.0.`}
-                    </p>
-                  </div>
-                )}
-                {order.stage === 7 && (
+            {selected?.denCode === "1.0.2" ? (
+              bundles.isLoading ? (
+                <p className="text-sm text-muted-foreground">Loading bundles…</p>
+              ) : bundles.isError ? (
+                <button type="button" className="text-sm text-destructive underline" onClick={() => bundles.refetch()}>
+                  Could not load bundles. Retry.
+                </button>
+              ) : den102Bundles.length === 0 ? (
+                <Empty title="Den is empty" hint="No bundles are currently awaiting HOU Den assignment in 1.0.2." />
+              ) : (
+                <>
                   <p className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs leading-relaxed text-amber-900">
                     Move bundles individually: each button sends that bundle and its nested slabs to the selected HOU Den. Other bundles stay in 1.0.2.
                   </p>
-                )}
-                <div className="space-y-1">
-                  {order.materials.map((material) => (
-                    <div key={material.id} className="rounded-md bg-white border border-blue-100 px-2.5 py-2 text-xs">
-                      <div className="font-mono font-medium">{material.materialOrderCode}</div>
-                      <div className="text-muted-foreground">{material.speciesName} · {material.finishName} · {material.crateCount} crates · {material.slabCount} slabs ordered</div>
-                      {order.stage === 7 && (
-                        <div className="mt-2 space-y-2">
-                          {bundles.isLoading ? (
-                            <p className="text-muted-foreground">Loading bundles…</p>
-                          ) : bundles.isError ? (
-                            <button type="button" className="text-destructive underline" onClick={() => bundles.refetch()}>
-                              Could not load bundles. Retry.
-                            </button>
-                          ) : (bundles.data ?? [])
-                            .filter((bundle) => bundle.containerId === material.id && bundle.movementStage === 7)
-                            .map((bundle) => (
-                              <div key={bundle.id} className="rounded-md border border-amber-200 bg-amber-50/70 p-2">
-                                <div className="flex items-center justify-between gap-2">
-                                  <div>
-                                    <span className="font-mono font-medium">{bundle.qbrBundleId}</span>
-                                    {bundle.supplierBundleCode && (
-                                      <div className="font-mono text-[11px] text-muted-foreground">
-                                        Crate {bundle.supplierBundleCode}
-                                        {bundle.supplierBlockCode ? ` · Block ${bundle.supplierBlockCode}` : ""}
-                                      </div>
-                                    )}
-                                  </div>
-                                  <span className="text-muted-foreground">{bundle.slabCount} nested slabs</span>
-                                </div>
-                                {(bundle.packingListAssignments?.length ?? 0) > 0 && (
-                                  <div className="mt-1.5 rounded border border-amber-200/80 bg-white/80 px-2 py-1.5 font-mono text-[10.5px]">
-                                    <div className="mb-1 font-sans text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                                      Assigned Packing-List Slabs
-                                    </div>
-                                    <div className="max-h-28 space-y-0.5 overflow-y-auto">
-                                      {bundle.packingListAssignments!.map((item) => (
-                                        <div key={`${item.rowNumber}-${item.slabId}`} className="flex items-center justify-between gap-2">
-                                          <span className="text-muted-foreground">#{item.supplierSlabNumber ?? item.rowNumber}</span>
-                                          <span className="truncate">{item.slabQbrId}</span>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  </div>
-                                )}
-                                <div className="mt-2 grid grid-cols-[1fr_auto] gap-2">
-                                  <Select
-                                    value={bundleTargets[bundle.id] ?? ""}
-                                    onValueChange={(value) => setBundleTargets((current) => ({ ...current, [bundle.id]: value }))}
-                                  >
-                                    <SelectTrigger
-                                      aria-label={`HOU destination for ${bundle.qbrBundleId}`}
-                                      data-testid={`select-bundle-den-${bundle.id}`}
-                                      className="h-8 rounded-sm bg-white text-xs"
-                                    >
-                                      <SelectValue placeholder="Choose HOU Den" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      {HOU_STORAGE_DENS.map((denCode) => (
-                                        <SelectItem key={denCode} value={denCode}>{denCode}</SelectItem>
-                                      ))}
-                                    </SelectContent>
-                                  </Select>
-                                  <Button
-                                    data-testid={`button-move-bundle-${bundle.id}`}
-                                    size="sm"
-                                    className="h-8 whitespace-nowrap"
-                                    disabled={advanceBundle.isPending || !bundleTargets[bundle.id]}
-                                    onClick={() => {
-                                      const destination = bundleTargets[bundle.id];
-                                      if (!destination) return;
-                                      const [, locationId, slot] = destination.split(".").map(Number);
-                                      advanceBundle.mutate(
-                                        {
-                                          id: bundle.id,
-                                          data: {
-                                            performedBy: code,
-                                            whLocationId: locationId,
-                                            whSlot: slot,
-                                            notes: `Moved bundle and nested slabs to HOU Den ${destination}.`,
-                                          },
-                                        },
-                                        {
-                                          onSuccess: (updated) => {
-                                            invalidate();
-                                            setBundleTargets((current) => {
-                                              const next = { ...current };
-                                              delete next[bundle.id];
-                                              return next;
-                                            });
-                                            toast({
-                                              title: "Bundle and nested slabs moved",
-                                              description: `${bundle.qbrBundleId} moved to ${updated.denCode}.`,
-                                            });
-                                          },
-                                          onError: (e) => toast({ title: "Bundle move refused", description: errMsg(e), variant: "destructive" }),
-                                        },
-                                      );
-                                    }}
-                                  >
-                                    <ArrowRight className="h-3.5 w-3.5" />
-                                    Move bundle and nested slabs
-                                  </Button>
-                                </div>
+                  <div className="space-y-2">
+                    {den102Bundles.map((bundle) => (
+                      <div key={bundle.id} className="rounded-md border border-amber-200 bg-amber-50/70 p-2.5 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <span className="font-mono font-semibold text-sm">{bundle.qbrBundleId}</span>
+                            {bundle.supplierBundleCode && (
+                              <div className="font-mono text-[11px] text-muted-foreground">
+                                Crate {bundle.supplierBundleCode}
+                                {bundle.supplierBlockCode ? ` · Block ${bundle.supplierBlockCode}` : ""}
                               </div>
-                            ))}
-                          {!bundles.isLoading && !bundles.isError && !(bundles.data ?? []).some((bundle) => bundle.containerId === material.id && bundle.movementStage === 7) && (
-                            <p className="text-muted-foreground">No bundles remain in Den 1.0.2 for this material order.</p>
-                          )}
+                            )}
+                          </div>
+                          <span className="text-muted-foreground">{bundle.slabCount} nested slabs</span>
                         </div>
-                      )}
+                        {(bundle.packingListAssignments?.length ?? 0) > 0 && (
+                          <div className="mt-2 rounded border border-amber-200/80 bg-white/80 px-2 py-1.5 font-mono text-[10.5px]">
+                            <div className="mb-1 font-sans text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                              Assigned Packing-List Slabs
+                            </div>
+                            <div className="max-h-32 space-y-0.5 overflow-y-auto">
+                              {bundle.packingListAssignments!.map((item) => (
+                                <div key={`${item.rowNumber}-${item.slabId}`} className="flex items-center justify-between gap-2">
+                                  <span className="text-muted-foreground">#{item.supplierSlabNumber ?? item.rowNumber}</span>
+                                  <span className="truncate">{item.slabQbrId}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        <div className="mt-2 grid grid-cols-[1fr_auto] gap-2">
+                          <Select
+                            value={bundleTargets[bundle.id] ?? ""}
+                            onValueChange={(value) => setBundleTargets((current) => ({ ...current, [bundle.id]: value }))}
+                          >
+                            <SelectTrigger
+                              aria-label={`HOU destination for ${bundle.qbrBundleId}`}
+                              data-testid={`select-bundle-den-${bundle.id}`}
+                              className="h-8 rounded-sm bg-white text-xs"
+                            >
+                              <SelectValue placeholder="Choose HOU Den" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {HOU_STORAGE_DENS.map((denCode) => (
+                                <SelectItem key={denCode} value={denCode}>{denCode}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <Button
+                            data-testid={`button-move-bundle-${bundle.id}`}
+                            size="sm"
+                            className="h-8 whitespace-nowrap"
+                            disabled={advanceBundle.isPending || !bundleTargets[bundle.id]}
+                            onClick={() => {
+                              const destination = bundleTargets[bundle.id];
+                              if (!destination) return;
+                              const [, locationId, slot] = destination.split(".").map(Number);
+                              advanceBundle.mutate(
+                                {
+                                  id: bundle.id,
+                                  data: {
+                                    performedBy: code,
+                                    whLocationId: locationId,
+                                    whSlot: slot,
+                                    notes: `Moved bundle and nested slabs to HOU Den ${destination}.`,
+                                  },
+                                },
+                                {
+                                  onSuccess: (updated) => {
+                                    invalidate();
+                                    setBundleTargets((current) => {
+                                      const next = { ...current };
+                                      delete next[bundle.id];
+                                      return next;
+                                    });
+                                    toast({
+                                      title: "Bundle and nested slabs moved",
+                                      description: `${bundle.qbrBundleId} moved to ${updated.denCode}.`,
+                                    });
+                                  },
+                                  onError: (e) => toast({ title: "Bundle move refused", description: errMsg(e), variant: "destructive" }),
+                                },
+                              );
+                            }}
+                          >
+                            <ArrowRight className="h-3.5 w-3.5" />
+                            Move bundle and nested slabs
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )
+            ) : (
+              <>
+                {selected?.orders.map((order) => (
+                  <div key={`order-${order.id}`} className="border border-blue-200 bg-blue-50/60 rounded-lg p-3 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-mono font-semibold text-sm">{order.orderCode}</div>
+                        <div className="text-xs text-muted-foreground">{order.supplierName} · Invoice {order.vendorInvoiceNumber}</div>
+                        {order.invoiceDocumentUrl ? (
+                          <a
+                            href={order.invoiceDocumentUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-1 inline-flex items-center gap-1 text-xs text-primary underline-offset-4 hover:underline"
+                            data-testid={`link-order-invoice-${order.id}`}
+                          >
+                            <FileText className="h-3.5 w-3.5" />
+                            Review supplier invoice
+                          </a>
+                        ) : order.stage === 5 ? (
+                          <div className="mt-1 text-xs text-amber-700">No invoice document is attached; verify the supplier copy before approving.</div>
+                        ) : null}
+                        <div className="text-xs text-muted-foreground">Container {order.containerNumber} · {order.totalCrates} crates · {order.totalSlabs} slabs ordered</div>
+                      </div>
+                      <Stage n={order.stage} label={order.stageLabel} />
                     </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-            {!selected?.orders.length && !selected?.slabs.length ? <Empty title="Den is empty" hint="No orders or slabs are assigned to this coordinate." /> : null}
-            {selected?.slabs.map((s) => (
-              <Link key={s.id} href={"/slabs/" + s.id} data-testid={"link-den-slab-" + s.id} className="block border border-border rounded-lg p-3 hover:bg-secondary transition-colors">
-                <Qbr value={s.qbrSlabId} /><div className="text-xs text-muted-foreground flex justify-between mt-1"><span>{s.speciesName} · {s.finishName}</span><span className="tnum">{s.sqFt.toFixed(1)} ft²</span></div>
-                <div className="mt-1.5"><Stage n={s.movementStage} label={s.stageLabel} /></div>
-              </Link>
-            ))}
+                    {nextDenForStage(order.stage) && order.materials.length > 0 && (
+                      <div className="rounded-md border border-blue-200 bg-white p-2.5">
+                        {order.stage === 5 && (
+                          <div className="mb-2 rounded-md bg-amber-50 p-2 text-xs leading-relaxed text-amber-900">
+                            Arrival review at 1.0.0. Check the supplier invoice against the material orders before unpacking.
+                          </div>
+                        )}
+                        {order.stage === 5 && (
+                          <label htmlFor={`invoice-reviewed-${order.id}`} className="mb-2 flex items-start gap-2 text-xs leading-relaxed text-foreground">
+                            <Checkbox
+                              id={`invoice-reviewed-${order.id}`}
+                              checked={invoiceReviewed[order.id] ?? false}
+                              onCheckedChange={(checked) =>
+                                setInvoiceReviewed((current) => ({ ...current, [order.id]: checked === true }))
+                              }
+                            />
+                            <span>I reviewed the supplier invoice and confirmed it matches these material orders.</span>
+                          </label>
+                        )}
+                        {order.stage === 6 && order.id > 0 && !order.packingListMapped ? (
+                          <Button
+                            data-testid={`button-ingest-packing-list-${order.id}`}
+                            size="sm"
+                            className="w-full"
+                            onClick={() => setPackingListOrder(order)}
+                          >
+                            <Sparkles className="w-4 h-4" />
+                            Ingest Supplier Packing List with Claude
+                          </Button>
+                        ) : (
+                          <Button
+                            data-testid={`button-advance-order-${order.id}`}
+                            size="sm"
+                            className="w-full"
+                            disabled={advanceContainer.isPending || (order.stage === 5 && !invoiceReviewed[order.id])}
+                            onClick={() => advanceOrder(order)}
+                          >
+                            <ArrowRight className="w-4 h-4" />
+                            {order.stage === 5
+                              ? "Approve invoice & unpack to 1.0.1"
+                              : order.stage === 6
+                                ? "Advance mapped bundles to 1.0.2"
+                              : `Advance entire order to ${nextDenForStage(order.stage)}`}
+                          </Button>
+                        )}
+                        <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                          {order.stage === 5
+                            ? "Approval moves the supplier order and four material orders to Den 1.0.1; each material's bundles and slabs stay nested."
+                            : order.stage === 6 && order.id > 0 && !order.packingListMapped
+                              ? "Ingest the supplier packing list with Claude to assign bundle_id and slab_id to each item, then report the unpacked bundles and nested slabs in Den 1.0.2."
+                              : order.stage === 6
+                                ? "Packing-list bundle_id and slab_id assignments are saved. Advance to report the unpacked bundles and nested slabs in Den 1.0.2."
+                                : `Moves the parent order, all ${order.materials.length} material orders, and their nested crates and slabs one stage. ${Math.max(0, 5 - order.stage)} ${5 - order.stage === 1 ? "step" : "steps"} to 1.0.0.`}
+                        </p>
+                      </div>
+                    )}
+                    <div className="space-y-1">
+                      {order.materials.map((material) => (
+                        <div key={material.id} className="rounded-md bg-white border border-blue-100 px-2.5 py-2 text-xs">
+                          <div className="font-mono font-medium">{material.materialOrderCode}</div>
+                          <div className="text-muted-foreground">{material.speciesName} · {material.finishName} · {material.crateCount} crates · {material.slabCount} slabs ordered</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+                {!selected?.orders.length && !selected?.slabs.length ? <Empty title="Den is empty" hint="No orders or slabs are assigned to this coordinate." /> : null}
+                {selected?.slabs.map((s) => (
+                  <Link key={s.id} href={"/slabs/" + s.id} data-testid={"link-den-slab-" + s.id} className="block border border-border rounded-lg p-3 hover:bg-secondary transition-colors">
+                    <Qbr value={s.qbrSlabId} /><div className="text-xs text-muted-foreground flex justify-between mt-1"><span>{s.speciesName} · {s.finishName}</span><span className="tnum">{s.sqFt.toFixed(1)} ft²</span></div>
+                    <div className="mt-1.5"><Stage n={s.movementStage} label={s.stageLabel} /></div>
+                  </Link>
+                ))}
+              </>
+            )}
           </div>
         </SheetContent>
       </Sheet>
