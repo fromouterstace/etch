@@ -1,4 +1,4 @@
-import { pgTable, serial, integer, text, timestamp, jsonb, uniqueIndex, index } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, doublePrecision, timestamp, jsonb, uniqueIndex, index } from "drizzle-orm/pg-core";
 import { supplierInvoicesTable } from "./birthstones";
 import { bundlesTable, slabsTable } from "./inventory";
 
@@ -44,6 +44,14 @@ export const supplierPackingListItemsTable = pgTable(
     supplierBundleCode: text("supplier_bundle_code").notNull(),
     supplierBlockCode: text("supplier_block_code"),
     productDescription: text("product_description").notNull(),
+    slabWidth: doublePrecision("slab_width"),
+    slabHeight: doublePrecision("slab_height"),
+    slabCm: doublePrecision("slab_cm"),
+    slabSqft: doublePrecision("slab_sqft"),
+    slabSqm: doublePrecision("slab_sqm"),
+    slabQuantity: integer("slab_quantity"),
+    slabNetKg: doublePrecision("slab_net_kg"),
+    slabGrossKg: doublePrecision("slab_gross_kg"),
     bundleId: integer("bundle_id").notNull().references(() => bundlesTable.id),
     bundleQbrId: text("bundle_qbr_id").notNull(),
     slabId: integer("slab_id").notNull().references(() => slabsTable.id),

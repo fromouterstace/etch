@@ -175,6 +175,21 @@ function parseCount(value: unknown): number | null {
   return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
 }
 
+function parseDecimal(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  let str = String(value).trim();
+  if (!str) return null;
+  // Handle European formatting like "1.234,56" or "130,31"
+  if (str.includes(",") && str.includes(".")) {
+    str = str.replace(/\./g, "").replace(",", ".");
+  } else if (str.includes(",")) {
+    str = str.replace(",", ".");
+  }
+  const parsed = Number(str);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 async function loadInvoiceMaterials(supplierInvoiceId: number, orgId: number) {
   const [invoice] = await db
     .select()
@@ -248,6 +263,7 @@ export function comparePackingList(
   const mismatchSet = new Set<string>();
   const rows = rawSlabItems.map((raw, index) => {
     const parsedRow = parseCount(raw["rowNumber"]);
+    const parsedQty = parseCount(raw["slabQuantity"]);
     return {
       rowNumber: parsedRow && parsedRow > 0 ? parsedRow : index + 1,
       supplierSlabNumber: String(raw["supplierSlabNumber"] ?? "").trim() || null,
@@ -255,6 +271,14 @@ export function comparePackingList(
       supplierBundleCode: String(raw["supplierBundleCode"] ?? "").trim(),
       supplierBlockCode: String(raw["supplierBlockCode"] ?? "").trim() || null,
       productDescription: String(raw["productDescription"] ?? "").trim(),
+      slabWidth: parseDecimal(raw["slabWidth"]),
+      slabHeight: parseDecimal(raw["slabHeight"]),
+      slabCm: parseDecimal(raw["slabCm"]),
+      slabSqft: parseDecimal(raw["slabSqft"]),
+      slabSqm: parseDecimal(raw["slabSqm"]),
+      slabQuantity: parsedQty && parsedQty > 0 ? parsedQty : null,
+      slabNetKg: parseDecimal(raw["slabNetKg"]),
+      slabGrossKg: parseDecimal(raw["slabGrossKg"]),
     };
   });
   if (rows.length === 0) mismatchSet.add("Claude did not return any individual slab rows.");
@@ -295,6 +319,14 @@ export function comparePackingList(
     supplierBundleCode: string;
     supplierBlockCode: string | null;
     productDescription: string;
+    slabWidth: number | null;
+    slabHeight: number | null;
+    slabCm: number | null;
+    slabSqft: number | null;
+    slabSqm: number | null;
+    slabQuantity: number | null;
+    slabNetKg: number | null;
+    slabGrossKg: number | null;
     bundleId: number;
     bundleQbrId: string;
     slabId: number;
@@ -303,7 +335,8 @@ export function comparePackingList(
 
   for (const expected of expectedMaterials) {
     const code = expected.materialOrderCode.toUpperCase();
-    const materialRows = (rowsByMaterial.get(code) ?? []).slice().sort((a, b) => a.rowNumber - b.rowNumber);
+    // Supplier packing lists are always read from the last page up (bottom-to-top).
+    const materialRows = (rowsByMaterial.get(code) ?? []).slice().sort((a, b) => b.rowNumber - a.rowNumber);
     if (materialRows.length !== expected.slabCount) {
       mismatchSet.add(
         `${expected.materialOrderCode}: expected ${expected.slabCount} individual slabs; Claude read ${materialRows.length}.`,
@@ -355,7 +388,9 @@ export function comparePackingList(
       );
       const bundle = existingMatch && unusedBundles.has(existingMatch.id)
         ? existingMatch
-        : expected.bundles.find((candidate) => unusedBundles.has(candidate.id));
+        : expected.bundles.find(
+            (candidate) => unusedBundles.has(candidate.id) && candidate.slabs.length === group.rows.length,
+          ) ?? expected.bundles.find((candidate) => unusedBundles.has(candidate.id));
       if (!bundle) {
         mismatchSet.add(`${expected.materialOrderCode}: supplier bundle "${group.supplierBundleCode}" has no unassigned invoice bundle.`);
         continue;
@@ -375,14 +410,8 @@ export function comparePackingList(
         );
       }
 
-      const orderedRows = group.rows.slice().sort((left, right) => {
-        const bySupplierNumber = (left.supplierSlabNumber ?? "").localeCompare(
-          right.supplierSlabNumber ?? "",
-          undefined,
-          { numeric: true, sensitivity: "base" },
-        );
-        return bySupplierNumber || left.rowNumber - right.rowNumber;
-      });
+      // Preserve last-page-up (bottom-to-top) printed order within each bundle.
+      const orderedRows = group.rows.slice().sort((left, right) => right.rowNumber - left.rowNumber);
       const orderedSlabs = bundle.slabs.slice().sort((left, right) => left.slabSeq - right.slabSeq);
       orderedRows.forEach((row, index) => {
         const slab = orderedSlabs[index];
@@ -561,7 +590,7 @@ ${JSON.stringify({
       expectedMaterials,
     }, null, 2)}
 
-For every physical slab row in the packing-list table, return one slabItems entry. Read in page order. Do not omit rows, combine rows, or multiply counts. For each row, identify the matching materialOrderCode from the provided list by stone name, class, and finish; copy the code exactly. Extract the printed slab number, supplier bundle/crate code, block code, and product description. Keep printed numbers and codes exactly as shown. Return null only when the document truly does not show a value. Never invent identifiers. The server will match each slab number and bundle code to the already-saved bundle and slab records.
+For every physical slab row in the packing-list table, return one slabItems entry. Read in page order (page 1 top to last page bottom — the server reverses to last-page-up order deterministically). Do not omit rows, combine rows, or multiply counts. For each row, identify the matching materialOrderCode from the provided list by stone name, class, and finish; copy the code exactly. Extract EVERY column printed on the row: printed slab number (No.), supplier bundle/crate code (BUNDLE), block code (Block), product description (PRODUCT), WIDTH in inches (slabWidth), HEIGHT in inches (slabHeight), thickness in CM (slabCm), area in SqFt (slabSqft), area in SqMt (slabSqm), QTY (slabQuantity), NET - Kg (slabNetKg), and GROSS - Kg (slabGrossKg). Convert decimal commas (e.g. "130,31") to standard decimal numbers (130.31). Keep printed numbers and codes exactly as shown. Return null only when the document truly does not show a value. Never invent identifiers. The server will match each slab row to the already-saved bundle and slab records.
 Count distinct supplier bundle codes within each material and count every slab row once. The row data, not a separate material summary, is the source of truth for these totals.
 Return exactly this shape:
 {
@@ -576,7 +605,15 @@ Return exactly this shape:
       "materialOrderCode": "exact code from expectedMaterials",
       "supplierBundleCode": "printed supplier crate/bundle code or empty string",
       "supplierBlockCode": "printed block code or null",
-      "productDescription": "description printed for this slab row"
+      "productDescription": "description printed for this slab row",
+      "slabWidth": 130.31,
+      "slabHeight": 76.38,
+      "slabCm": 3.0,
+      "slabSqft": 69.10,
+      "slabSqm": 6.42,
+      "slabQuantity": 1,
+      "slabNetKg": 520.89,
+      "slabGrossKg": 533.87
     }
   ]
 }
@@ -729,6 +766,14 @@ router.post("/suppliers/commit-packing-list", async (req, res, next) => {
           supplierBundleCode: item.supplierBundleCode,
           supplierBlockCode: item.supplierBlockCode,
           productDescription: item.productDescription,
+          slabWidth: item.slabWidth ?? null,
+          slabHeight: item.slabHeight ?? null,
+          slabCm: item.slabCm ?? null,
+          slabSqft: item.slabSqft ?? null,
+          slabSqm: item.slabSqm ?? null,
+          slabQuantity: item.slabQuantity ?? null,
+          slabNetKg: item.slabNetKg ?? null,
+          slabGrossKg: item.slabGrossKg ?? null,
         })),
     });
     const totalsMatch =
@@ -880,6 +925,14 @@ router.post("/suppliers/commit-packing-list", async (req, res, next) => {
           supplierBundleCode: item.supplierBundleCode,
           supplierBlockCode: item.supplierBlockCode,
           productDescription: item.productDescription,
+          slabWidth: item.slabWidth ?? null,
+          slabHeight: item.slabHeight ?? null,
+          slabCm: item.slabCm ?? null,
+          slabSqft: item.slabSqft ?? null,
+          slabSqm: item.slabSqm ?? null,
+          slabQuantity: item.slabQuantity ?? null,
+          slabNetKg: item.slabNetKg ?? null,
+          slabGrossKg: item.slabGrossKg ?? null,
           bundleId: item.bundleId,
           bundleQbrId: item.bundleQbrId,
           slabId: item.slabId,
@@ -887,6 +940,42 @@ router.post("/suppliers/commit-packing-list", async (req, res, next) => {
           performedBy,
         })),
       );
+
+      const birthstonesForCost = await tx
+        .select()
+        .from(birthstonesTable)
+        .where(eq(birthstonesTable.organizationId, getTenantOrgId(req)));
+      const birthstoneById = new Map(birthstonesForCost.map((stone) => [stone.id, stone]));
+
+      for (const item of result.slabItems) {
+        const slab = slabById.get(item.slabId);
+        if (!slab) continue;
+        const bs = birthstoneById.get(slab.birthstoneId);
+        const exactSqft = item.slabSqft ?? slab.sqFt;
+        const costBasis = bs
+          ? Math.round((bs.defaultPricePerSqFt || 0) * exactSqft * 100) / 100
+          : slab.slabCostBasis;
+        await tx
+          .update(slabsTable)
+          .set({
+            slabNo: item.supplierSlabNumber,
+            slabWidth: item.slabWidth ?? null,
+            slabHeight: item.slabHeight ?? null,
+            slabCm: item.slabCm ?? null,
+            slabSqft: item.slabSqft ?? null,
+            slabSqm: item.slabSqm ?? null,
+            slabQuantity: item.slabQuantity ?? 1,
+            bundleCode: item.supplierBundleCode,
+            slabNetKg: item.slabNetKg ?? null,
+            slabGrossKg: item.slabGrossKg ?? null,
+            blockCode: item.supplierBlockCode ?? null,
+            slabCostBasis: costBasis ?? null,
+            lengthIn: item.slabWidth ?? slab.lengthIn,
+            widthIn: item.slabHeight ?? slab.widthIn,
+            sqFt: exactSqft,
+          })
+          .where(eq(slabsTable.id, slab.id));
+      }
 
       for (const bundle of currentBundles) {
         const assignments = result.slabItems.filter((item) => item.bundleId === bundle.id);

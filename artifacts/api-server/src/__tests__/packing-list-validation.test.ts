@@ -82,6 +82,18 @@ describe("Packing List Validation — Determinism & Revalidation", () => {
     assert.equal(result.identityMatches, true, "Matching invoice/container must pass identity check");
     assert.equal(result.countsMatch, true, "Matching crate/slab counts must pass count check");
     assert.equal(result.slabItems.length, canonicalSupplierInvoice.slabCount, "Every attached packing-list row must be mapped");
+
+    const bellagioSlab2 = result.slabItems.find((item) => item.slabQbrId === "126.1.THRQTEBELPOL.1.2");
+    assert.equal(bellagioSlab2?.supplierSlabNumber, "09", "Last-page-up ordering must map slab #2 of 169460TH to slab_no 09");
+    assert.equal(bellagioSlab2?.supplierBundleCode, "169460TH");
+    assert.equal(bellagioSlab2?.slabWidth, 130.31);
+    assert.equal(bellagioSlab2?.slabHeight, 76.38);
+    assert.equal(bellagioSlab2?.slabCm, 3.0);
+    assert.equal(bellagioSlab2?.slabSqft, 69.1);
+    assert.equal(bellagioSlab2?.slabSqm, 6.42);
+    assert.equal(bellagioSlab2?.slabQuantity, 1);
+    assert.equal(bellagioSlab2?.slabNetKg, 520.89);
+    assert.equal(bellagioSlab2?.slabGrossKg, 533.87);
   });
 
   it("preserves identical assignment hashes when revalidating regrouped rows sorted by rowNumber", () => {
@@ -102,6 +114,14 @@ describe("Packing List Validation — Determinism & Revalidation", () => {
           supplierBundleCode: item.supplierBundleCode,
           supplierBlockCode: item.supplierBlockCode,
           productDescription: item.productDescription,
+          slabWidth: item.slabWidth,
+          slabHeight: item.slabHeight,
+          slabCm: item.slabCm,
+          slabSqft: item.slabSqft,
+          slabSqm: item.slabSqm,
+          slabQuantity: item.slabQuantity,
+          slabNetKg: item.slabNetKg,
+          slabGrossKg: item.slabGrossKg,
         })),
     });
 

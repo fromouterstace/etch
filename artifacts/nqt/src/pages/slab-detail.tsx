@@ -63,8 +63,23 @@ export default function SlabDetail() {
             <div className="font-display text-xl mt-1">{s.speciesName} <span className="text-muted-foreground">{s.finishName}</span></div>
             <div className="flex flex-wrap gap-2 mt-3 items-center"><Birth code={s.birthstoneCode} /><span className="text-xs text-muted-foreground">{s.stoneClassName} · {s.supplierName}</span></div>
             <dl className="grid grid-cols-2 md:grid-cols-4 gap-x-4 gap-y-3 mt-5 text-sm">
-              {[["QBR right", s.qbrRightRef], ["Dimensions", s.lengthIn + " x " + s.widthIn + " in"], ["Area", s.sqFt.toFixed(2) + " sf"], ["Quote price", usd(s.salesQuotePrice)], ["Bundle", "#" + s.bundleId], ["Container", "#" + s.containerId], ["Origin Den", s.originalDenCode ?? "—"], ["Active quote", s.activeQuoteCode ?? "none"]].map(([k, v]) => (
-                <div key={k}><dt className="font-mono text-[9.5px] uppercase tracking-widest text-muted-foreground">{k}</dt><dd className="font-mono text-[12.5px] mt-0.5">{k === "Active quote" && s.activeQuoteId ? <Link className="text-accent hover:underline" href={"/quotes/" + s.activeQuoteId}>{v}</Link> : v}</dd></div>))}
+              {[
+                ["QBR right", s.qbrRightRef],
+                ["Dimensions", (s.slabWidth ?? s.lengthIn) + " x " + (s.slabHeight ?? s.widthIn) + " in"],
+                ["Area", (s.slabSqft ?? s.sqFt).toFixed(2) + " sf"],
+                ["Quote price", usd(s.salesQuotePrice)],
+                ["Bundle", "#" + s.bundleId],
+                ["Container", "#" + s.containerId],
+                ["Origin Den", s.originalDenCode ?? "—"],
+                ["Active quote", s.activeQuoteCode ?? "none"],
+              ].map(([k, v]) => (
+                <div key={k} className="min-w-0">
+                  <dt className="font-mono text-[9.5px] uppercase tracking-widest text-muted-foreground">{k}</dt>
+                  <dd className="font-mono text-[12.5px] mt-0.5 break-all">
+                    {k === "Active quote" && s.activeQuoteId ? <Link className="text-accent hover:underline" href={"/quotes/" + s.activeQuoteId}>{v}</Link> : v}
+                  </dd>
+                </div>
+              ))}
             </dl>
           </div>
           <div className="bg-sidebar text-sidebar-foreground p-6 flex flex-col">
@@ -84,6 +99,31 @@ export default function SlabDetail() {
           </div>
         </div>
       </section>
+
+      <Panel title="Supplier Packing List Line Item" meta={s.bundleCode ? `Bundle ${s.bundleCode} · Slab ${s.slabNo ?? "—"}` : "Pending packing list"} className="mb-6">
+        <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-3.5 text-sm" data-testid="slab-packing-list-specs">
+          {[
+            ["slab_no", s.slabNo ?? "—"],
+            ["bundle_code", s.bundleCode ?? "—"],
+            ["block_code", s.blockCode ?? "—"],
+            ["slab_quantity", s.slabQuantity != null ? String(s.slabQuantity) : "—"],
+            ["slab_width", s.slabWidth != null ? `${s.slabWidth.toFixed(2)} in` : "—"],
+            ["slab_height", s.slabHeight != null ? `${s.slabHeight.toFixed(2)} in` : "—"],
+            ["slab_cm", s.slabCm != null ? `${s.slabCm.toFixed(1)} cm` : "—"],
+            ["slab_sqft", s.slabSqft != null ? `${s.slabSqft.toFixed(2)} sf` : "—"],
+            ["slab_sqm", s.slabSqm != null ? `${s.slabSqm.toFixed(4)} m²` : "—"],
+            ["slab_net_kg", s.slabNetKg != null ? `${s.slabNetKg.toFixed(2)} kg` : "—"],
+            ["slab_gross_kg", s.slabGrossKg != null ? `${s.slabGrossKg.toFixed(2)} kg` : "—"],
+            ["slab_cost_basis", usd(s.slabCostBasis)],
+            ["slab_set_retail_price", usd(s.slabSetRetailPrice)],
+          ].map(([label, value]) => (
+            <div key={label} className="min-w-0">
+              <dt className="font-mono text-[10px] tracking-wide text-muted-foreground">{label}</dt>
+              <dd className="font-mono text-[13px] font-medium mt-0.5 break-all" data-testid={`spec-${label}`}>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </Panel>
 
       <Panel title="Movement Memo history" meta={movementMemos.length + " memos"}>
         {movementMemos.length === 0 ? <Empty title="No memos recorded" hint="This slab has not moved since registration." /> : (

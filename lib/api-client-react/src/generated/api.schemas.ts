@@ -125,6 +125,22 @@ export interface PackingListSlabAssignment {
   /** @nullable */
   supplierBlockCode: string | null;
   productDescription: string;
+  /** @nullable */
+  slabWidth?: number | null;
+  /** @nullable */
+  slabHeight?: number | null;
+  /** @nullable */
+  slabCm?: number | null;
+  /** @nullable */
+  slabSqft?: number | null;
+  /** @nullable */
+  slabSqm?: number | null;
+  /** @nullable */
+  slabQuantity?: number | null;
+  /** @nullable */
+  slabNetKg?: number | null;
+  /** @nullable */
+  slabGrossKg?: number | null;
   bundleId: number;
   bundleQbrId: string;
   slabId: number;
@@ -273,6 +289,32 @@ export interface Slab {
   lengthIn: number;
   widthIn: number;
   sqFt: number;
+  /** @nullable */
+  slabNo?: string | null;
+  /** @nullable */
+  slabWidth?: number | null;
+  /** @nullable */
+  slabHeight?: number | null;
+  /** @nullable */
+  slabCm?: number | null;
+  /** @nullable */
+  slabSqft?: number | null;
+  /** @nullable */
+  slabSqm?: number | null;
+  /** @nullable */
+  slabQuantity?: number | null;
+  /** @nullable */
+  bundleCode?: string | null;
+  /** @nullable */
+  slabNetKg?: number | null;
+  /** @nullable */
+  slabGrossKg?: number | null;
+  /** @nullable */
+  blockCode?: string | null;
+  /** @nullable */
+  slabCostBasis?: number | null;
+  /** @nullable */
+  slabSetRetailPrice?: number | null;
   /** @nullable */
   salesQuotePrice?: number | null;
   whId: number;

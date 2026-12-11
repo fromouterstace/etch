@@ -483,8 +483,12 @@ export function SupplierPackingListIngestDialog({
                     <thead className="sticky top-0 bg-muted/90 font-medium text-muted-foreground">
                       <tr>
                         <th className="px-2.5 py-1.5">Row</th>
-                        <th className="px-2.5 py-1.5">Supplier Slab</th>
-                        <th className="px-2.5 py-1.5">Supplier Crate</th>
+                        <th className="px-2.5 py-1.5">Slab No</th>
+                        <th className="px-2.5 py-1.5">Bundle</th>
+                        <th className="px-2.5 py-1.5">W × H (in)</th>
+                        <th className="px-2.5 py-1.5">CM</th>
+                        <th className="px-2.5 py-1.5">SqFt / SqMt</th>
+                        <th className="px-2.5 py-1.5">Net / Gross Kg</th>
                         <th className="px-2.5 py-1.5">Assigned Bundle ID</th>
                         <th className="px-2.5 py-1.5">Assigned Slab ID</th>
                       </tr>
@@ -495,6 +499,20 @@ export function SupplierPackingListIngestDialog({
                           <td className="px-2.5 py-1.5 text-muted-foreground">{item.rowNumber}</td>
                           <td className="px-2.5 py-1.5">{item.supplierSlabNumber ?? "—"}</td>
                           <td className="px-2.5 py-1.5">{item.supplierBundleCode}</td>
+                          <td className="px-2.5 py-1.5">
+                            {item.slabWidth != null && item.slabHeight != null
+                              ? `${item.slabWidth.toFixed(2)} × ${item.slabHeight.toFixed(2)}`
+                              : "—"}
+                          </td>
+                          <td className="px-2.5 py-1.5">{item.slabCm != null ? item.slabCm.toFixed(1) : "—"}</td>
+                          <td className="px-2.5 py-1.5">
+                            {item.slabSqft != null ? item.slabSqft.toFixed(2) : "—"} /{" "}
+                            {item.slabSqm != null ? item.slabSqm.toFixed(4) : "—"}
+                          </td>
+                          <td className="px-2.5 py-1.5">
+                            {item.slabNetKg != null ? item.slabNetKg.toFixed(2) : "—"} /{" "}
+                            {item.slabGrossKg != null ? item.slabGrossKg.toFixed(2) : "—"}
+                          </td>
                           <td className="px-2.5 py-1.5">{item.bundleQbrId}</td>
                           <td className="px-2.5 py-1.5">{item.slabQbrId}</td>
                         </tr>

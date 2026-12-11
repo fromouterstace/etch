@@ -1764,6 +1764,14 @@ components:
         supplierBundleCode: { type: string }
         supplierBlockCode: { type: ["string", "null"] }
         productDescription: { type: string }
+        slabWidth: { type: ["number", "null"] }
+        slabHeight: { type: ["number", "null"] }
+        slabCm: { type: ["number", "null"] }
+        slabSqft: { type: ["number", "null"] }
+        slabSqm: { type: ["number", "null"] }
+        slabQuantity: { type: ["integer", "null"] }
+        slabNetKg: { type: ["number", "null"] }
+        slabGrossKg: { type: ["number", "null"] }
         bundleId: { type: integer }
         bundleQbrId: { type: string }
         slabId: { type: integer }
@@ -2338,6 +2346,19 @@ components:
         lengthIn: { type: number }
         widthIn: { type: number }
         sqFt: { type: number }
+        slabNo: { type: ["string", "null"] }
+        slabWidth: { type: ["number", "null"] }
+        slabHeight: { type: ["number", "null"] }
+        slabCm: { type: ["number", "null"] }
+        slabSqft: { type: ["number", "null"] }
+        slabSqm: { type: ["number", "null"] }
+        slabQuantity: { type: ["integer", "null"] }
+        bundleCode: { type: ["string", "null"] }
+        slabNetKg: { type: ["number", "null"] }
+        slabGrossKg: { type: ["number", "null"] }
+        blockCode: { type: ["string", "null"] }
+        slabCostBasis: { type: ["number", "null"] }
+        slabSetRetailPrice: { type: ["number", "null"] }
         salesQuotePrice: { type: ["number", "null"] }
         whId: { type: integer }
         whLocationId: { type: ["integer", "null"] }
