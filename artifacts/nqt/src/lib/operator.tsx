@@ -4,21 +4,36 @@ import {
   useListSystemUsers,
   type SystemUser,
 } from "@workspace/api-client-react";
-import { operatorStorageKey, resolveSavedOperatorCode } from "./operator-selection";
+import {
+  isSalesProfile,
+  operatorStorageKey,
+  resolveSavedOperatorCode,
+  resolveSavedSalesProfileCode,
+} from "./operator-selection";
 
 type Ctx = {
   code: string;
   user: SystemUser | undefined;
   users: SystemUser[];
+  salesRepCode: string;
+  salesRepUser: SystemUser | undefined;
+  salesUsers: SystemUser[];
   selectionReady: boolean;
+  salesProfileReady: boolean;
   setCode: (c: string) => void;
+  setSalesRepCode: (c: string) => void;
 };
 const OperatorCtx = createContext<Ctx>({
   code: "",
   user: undefined,
   users: [],
+  salesRepCode: "",
+  salesRepUser: undefined,
+  salesUsers: [],
   selectionReady: false,
+  salesProfileReady: false,
   setCode: () => {},
+  setSalesRepCode: () => {},
 });
 
 export function OperatorProvider({ children }: { children: ReactNode }) {
@@ -31,19 +46,29 @@ export function OperatorProvider({ children }: { children: ReactNode }) {
         ? operatorStorageKey(null)
         : null;
   const [code, setCodeState] = useState("");
+  const [salesRepCode, setSalesRepCodeState] = useState("");
   const [selectionReady, setSelectionReady] = useState(false);
+  const [salesProfileReady, setSalesProfileReady] = useState(false);
 
   useEffect(() => {
     if (!usersLoaded || !storageKey) return;
-    const savedCode = localStorage.getItem(storageKey);
-    setCodeState(resolveSavedOperatorCode(savedCode, users));
+    setCodeState(resolveSavedOperatorCode(localStorage.getItem(`${storageKey}:operator`), users));
+    setSalesRepCodeState(
+      resolveSavedSalesProfileCode(localStorage.getItem(`${storageKey}:sales`), users),
+    );
     setSelectionReady(true);
+    setSalesProfileReady(true);
   }, [storageKey, users, usersLoaded]);
 
   const setCode = (nextCode: string) => {
     if (!storageKey || !users.some((user) => user.userCode === nextCode)) return;
-    localStorage.setItem(storageKey, nextCode);
+    localStorage.setItem(`${storageKey}:operator`, nextCode);
     setCodeState(nextCode);
+  };
+  const setSalesRepCode = (nextCode: string) => {
+    if (!storageKey || !users.some((user) => user.userCode === nextCode && isSalesProfile(user))) return;
+    localStorage.setItem(`${storageKey}:sales`, nextCode);
+    setSalesRepCodeState(nextCode);
   };
 
   return (
@@ -52,8 +77,13 @@ export function OperatorProvider({ children }: { children: ReactNode }) {
         code,
         user: users.find((user) => user.userCode === code),
         users,
+        salesRepCode,
+        salesRepUser: users.find((user) => user.userCode === salesRepCode),
+        salesUsers: users.filter(isSalesProfile),
         selectionReady,
+        salesProfileReady,
         setCode,
+        setSalesRepCode,
       }}
     >
       {children}

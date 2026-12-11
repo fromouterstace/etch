@@ -20,7 +20,17 @@ const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0
 
 function SidebarBody({ close }: { close: () => void }) {
   const [loc] = useLocation();
-  const { users, code, setCode, user, selectionReady } = useOperator();
+  const {
+    users,
+    code,
+    setCode,
+    user,
+    selectionReady,
+    salesUsers,
+    salesRepCode,
+    setSalesRepCode,
+    salesProfileReady,
+  } = useOperator();
   return (
     <div className="flex flex-col h-full">
       <div className="flex items-center gap-3 px-4 py-4 border-b border-border">
@@ -40,7 +50,27 @@ function SidebarBody({ close }: { close: () => void }) {
         })}
       </nav>
       <div className="px-6 pt-2 pb-2 text-[11px] font-semibold tracking-wider text-muted-foreground">
-        {code ? "ACTIVE PROFILE" : "SELECT YOUR PROFILE"}
+        {salesRepCode ? "SALES PROFILE" : "SELECT SALES PROFILE"}
+      </div>
+      <div className="px-3 space-y-0.5">
+        {salesUsers.map((u) => (
+          <button
+            key={u.userCode}
+            data-testid={"button-sales-profile-" + u.userCode}
+            disabled={!salesProfileReady}
+            onClick={() => { setSalesRepCode(u.userCode); close(); }}
+            className={cn("w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left transition-colors disabled:opacity-50", u.userCode === salesRepCode ? "bg-sky-50 ring-1 ring-sky-100" : "hover:bg-secondary/70")}
+          >
+            <span className="w-8 h-8 rounded-full bg-sky-100 text-sky-700 grid place-items-center text-[10.5px] font-semibold shrink-0">{u.initials || initials(u.fullName)}</span>
+            <span className="min-w-0"><span className="block text-[13px] truncate">{u.fullName}</span><span className="block text-[11px] text-muted-foreground truncate">{u.role}</span></span>
+          </button>
+        ))}
+        {salesProfileReady && salesUsers.length === 0 && (
+          <div className="px-3 py-2 text-xs text-muted-foreground">No Sales Representative, Leader, or Director profiles are configured.</div>
+        )}
+      </div>
+      <div className="px-6 pt-3 pb-2 text-[11px] font-semibold tracking-wider text-muted-foreground">
+        {code ? "ACTIVE OPERATOR" : "SELECT OPERATOR"}
       </div>
       <div className="flex-1 overflow-y-auto px-3 space-y-0.5">
         {users.map((u) => (

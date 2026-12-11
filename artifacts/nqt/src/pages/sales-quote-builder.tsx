@@ -87,7 +87,7 @@ type BuilderDetail = {
 };
 
 export default function SalesQuoteBuilder() {
-  const { code, user } = useOperator();
+  const { code, salesRepCode, salesRepUser } = useOperator();
   const { toast } = useToast();
   const inv = useInvalidateAll();
 
@@ -100,8 +100,8 @@ export default function SalesQuoteBuilder() {
   const [activeDraft, setActiveDraft] = useState<BuilderDetail | null>(null);
 
   const scopedQuotes = useMemo(
-    () => (scope === "mine" ? allQuotes.filter((q) => q.salesRepUserId === code) : allQuotes),
-    [allQuotes, scope, code],
+    () => (scope === "mine" ? allQuotes.filter((q) => q.salesRepUserId === salesRepCode) : allQuotes),
+    [allQuotes, scope, salesRepCode],
   );
 
   const visibleQuotes = useMemo(
@@ -115,7 +115,7 @@ export default function SalesQuoteBuilder() {
     return Array.from(m.entries()).sort((a, b) => a[0] - b[0]);
   }, [scopedQuotes]);
 
-  const myQuotes = useMemo(() => allQuotes.filter((q) => q.salesRepUserId === code), [allQuotes, code]);
+  const myQuotes = useMemo(() => allQuotes.filter((q) => q.salesRepUserId === salesRepCode), [allQuotes, salesRepCode]);
   const myReservedSlabs = useMemo(() => myQuotes.reduce((sum, q) => sum + q.slabCount, 0), [myQuotes]);
   const myVolume = useMemo(() => myQuotes.reduce((sum, q) => sum + q.totalAmount, 0), [myQuotes]);
   const myOpenDrafts = useMemo(() => myQuotes.filter((q) => q.stage === -1), [myQuotes]);
@@ -127,7 +127,7 @@ export default function SalesQuoteBuilder() {
         method: "POST",
         credentials: "include",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ salesRepUserId: code }),
+        body: JSON.stringify({ salesRepUserId: salesRepCode }),
       });
       const json = (await res.json()) as BuilderDetail & { error?: string };
       if (!res.ok) throw new Error(json.error || `Failed to start draft (HTTP ${res.status})`);
@@ -156,21 +156,21 @@ export default function SalesQuoteBuilder() {
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker={`Sales Rep Personal Dashboard · ${user?.fullName ?? (code ? code : "Profile required")}`}
+        kicker={`Sales Rep Personal Dashboard · ${salesRepUser?.fullName ?? (salesRepCode ? salesRepCode : "Profile required")}`}
         title="Sales Quote Builder"
       >
         <Button
           data-testid="button-open-builder"
           className="rounded-sm bg-accent text-accent-foreground border-0"
-          disabled={startingDraft || !code}
+          disabled={startingDraft || !salesRepCode}
           onClick={() => void startNewDraft()}
         >
           {startingDraft ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-          {startingDraft ? "Starting Draft…" : code ? "New Sales Quote" : "Select Your Profile"}
+          {startingDraft ? "Starting Draft…" : salesRepCode ? "New Sales Quote" : "Select Your Profile"}
         </Button>
       </PageHeader>
 
-      {!code && (
+      {!salesRepCode && (
         <div
           data-testid="notice-sales-profile-required"
           className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"

@@ -85,7 +85,7 @@ type InvoiceQuoteDetail = {
 };
 
 export default function SalesInvoicing() {
-  const { code, user } = useOperator();
+  const { code, salesRepCode, salesRepUser } = useOperator();
   const [scope, setScope] = useState<"mine" | "all">("mine");
   const [open, setOpen] = useState(false);
 
@@ -94,8 +94,8 @@ export default function SalesInvoicing() {
   const invoices = useMemo(() => allQuotes.filter((q) => q.stage >= 2), [allQuotes]);
   const openQuotes = useMemo(() => allQuotes.filter((q) => q.stage === 1), [allQuotes]);
   const myInvoices = useMemo(
-    () => invoices.filter((q) => q.salesRepUserId === code),
-    [invoices, code],
+    () => invoices.filter((q) => q.salesRepUserId === salesRepCode),
+    [invoices, salesRepCode],
   );
   const visibleInvoices = scope === "mine" ? myInvoices : invoices;
 
@@ -111,21 +111,21 @@ export default function SalesInvoicing() {
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker={`Sales Invoicing · Den 2.12.<NMMDDYYYYABC> · ${user?.fullName ?? (code ? code : "Profile required")}`}
+        kicker={`Sales Invoicing · Den 2.12.<NMMDDYYYYABC> · ${salesRepUser?.fullName ?? (salesRepCode ? salesRepCode : "Profile required")}`}
         title="Sales Invoicing"
       >
         <Button
           data-testid="button-create-sales-invoice"
           className="rounded-sm bg-accent text-accent-foreground border-0"
-          disabled={!code}
+          disabled={!salesRepCode}
           onClick={() => setOpen(true)}
         >
           <Plus className="w-4 h-4" />
-          {code ? "Create a Sales Invoice" : "Select Your Profile"}
+          {salesRepCode ? "Create a Sales Invoice" : "Select Your Profile"}
         </Button>
       </PageHeader>
 
-      {!code && (
+      {!salesRepCode && (
         <div
           data-testid="notice-invoice-profile-required"
           className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
