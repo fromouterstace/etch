@@ -174,15 +174,20 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
           {FACILITIES.map((f) => (
             <div key={f.id} className="border border-border rounded-xl p-4" data-testid={"facility-" + f.code}>
               <h4 className="font-bold flex items-center gap-2 mb-3"><Grid3x3 className="w-4 h-4" />{f.name}</h4>
-              {f.zones.filter((z, i) => f.id !== 2 || i < 4 || z.codes.some((c) => map.has(c))).map((z) => (
+              {f.zones.map((z) => (
                 <div key={z.name} className="mb-3"><div className="text-xs text-muted-foreground mb-1.5">{z.name}</div>
                   <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-7 xl:grid-cols-8 gap-2">{z.codes.map((c) => <Cell key={c} code={c} />)}</div></div>))}
+              {f.id === 1 && (
+                <div className="mt-2"><div className="text-xs text-muted-foreground mb-1.5">Virtual Bundle Dens (1.11 · 1.12 · 1.13)</div>
+                  {virtual.filter((v) => v.whId === 1).length === 0 ? <div className="text-xs text-muted-foreground border border-dashed border-border rounded-lg p-3">No active bundle transfer Dens</div> :
+                    <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-7 xl:grid-cols-8 gap-2">{virtual.filter((v) => v.whId === 1).map((v) => <Cell key={v.denCode} code={v.denCode} />)}</div>}
+                </div>)}
               {f.id === 2 && (
                 <div className="mt-2"><div className="text-xs text-muted-foreground mb-1.5">Virtual Quote / Invoice Dens (2.11 · 2.12 · 2.13)</div>
                   {virtual.filter((v) => v.whId === 2).length === 0 ? <div className="text-xs text-muted-foreground border border-dashed border-border rounded-lg p-3">No active quote or invoice Dens</div> :
                     <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-7 xl:grid-cols-8 gap-2">{virtual.filter((v) => v.whId === 2).map((v) => <Cell key={v.denCode} code={v.denCode} />)}</div>}
                 </div>)}
-              {virtual.filter((v) => v.whId === f.id && f.id !== 2).length > 0 && <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-7 xl:grid-cols-8 gap-2 mt-2">{virtual.filter((v) => v.whId === f.id).map((v) => <Cell key={v.denCode} code={v.denCode} />)}</div>}
+              {virtual.filter((v) => v.whId === f.id && f.id !== 1 && f.id !== 2).length > 0 && <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-7 xl:grid-cols-8 gap-2 mt-2">{virtual.filter((v) => v.whId === f.id).map((v) => <Cell key={v.denCode} code={v.denCode} />)}</div>}
             </div>))}
         </div>
       )}
