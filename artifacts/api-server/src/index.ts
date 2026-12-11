@@ -1,4 +1,5 @@
 import { runMigrations } from "stripe-replit-sync";
+import { ensureTenantRlsPolicies } from "@workspace/db";
 import app from "./app";
 import { logger } from "./lib/logger";
 import { seedDatabaseIfEmpty } from "./lib/seed";
@@ -46,8 +47,10 @@ async function initStripe(): Promise<void> {
 async function start(): Promise<void> {
   try {
     await seedDatabaseIfEmpty();
+    await ensureTenantRlsPolicies();
+    logger.info("PostgreSQL tenant RLS policies verified");
   } catch (err) {
-    logger.error({ err }, "Failed to seed database");
+    logger.error({ err }, "Failed to seed database or apply RLS policies");
   }
 
   await initStripe();

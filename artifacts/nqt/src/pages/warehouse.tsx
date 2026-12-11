@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Grid3x3, LayoutDashboard, BarChart3, RotateCw, Filter, Package, Search, ArrowRight, FileText, Sparkles } from "lucide-react";
 import { useGetDenMap, getGetDenMapQueryKey, useListBirthstones, useGetDashboardSummary, useListSlabs, getListSlabsQueryKey, useListBundles, useListQuotes, useAdvanceContainerStage, useAdvanceBundleStage, useAdvanceSlabStage, type DenSlotSummary } from "@workspace/api-client-react";
@@ -54,6 +55,42 @@ export default function Warehouse() {
 
 function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes: Set<string> }) {
   const { data, isLoading, isError, error, refetch, isFetching } = useGetDenMap(undefined, { query: { queryKey: getGetDenMapQueryKey(), refetchInterval: 20000 } });
+  const { data: facilitiesRes } = useQuery<{
+    facilities: Array<{ whId: number; code: string; name: string; zoneCount: number; baysPerZone: number }>;
+  }>({
+    queryKey: ["org-facilities"],
+    queryFn: async () => {
+      const res = await fetch(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/api/settings/facilities`, { credentials: "include" });
+      if (!res.ok) return { facilities: [] };
+      return (await res.json()) as {
+        facilities: Array<{ whId: number; code: string; name: string; zoneCount: number; baysPerZone: number }>;
+      };
+    },
+  });
+  const dynamicFacilities = useMemo(() => {
+    const byWh = new Map((facilitiesRes?.facilities ?? []).map((f) => [f.whId, f]));
+    return FACILITIES.map((f) => {
+      const custom = byWh.get(f.id);
+      if (!custom) return f;
+      const physicalCodes = Array.from({ length: custom.zoneCount }, (_, zIdx) =>
+        Array.from({ length: custom.baysPerZone }, (_, bIdx) => `${custom.whId}.${zIdx + 1}.${bIdx}`),
+      ).flat();
+      return {
+        ...f,
+        code: custom.code,
+        name: `${custom.name} (${custom.code})`,
+        zones: f.zones.map((z) =>
+          z.codes.some((c) => c.startsWith(`${custom.whId}.1.`))
+            ? {
+                ...z,
+                name: `${custom.code} Storage (${custom.whId}.1.0 – ${custom.whId}.${custom.zoneCount}.${custom.baysPerZone - 1})`,
+                codes: physicalCodes,
+              }
+            : z,
+        ),
+      };
+    });
+  }, [facilitiesRes]);
   const bundles = useListBundles();
   const { data: allQuotes = [] } = useListQuotes();
   const advanceContainer = useAdvanceContainerStage();
@@ -198,7 +235,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
         .sort((a, b) => a.containerId - b.containerId || a.bundleSeq - b.bundleSeq),
     [bundles.data, supplier, supplierCodes],
   );
-  const known = new Set(FACILITIES.flatMap((f) => f.zones.flatMap((z) => z.codes)));
+  const known = new Set(dynamicFacilities.flatMap((f) => f.zones.flatMap((z) => z.codes)));
   const virtual = Array.from(map.values()).filter((s) => !known.has(s.denCode));
   const open = (code: string) => setSel(map.get(code) ?? { denCode: code, whId: Number(code[0]), label: "Empty Den", isVirtual: false, slabCount: 0, slabs: [], orderCount: 0, orders: [] });
   const nextDenForStage = (stage: number) => {
@@ -450,7 +487,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
       </div>
       {isError ? <ErrorState onRetry={() => refetch()} msg={errMsg(error)} /> : isLoading ? <TableSkeleton rows={8} /> : (
         <div className="space-y-4">
-          {FACILITIES.map((f) => (
+          {dynamicFacilities.map((f) => (
             <div key={f.id} className="border border-border rounded-xl p-4" data-testid={"facility-" + f.code}>
               <h4 className="font-bold flex items-center gap-2 mb-3"><Grid3x3 className="w-4 h-4" />{f.name}</h4>
               {f.zones.map((z) => (

@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
+import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 import { anthropic } from "@workspace/integrations-anthropic-ai";
 import {
   db,
@@ -85,9 +86,13 @@ router.post("/suppliers/ingest-invoice", async (req, res, next) => {
       return;
     }
 
+    const orgId = getTenantOrgId(req);
+    const orgName = req.tenant?.organizationName ?? "Natural Stone Distributor";
+    const orgSlug = (req.tenant?.organizationSlug ?? "ORG").toUpperCase();
+
     const [existingSuppliers, existingBirthstones] = await Promise.all([
-      db.select().from(suppliersTable),
-      db.select().from(birthstonesTable),
+      db.select().from(suppliersTable).where(eq(suppliersTable.organizationId, orgId)),
+      db.select().from(birthstonesTable).where(eq(birthstonesTable.organizationId, orgId)),
     ]);
 
     const suppliersContext = existingSuppliers.map((s) => ({
@@ -110,24 +115,24 @@ router.post("/suppliers/ingest-invoice", async (req, res, next) => {
       defaultPricePerSqFt: b.defaultPricePerSqFt,
     }));
 
-    const systemPrompt = `You are the Texas Counter Fitters (TCF) NaturalQuoteTracker (NQT) Claude Invoice Ingest specialist.
-Your job is to read a stone supplier invoice or packing list with extreme care for DATA INTEGRITY, map it to existing TCF suppliers and Birthstone codes whenever possible, or propose clean new codes when no match exists, and actively surface every ambiguity, assumption, unit conversion (e.g. m² to sq ft where 1 m² = 10.7639 sq ft), missing field, or new entity creation as explicit integrityPrompts so the human operator verifies before committing to PostgreSQL.
+    const systemPrompt = `You are the ${orgName} (${orgSlug}) etch Claude Invoice Ingest specialist.
+Your job is to read a stone supplier invoice or packing list with extreme care for DATA INTEGRITY, map it to existing ${orgName} suppliers and Birthstone codes whenever possible, or propose clean new codes when no match exists, and actively surface every ambiguity, assumption, unit conversion (e.g. m² to sq ft where 1 m² = 10.7639 sq ft), missing field, or new entity creation as explicit integrityPrompts so the human operator verifies before committing to PostgreSQL.
 
 Quantity rules:
 - bundleCount is the number of crates/bundles on this material line.
 - totalSlabCount is the total slabs across the entire material line, not slabs per crate. For example, "2 crates - 11 slabs" means bundleCount=2 and totalSlabCount=11, never 22.
 - Keep the stated total slab count independent from the crate count. If the invoice is ambiguous, use the best-supported total and add a warning/integrity prompt instead of multiplying counts.
 
-TCF Birthstone Standard:
+etch Birthstone Standard:
 - supplierCode: 2–6 uppercase letters/digits (e.g. TGM, VEX, ITL, BRG)
 - stoneClassId: 3-letter code (GRA = Granite, QTE = Quartzite, MRB = Marble, DOL = Dolomite, ONX = Onyx, QTZ = Quartz, SOA = Soapstone)
 - stoneSpeciesId: 3-letter code (e.g. TAJ = Taj Mahal, BEL = Bellagio, MAS = Maestro, CVI = Calacatta Viola)
 - stoneFinishId: 3-letter code (LTH = Leathered, POL = Polished, RIV = River Washed, HON = Honed, SAT = Satin)
 
-Existing TCF Suppliers in database:
+Existing ${orgName} Suppliers in database:
 ${JSON.stringify(suppliersContext, null, 2)}
 
-Existing TCF Birthstones in database:
+Existing ${orgName} Birthstones in database:
 ${JSON.stringify(birthstonesContext, null, 2)}
 
 Return ONLY a single valid JSON object (no prose outside JSON) matching this exact structure:
@@ -482,6 +487,7 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
       }
     }
 
+    const orgId = getTenantOrgId(req);
     const supplierCode = supplier.supplierCode.trim().toUpperCase();
     const supplierName = supplier.name.trim();
 
@@ -490,10 +496,11 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
     const existingSup = await db
       .select()
       .from(suppliersTable)
-      .where(eq(suppliersTable.supplierCode, supplierCode));
+      .where(and(eq(suppliersTable.organizationId, orgId), eq(suppliersTable.supplierCode, supplierCode)));
 
     if (existingSup.length === 0) {
       const [newSupplier] = await db.insert(suppliersTable).values({
+          organizationId: orgId,
           supplierCode,
           name: supplierName,
           country: supplier.country?.trim() || null,
@@ -525,7 +532,8 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
     // 2. Create one supplier order parent and keep material lines beneath it.
     const previousInvoices = await db
       .select({ orderCode: supplierInvoicesTable.orderCode })
-      .from(supplierInvoicesTable);
+      .from(supplierInvoicesTable)
+      .where(eq(supplierInvoicesTable.organizationId, orgId));
     const nextOrderOrdinal =
       Math.max(
         125,
@@ -538,6 +546,7 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
     const [invoiceRow] = await db
       .insert(supplierInvoicesTable)
       .values({
+        organizationId: orgId,
         orderCode,
         supplierCode,
         supplierName,
@@ -575,12 +584,13 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
       let [bs] = await db
         .select()
         .from(birthstonesTable)
-        .where(eq(birthstonesTable.birthstoneCode, bsCode));
+        .where(and(eq(birthstonesTable.organizationId, orgId), eq(birthstonesTable.birthstoneCode, bsCode)));
 
       if (!bs) {
         const [newBs] = await db
           .insert(birthstonesTable)
           .values({
+            organizationId: orgId,
             supplierId: supplierCode,
             supplierName,
             stoneClassId: item.stoneClassId.toUpperCase(),
@@ -605,7 +615,7 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
       const existingContainer = await db
         .select()
         .from(containersTable)
-        .where(eq(containersTable.containerNumber, candidateContainerNum));
+        .where(and(eq(containersTable.organizationId, orgId), eq(containersTable.containerNumber, candidateContainerNum)));
       if (existingContainer.length > 0) {
         candidateContainerNum = `${candidateContainerNum}-${Date.now().toString().slice(-3)}`;
       }
@@ -613,6 +623,7 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
       const [rawContainer] = await db
         .insert(containersTable)
         .values({
+          organizationId: orgId,
           containerNumber: candidateContainerNum,
           vendorInvoiceNumber: invoiceMeta.vendorInvoiceNumber.trim(),
           supplierInvoiceId: invoiceRow!.id,
@@ -637,6 +648,7 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         const [bundle] = await db
           .insert(bundlesTable)
           .values({
+            organizationId: orgId,
             containerId: rawContainer!.id,
             bundleSeq: bSeq,
             qbrBundleId: bundleQbrId,
@@ -656,6 +668,7 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         for (let sSeq = 1; sSeq <= slabsInCrate; sSeq++) {
           const qbrSlabId = `${materialOrderCode}.${bSeq}.${sSeq}`;
           slabRows.push({
+            organizationId: orgId,
             bundleId: bundle!.id,
             containerId: rawContainer!.id,
             birthstoneId: bs.id,
@@ -678,6 +691,7 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
       }
 
       await db.insert(movementMemosTable).values({
+        organizationId: orgId,
         entityType: "container",
         entityId: rawContainer!.id,
         entityRef: candidateContainerNum,

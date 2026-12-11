@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import {
   db,
   birthstonesTable,
@@ -19,6 +19,8 @@ import {
   WAREHOUSE_NAMES,
   getStageDef,
 } from "../lib/nqt-standards";
+import { getTenantOrgId } from "../middlewares/tenantMiddleware";
+import { getOrCreateOrganizationFacilities } from "../lib/facilities";
 
 const router: IRouter = Router();
 
@@ -47,20 +49,22 @@ router.get("/standards/stages", (_req, res) => {
   res.json(LIFECYCLE_STAGES);
 });
 
-router.get("/dashboard/summary", async (_req, res, next) => {
+router.get("/dashboard/summary", async (req, res, next) => {
   try {
+    const orgId = getTenantOrgId(req);
     const [slabs, quotes, memos, deletions] = await Promise.all([
-      db.select().from(slabsTable).where(eq(slabsTable.status, 1)),
-      db.select().from(salesQuotesTable).where(eq(salesQuotesTable.status, 1)),
+      db.select().from(slabsTable).where(and(eq(slabsTable.organizationId, orgId), eq(slabsTable.status, 1))),
+      db.select().from(salesQuotesTable).where(and(eq(salesQuotesTable.organizationId, orgId), eq(salesQuotesTable.status, 1))),
       db
         .select()
         .from(movementMemosTable)
+        .where(eq(movementMemosTable.organizationId, orgId))
         .orderBy(desc(movementMemosTable.createdAt), desc(movementMemosTable.id))
         .limit(12),
       db
         .select()
         .from(deletionRequestsTable)
-        .where(eq(deletionRequestsTable.status, "pending_keys")),
+        .where(and(eq(deletionRequestsTable.organizationId, orgId), eq(deletionRequestsTable.status, "pending_keys"))),
     ]);
 
     const totalSlabs = slabs.length;
@@ -129,16 +133,19 @@ router.get("/dens/map", async (req, res, next) => {
       return;
     }
 
-    const [allSlabs, birthstones, quotes, invoices, containers, bundles, packingLists, packingListItems] = await Promise.all([
-      db.select().from(slabsTable).where(eq(slabsTable.status, 1)),
-      db.select().from(birthstonesTable),
-      db.select().from(salesQuotesTable),
-      db.select().from(supplierInvoicesTable),
-      db.select().from(containersTable).where(eq(containersTable.status, 1)),
-      db.select().from(bundlesTable).where(eq(bundlesTable.status, 1)),
+    const orgId = getTenantOrgId(req);
+    const [allSlabs, birthstones, quotes, invoices, containers, bundles, packingLists, packingListItems, facilities] = await Promise.all([
+      db.select().from(slabsTable).where(and(eq(slabsTable.organizationId, orgId), eq(slabsTable.status, 1))),
+      db.select().from(birthstonesTable).where(eq(birthstonesTable.organizationId, orgId)),
+      db.select().from(salesQuotesTable).where(eq(salesQuotesTable.organizationId, orgId)),
+      db.select().from(supplierInvoicesTable).where(eq(supplierInvoicesTable.organizationId, orgId)),
+      db.select().from(containersTable).where(and(eq(containersTable.organizationId, orgId), eq(containersTable.status, 1))),
+      db.select().from(bundlesTable).where(and(eq(bundlesTable.organizationId, orgId), eq(bundlesTable.status, 1))),
       db.select().from(supplierPackingListsTable),
       db.select().from(supplierPackingListItemsTable),
+      getOrCreateOrganizationFacilities(orgId, req.tenant?.organizationName),
     ]);
+    const facilityByWhId = new Map(facilities.map((f) => [f.whId, f]));
 
     const bsMap = new Map(birthstones.map((b) => [b.id, b]));
     const quoteMap = new Map(quotes.map((q) => [q.id, q]));
@@ -279,12 +286,15 @@ router.get("/dens/map", async (req, res, next) => {
       });
     }
 
-    const warehouses = [0, 1, 2, 3].map((whId) => ({
-      whId,
-      name: WAREHOUSE_NAMES[whId] ?? `Warehouse ${whId}`,
-      slabCount: allSlabs.filter((s) => s.movementStage >= 8 && s.whId === whId).length,
-      orderCount: orderRows.filter((order) => Number(order.denCode.split(".")[0]) === whId).length,
-    }));
+    const warehouses = [0, 1, 2, 3].map((whId) => {
+      const fac = facilityByWhId.get(whId);
+      return {
+        whId,
+        name: fac ? `${fac.name} (${fac.code})` : (WAREHOUSE_NAMES[whId] ?? `Warehouse ${whId}`),
+        slabCount: allSlabs.filter((s) => s.movementStage >= 8 && s.whId === whId).length,
+        orderCount: orderRows.filter((order) => Number(order.denCode.split(".")[0]) === whId).length,
+      };
+    });
 
     // Supplier orders stay grouped through the HOU unpack hold at stage 7.
     // Loose slabs enter the warehouse map only after stage 8 assigns a HOU den.

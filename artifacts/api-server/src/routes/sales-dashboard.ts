@@ -15,6 +15,7 @@ import {
   isSalesRepUser,
   salesRepSlug,
 } from "../lib/sales-dashboard";
+import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 
 const router: IRouter = Router();
 
@@ -22,8 +23,11 @@ function getStringParam(value: string | string[] | undefined): string {
   return Array.isArray(value) ? value[0] ?? "" : value ?? "";
 }
 
-async function findSalesRep(username: string) {
-  const users = await db.select().from(systemUsersTable);
+async function findSalesRep(username: string, orgId: number) {
+  const users = await db
+    .select()
+    .from(systemUsersTable)
+    .where(eq(systemUsersTable.organizationId, orgId));
   const matches = users.filter(
     (user) => isSalesRepUser(user) && salesRepSlug(user.fullName) === username,
   );
@@ -39,8 +43,9 @@ router.get("/sales/:username/dashboard", async (req, res, next): Promise<void> =
       res.status(400).json({ error: params.error.message });
       return;
     }
+    const orgId = getTenantOrgId(req);
     const username = params.data.username;
-    const rep = await findSalesRep(username);
+    const rep = await findSalesRep(username, orgId);
     if (!rep) {
       res.status(404).json({ error: "Sales representative not found." });
       return;
@@ -49,12 +54,21 @@ router.get("/sales/:username/dashboard", async (req, res, next): Promise<void> =
     const month = new Date().toISOString().slice(0, 7);
 
     const [quotes, [goal]] = await Promise.all([
-      db.select().from(salesQuotesTable).where(eq(salesQuotesTable.salesRepUserId, rep.userCode)),
+      db
+        .select()
+        .from(salesQuotesTable)
+        .where(
+          and(
+            eq(salesQuotesTable.organizationId, orgId),
+            eq(salesQuotesTable.salesRepUserId, rep.userCode),
+          ),
+        ),
       db
         .select()
         .from(salesGoalsTable)
         .where(
           and(
+            eq(salesGoalsTable.organizationId, orgId),
             eq(salesGoalsTable.salesRepUserId, rep.userCode),
             eq(salesGoalsTable.month, `${month}-01`),
           ),
@@ -122,8 +136,9 @@ router.put("/sales/:username/goal", async (req, res, next): Promise<void> => {
       res.status(400).json({ error: body.error.message });
       return;
     }
+    const orgId = getTenantOrgId(req);
     const username = params.data.username;
-    const rep = await findSalesRep(username);
+    const rep = await findSalesRep(username, orgId);
     if (!rep) {
       res.status(404).json({ error: "Sales representative not found." });
       return;
@@ -134,7 +149,12 @@ router.put("/sales/:username/goal", async (req, res, next): Promise<void> => {
     const [manager] = await db
       .select()
       .from(systemUsersTable)
-      .where(eq(systemUsersTable.userCode, setBy))
+      .where(
+        and(
+          eq(systemUsersTable.organizationId, orgId),
+          eq(systemUsersTable.userCode, setBy),
+        ),
+      )
       .limit(1);
     if (!manager || !canSetSalesGoals(manager)) {
       res.status(403).json({ error: "Only Sales Leaders and Directors can set sales goals." });
@@ -144,13 +164,14 @@ router.put("/sales/:username/goal", async (req, res, next): Promise<void> => {
     const [goal] = await db
       .insert(salesGoalsTable)
       .values({
+        organizationId: orgId,
         salesRepUserId: rep.userCode,
         month: `${month}-01`,
         amount: Math.round(amount * 100) / 100,
         setBy,
       })
       .onConflictDoUpdate({
-        target: [salesGoalsTable.salesRepUserId, salesGoalsTable.month],
+        target: [salesGoalsTable.organizationId, salesGoalsTable.salesRepUserId, salesGoalsTable.month],
         set: {
           amount: Math.round(amount * 100) / 100,
           setBy,

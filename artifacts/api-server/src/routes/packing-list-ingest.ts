@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
 import { and, eq, inArray } from "drizzle-orm";
@@ -172,24 +173,25 @@ function parseCount(value: unknown): number | null {
   return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
 }
 
-async function loadInvoiceMaterials(supplierInvoiceId: number) {
+async function loadInvoiceMaterials(supplierInvoiceId: number, orgId: number) {
   const [invoice] = await db
     .select()
     .from(supplierInvoicesTable)
-    .where(eq(supplierInvoicesTable.id, supplierInvoiceId));
+    .where(and(eq(supplierInvoicesTable.id, supplierInvoiceId), eq(supplierInvoicesTable.organizationId, orgId)));
   if (!invoice) return null;
 
   const materials = await db
     .select()
     .from(containersTable)
     .where(and(
+      eq(containersTable.organizationId, orgId),
       eq(containersTable.supplierInvoiceId, supplierInvoiceId),
       eq(containersTable.status, 1),
     ));
   const [birthstones, bundles, slabs] = await Promise.all([
-    db.select().from(birthstonesTable),
-    db.select().from(bundlesTable).where(eq(bundlesTable.status, 1)),
-    db.select().from(slabsTable).where(eq(slabsTable.status, 1)),
+    db.select().from(birthstonesTable).where(eq(birthstonesTable.organizationId, orgId)),
+    db.select().from(bundlesTable).where(and(eq(bundlesTable.organizationId, orgId), eq(bundlesTable.status, 1))),
+    db.select().from(slabsTable).where(and(eq(slabsTable.organizationId, orgId), eq(slabsTable.status, 1))),
   ]);
   const birthstoneById = new Map(birthstones.map((stone) => [stone.id, stone]));
   const slabsByBundle = new Map<number, typeof slabs>();
@@ -501,7 +503,7 @@ router.post("/suppliers/ingest-packing-list", async (req, res, next) => {
       return;
     }
 
-    const invoiceContext = await loadInvoiceMaterials(supplierInvoiceId);
+    const invoiceContext = await loadInvoiceMaterials(supplierInvoiceId, getTenantOrgId(req));
     if (!invoiceContext) {
       res.status(404).json({ error: "The selected supplier invoice was not found." });
       return;
@@ -658,7 +660,7 @@ router.post("/suppliers/commit-packing-list", async (req, res, next) => {
       res.status(400).json({ error: "Invalid packing-list document metadata." });
       return;
     }
-    const invoiceContext = await loadInvoiceMaterials(supplierInvoiceId);
+    const invoiceContext = await loadInvoiceMaterials(supplierInvoiceId, getTenantOrgId(req));
     if (!invoiceContext) {
       res.status(404).json({ error: "The selected supplier invoice was not found." });
       return;
@@ -943,6 +945,7 @@ router.post("/suppliers/commit-packing-list", async (req, res, next) => {
               eq(movementMemosTable.entityId, entityId),
             ));
           await tx.insert(movementMemosTable).values({
+            organizationId: getTenantOrgId(req),
             entityType,
             entityId,
             entityRef,

@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
 import { anthropic } from "@workspace/integrations-anthropic-ai";
@@ -287,29 +288,29 @@ export function verifyBundleVerification(
   }
 }
 
-async function loadBundleContext(bundleId: number): Promise<BundleVerificationInput | null> {
+async function loadBundleContext(bundleId: number, orgId: number): Promise<BundleVerificationInput | null> {
   const [bundle] = await db
     .select()
     .from(bundlesTable)
-    .where(and(eq(bundlesTable.id, bundleId), eq(bundlesTable.status, 1)));
+    .where(and(eq(bundlesTable.id, bundleId), eq(bundlesTable.organizationId, orgId), eq(bundlesTable.status, 1)));
   if (!bundle) return null;
 
   const [container] = await db
     .select()
     .from(containersTable)
-    .where(eq(containersTable.id, bundle.containerId));
+    .where(and(eq(containersTable.id, bundle.containerId), eq(containersTable.organizationId, orgId)));
   if (!container) return null;
 
   const [birthstone] = await db
     .select()
     .from(birthstonesTable)
-    .where(eq(birthstonesTable.id, container.birthstoneId));
+    .where(and(eq(birthstonesTable.id, container.birthstoneId), eq(birthstonesTable.organizationId, orgId)));
   if (!birthstone) return null;
 
   const slabs = await db
     .select()
     .from(slabsTable)
-    .where(and(eq(slabsTable.bundleId, bundle.id), eq(slabsTable.status, 1)))
+    .where(and(eq(slabsTable.bundleId, bundle.id), eq(slabsTable.organizationId, orgId), eq(slabsTable.status, 1)))
     .orderBy(asc(slabsTable.slabSeq), asc(slabsTable.id));
 
   const invoice =
@@ -318,7 +319,7 @@ async function loadBundleContext(bundleId: number): Promise<BundleVerificationIn
           await db
             .select()
             .from(supplierInvoicesTable)
-            .where(eq(supplierInvoicesTable.id, container.supplierInvoiceId))
+            .where(and(eq(supplierInvoicesTable.id, container.supplierInvoiceId), eq(supplierInvoicesTable.organizationId, orgId)))
         )[0] ?? null
       : null;
 
@@ -353,8 +354,8 @@ async function loadBundleContext(bundleId: number): Promise<BundleVerificationIn
       .where(and(eq(containersTable.supplierInvoiceId, invoice.id), eq(containersTable.status, 1)));
     const siblingIds = new Set(siblingContainers.map((c) => c.id));
     const [allBundles, allSlabs] = await Promise.all([
-      db.select({ id: bundlesTable.id, containerId: bundlesTable.containerId }).from(bundlesTable).where(eq(bundlesTable.status, 1)),
-      db.select({ id: slabsTable.id, containerId: slabsTable.containerId }).from(slabsTable).where(eq(slabsTable.status, 1)),
+      db.select({ id: bundlesTable.id, containerId: bundlesTable.containerId }).from(bundlesTable).where(and(eq(bundlesTable.organizationId, orgId), eq(bundlesTable.status, 1))),
+      db.select({ id: slabsTable.id, containerId: slabsTable.containerId }).from(slabsTable).where(and(eq(slabsTable.organizationId, orgId), eq(slabsTable.status, 1))),
     ]);
     invoiceBundleCount = allBundles.filter((b) => siblingIds.has(b.containerId)).length;
     invoiceSlabCount = allSlabs.filter((s) => siblingIds.has(s.containerId)).length;
@@ -410,7 +411,7 @@ router.post("/bundles/:id/verify-details", async (req, res, next) => {
       return;
     }
 
-    const ctx = await loadBundleContext(bundleId);
+    const ctx = await loadBundleContext(bundleId, getTenantOrgId(req));
     if (!ctx) {
       res.status(404).json({ error: "Bundle not found." });
       return;
@@ -475,7 +476,7 @@ router.post("/bundles/:id/verify-details", async (req, res, next) => {
         {
           role: "user",
           content: [
-            "You are the TCF warehouse intake auditor verifying a stone bundle at Den 2.0.1 (TCF-DELTA) before unpacking its slabs into Den 2.0.2.",
+            `You are the ${req.tenant?.organizationName ?? "showroom"} warehouse intake auditor verifying a stone bundle at Den 2.0.1 before unpacking its slabs into Den 2.0.2.`,
             "Compare the bundle and every nested slab against the linked supplier packing list, and then verify the packing list against the linked supplier invoice.",
             "IMPORTANT etch naming canon: A linked supplier packing list ref ALWAYS increments the middle integer of the supplier invoice's orderCode by +1 (for example, invoice ref FCIU6384095_126.7.THR corresponds to packing list ref FCIU6384095_126.8.THR). That +1 increment is the expected canonical linkage — NEVER flag it as a discrepancy.",
             "Return ONLY valid JSON with keys:",
@@ -577,7 +578,7 @@ router.post("/bundles/:id/confirm-unpack", async (req, res, next) => {
       return;
     }
 
-    const ctx = await loadBundleContext(bundleId);
+    const ctx = await loadBundleContext(bundleId, getTenantOrgId(req));
     if (!ctx) {
       res.status(404).json({ error: "Bundle not found." });
       return;
@@ -654,6 +655,7 @@ router.post("/bundles/:id/confirm-unpack", async (req, res, next) => {
       const nextVersion = existingMemos.reduce((max, row) => Math.max(max, row.version), 0) + 1;
 
       await tx.insert(movementMemosTable).values({
+        organizationId: getTenantOrgId(req),
         entityType: "bundle",
         entityId: ctx.bundle.id,
         entityRef: ctx.bundle.qbrBundleId,

@@ -1,83 +1,101 @@
-import { pgTable, serial, integer, text, doublePrecision, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, doublePrecision, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { birthstonesTable, supplierInvoicesTable } from "./birthstones";
 import { organizationsTable } from "./organizations";
 
-export const containersTable = pgTable("containers", {
-  id: serial("id").primaryKey(),
-  organizationId: integer("organization_id")
-    .notNull()
-    .default(1)
-    .references(() => organizationsTable.id),
-  containerNumber: text("container_number").notNull().unique(),
-  vendorInvoiceNumber: text("vendor_invoice_number").notNull(),
-  supplierInvoiceId: integer("supplier_invoice_id").references(() => supplierInvoicesTable.id),
-  birthstoneId: integer("birthstone_id")
-    .notNull()
-    .references(() => birthstonesTable.id),
-  qbrContainerId: text("qbr_container_id").notNull(),
-  whId: integer("wh_id").notNull().default(0),
-  denCode: text("den_code").notNull().default("0.0.0"),
-  movementStage: integer("movement_stage").notNull().default(-2),
-  etaDate: text("eta_date"),
-  status: integer("status").notNull().default(1),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+export const containersTable = pgTable(
+  "containers",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .default(1)
+      .references(() => organizationsTable.id),
+    containerNumber: text("container_number").notNull(),
+    vendorInvoiceNumber: text("vendor_invoice_number").notNull(),
+    supplierInvoiceId: integer("supplier_invoice_id").references(() => supplierInvoicesTable.id),
+    birthstoneId: integer("birthstone_id")
+      .notNull()
+      .references(() => birthstonesTable.id),
+    qbrContainerId: text("qbr_container_id").notNull(),
+    whId: integer("wh_id").notNull().default(0),
+    denCode: text("den_code").notNull().default("0.0.0"),
+    movementStage: integer("movement_stage").notNull().default(-2),
+    etaDate: text("eta_date"),
+    status: integer("status").notNull().default(1),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("containers_org_number_uidx").on(table.organizationId, table.containerNumber),
+  ],
+);
 
-export const bundlesTable = pgTable("bundles", {
-  id: serial("id").primaryKey(),
-  organizationId: integer("organization_id")
-    .notNull()
-    .default(1)
-    .references(() => organizationsTable.id),
-  containerId: integer("container_id")
-    .notNull()
-    .references(() => containersTable.id),
-  bundleSeq: integer("bundle_seq").notNull(),
-  qbrBundleId: text("qbr_bundle_id").notNull(),
-  qbrLeftRef: text("qbr_left_ref").notNull(),
-  supplierBundleCode: text("supplier_bundle_code"),
-  supplierBlockCode: text("supplier_block_code"),
-  whId: integer("wh_id").notNull().default(0),
-  whLocationId: integer("wh_location_id"),
-  whSlot: integer("wh_slot"),
-  denCode: text("den_code").notNull().default("0.0.0"),
-  movementStage: integer("movement_stage").notNull().default(-2),
-  status: integer("status").notNull().default(1),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+export const bundlesTable = pgTable(
+  "bundles",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .default(1)
+      .references(() => organizationsTable.id),
+    containerId: integer("container_id")
+      .notNull()
+      .references(() => containersTable.id),
+    bundleSeq: integer("bundle_seq").notNull(),
+    qbrBundleId: text("qbr_bundle_id").notNull(),
+    qbrLeftRef: text("qbr_left_ref").notNull(),
+    supplierBundleCode: text("supplier_bundle_code"),
+    supplierBlockCode: text("supplier_block_code"),
+    whId: integer("wh_id").notNull().default(0),
+    whLocationId: integer("wh_location_id"),
+    whSlot: integer("wh_slot"),
+    denCode: text("den_code").notNull().default("0.0.0"),
+    movementStage: integer("movement_stage").notNull().default(-2),
+    status: integer("status").notNull().default(1),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("bundles_org_qbr_uidx").on(table.organizationId, table.qbrBundleId),
+  ],
+);
 
-export const slabsTable = pgTable("slabs", {
-  id: serial("id").primaryKey(),
-  organizationId: integer("organization_id")
-    .notNull()
-    .default(1)
-    .references(() => organizationsTable.id),
-  bundleId: integer("bundle_id")
-    .notNull()
-    .references(() => bundlesTable.id),
-  containerId: integer("container_id")
-    .notNull()
-    .references(() => containersTable.id),
-  birthstoneId: integer("birthstone_id")
-    .notNull()
-    .references(() => birthstonesTable.id),
-  slabSeq: integer("slab_seq").notNull(),
-  qbrSlabId: text("qbr_slab_id").notNull(),
-  qbrRightRef: text("qbr_right_ref").notNull(),
-  lengthIn: doublePrecision("length_in").notNull().default(120),
-  widthIn: doublePrecision("width_in").notNull().default(74),
-  sqFt: doublePrecision("sq_ft").notNull().default(61.67),
-  salesQuotePrice: doublePrecision("sales_quote_price"),
-  whId: integer("wh_id").notNull().default(0),
-  whLocationId: integer("wh_location_id"),
-  whSlot: integer("wh_slot"),
-  denCode: text("den_code").notNull().default("0.0.0"),
-  originalDenCode: text("original_den_code"),
-  movementStage: integer("movement_stage").notNull().default(-2),
-  activeQuoteId: integer("active_quote_id"),
-  status: integer("status").notNull().default(1),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+export const slabsTable = pgTable(
+  "slabs",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .default(1)
+      .references(() => organizationsTable.id),
+    bundleId: integer("bundle_id")
+      .notNull()
+      .references(() => bundlesTable.id),
+    containerId: integer("container_id")
+      .notNull()
+      .references(() => containersTable.id),
+    birthstoneId: integer("birthstone_id")
+      .notNull()
+      .references(() => birthstonesTable.id),
+    slabSeq: integer("slab_seq").notNull(),
+    qbrSlabId: text("qbr_slab_id").notNull(),
+    qbrRightRef: text("qbr_right_ref").notNull(),
+    lengthIn: doublePrecision("length_in").notNull().default(120),
+    widthIn: doublePrecision("width_in").notNull().default(74),
+    sqFt: doublePrecision("sq_ft").notNull().default(61.67),
+    salesQuotePrice: doublePrecision("sales_quote_price"),
+    whId: integer("wh_id").notNull().default(0),
+    whLocationId: integer("wh_location_id"),
+    whSlot: integer("wh_slot"),
+    denCode: text("den_code").notNull().default("0.0.0"),
+    originalDenCode: text("original_den_code"),
+    movementStage: integer("movement_stage").notNull().default(-2),
+    activeQuoteId: integer("active_quote_id"),
+    status: integer("status").notNull().default(1),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("slabs_org_qbr_uidx").on(table.organizationId, table.qbrSlabId),
+  ],
+);
 
 export type ContainerRow = typeof containersTable.$inferSelect;
 export type BundleRow = typeof bundlesTable.$inferSelect;

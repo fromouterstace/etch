@@ -1,6 +1,7 @@
 import {
   date,
   doublePrecision,
+  foreignKey,
   integer,
   pgTable,
   serial,
@@ -10,27 +11,35 @@ import {
 import { birthstonesTable, suppliersTable } from "./birthstones";
 import { organizationsTable } from "./organizations";
 
-export const procurementPlansTable = pgTable("procurement_plans", {
-  id: serial("id").primaryKey(),
-  organizationId: integer("organization_id")
-    .notNull()
-    .default(1)
-    .references(() => organizationsTable.id),
-  supplierCode: text("supplier_code")
-    .notNull()
-    .references(() => suppliersTable.supplierCode),
-  supplierName: text("supplier_name").notNull(),
-  plannedContainerNumber: text("planned_container_number"),
-  etaDate: date("eta_date", { mode: "string" }),
-  notes: text("notes"),
-  status: text("status").notNull().default("draft"),
-  denCode: text("den_code").notNull().default("0.0.0"),
-  movementStage: integer("movement_stage").notNull().default(-2),
-  createdBy: text("created_by").notNull(),
-  updatedBy: text("updated_by"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});
+export const procurementPlansTable = pgTable(
+  "procurement_plans",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .default(1)
+      .references(() => organizationsTable.id),
+    supplierCode: text("supplier_code").notNull(),
+    supplierName: text("supplier_name").notNull(),
+    plannedContainerNumber: text("planned_container_number"),
+    etaDate: date("eta_date", { mode: "string" }),
+    notes: text("notes"),
+    status: text("status").notNull().default("draft"),
+    denCode: text("den_code").notNull().default("0.0.0"),
+    movementStage: integer("movement_stage").notNull().default(-2),
+    createdBy: text("created_by").notNull(),
+    updatedBy: text("updated_by"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.organizationId, table.supplierCode],
+      foreignColumns: [suppliersTable.organizationId, suppliersTable.supplierCode],
+      name: "procurement_plans_org_supplier_fk",
+    }),
+  ],
+);
 
 export const procurementPlanLinesTable = pgTable("procurement_plan_lines", {
   id: serial("id").primaryKey(),

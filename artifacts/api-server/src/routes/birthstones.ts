@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import {
   db,
@@ -50,11 +51,17 @@ const DEFAULT_SUPPLIER_META: Record<
   },
 };
 
-async function ensureSuppliersBackfilled() {
-  const existing = await db.select().from(suppliersTable);
+async function ensureSuppliersBackfilled(orgId: number) {
+  const existing = await db
+    .select()
+    .from(suppliersTable)
+    .where(eq(suppliersTable.organizationId, orgId));
   if (existing.length > 0) return existing;
 
-  const birthstones = await db.select().from(birthstonesTable);
+  const birthstones = await db
+    .select()
+    .from(birthstonesTable)
+    .where(eq(birthstonesTable.organizationId, orgId));
   const seen = new Map<string, string>();
   for (const b of birthstones) {
     if (!seen.has(b.supplierId)) {
@@ -66,6 +73,7 @@ async function ensureSuppliersBackfilled() {
   const rows = Array.from(seen.entries()).map(([code, name]) => {
     const meta = DEFAULT_SUPPLIER_META[code];
     return {
+      organizationId: orgId,
       supplierCode: code.toUpperCase(),
       name,
       country: meta?.country ?? null,
@@ -94,14 +102,15 @@ async function ensureSuppliersBackfilled() {
   return inserted;
 }
 
-router.get("/suppliers", async (_req, res, next) => {
+router.get("/suppliers", async (req, res, next) => {
   try {
-    await ensureSuppliersBackfilled();
+    const orgId = getTenantOrgId(req);
+    await ensureSuppliersBackfilled(orgId);
 
     const [suppliers, birthstones, slabs] = await Promise.all([
-      db.select().from(suppliersTable).orderBy(asc(suppliersTable.name)),
-      db.select().from(birthstonesTable),
-      db.select().from(slabsTable).where(eq(slabsTable.status, 1)),
+      db.select().from(suppliersTable).where(eq(suppliersTable.organizationId, orgId)).orderBy(asc(suppliersTable.name)),
+      db.select().from(birthstonesTable).where(eq(birthstonesTable.organizationId, orgId)),
+      db.select().from(slabsTable).where(and(eq(slabsTable.organizationId, orgId), eq(slabsTable.status, 1))),
     ]);
 
     const bsById = new Map(birthstones.map((b) => [b.id, b]));
@@ -151,10 +160,16 @@ router.post("/suppliers", async (req, res, next) => {
     const d = parsed.data;
     const code = d.supplierCode.trim().toUpperCase();
 
+    const orgId = getTenantOrgId(req);
     const existing = await db
       .select()
       .from(suppliersTable)
-      .where(eq(suppliersTable.supplierCode, code));
+      .where(
+        and(
+          eq(suppliersTable.organizationId, orgId),
+          eq(suppliersTable.supplierCode, code),
+        ),
+      );
     if (existing.length > 0) {
       res.status(400).json({ error: `Supplier code ${code} already exists.` });
       return;
@@ -163,6 +178,7 @@ router.post("/suppliers", async (req, res, next) => {
     const [created] = await db
       .insert(suppliersTable)
       .values({
+        organizationId: orgId,
         supplierCode: code,
         name: d.name.trim(),
         country: d.country?.trim() || null,
@@ -209,11 +225,14 @@ function slugifySupplier(value: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-async function findSupplierByParam(rawParam: string) {
-  await ensureSuppliersBackfilled();
+async function findSupplierByParam(rawParam: string, orgId: number) {
+  await ensureSuppliersBackfilled(orgId);
   const paramLower = rawParam.toLowerCase();
   const paramSlug = slugifySupplier(rawParam);
-  const allSuppliers = await db.select().from(suppliersTable);
+  const allSuppliers = await db
+    .select()
+    .from(suppliersTable)
+    .where(eq(suppliersTable.organizationId, orgId));
   return allSuppliers.find(
     (supplier) =>
       supplier.supplierCode.toLowerCase() === paramLower ||
@@ -256,7 +275,7 @@ router.post("/suppliers/:supplierName/pocs", async (req, res, next) => {
     }
 
     const rawParam = decodeURIComponent(params.data.supplierName).trim();
-    const supplier = await findSupplierByParam(rawParam);
+    const supplier = await findSupplierByParam(rawParam, getTenantOrgId(req));
     if (!supplier) {
       res.status(404).json({ error: `Supplier "${rawParam}" not found.` });
       return;
@@ -314,7 +333,7 @@ router.delete("/suppliers/:supplierName/pocs/:pocId", async (req, res, next) => 
     }
 
     const rawParam = decodeURIComponent(params.data.supplierName).trim();
-    const supplier = await findSupplierByParam(rawParam);
+    const supplier = await findSupplierByParam(rawParam, getTenantOrgId(req));
     if (!supplier) {
       res.status(404).json({ error: `Supplier "${rawParam}" not found.` });
       return;
@@ -372,31 +391,31 @@ router.delete("/suppliers/:supplierName/pocs/:pocId", async (req, res, next) => 
 
 router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
   try {
-    await ensureSuppliersBackfilled();
+    const orgId = getTenantOrgId(req);
+    await ensureSuppliersBackfilled(orgId);
 
     const rawParam = decodeURIComponent(req.params.supplierName ?? "").trim();
-    const sup = await findSupplierByParam(rawParam);
+    const sup = await findSupplierByParam(rawParam, orgId);
 
     if (!sup) {
       res.status(404).json({ error: `Supplier "${rawParam}" not found.` });
       return;
     }
     await ensureLegacySupplierPoc(sup);
-
     const [birthstones, allContainers, allBundles, allSlabs, allQuotes, ingestedInvoices, pocs] =
       await Promise.all([
         db
           .select()
           .from(birthstonesTable)
-          .where(eq(birthstonesTable.supplierId, sup.supplierCode)),
-        db.select().from(containersTable).where(eq(containersTable.status, 1)),
-        db.select().from(bundlesTable).where(eq(bundlesTable.status, 1)),
-        db.select().from(slabsTable).where(eq(slabsTable.status, 1)),
-        db.select().from(salesQuotesTable),
+          .where(and(eq(birthstonesTable.organizationId, orgId), eq(birthstonesTable.supplierId, sup.supplierCode))),
+        db.select().from(containersTable).where(and(eq(containersTable.organizationId, orgId), eq(containersTable.status, 1))),
+        db.select().from(bundlesTable).where(and(eq(bundlesTable.organizationId, orgId), eq(bundlesTable.status, 1))),
+        db.select().from(slabsTable).where(and(eq(slabsTable.organizationId, orgId), eq(slabsTable.status, 1))),
+        db.select().from(salesQuotesTable).where(eq(salesQuotesTable.organizationId, orgId)),
         db
           .select()
           .from(supplierInvoicesTable)
-          .where(eq(supplierInvoicesTable.supplierCode, sup.supplierCode))
+          .where(and(eq(supplierInvoicesTable.organizationId, orgId), eq(supplierInvoicesTable.supplierCode, sup.supplierCode)))
           .orderBy(desc(supplierInvoicesTable.createdAt)),
         db
           .select()
@@ -707,9 +726,10 @@ router.get("/birthstones", async (req, res, next) => {
       return;
     }
 
+    const orgId = getTenantOrgId(req);
     const [rows, slabs] = await Promise.all([
-      db.select().from(birthstonesTable),
-      db.select().from(slabsTable).where(eq(slabsTable.status, 1)),
+      db.select().from(birthstonesTable).where(eq(birthstonesTable.organizationId, orgId)),
+      db.select().from(slabsTable).where(and(eq(slabsTable.organizationId, orgId), eq(slabsTable.status, 1))),
     ]);
 
     const countByBs = new Map<number, number>();
