@@ -10,6 +10,16 @@ export function EtchLandingSurface({ mode = "home" }: { mode?: EtchLandingMode }
   const isAuthPage = mode === "login" || mode === "trial";
 
   const triggerReplitAuth = () => {
+    const loginUrl = `/api/login?returnTo=${encodeURIComponent("/inventory")}`;
+    try {
+      if (window.self !== window.top) {
+        window.open(loginUrl, "_blank", "noopener,noreferrer");
+        return;
+      }
+    } catch {
+      window.open(loginUrl, "_blank", "noopener,noreferrer");
+      return;
+    }
     auth.login("/inventory");
   };
 

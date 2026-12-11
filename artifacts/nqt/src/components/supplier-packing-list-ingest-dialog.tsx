@@ -166,6 +166,16 @@ export function SupplierPackingListIngestDialog({
     if (!analysis || !selectedFile || !effectiveInvoiceId) return;
     if (!analysis.identityMatches || !analysis.countsMatch) return;
     if (!auth.isAuthenticated) {
+      const loginUrl = `/api/login?returnTo=${encodeURIComponent(window.location.pathname || "/")}`;
+      try {
+        if (window.self !== window.top) {
+          window.open(loginUrl, "_blank", "noopener,noreferrer");
+          return;
+        }
+      } catch {
+        window.open(loginUrl, "_blank", "noopener,noreferrer");
+        return;
+      }
       auth.login(window.location.pathname);
       return;
     }
