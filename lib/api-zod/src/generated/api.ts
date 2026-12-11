@@ -294,6 +294,7 @@ export const GetSupplierPerformanceResponse = zod.object({
   "createdAt": zod.string(),
   "packingList": zod.union([zod.object({
   "id": zod.int(),
+  "supplierPackingListRef": zod.string().nullable(),
   "packingListNumber": zod.string().nullable(),
   "documentUrl": zod.string(),
   "documentFileName": zod.string(),

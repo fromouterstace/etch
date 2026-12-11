@@ -1141,6 +1141,7 @@ components:
       type: object
       required:
         - id
+        - supplierPackingListRef
         - packingListNumber
         - documentUrl
         - documentFileName
@@ -1153,6 +1154,7 @@ components:
         - createdAt
       properties:
         id: { type: integer }
+        supplierPackingListRef: { type: ["string", "null"] }
         packingListNumber: { type: ["string", "null"] }
         documentUrl: { type: string }
         documentFileName: { type: string }

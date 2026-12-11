@@ -9,6 +9,8 @@
 export interface SupplierPackingListSummary {
   id: number;
   /** @nullable */
+  supplierPackingListRef: string | null;
+  /** @nullable */
   packingListNumber: string | null;
   documentUrl: string;
   documentFileName: string;

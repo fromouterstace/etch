@@ -168,12 +168,59 @@ export default function SupplierDetail() {
           {
             ...inv.packingList,
             vendorInvoiceNumber: inv.vendorInvoiceNumber,
-            containerNumber: inv.containerNumber,
+            containerNumber: inv.containerNumber.replace(/[\s-]/g, ""),
             supplierInvoiceRef: inv.supplierInvoiceRef,
             invoiceDocumentUrl: inv.documentUrl,
           },
         ]
       : [],
+  );
+  const invoiceContainerByVendorInv = new Map(
+    invoices.map((inv) => [inv.vendorInvoiceNumber, inv.containerNumber.replace(/[\s-]/g, "")]),
+  );
+  const groupedContainers = Array.from(
+    containers
+      .reduce((acc, c) => {
+        const physicalContainer =
+          invoiceContainerByVendorInv.get(c.vendorInvoiceNumber) ??
+          c.containerNumber.replace(/-\d+$/, "").replace(/[\s-]/g, "");
+        const key = `${physicalContainer}::${c.vendorInvoiceNumber}`;
+        const existing = acc.get(key);
+        if (existing) {
+          if (c.birthstoneCode && !existing.birthstoneCodes.includes(c.birthstoneCode)) {
+            existing.birthstoneCodes.push(c.birthstoneCode);
+          }
+          existing.bundleCount += c.bundleCount;
+          existing.slabCount += c.slabCount;
+          if (!existing.etaDate && c.etaDate) existing.etaDate = c.etaDate;
+        } else {
+          acc.set(key, {
+            id: c.id,
+            containerNumber: physicalContainer,
+            vendorInvoiceNumber: c.vendorInvoiceNumber,
+            birthstoneCodes: c.birthstoneCode ? [c.birthstoneCode] : [],
+            denCode: c.denCode,
+            movementStage: c.movementStage,
+            stageLabel: c.stageLabel,
+            bundleCount: c.bundleCount,
+            slabCount: c.slabCount,
+            etaDate: c.etaDate ?? null,
+          });
+        }
+        return acc;
+      }, new Map<string, {
+        id: number;
+        containerNumber: string;
+        vendorInvoiceNumber: string;
+        birthstoneCodes: string[];
+        denCode: string;
+        movementStage: number;
+        stageLabel: string;
+        bundleCount: number;
+        slabCount: number;
+        etaDate: string | null;
+      }>())
+      .values(),
   );
 
   const phaseCards = [
@@ -460,10 +507,10 @@ export default function SupplierDetail() {
             Orders & Invoices
           </div>
           <div className="text-xl font-bold font-mono text-foreground mt-1.5">
-            {metrics.totalContainers}
+            {groupedContainers.length}
           </div>
           <div className="text-[11px] text-muted-foreground mt-0.5">
-            {metrics.totalBundles} bundles · {metrics.invoiceCount} invoices · {packingLists.length} packing {packingLists.length === 1 ? "list" : "lists"}
+            {metrics.totalBundles} bundles · {metrics.invoiceCount} {metrics.invoiceCount === 1 ? "invoice" : "invoices"} · {packingLists.length} packing {packingLists.length === 1 ? "list" : "lists"}
           </div>
         </div>
       </div>
@@ -493,7 +540,7 @@ export default function SupplierDetail() {
           {(
             [
               ["birthstones", `Birthstones (${birthstones.length})`],
-              ["containers", `Containers (${containers.length})`],
+              ["containers", `Containers (${groupedContainers.length})`],
               ["invoices", `Invoices (${invoices.length})`],
               ["packingLists", `Packing Lists (${packingLists.length})`],
               ["slabs", `Slabs (${slabs.length})`],
@@ -549,8 +596,8 @@ export default function SupplierDetail() {
         )}
 
         {tab === "containers" && (
-          containers.length === 0 ? (
-            <Empty title="No material orders recorded yet" hint="Upload a supplier invoice to create one grouped supplier order at Den 0.0.1." />
+          groupedContainers.length === 0 ? (
+            <Empty title="No containers recorded yet" hint="Upload a supplier invoice to create a container order at Den 0.0.1." />
           ) : (
             <div className="bg-card border border-card-border rounded-xl overflow-x-auto">
               <table className="w-full text-sm">
@@ -558,7 +605,7 @@ export default function SupplierDetail() {
                   <tr>
                     <th className={th}>Container</th>
                     <th className={th}>Vendor Invoice</th>
-                    <th className={th}>Birthstone</th>
+                    <th className={th}>Birthstones</th>
                     <th className={th}>Den</th>
                     <th className={th}>Stage</th>
                     <th className={th + " text-right"}>Bundles / Slabs</th>
@@ -566,17 +613,23 @@ export default function SupplierDetail() {
                   </tr>
                 </thead>
                 <tbody>
-                  {containers.map((c) => (
+                  {groupedContainers.map((c) => (
                     <tr key={c.id} className={rowCls}>
-                      <td className={td + " font-mono font-semibold"}>{c.containerNumber}</td>
-                      <td className={td + " font-mono text-xs"}>{c.vendorInvoiceNumber}</td>
-                      <td className={td}><Birth code={c.birthstoneCode} /></td>
+                      <td className={td + " font-mono font-semibold whitespace-nowrap"}>{c.containerNumber}</td>
+                      <td className={td + " font-mono text-xs whitespace-nowrap"}>{c.vendorInvoiceNumber}</td>
+                      <td className={td}>
+                        <div className="flex flex-wrap gap-1">
+                          {c.birthstoneCodes.map((code) => (
+                            <Birth key={code} code={code} />
+                          ))}
+                        </div>
+                      </td>
                       <td className={td}><Den code={c.denCode} /></td>
                       <td className={td}>
                         <Stage n={c.movementStage} label={c.stageLabel} />
                       </td>
-                      <td className={td + " text-right font-mono"}>{c.bundleCount} / {c.slabCount}</td>
-                      <td className={td + " font-mono text-xs text-muted-foreground"}>{c.etaDate ?? "—"}</td>
+                      <td className={td + " text-right font-mono whitespace-nowrap"}>{c.bundleCount} / {c.slabCount}</td>
+                      <td className={td + " font-mono text-xs text-muted-foreground whitespace-nowrap"}>{c.etaDate ?? "—"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -633,11 +686,11 @@ export default function SupplierDetail() {
                               href={invRow.packingList.documentUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              title={invRow.packingList.summary}
-                              className="text-primary underline-offset-4 hover:underline"
+                              title={invRow.packingList.documentFileName}
+                              className="font-mono font-semibold text-primary underline-offset-4 hover:underline whitespace-nowrap"
                               data-testid={`link-packing-list-document-${invRow.packingList.id}`}
                             >
-                              {invRow.packingList.documentFileName}
+                              {invRow.packingList.supplierPackingListRef ?? invRow.packingList.documentFileName}
                             </a>
                             <div className="whitespace-nowrap font-mono text-xs text-muted-foreground">
                               {invRow.packingList.totalBundleCount} crates · {invRow.packingList.totalSlabCount} slabs
@@ -677,7 +730,7 @@ export default function SupplierDetail() {
               <table className="w-full text-sm">
                 <thead>
                   <tr>
-                    <th className={th}>Packing List / Document</th>
+                    <th className={th}>Supplier Packing List ID / Document</th>
                     <th className={th}>Linked Supplier Invoice</th>
                     <th className={th}>Vendor Invoice #</th>
                     <th className={th}>Container</th>
@@ -690,22 +743,21 @@ export default function SupplierDetail() {
                 <tbody>
                   {packingLists.map((pl) => (
                     <tr key={pl.id} className={rowCls}>
-                      <td className={td}>
+                      <td className={td + " whitespace-nowrap"}>
                         <a
                           href={pl.documentUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          title={pl.summary}
+                          title={pl.documentFileName}
                           className="font-mono font-semibold text-primary underline-offset-4 hover:underline"
                           data-testid={`link-packing-list-tab-document-${pl.id}`}
                         >
-                          {pl.documentFileName}
+                          {pl.supplierPackingListRef ?? pl.documentFileName}
                         </a>
-                        {pl.packingListNumber && (
-                          <div className="font-mono text-xs text-muted-foreground">
-                            Ref {pl.packingListNumber}
-                          </div>
-                        )}
+                        <div className="font-mono text-xs text-muted-foreground">
+                          {pl.documentFileName}
+                          {pl.packingListNumber ? ` · Ref ${pl.packingListNumber}` : ""}
+                        </div>
                       </td>
                       <td className={td + " font-mono font-semibold whitespace-nowrap"}>
                         {pl.supplierInvoiceRef ? (

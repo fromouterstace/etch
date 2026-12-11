@@ -559,9 +559,17 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
         packingList: (() => {
           const packingList = packingListByInvoiceId.get(i.id);
           const mappedCounts = packingList ? mappedCountsByPackingListId.get(packingList.id) : undefined;
+          const normalizedContainer = i.containerNumber.replace(/[\s-]/g, "");
+          const orderMatch = i.orderCode?.match(/^(\d+)\.(\d+)\.(.+)$/);
+          const supplierPackingListRef = i.orderCode
+            ? orderMatch
+              ? `${normalizedContainer}_${orderMatch[1]}.${Number(orderMatch[2]) + 1}.${orderMatch[3]}`
+              : `${normalizedContainer}_${i.orderCode}`
+            : null;
           return packingList
             ? {
                 id: packingList.id,
+                supplierPackingListRef,
                 packingListNumber: packingList.packingListNumber ?? null,
                 documentUrl: `/api/storage/packing-lists/${packingList.id}/document`,
                 documentFileName: packingList.documentFileName,
