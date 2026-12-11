@@ -8,9 +8,43 @@ const SECRET_PATTERNS: Array<{ label: string; regex: RegExp }> = [
   { label: "Live Stripe secret key", regex: /\bsk_live_[A-Za-z0-9]{16,}\b/ },
   { label: "Square access token", regex: /\bEAAAl[A-Za-z0-9_-]{24,}\b/ },
   { label: "Anthropic API key", regex: /\bsk-ant-[A-Za-z0-9_-]{20,}\b/ },
+  { label: "Resend API key", regex: /\bre_[A-Za-z0-9]{24,}\b/ },
 ];
 
 const TEST_FOCUS_PATTERN = /\b(it|describe|test)\.(only|skip)\s*\(/;
+
+const DYNAMIC_FACILITY_FILES = [
+  "artifacts/nqt/src/pages/warehouse.tsx",
+  "artifacts/api-server/src/routes/invoice-ingest.ts",
+  "artifacts/api-server/src/routes/packing-list-ingest.ts",
+  "artifacts/api-server/src/routes/bundle-confirm.ts",
+];
+
+const FORBIDDEN_SINGLE_TENANT_STRINGS: Array<{ label: string; regex: RegExp }> = [
+  { label: "Hardcoded 'Texas Counter Fitters' in dynamic prompt/UI", regex: /Texas Counter Fitters/ },
+  { label: "Hardcoded 'TCF-DELTA' label", regex: /\bTCF-DELTA\b/ },
+  { label: "Hardcoded 'HOU Hold-In' label", regex: /\bHOU Hold-In\b/ },
+  { label: "Hardcoded 'TCF Showroom Dens' label", regex: /\bTCF Showroom Dens\b/ },
+];
+
+const PUBLIC_AUTH_UI_FILES = [
+  "artifacts/nqt/src/pages/login.tsx",
+  "artifacts/nqt/src/pages/home.tsx",
+];
+
+const REQUIRED_RLS_TABLES = [
+  "suppliers",
+  "birthstones",
+  "containers",
+  "bundles",
+  "slabs",
+  "sales_quotes",
+  "clients",
+  "organization_facilities",
+  "organization_invitations",
+  "organization_usage_events",
+  "user_activity_events",
+];
 
 function walk(dir: string, files: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
@@ -51,6 +85,38 @@ for (const file of sourceFiles) {
       failures.push(`Skipped or focused test (.only/.skip) found in ${rel}`);
     }
   }
+
+  if (DYNAMIC_FACILITY_FILES.includes(rel)) {
+    for (const { label, regex } of FORBIDDEN_SINGLE_TENANT_STRINGS) {
+      if (regex.test(content)) {
+        failures.push(`Multi-tenant facility canon violation (${label}) in ${rel}`);
+      }
+    }
+  }
+
+  if (PUBLIC_AUTH_UI_FILES.includes(rel)) {
+    if (/\bReplit Auth\b/i.test(content)) {
+      failures.push(`Auth copy guardrail violation (internal auth provider name) in ${rel}`);
+    }
+  }
+}
+
+// Guardrail: operational API router must enforce requireAuth + requireTenant + requireActiveTrialForWrites
+const routesIndexPath = join(ROOT, "artifacts/api-server/src/routes/index.ts");
+const routesIndexContent = readFileSync(routesIndexPath, "utf8");
+if (!/router\.use\(\s*requireAuth\s*,\s*requireTenant\s*,\s*requireActiveTrialForWrites\s*\)/.test(routesIndexContent)) {
+  failures.push(
+    "Tenant gate violation: artifacts/api-server/src/routes/index.ts must mount router.use(requireAuth, requireTenant, requireActiveTrialForWrites)",
+  );
+}
+
+// Guardrail: RLS registry must cover all core tenant tables
+const rlsPath = join(ROOT, "lib/db/src/rls.ts");
+const rlsContent = readFileSync(rlsPath, "utf8");
+for (const table of REQUIRED_RLS_TABLES) {
+  if (!rlsContent.includes(`"${table}"`)) {
+    failures.push(`RLS registry violation: "${table}" missing from TENANT_RLS_TABLES in lib/db/src/rls.ts`);
+  }
 }
 
 if (testFileCount === 0) {
@@ -63,5 +129,5 @@ if (failures.length > 0) {
 }
 
 console.log(
-  `PASS  Canon & hygiene check — ${sourceFiles.length} source files scanned, ${testFileCount} test files verified (0 focused/skipped tests, 0 leaked secrets)`,
+  `PASS  Canon & hygiene check — ${sourceFiles.length} source files scanned, ${testFileCount} test files verified (0 focused/skipped tests, 0 leaked secrets, tenant gate & RLS registry & dynamic facility/prompt checks passed)`,
 );

@@ -1,11 +1,12 @@
 # etch (NaturalQuoteTracker)
 
-End-to-end natural stone inventory, warehouse Den tracking, 21-stage Movement Memo lifecycle, Claude supplier invoice/packing-list ingestion, and reservation-locked sales quoting and invoicing OS for Texas Counter Fitters (TCF).
+Multi-tenant SaaS natural stone inventory, warehouse Den tracking, 23-stage Movement Memo lifecycle, Claude supplier invoice/packing-list ingestion, reservation-locked sales quoting & invoicing, Stripe tenant billing, and super-admin support OS.
 
 ## Run & Operate
 
 - `pnpm --filter @workspace/api-server run dev` — build and run API server (port `8080`)
 - `pnpm --filter @workspace/nqt run dev` — run web app (port `25843`, `BASE_PATH=/`)
+- `pnpm run canon-check` — automated canon, secret hygiene, RLS registry, tenant gate, and dynamic facility guardrail check
 - `pnpm run typecheck` — full TypeScript check across libs, artifacts, and scripts
 - `pnpm run test` — run unit and in-process API contract tests (`node:test` + `tsx`)
 - `pnpm run smoke` — run live smoke checks against running API (`8080`) and web (`25843`) servers
@@ -48,6 +49,8 @@ End-to-end natural stone inventory, warehouse Den tracking, 21-stage Movement Me
 - **Deterministic Signed Packing-List Commit:** Claude packing-list analysis returns a 30-minute HMAC-signed token; `commit-packing-list` revalidates identity, counts, and row-sorted `comparePackingList` hashes before writing `supplier_packing_list_items` and advancing from `1.0.1` to `1.0.2`.
 - **Direct Bundle Moves (`targetStage`):** `POST /api/bundles/:id/advance` defaults to `+1` stage when `targetStage` is omitted and supports direct moves across stages `7..15` (`1.0.2`, `1.(1-10).(0-9)`, `1.11.<bundle_id>`, `1.12.<bundle_id>`, `1.13.<bundle_id>`, `2.0.0`).
 - **Soft-Delete Hierarchy:** Records are soft-deleted via `status = -1` (never hard-deleted), and parent rows must never remain active (`status = 1`) with 0 active children.
+- **Multi-Tenant Isolation & RLS:** Operational routes enforce `requireAuth, requireTenant, requireActiveTrialForWrites`, explicit `organization_id` filters, composite per-tenant unique indexes, and PostgreSQL RLS across all `TENANT_RLS_TABLES`. Site 1 (`wh_id = 1`) is a nonpublic-facing warehouse; Site 2 (`wh_id = 2`) is a public-facing retail storefront powering `/showroom/:slug`.
+- **SaaS Billing, Quotas & Super-Admin:** Organizations have `plan_tier` (`trial`, `starter`, `pro`, `enterprise`) and `trial_ends_at` enforcing active seat, active slab, and monthly AI-ingest limits (HTTP `402`) plus read-only expired-trial enforcement. Super-admin (`etch.rocks@gmail.com`) accesses `/super-admin` for DAU/WAU/MAU, abandoned carts, tenant suspension/export/deletion, and Claude-powered SEO/AEO/GEO monitoring.
 
 ## Product
 

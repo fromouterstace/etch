@@ -38,9 +38,14 @@ Every contract test, regression test, and smoke run must protect these codified 
 4. **Canonical Document IDs:** `supplierInvoiceRef` (`<CONTAINER>_<ORD>.<N>.<SUP>`) and `supplierPackingListRef` (`<CONTAINER>_<ORD>.<N+1>.<SUP>`) are deterministic and non-null for ingested orders.
 5. **Packing-List Revalidation Determinism:** Revalidating regrouped `slabItems` sorted by `rowNumber` produces an identical `hashJson` to initial ingestion.
 6. **Den Resolution Canon:** Stages `7..17` resolve deterministically to `1.0.2`, `1.(1-10).(0-9)`, `1.11/1.12/1.13.<bundle_ID>`, `2.0.0`, `2.(1-10).(0-9)`, `2.11.<quote>`, and `2.12.<invoice>`.
+7. **Tenant Isolation & Composite Uniques:** Zero cross-tenant leakage across operational routes, PostgreSQL RLS enabled on all `TENANT_RLS_TABLES`, and identical supplier codes or clients permitted independently across separate organizations.
+8. **Multi-Org Switching Security:** `POST /api/auth/switch-organization` returns HTTP `403` for non-member organizations, and suspended organizations lose operational access.
+9. **Usage Quotas & Trial Expiration:** Seat, slab, and monthly AI-ingest limits plus expired trials return HTTP `402` with structured codes while keeping reads and `/api/billing/*` open.
+10. **Super-Admin Guard & Analytics:** Non-super-admins receive HTTP `403` on `/api/super-admin/*`; DAU/WAU/MAU, abandoned carts, and SEO/AEO/GEO scoring are deterministic under seeded clocks.
 
 ## Commands & Validation Gates
 
+- `pnpm run canon-check` — automated secret hygiene, test focus/skip, tenant gate, RLS registry, and dynamic facility/prompt guardrail check
 - `pnpm run typecheck` — full workspace TypeScript project check
 - `pnpm run test` — unit and API contract test suite (`node:test` + `tsx`)
 - `pnpm run smoke` — live API (`8080`) and Web (`25843`) health + SSOT invariant smoke check

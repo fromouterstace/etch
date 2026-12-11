@@ -26,16 +26,17 @@ Authoritative engineering reference translating the **NQT Foundational Standards
 
 Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Number(denCode.split(".")[0])`.
 
-| Facility (`whId`) | Physical Dens | Virtual / Dynamic Dens | Stages |
-| --- | --- | --- | --- |
-| **OTW (`0`)** | — | `0.0.0` – `0.0.6` (Procurement and transit milestones) | `-2` – `4` |
-| **HOU (`1`)** | `1.0.0` (HOU-IN), `1.0.1` (HOU-DELTA), `1.0.2` (HOU-HOLD-IN), `1.(1-10).(0-9)` (Zones 1–10) | `1.11.<bundle_id>` (HOU-HOLD-OUT), `1.12.<bundle_id>` (HOU-OUT), `1.13.<bundle_id>` (En Route to TCF) | `5` – `11` |
-| **TCF (`2`)** | `2.0.0` (TCF-IN), `2.0.1` (TCF-DELTA), `2.0.2` (TCF-HOLD-IN), `2.(1-10).(0-9)` (Showroom Zones 1–10) | `2.11.<sales_quote_id>`, `2.12.<sales_invoice_id>`, `2.13` (In Payment) | `12` – `18` |
-| **SOLD (`3`)** | — | `3.0.0` (Sold), `3.0.1` (Closed / Final) | `19` – `20` |
+| Facility (`whId`) | Role & Visibility | Physical Dens | Virtual / Dynamic Dens | Stages |
+| --- | --- | --- | --- | --- |
+| **OTW (`0`)** | In-Transit / Procurement (virtual) | — | `0.0.0` – `0.0.6` (Procurement and transit milestones) | `-2` – `4` |
+| **Site 1 (`1`, e.g. `HOU`)** | **Nonpublic-facing warehouse** (never exposed on public showroom) | `1.0.0` (IN), `1.0.1` (DELTA), `1.0.2` (HOLD-IN), `1.(1-zoneCount).(0-baysPerZone-1)` | `1.11.<bundle_id>` (HOLD-OUT), `1.12.<bundle_id>` (OUT), `1.13.<bundle_id>` (En Route to Site 2) | `5` – `11` |
+| **Site 2 (`2`, e.g. `TCF`)** | **Public-facing retail storefront** (powers `/showroom/:slug`) | `2.0.0` (IN), `2.0.1` (DELTA), `2.0.2` (HOLD-IN), `2.(1-zoneCount).(0-baysPerZone-1)` | `2.11.<sales_quote_id>`, `2.12.<sales_invoice_id>`, `2.13` (In Payment) | `12` – `18` |
+| **SOLD (`3`)** | Sold / Closed (virtual) | — | `3.0.0` (Sold), `3.0.1` (Closed / Final) | `19` – `20` |
 
 ### Mandatory Grid & Site Reporting Rules
-- **All 10 physical zones** (`1.1.0–1.10.9` and `2.1.0–2.10.9`) must always render in the Interactive Warehouse Grid, along with dedicated Virtual Bundle Dens (`1.11 · 1.12 · 1.13`) under HOU and Virtual Quote / Invoice Dens (`2.11 · 2.12 · 2.13`) under TCF.
-- **Site totals must sum to Total Slabs:** `Site OTW (whId=0) + Site HOU (whId=1) + Site TCF (whId=2) + Sold (whId=3) === Total Slabs`. Never omit TCF intake/hold stages (`12`, `13`, `14`) from Site TCF.
+- **Dynamic Facilities (`organization_facilities`):** Warehouse Grid (`warehouse.tsx`), `/api/dens/map`, and all Claude AI ingestion/audit prompts (`invoice-ingest.ts`, `packing-list-ingest.ts`, `bundle-confirm.ts`) must read Site 1 (nonpublic warehouse) and Site 2 (public retail storefront) names, codes, and zone/bay counts dynamically from `organization_facilities` and active organization branding. Never hardcode `HOU`, `TCF`, or `Texas Counter Fitters`.
+- **All configured physical zones** (`1.1.0–1.<zoneCount>.<baysPerZone-1>` and `2.1.0–2.<zoneCount>.<baysPerZone-1>`) must render in the Interactive Warehouse Grid, along with Virtual Bundle Dens (`1.11 · 1.12 · 1.13`) under Site 1 and Virtual Quote / Invoice Dens (`2.11 · 2.12 · 2.13`) under Site 2.
+- **Site totals must sum to Total Slabs:** `Site OTW (whId=0) + Site 1 Warehouse (whId=1) + Site 2 Storefront (whId=2) + Sold (whId=3) === Total Slabs`. Never omit Site 2 intake/hold stages (`12`, `13`, `14`) from Site 2.
 
 ---
 
@@ -60,7 +61,8 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
 - **Sales Invoice ID (`sales_invoice_id`):** `NMMDDYYYYABC` — daily sequence `N` + 8-digit date (`MMDDYYYY`) + 3-letter sales rep initials on the right (e.g. `112102026SBR`).
 - **Sales Quote Builder (`/sales-quote-builder`):** Opening the builder automatically starts an Open Sales Draft (`stage = -1`). Attaching any showroom slab from `2.(1-10).(0-9)` immediately locks `activeQuoteId`, saves `originalDenCode`, and moves the slab to temporary hold Den `2.0.2` (removing it from other reps and public `/onsite-inventory`). Removing a slab or cancelling an unfinalized draft restores each slab to its saved `originalDenCode`. Finalizing applies any discount, bundles all attached slabs into `2.11.<sales_quote_id>` (`stage = 16`), emails the quote via Replit's built-in Gmail integration, and stores the quote in the sales rep's Personal Dashboard.
 - **Sales Invoicing (`/sales-invoicing`):** Clicking **Create a Sales Invoice** lets the rep search/create and select a client, choose an open Sales Quote (`stage = 1`) for that client, optionally add available showroom slabs from `2.(1-10).(0-9)`, and finalize — assigning `sales_invoice_id = NMMDDYYYYABC` (daily sequence `N` per rep + `MMDDYYYY` + 3-letter rep initials `ABC`), moving every attached slab into **`2.12.<sales_invoice_id>`** (`stage = 17`), and emailing the itemized final invoice (including Sales Tax, Payment Processing Fee, and Cash Price) via Replit's built-in Gmail integration.
-- **Public Showroom Page (`/onsite-inventory` & `GET /api/public/onsite-inventory`):** Public, unauthenticated showroom catalog displaying **only** active, unheld stage-15 slabs in Dens `2.(1-10).(0-9)` (never intake `2.0.x`, quoted `2.11–2.13`, HOU `1.x.x`, OTW `0.x.x`, or sold `3.x.x`, and never exposing internal supplier cost or quote PII). Connects directly to the company website (`COMPANY_WEBSITE_URL`, defaulting to `https://texascounterfitters.com`) and supports `?embed=1` for iframe embedding on the company website.
+- **Public Showroom Page (`/showroom/:slug` & `GET /api/public/showroom/:slug`, with `/onsite-inventory` fallback):** Public, unauthenticated tenant-scoped showroom catalog displaying **only** active, unheld stage-15 slabs in Site 2 Dens `2.(1-zoneCount).(0-baysPerZone-1)` (never Site 2 intake `2.0.x`, quoted `2.11–2.13`, Site 1 nonpublic warehouse `1.x.x`, OTW `0.x.x`, or sold `3.x.x`, and never exposing internal supplier cost or quote PII). Uses the organization's `logoUrl` and `websiteUrl` from `organizations` and supports `?embed=1` for iframe embedding.
+- **Per-Tenant Outbound Email & Signed Payment Webhooks:** Quote and invoice emails route through the active tenant's configured provider (`email_provider_configs`: Resend, Postmark, or Workspace Gmail). Signed Square and Stripe payment webhooks (`/api/webhooks/payments/:provider/:organizationKey`) auto-reconcile paid sales invoices to Den `3.0.0` (`stage = 19`).
 
 ---
 
@@ -89,3 +91,30 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
 - Keep `cors({ credentials: true, origin: true })` in `artifacts/api-server/src/app.ts`.
 - Keep `/`, `/login`, and `/login?mode=trial` aligned to the `etch` landing/login design with top-right "Log In" and "Start your Organization's Freeish Trial" buttons.
 - Never display internal authentication provider names in user-facing UI text.
+
+---
+
+## 7. Multi-Tenant Isolation, RLS & Multi-Org Guardrails
+
+1. **Authenticated Tenant Middleware Gate:** All operational `/api/*` routes must pass through `requireAuth, requireTenant, requireActiveTrialForWrites` in `artifacts/api-server/src/routes/index.ts`.
+2. **PostgreSQL Row-Level Security (RLS):** `ensureTenantRlsPolicies()` (`lib/db/src/rls.ts`) runs on API startup and enables `ROW LEVEL SECURITY` + `tenant_isolation_policy` (keyed by `app.current_organization_id`) across every table in `TENANT_RLS_TABLES`. Every operational route must also apply explicit `WHERE organization_id = getTenantOrgId(req)` filters and set `organizationId` on inserts.
+3. **Composite Per-Tenant Uniques:** Unique business identifiers (`suppliers`, `birthstones`, `containers`, `bundles`, `slabs`, `sales_quotes`, `clients`) must use composite `(organization_id, ...)` unique indexes so separate organizations can share identical supplier codes, birthstones, container numbers, and client records independently without colliding.
+4. **Multi-Org Switching (`POST /api/auth/switch-organization`):** Active organization selection is stored in the `httpOnly` `etch_active_org` cookie and validated against active `organization_memberships` on every request. Non-member requests return HTTP `403`, and suspended organizations (`status = 'suspended'`) are blocked from operational access.
+5. **Tenant-Prefixed Object Storage:** Uploaded files must be stored under `orgs/${organizationId}/uploads/...` and verified for organization ownership before serving.
+
+---
+
+## 8. Usage Metering, Plan Quotas & Trial Expiration
+
+- **Plan Tiers (`organizations.plan_tier`):** `trial` (14-day Freeish Trial: 5 seats, 250 slabs, 20 monthly AI ingests), `starter` (15 seats, 2,500 slabs, 150 monthly AI ingests), `pro` (100 seats, 25,000 slabs, 1,000 monthly AI ingests), and `enterprise` (unlimited).
+- **Quota Enforcement:** Seat creation (`POST /api/system-users`, `POST /api/invitations`), slab creation (`POST /api/containers/commit-invoice`), and Claude AI operations (`analyze-invoice`, `packing-lists/analyze`, `confirm-intake`) check `usageQuotas.ts`, record monthly AI units in `organization_usage_events`, and return HTTP `402` with structured codes (`SEAT_LIMIT_REACHED`, `SLAB_LIMIT_REACHED`, `AI_INGEST_LIMIT_REACHED`).
+- **Trial Expiration:** When `trial_ends_at` passes without an active Stripe subscription, `requireActiveTrialForWrites` puts the workspace into read-only mode (HTTP `402 TRIAL_EXPIRED` on mutating operational routes) while keeping `GET` reads, `/api/billing/*`, and `/api/settings/*` accessible so the tenant can upgrade via Stripe Checkout.
+
+---
+
+## 9. Super-Admin Console & SEO / AEO / GEO Monitoring
+
+- **Super-Admin Access:** `etch.rocks@gmail.com` and users with `users.is_super_admin = true` can access `/super-admin` and `/api/super-admin/*`; all other authenticated users receive HTTP `403`.
+- **Engagement & Carts:** `user_activity_events` records daily distinct user activity per organization to compute overall and per-tenant **DAU / WAU / MAU**. Active unpaid, uncancelled `sales_quotes` (`stage < 4`) older than 24 hours are reported as **Abandoned Carts** (count and USD value).
+- **Tenant Lifecycle Support:** Super-admins can suspend/reactivate delinquent organizations, export full tenant JSON compliance archives, and permanently delete non-anchor organizations with typed-slug confirmation (`tcf` anchor deletion is blocked).
+- **SEO & AEO / GEO Monitoring:** `seoAeoGeoAudit.ts` runs deterministic HTML/metadata/structured-data/`robots.txt`/`sitemap.xml`/`llms.txt` checks plus Claude (`claude-sonnet-5-5`) citation-readiness analysis, persisting scorecards in `super_admin_seo_audits`.
