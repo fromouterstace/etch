@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { useOperator } from "@/lib/operator";
 import { useInvalidateAll } from "@/lib/invalidate";
 import { useToast } from "@/hooks/use-toast";
-import { errMsg } from "@/lib/fmt";
+import { errMsg, usd } from "@/lib/fmt";
 
 type SlabCheckRow = {
   slabId: number;
@@ -17,6 +17,8 @@ type SlabCheckRow = {
   supplierBlockCode: string | null;
   productDescription: string;
   sqFt: number;
+  costPerSqFt: number;
+  slabCost: number;
   salesQuotePrice: number;
   matched: boolean;
 };
@@ -30,6 +32,8 @@ type BundleVerifyReport = {
   birthstoneCode: string;
   speciesName: string;
   finishName: string;
+  costPerSqFt: number;
+  totalBundleCost: number;
   supplierPackingListRef: string | null;
   supplierInvoiceRef: string | null;
   packingListDocumentUrl: string | null;
@@ -253,7 +257,7 @@ export function TcfBundleConfirmDialog({
                     Slabs Verified
                   </div>
                   <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-                    {report.slabs.filter((s) => s.matched).length} / {report.slabs.length} slabs · {report.speciesName} ({report.finishName})
+                    {report.slabs.filter((s) => s.matched).length} / {report.slabs.length} slabs · {usd(report.totalBundleCost)} ({usd(report.costPerSqFt)}/ft²)
                   </div>
                 </div>
               </div>
@@ -285,6 +289,7 @@ export function TcfBundleConfirmDialog({
                       <th className="px-2.5 py-2 text-left font-medium">QBR Slab ID</th>
                       <th className="px-2.5 py-2 text-left font-medium">Crate / Block</th>
                       <th className="px-2.5 py-2 text-right font-medium">Sq Ft</th>
+                      <th className="px-2.5 py-2 text-right font-medium">Cost</th>
                       <th className="px-2.5 py-2 text-right font-medium">Quote Price ($)</th>
                       <th className="px-2.5 py-2 text-center font-medium">Match</th>
                     </tr>
@@ -301,6 +306,10 @@ export function TcfBundleConfirmDialog({
                           {slab.supplierBlockCode ? ` / ${slab.supplierBlockCode}` : ""}
                         </td>
                         <td className="px-2.5 py-1.5 text-right font-mono">{slab.sqFt.toFixed(1)}</td>
+                        <td className="px-2.5 py-1.5 text-right font-mono">
+                          <div>{usd(slab.slabCost)}</div>
+                          <div className="text-[10px] text-muted-foreground">{usd(slab.costPerSqFt)}/ft²</div>
+                        </td>
                         <td className="px-2.5 py-1.5 text-right">
                           <Input
                             type="number"

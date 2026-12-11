@@ -201,8 +201,10 @@ export function verifyBundleAgainstDocuments(input: BundleVerificationInput) {
   }
 
   const itemBySlabId = new Map(packingListItems.map((item) => [item.slabId, item]));
+  const costPerSqFt = Math.round((birthstone.defaultPricePerSqFt || 0) * 100) / 100;
   const slabDetails = slabs.map((slab) => {
     const item = itemBySlabId.get(slab.id) ?? null;
+    const slabCost = Math.round((birthstone.defaultPricePerSqFt || 0) * slab.sqFt * 100) / 100;
     const defaultPrice = Math.round((birthstone.defaultPricePerSqFt || 95) * slab.sqFt);
     const salesQuotePrice = slab.salesQuotePrice ?? defaultPrice;
     const matched = Boolean(
@@ -219,11 +221,14 @@ export function verifyBundleAgainstDocuments(input: BundleVerificationInput) {
       supplierBlockCode: item?.supplierBlockCode ?? bundle.supplierBlockCode,
       productDescription: item?.productDescription ?? `${birthstone.stoneSpeciesName} ${birthstone.stoneFinishName}`,
       sqFt: slab.sqFt,
+      costPerSqFt,
+      slabCost,
       salesQuotePrice,
       matched,
     };
   });
 
+  const totalBundleCost = Math.round(slabDetails.reduce((sum, s) => sum + s.slabCost, 0) * 100) / 100;
   const allSlabsAccountedFor = slabs.length > 0 && slabDetails.every((s) => s.matched);
   const refs = invoice
     ? buildDocumentRefs(invoice.containerNumber, invoice.orderCode)
@@ -235,6 +240,8 @@ export function verifyBundleAgainstDocuments(input: BundleVerificationInput) {
     allSlabsAccountedFor,
     discrepancies,
     slabDetails,
+    costPerSqFt,
+    totalBundleCost,
     supplierInvoiceRef: refs.supplierInvoiceRef,
     supplierPackingListRef: refs.supplierPackingListRef,
   };
@@ -470,8 +477,9 @@ router.post("/bundles/:id/verify-details", async (req, res, next) => {
           content: [
             "You are the TCF warehouse intake auditor verifying a stone bundle at Den 2.0.1 (TCF-DELTA) before unpacking its slabs into Den 2.0.2.",
             "Compare the bundle and every nested slab against the linked supplier packing list, and then verify the packing list against the linked supplier invoice.",
+            "IMPORTANT etch naming canon: A linked supplier packing list ref ALWAYS increments the middle integer of the supplier invoice's orderCode by +1 (for example, invoice ref FCIU6384095_126.7.THR corresponds to packing list ref FCIU6384095_126.8.THR). That +1 increment is the expected canonical linkage — NEVER flag it as a discrepancy.",
             "Return ONLY valid JSON with keys:",
-            '- "summary": concise 2-sentence audit verdict citing the bundle ID, crate/block code, packing list ID, and supplier invoice ID.',
+            '- "summary": concise 2-sentence audit verdict citing the bundle ID, crate/block code, unit/bundle cost, packing list ID, and supplier invoice ID.',
             '- "discrepancies": array of strings (empty array [] if everything matches cleanly).',
             "",
             JSON.stringify(promptPayload, null, 2),
@@ -520,6 +528,8 @@ router.post("/bundles/:id/verify-details", async (req, res, next) => {
       birthstoneCode: ctx.birthstone.birthstoneCode,
       speciesName: ctx.birthstone.stoneSpeciesName,
       finishName: ctx.birthstone.stoneFinishName,
+      costPerSqFt: check.costPerSqFt,
+      totalBundleCost: check.totalBundleCost,
       supplierPackingListRef: check.supplierPackingListRef,
       supplierInvoiceRef: check.supplierInvoiceRef,
       packingListDocumentUrl: ctx.packingList ? `/api/storage/packing-lists/${ctx.packingList.id}/document` : null,
