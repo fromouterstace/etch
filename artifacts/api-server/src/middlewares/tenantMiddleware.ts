@@ -8,6 +8,7 @@ import {
   usersTable,
   type OrganizationRole,
 } from "@workspace/db";
+import { recordUserDailyActivity } from "../lib/superAdmin";
 
 export type TenantContext = {
   organizationId: number;
@@ -218,6 +219,7 @@ export async function requireTenant(
     }
 
     req.tenant = tenant;
+    void recordUserDailyActivity(tenant.organizationId, req.user.id).catch(() => {});
     next();
   } catch (err) {
     next(err);

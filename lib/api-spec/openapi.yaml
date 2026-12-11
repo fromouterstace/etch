@@ -2713,6 +2713,7 @@ components:
         firstName: { type: ["string", "null"] }
         lastName: { type: ["string", "null"] }
         profileImageUrl: { type: ["string", "null"] }
+        isSuperAdmin: { type: boolean }
 
     AuthOrganization:
       type: object

@@ -1,0 +1,220 @@
+import assert from "node:assert/strict";
+import { after, before, describe, it } from "node:test";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { eq } from "drizzle-orm";
+import {
+  db,
+  organizationsTable,
+  salesQuotesTable,
+  superAdminSeoAuditsTable,
+  userActivityEventsTable,
+  usersTable,
+} from "@workspace/db";
+import app from "../app.js";
+import { analyzeHtmlForSeoAeoGeo } from "../lib/seoAeoGeoAudit.js";
+import {
+  computeActiveUserMetrics,
+  isAbandonedCart,
+  SUPER_ADMIN_EMAIL,
+} from "../lib/superAdmin.js";
+import {
+  createTestOrganization,
+  createTestSession,
+} from "./helpers/test-auth.js";
+
+const NOW = new Date("2026-12-11T15:00:00Z");
+
+describe("Super-Admin Analytics — Pure DAU/WAU/MAU & Abandoned Carts", () => {
+  it("computes overall and per-organization DAU, WAU, and MAU across 1d, 7d, and 30d windows", () => {
+    const metrics = computeActiveUserMetrics(
+      [
+        { organizationId: 1, userId: "u1", activityDate: "2026-12-11" }, // today (DAU/WAU/MAU)
+        { organizationId: 1, userId: "u2", activityDate: "2026-12-08" }, // 3d ago (WAU/MAU)
+        { organizationId: 2, userId: "u1", activityDate: "2026-12-11" }, // same user in org 2
+        { organizationId: 2, userId: "u3", activityDate: "2026-11-20" }, // 21d ago (MAU only)
+        { organizationId: 2, userId: "u4", activityDate: "2026-10-01" }, // >30d ago (excluded)
+      ],
+      NOW,
+    );
+
+    assert.deepEqual(metrics.overall, { dau: 1, wau: 2, mau: 3 });
+    assert.deepEqual(metrics.byOrganization.get(1), { dau: 1, wau: 2, mau: 2 });
+    assert.deepEqual(metrics.byOrganization.get(2), { dau: 1, wau: 1, mau: 2 });
+  });
+
+  it("identifies open unpaid quotes older than 24h as abandoned carts and excludes paid/cancelled/fresh quotes", () => {
+    const oldDate = new Date("2026-12-09T12:00:00Z");
+    const freshDate = new Date("2026-12-11T10:00:00Z");
+
+    assert.equal(
+      isAbandonedCart({ status: 1, stage: 1, paidAt: null, cancelledAt: null, createdAt: oldDate }, NOW),
+      true,
+    );
+    assert.equal(
+      isAbandonedCart({ status: 1, stage: 1, paidAt: null, cancelledAt: null, createdAt: freshDate }, NOW),
+      false,
+    );
+    assert.equal(
+      isAbandonedCart({ status: 1, stage: 5, paidAt: oldDate, cancelledAt: null, createdAt: oldDate }, NOW),
+      false,
+    );
+  });
+
+  it("scores SEO, AEO, and GEO checks deterministically from HTML and site probes", () => {
+    const html = `<!doctype html><html><head>
+      <title>Texas Counter Fitters — Natural Stone Slab Showroom</title>
+      <meta name="description" content="Browse live quartzite, marble, and granite slabs available for immediate hold in our showroom." />
+      <link rel="canonical" href="https://example.com/showroom/tcf" />
+      <meta property="og:title" content="TCF Showroom" />
+      <meta property="og:description" content="Live stone slabs" />
+      <script type="application/ld+json">{"@type":"LocalBusiness","name":"Texas Counter Fitters"}</script>
+    </head><body><main><h1>Live Stone Inventory</h1><h2>How do slab holds work?</h2><p>${"stone ".repeat(130)}</p></main></body></html>`;
+
+    const result = analyzeHtmlForSeoAeoGeo(html, {
+      hasRobotsTxt: true,
+      hasSitemapXml: true,
+      hasLlmsTxt: true,
+      httpStatus: 200,
+    });
+    assert.equal(result.seoScore, 100);
+    assert.equal(result.aeoScore, 100);
+    assert.equal(result.geoScore, 100);
+  });
+});
+
+describe("Super-Admin Console — Auth Guard, Overview, Suspend, Export & Delete", () => {
+  let server: Server;
+  let baseUrl = "";
+
+  before(async () => {
+    server = await new Promise<Server>((resolve) => {
+      const s = app.listen(0, "127.0.0.1", () => resolve(s));
+    });
+    const addr = server.address() as AddressInfo;
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+  });
+
+  after(async () => {
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+  });
+
+  it("seeds etch.rocks@gmail.com as super admin, blocks normal users with 403, and supports overview/suspend/export/delete", async () => {
+    const [seededAdmin] = await db
+      .select({ email: usersTable.email, isSuperAdmin: usersTable.isSuperAdmin })
+      .from(usersTable)
+      .where(eq(usersTable.email, SUPER_ADMIN_EMAIL))
+      .limit(1);
+    assert.equal(seededAdmin?.isSuperAdmin, true);
+
+    const { org: targetOrg, cleanup: cleanupTarget } = await createTestOrganization("Delinquent Stone");
+    const normalSession = await createTestSession({ organizationId: targetOrg.id, role: "owner" });
+    const superSession = await createTestSession({ organizationId: 1, role: "owner" });
+
+    // Promote superSession user to super admin
+    await db
+      .update(usersTable)
+      .set({ isSuperAdmin: true })
+      .where(eq(usersTable.id, superSession.userId));
+
+    // Seed 1 today activity + 1 abandoned cart (>24h old) on targetOrg
+    const today = new Date().toISOString().slice(0, 10);
+    await db.insert(userActivityEventsTable).values({
+      organizationId: targetOrg.id,
+      userId: normalSession.userId,
+      activityDate: today,
+    });
+    await db.insert(salesQuotesTable).values({
+      organizationId: targetOrg.id,
+      quoteCode: `ABANDON-${targetOrg.id}`,
+      clientName: "Stalled Buyer",
+      employeeInitials: "SB",
+      salesRepUserId: "SALES_SB_REP",
+      stage: 1,
+      subtotal: 4200,
+      discountTotal: 0,
+      totalAmount: 4200,
+      status: 1,
+      createdAt: new Date(Date.now() - 48 * 60 * 60 * 1000),
+    });
+
+    try {
+      // 1. Normal user receives 403
+      const forbidden = await fetch(`${baseUrl}/api/super-admin/overview`, {
+        headers: normalSession.headers,
+      });
+      assert.equal(forbidden.status, 403);
+
+      // 2. Super admin gets overview with DAU/WAU/MAU & abandoned carts
+      const overviewRes = await fetch(`${baseUrl}/api/super-admin/overview`, {
+        headers: superSession.headers,
+      });
+      assert.equal(overviewRes.status, 200);
+      const overview = (await overviewRes.json()) as {
+        summary: { dau: number; abandonedCartsCount: number };
+        organizations: Array<{ id: number; dau: number; abandonedCartsCount: number; abandonedCartsValueUsd: number }>;
+      };
+      const row = overview.organizations.find((o) => o.id === targetOrg.id);
+      assert.ok(row);
+      assert.equal(row.dau, 1);
+      assert.equal(row.abandonedCartsCount, 1);
+      assert.equal(row.abandonedCartsValueUsd, 4200);
+
+      // 3. Suspend targetOrg
+      const suspendRes = await fetch(`${baseUrl}/api/super-admin/organizations/${targetOrg.id}/status`, {
+        method: "POST",
+        headers: { ...superSession.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "suspended" }),
+      });
+      assert.equal(suspendRes.status, 200);
+
+      // 4. Export targetOrg data
+      const exportRes = await fetch(`${baseUrl}/api/super-admin/organizations/${targetOrg.id}/export`, {
+        headers: superSession.headers,
+      });
+      assert.equal(exportRes.status, 200);
+      const exported = (await exportRes.json()) as { organization: { id: number }; salesQuotes: unknown[] };
+      assert.equal(exported.organization.id, targetOrg.id);
+      assert.equal(exported.salesQuotes.length, 1);
+
+      // 4.5. Run and list SEO / AEO / GEO audit for targetOrg (deterministic mode in test)
+      const runAuditRes = await fetch(`${baseUrl}/api/super-admin/seo-audits/run`, {
+        method: "POST",
+        headers: { ...superSession.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ organizationId: targetOrg.id, targetUrl: `${baseUrl}/api/healthz`, useClaude: false }),
+      });
+      assert.equal(runAuditRes.status, 201);
+      const savedAudit = (await runAuditRes.json()) as { id: number; seoScore: number; aeoScore: number; geoScore: number };
+      assert.ok(savedAudit.id > 0);
+      assert.equal(typeof savedAudit.seoScore, "number");
+
+      const listAuditsRes = await fetch(`${baseUrl}/api/super-admin/seo-audits`, {
+        headers: superSession.headers,
+      });
+      assert.equal(listAuditsRes.status, 200);
+      const listAudits = (await listAuditsRes.json()) as { audits: Array<{ id: number }> };
+      assert.ok(listAudits.audits.some((a) => a.id === savedAudit.id));
+      await db.delete(superAdminSeoAuditsTable).where(eq(superAdminSeoAuditsTable.id, savedAudit.id));
+
+      // 5. Delete targetOrg with matching confirmSlug
+      const deleteRes = await fetch(`${baseUrl}/api/super-admin/organizations/${targetOrg.id}`, {
+        method: "DELETE",
+        headers: { ...superSession.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmSlug: targetOrg.slug }),
+      });
+      assert.equal(deleteRes.status, 200);
+
+      const remaining = await db
+        .select({ id: organizationsTable.id })
+        .from(organizationsTable)
+        .where(eq(organizationsTable.id, targetOrg.id));
+      assert.equal(remaining.length, 0);
+    } finally {
+      await normalSession.cleanup();
+      await superSession.cleanup();
+      await cleanupTarget().catch(() => {});
+    }
+  });
+});

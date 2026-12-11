@@ -22,6 +22,7 @@ import Birthstones from '@/pages/birthstones';
 import SupplierDetail from '@/pages/supplier-detail';
 import Governance from '@/pages/governance';
 import SettingsPage from '@/pages/settings';
+import SuperAdminPage from '@/pages/super-admin';
 import Procurement from '@/pages/procurement';
 import { Shell } from '@/components/shell';
 import { OperatorProvider, useOperator } from '@/lib/operator';
@@ -73,6 +74,7 @@ function WorkspaceRoutes() {
           <Route path="/birthstones" component={Birthstones} />
           <Route path="/governance" component={Governance} />
           <Route path="/settings" component={SettingsPage} />
+          <Route path="/super-admin" component={SuperAdminPage} />
           <Route component={NotFound} />
         </Switch>
       </RoutedErrorBoundary>

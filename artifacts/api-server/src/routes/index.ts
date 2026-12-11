@@ -16,6 +16,7 @@ import settingsRouter from "./settings";
 import billingRouter from "./billing";
 import onboardingRouter from "./onboarding";
 import invitationsRouter from "./invitations";
+import superAdminRouter from "./super-admin";
 import squareOAuthRouter from "./square-oauth";
 import authRouter from "./auth";
 import storageRouter from "./storage";
@@ -38,6 +39,9 @@ router.use((req, res, next) => {
   }
   next();
 });
+
+// Super-admin support console requires authenticated super-admin user (independent of tenant suspension)
+router.use(superAdminRouter);
 
 // All operational API routes require an authenticated session, active tenant membership,
 // and an active (non-expired) trial or paid subscription for mutating writes.

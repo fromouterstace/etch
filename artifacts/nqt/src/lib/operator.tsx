@@ -21,6 +21,7 @@ type Ctx = {
   switchOrganization: (organizationId: number) => Promise<void>;
   authLoading: boolean;
   isAuthenticated: boolean;
+  isSuperAdmin: boolean;
   hasTenantAccess: boolean;
   salesRepCode: string;
   salesRepUser: SystemUser | undefined;
@@ -42,6 +43,7 @@ const OperatorCtx = createContext<Ctx>({
   switchOrganization: async () => {},
   authLoading: true,
   isAuthenticated: false,
+  isSuperAdmin: false,
   hasTenantAccess: false,
   salesRepCode: "",
   salesRepUser: undefined,
@@ -56,6 +58,7 @@ export function OperatorProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
   const auth = useGetCurrentAuthUser();
   const isAuthenticated = Boolean(auth.data?.user);
+  const isSuperAdmin = Boolean(auth.data?.user?.isSuperAdmin);
   const organization = auth.data?.organization ?? null;
   const organizations = auth.data?.organizations ?? [];
   const membership = auth.data?.membership ?? null;
@@ -160,6 +163,7 @@ export function OperatorProvider({ children }: { children: ReactNode }) {
         switchOrganization,
         authLoading: auth.isLoading,
         isAuthenticated,
+        isSuperAdmin,
         hasTenantAccess,
         salesRepCode,
         salesRepUser: salesUsers.find((u) => u.userCode === salesRepCode),

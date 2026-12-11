@@ -25,6 +25,7 @@ import {
   listUserOrganizations,
   resolveTenantContextForUser,
 } from '../middlewares/tenantMiddleware';
+import { isSuperAdminUser, SUPER_ADMIN_EMAIL } from '../lib/superAdmin';
 
 const OIDC_COOKIE_TTL = 10 * 60 * 1000;
 
@@ -104,14 +105,18 @@ function getSafeErrorMetadata(error: unknown) {
 }
 
 async function upsertUser(claims: Record<string, unknown>) {
+  const email = (claims.email as string) || null;
+  const grantSuperAdmin =
+    email != null && email.trim().toLowerCase() === SUPER_ADMIN_EMAIL;
   const userData = {
     id: claims.sub as string,
-    email: (claims.email as string) || null,
+    email,
     firstName: (claims.first_name as string) || null,
     lastName: (claims.last_name as string) || null,
     profileImageUrl: (claims.profile_image_url || claims.picture) as
       | string
       | null,
+    ...(grantSuperAdmin ? { isSuperAdmin: true } : {}),
   };
 
   const [user] = await db
@@ -142,13 +147,14 @@ router.get('/auth/user', async (req: Request, res: Response, next) => {
       return;
     }
 
-    const [tenant, organizations] = await Promise.all([
+    const [tenant, organizations, superAdmin] = await Promise.all([
       resolveTenantContextForUser(req.user.id, getPreferredOrgIdFromRequest(req)),
       listUserOrganizations(req.user.id),
+      isSuperAdminUser(req.user.id, req.user.email),
     ]);
     res.json(
       GetCurrentAuthUserResponse.parse({
-        user: req.user,
+        user: { ...req.user, isSuperAdmin: superAdmin },
         organization: tenant
           ? {
               id: tenant.organizationId,

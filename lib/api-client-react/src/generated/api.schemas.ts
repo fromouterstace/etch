@@ -1132,6 +1132,7 @@ export interface AuthUser {
   lastName: string | null;
   /** @nullable */
   profileImageUrl: string | null;
+  isSuperAdmin?: boolean;
 }
 
 export interface AuthOrganization {
