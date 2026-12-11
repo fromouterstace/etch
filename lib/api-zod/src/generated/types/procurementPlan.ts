@@ -35,5 +35,11 @@ export interface ProcurementPlan {
   updatedBy: string | null;
   createdAt: Date;
   updatedAt: Date;
+  /** @nullable */
+  lastRejectionReason: string | null;
+  /** @nullable */
+  lastRejectedBy: string | null;
+  /** @nullable */
+  lastRejectedAt: Date | null;
   lines: ProcurementPlanLine[];
 }

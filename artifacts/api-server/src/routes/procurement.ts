@@ -4,6 +4,7 @@ import {
   db,
   birthstonesTable,
   movementMemosTable,
+  ordersTable,
   procurementPlanLinesTable,
   procurementPlansTable,
   supplierInvoicesTable,
@@ -13,8 +14,12 @@ import {
   ApproveProcurementPlanBody,
   ApproveProcurementPlanParams,
   CreateProcurementPlanBody,
+  DeleteProcurementPlanParams,
+  DeleteProcurementPlanResponse,
   ListProcurementPlansResponse,
   ListProcurementPlansResponseItem,
+  RejectProcurementPlanBody,
+  RejectProcurementPlanParams,
   UpdateProcurementPlanBody,
   UpdateProcurementPlanParams,
 } from "@workspace/api-zod";
@@ -45,15 +50,54 @@ async function getPlanResponse(id: number) {
     .where(eq(procurementPlansTable.id, id));
   if (!plan) return null;
 
-  const rows = await db
-    .select({ line: procurementPlanLinesTable, stone: birthstonesTable })
-    .from(procurementPlanLinesTable)
-    .innerJoin(
-      birthstonesTable,
-      eq(procurementPlanLinesTable.birthstoneId, birthstonesTable.id),
-    )
-    .where(eq(procurementPlanLinesTable.planId, id))
-    .orderBy(asc(procurementPlanLinesTable.lineNumber));
+  const [rows, transitionMemos] = await Promise.all([
+    db
+      .select({ line: procurementPlanLinesTable, stone: birthstonesTable })
+      .from(procurementPlanLinesTable)
+      .innerJoin(
+        birthstonesTable,
+        eq(procurementPlanLinesTable.birthstoneId, birthstonesTable.id),
+      )
+      .where(eq(procurementPlanLinesTable.planId, id))
+      .orderBy(asc(procurementPlanLinesTable.lineNumber)),
+    plan.status === "draft"
+      ? db
+          .select({
+            isRollback: movementMemosTable.isRollback,
+            fromStage: movementMemosTable.fromStage,
+            toStage: movementMemosTable.toStage,
+            notes: movementMemosTable.notes,
+            performedBy: movementMemosTable.performedBy,
+            createdAt: movementMemosTable.createdAt,
+          })
+          .from(movementMemosTable)
+          .where(
+            and(
+              eq(movementMemosTable.organizationId, plan.organizationId),
+              eq(movementMemosTable.entityType, "procurement_plan"),
+              eq(movementMemosTable.entityId, id),
+            ),
+          )
+          .orderBy(desc(movementMemosTable.version))
+      : Promise.resolve([]),
+  ]);
+
+  let lastRejection: { reason: string; by: string; at: string } | null = null;
+  if (plan.status === "draft") {
+    for (const memo of transitionMemos) {
+      if (memo.isRollback && memo.fromStage === -1 && memo.toStage === -2) {
+        lastRejection = {
+          reason: memo.notes ?? "",
+          by: memo.performedBy,
+          at: memo.createdAt.toISOString(),
+        };
+        break;
+      }
+      if (!memo.isRollback && memo.toStage === -1) {
+        break;
+      }
+    }
+  }
 
   const orderOrdinal = plan.orderOrdinal ?? buildOrderOrdinal(plan.id, plan.createdAt);
   const lines = rows.map(({ line, stone }) => ({
@@ -94,6 +138,9 @@ async function getPlanResponse(id: number) {
     updatedBy: plan.updatedBy ?? null,
     createdAt: plan.createdAt.toISOString(),
     updatedAt: plan.updatedAt.toISOString(),
+    lastRejectionReason: lastRejection?.reason ?? null,
+    lastRejectedBy: lastRejection?.by ?? null,
+    lastRejectedAt: lastRejection?.at ?? null,
     lines,
   });
 }
@@ -157,6 +204,7 @@ async function appendPlanMemo(input: {
   eventLabel: string;
   performedBy: string;
   notes: string;
+  isRollback?: boolean;
 }) {
   const previous = await input.tx
     .select({ version: movementMemosTable.version })
@@ -182,6 +230,7 @@ async function appendPlanMemo(input: {
     toStage: input.toStage,
     eventLabel: input.eventLabel,
     performedBy: input.performedBy,
+    isRollback: input.isRollback ?? false,
     notes: input.notes,
   });
 }
@@ -191,7 +240,12 @@ router.get("/procurement/plans", async (req, res, next): Promise<void> => {
     const plans = await db
       .select()
       .from(procurementPlansTable)
-      .where(eq(procurementPlansTable.organizationId, req.tenant!.organizationId))
+      .where(
+        and(
+          eq(procurementPlansTable.organizationId, req.tenant!.organizationId),
+          inArray(procurementPlansTable.status, ["draft", "approved"]),
+        ),
+      )
       .orderBy(desc(procurementPlansTable.createdAt), desc(procurementPlansTable.id));
     const responses = await Promise.all(
       plans.map((plan) => getPlanResponse(plan.id)),
@@ -469,6 +523,231 @@ router.post(
       }
       const response = await getPlanResponse(approved.id);
       res.json(ListProcurementPlansResponseItem.parse(response));
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post(
+  "/procurement/plans/:id/reject",
+  async (req, res, next): Promise<void> => {
+    try {
+      const params = RejectProcurementPlanParams.safeParse({
+        id: Number(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id),
+      });
+      const parsed = RejectProcurementPlanBody.safeParse(req.body);
+      if (!params.success) {
+        res.status(400).json({ error: params.error.message });
+        return;
+      }
+      if (!parsed.success) {
+        res.status(400).json({ error: parsed.error.message });
+        return;
+      }
+      const reason = parsed.data.reason.trim();
+      if (!reason) {
+        res.status(400).json({ error: "Rejection reason is required" });
+        return;
+      }
+      const orgId = req.tenant!.organizationId;
+      const [current] = await db
+        .select()
+        .from(procurementPlansTable)
+        .where(
+          and(
+            eq(procurementPlansTable.organizationId, orgId),
+            eq(procurementPlansTable.id, params.data.id),
+          ),
+        );
+      if (!current || current.status === "archived") {
+        res.status(404).json({ error: "Procurement plan not found" });
+        return;
+      }
+      if (current.status !== "approved") {
+        res.status(409).json({ error: "Only approved material orders can be rejected" });
+        return;
+      }
+      const from = getProcurementStage("approved");
+      const to = getProcurementStage("draft");
+      const rejected = await db.transaction(async (tx) => {
+        const [plan] = await tx
+          .update(procurementPlansTable)
+          .set({
+            status: "draft",
+            denCode: to.denCode,
+            movementStage: to.movementStage,
+            updatedBy: parsed.data.performedBy,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(procurementPlansTable.id, params.data.id),
+              eq(procurementPlansTable.status, "approved"),
+            ),
+          )
+          .returning();
+        if (!plan) return null;
+        const planLineRows = await tx
+          .select({ line: procurementPlanLinesTable, stone: birthstonesTable })
+          .from(procurementPlanLinesTable)
+          .innerJoin(birthstonesTable, eq(procurementPlanLinesTable.birthstoneId, birthstonesTable.id))
+          .where(eq(procurementPlanLinesTable.planId, plan.id));
+        const orderOrdinal = plan.orderOrdinal ?? buildOrderOrdinal(plan.id, plan.createdAt);
+        await appendPlanMemo({
+          tx,
+          orgId,
+          planId: plan.id,
+          planCode: buildProcurementPlanCode({
+            orderOrdinal,
+            supplierCode: plan.supplierCode,
+            lines: planLineRows.map(({ line, stone }) => ({
+              bundleCount: line.bundleCount,
+              birthstoneCode: stone.birthstoneCode,
+            })),
+          }),
+          fromDen: from.denCode,
+          toDen: to.denCode,
+          fromStage: from.movementStage,
+          toStage: to.movementStage,
+          eventLabel: "Material Order Rejected — Returned to Supplier Quote",
+          performedBy: parsed.data.performedBy,
+          isRollback: true,
+          notes: reason,
+        });
+        return plan;
+      });
+      if (!rejected) {
+        res.status(409).json({ error: "Only approved material orders can be rejected" });
+        return;
+      }
+      const response = await getPlanResponse(rejected.id);
+      res.json(ListProcurementPlansResponseItem.parse(response));
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.delete(
+  "/procurement/plans/:id",
+  async (req, res, next): Promise<void> => {
+    try {
+      const params = DeleteProcurementPlanParams.safeParse({
+        id: Number(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id),
+      });
+      if (!params.success) {
+        res.status(400).json({ error: params.error.message });
+        return;
+      }
+      const orgId = req.tenant!.organizationId;
+      const [current] = await db
+        .select()
+        .from(procurementPlansTable)
+        .where(
+          and(
+            eq(procurementPlansTable.organizationId, orgId),
+            eq(procurementPlansTable.id, params.data.id),
+          ),
+        );
+      if (!current || current.status === "archived") {
+        res.status(404).json({ error: "Procurement plan not found" });
+        return;
+      }
+      if (current.status !== "draft") {
+        res.status(409).json({
+          error: "Approved material orders must be rejected back to supplier quote before deleting",
+        });
+        return;
+      }
+      const [linkedOrder] = await db
+        .select({ id: ordersTable.id })
+        .from(ordersTable)
+        .where(
+          and(
+            eq(ordersTable.organizationId, orgId),
+            eq(ordersTable.procurementPlanId, current.id),
+          ),
+        )
+        .limit(1);
+      if (linkedOrder) {
+        res.status(409).json({ error: "Cannot delete a supplier quote linked to an order" });
+        return;
+      }
+
+      const headerOperator = req.headers["x-operator-code"];
+      const queryOperator = req.query.performedBy;
+      const bodyOperator =
+        req.body && typeof req.body === "object" && "performedBy" in req.body
+          ? (req.body as { performedBy?: unknown }).performedBy
+          : undefined;
+      const rawPerformedBy =
+        (typeof headerOperator === "string" && headerOperator.trim()) ||
+        (typeof queryOperator === "string" && queryOperator.trim()) ||
+        (typeof bodyOperator === "string" && bodyOperator.trim()) ||
+        (typeof req.user?.email === "string" && req.user.email.trim()) ||
+        "SYSTEM";
+      const performedBy = rawPerformedBy.slice(0, 100);
+
+      const stage = getProcurementStage("draft");
+      const archived = await db.transaction(async (tx) => {
+        const [plan] = await tx
+          .update(procurementPlansTable)
+          .set({
+            status: "archived",
+            updatedBy: performedBy,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(procurementPlansTable.id, params.data.id),
+              eq(procurementPlansTable.status, "draft"),
+            ),
+          )
+          .returning();
+        if (!plan) return null;
+        const planLineRows = await tx
+          .select({ line: procurementPlanLinesTable, stone: birthstonesTable })
+          .from(procurementPlanLinesTable)
+          .innerJoin(birthstonesTable, eq(procurementPlanLinesTable.birthstoneId, birthstonesTable.id))
+          .where(eq(procurementPlanLinesTable.planId, plan.id));
+        const orderOrdinal = plan.orderOrdinal ?? buildOrderOrdinal(plan.id, plan.createdAt);
+        const planCode = buildProcurementPlanCode({
+          orderOrdinal,
+          supplierCode: plan.supplierCode,
+          lines: planLineRows.map(({ line, stone }) => ({
+            bundleCount: line.bundleCount,
+            birthstoneCode: stone.birthstoneCode,
+          })),
+        });
+        await appendPlanMemo({
+          tx,
+          orgId,
+          planId: plan.id,
+          planCode,
+          fromDen: stage.denCode,
+          toDen: stage.denCode,
+          fromStage: stage.movementStage,
+          toStage: stage.movementStage,
+          eventLabel: "Supplier Quote Unsaved / Deleted",
+          performedBy,
+          notes: "Draft supplier quote removed from active procurement register.",
+        });
+        return { id: plan.id, planCode };
+      });
+      if (!archived) {
+        res.status(409).json({
+          error: "Approved material orders must be rejected back to supplier quote before deleting",
+        });
+        return;
+      }
+      res.json(
+        DeleteProcurementPlanResponse.parse({
+          deleted: true,
+          id: archived.id,
+          planCode: archived.planCode,
+        }),
+      );
     } catch (err) {
       next(err);
     }

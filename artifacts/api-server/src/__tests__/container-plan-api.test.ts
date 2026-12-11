@@ -170,6 +170,85 @@ test("procurement plans save, reopen, and approve without creating inventory", a
       }),
     });
     assert.equal(editApproved.status, 409, "approved plans are no longer editable");
+
+    const deleteApproved = await fetch(`${baseUrl}/procurement/plans/${created.id}`, {
+      method: "DELETE",
+    });
+    assert.equal(deleteApproved.status, 409, "approved material orders must be rejected before deleting");
+
+    const rejectBlank = await fetch(`${baseUrl}/procurement/plans/${created.id}/reject`, {
+      method: "POST",
+      ...json({ performedBy: "TEST", reason: "   " }),
+    });
+    assert.equal(rejectBlank.status, 400, "rejecting a material order requires a non-empty reason");
+
+    const foreignOrgReject = await createTestOrganization("Foreign Reject Stone Co");
+    const foreignRejectSession = await createTestSession({ organizationId: foreignOrgReject.org.id, role: "owner" });
+    try {
+      const foreignReject = await nativeFetch(`${baseUrl}/procurement/plans/${created.id}/reject`, {
+        method: "POST",
+        headers: { ...foreignRejectSession.headers, "content-type": "application/json" },
+        body: JSON.stringify({ performedBy: "FOREIGN", reason: "Not my org" }),
+      });
+      const foreignDelete = await nativeFetch(`${baseUrl}/procurement/plans/${created.id}`, {
+        method: "DELETE",
+        headers: foreignRejectSession.headers,
+      });
+      assert.equal(foreignReject.status, 404, "Cross-tenant reject must return 404");
+      assert.equal(foreignDelete.status, 404, "Cross-tenant delete must return 404");
+    } finally {
+      await foreignRejectSession.cleanup();
+      await foreignOrgReject.cleanup();
+    }
+
+    const reject = await fetch(`${baseUrl}/procurement/plans/${created.id}/reject`, {
+      method: "POST",
+      ...json({ performedBy: "OPS_KD_MGR", reason: "Supplier revised unit price on Taj Mahal" }),
+    });
+    const rejected = await reject.json() as {
+      status: string;
+      denCode: string;
+      movementStage: number;
+      lastRejectionReason: string | null;
+      lastRejectedBy: string | null;
+    };
+    assert.equal(reject.status, 200, "approved material order can be rejected back to supplier quote");
+    assert.equal(rejected.status, "draft");
+    assert.equal(rejected.denCode, "0.0.0");
+    assert.equal(rejected.movementStage, -2);
+    assert.equal(rejected.lastRejectionReason, "Supplier revised unit price on Taj Mahal");
+    assert.equal(rejected.lastRejectedBy, "OPS_KD_MGR");
+
+    const rollbackMemos = await db
+      .select()
+      .from(movementMemosTable)
+      .where(and(
+        eq(movementMemosTable.entityType, "procurement_plan"),
+        eq(movementMemosTable.entityId, created.id),
+        eq(movementMemosTable.isRollback, true),
+      ));
+    assert.equal(rollbackMemos.length, 1, "rejection writes an auditable rollback Movement Memo");
+    assert.equal(rollbackMemos[0]!.notes, "Supplier revised unit price on Taj Mahal");
+
+    const delDraft = await fetch(`${baseUrl}/procurement/plans/${created.id}`, {
+      method: "DELETE",
+      headers: { "x-operator-code": "OPS_KD_MGR" },
+    });
+    const deletedBody = await delDraft.json() as { deleted: boolean; id: number };
+    assert.equal(delDraft.status, 200, "draft supplier quote can be unsaved/deleted");
+    assert.equal(deletedBody.deleted, true);
+
+    const afterDeletePlans = await (await fetch(`${baseUrl}/procurement/plans`)).json() as Array<{ id: number }>;
+    assert.ok(!afterDeletePlans.some((p) => p.id === created.id), "deleted quote is excluded from active register");
+
+    const denMapAfterDelete = (await (await fetch(`${baseUrl}/dens/map`)).json()) as {
+      slots: Array<{ denCode: string; orders: Array<{ containerNumber: string }> }>;
+    };
+    const slot000After = denMapAfterDelete.slots.find((s) => s.denCode === "0.0.0");
+    assert.ok(
+      !slot000After?.orders.some((o) => o.containerNumber === marker),
+      "deleted supplier quote no longer appears in Den 0.0.0",
+    );
   } finally {
     const testPlans = await db
       .select({ id: procurementPlansTable.id })

@@ -1157,6 +1157,9 @@ export const ListProcurementPlansResponseItem = zod.object({
   "updatedBy": zod.string().nullable(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date(),
+  "lastRejectionReason": zod.string().nullable(),
+  "lastRejectedBy": zod.string().nullable(),
+  "lastRejectedAt": zod.coerce.date().nullable(),
   "lines": zod.array(zod.object({
   "id": zod.int(),
   "materialOrderCode": zod.string(),
@@ -1239,6 +1242,9 @@ export const CreateProcurementPlanResponse = zod.object({
   "updatedBy": zod.string().nullable(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date(),
+  "lastRejectionReason": zod.string().nullable(),
+  "lastRejectedBy": zod.string().nullable(),
+  "lastRejectedAt": zod.coerce.date().nullable(),
   "lines": zod.array(zod.object({
   "id": zod.int(),
   "materialOrderCode": zod.string(),
@@ -1328,6 +1334,9 @@ export const UpdateProcurementPlanResponse = zod.object({
   "updatedBy": zod.string().nullable(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date(),
+  "lastRejectionReason": zod.string().nullable(),
+  "lastRejectedBy": zod.string().nullable(),
+  "lastRejectedAt": zod.coerce.date().nullable(),
   "lines": zod.array(zod.object({
   "id": zod.int(),
   "materialOrderCode": zod.string(),
@@ -1341,6 +1350,24 @@ export const UpdateProcurementPlanResponse = zod.object({
   "pricePerSqFt": zod.number(),
   "estimatedTotal": zod.number()
 }))
+})
+
+
+/**
+ * @summary Unsave/archive a draft supplier quote from Den 0.0.0
+ */
+export const deleteProcurementPlanPathIdMin = 1;
+
+
+
+export const DeleteProcurementPlanParams = zod.object({
+  "id": zod.coerce.number().int().min(deleteProcurementPlanPathIdMin)
+})
+
+export const DeleteProcurementPlanResponse = zod.object({
+  "deleted": zod.boolean(),
+  "id": zod.int(),
+  "planCode": zod.string()
 })
 
 
@@ -1385,6 +1412,73 @@ export const ApproveProcurementPlanResponse = zod.object({
   "updatedBy": zod.string().nullable(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date(),
+  "lastRejectionReason": zod.string().nullable(),
+  "lastRejectedBy": zod.string().nullable(),
+  "lastRejectedAt": zod.coerce.date().nullable(),
+  "lines": zod.array(zod.object({
+  "id": zod.int(),
+  "materialOrderCode": zod.string(),
+  "birthstoneId": zod.int(),
+  "birthstoneCode": zod.string(),
+  "materialName": zod.string(),
+  "bundleCount": zod.int(),
+  "slabsPerBundle": zod.int(),
+  "slabCount": zod.int(),
+  "sqFtPerSlab": zod.number(),
+  "pricePerSqFt": zod.number(),
+  "estimatedTotal": zod.number()
+}))
+})
+
+
+/**
+ * @summary Reject an approved material order with a reason and return it to Den 0.0.0 as a draft supplier quote
+ */
+export const rejectProcurementPlanPathIdMin = 1;
+
+
+
+export const RejectProcurementPlanParams = zod.object({
+  "id": zod.coerce.number().int().min(rejectProcurementPlanPathIdMin)
+})
+
+export const rejectProcurementPlanBodyPerformedByMin = 1;
+export const rejectProcurementPlanBodyPerformedByMax = 100;
+
+export const rejectProcurementPlanBodyReasonMin = 1;
+export const rejectProcurementPlanBodyReasonMax = 1000;
+
+
+
+export const RejectProcurementPlanBody = zod.object({
+  "performedBy": zod.string().min(rejectProcurementPlanBodyPerformedByMin).max(rejectProcurementPlanBodyPerformedByMax),
+  "reason": zod.string().min(rejectProcurementPlanBodyReasonMin).max(rejectProcurementPlanBodyReasonMax)
+})
+
+export const rejectProcurementPlanResponseEtaDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+
+
+export const RejectProcurementPlanResponse = zod.object({
+  "id": zod.int(),
+  "planCode": zod.string(),
+  "supplierCode": zod.string(),
+  "supplierName": zod.string(),
+  "plannedContainerNumber": zod.string().nullable(),
+  "etaDate": zod.string().regex(rejectProcurementPlanResponseEtaDateRegExp).nullable(),
+  "notes": zod.string().nullable(),
+  "status": zod.enum(['draft', 'approved']),
+  "denCode": zod.enum(['0.0.0', '0.0.1']),
+  "movementStage": zod.union([zod.literal(-2),zod.literal(-1)]),
+  "totalBundleCount": zod.int(),
+  "totalSlabCount": zod.int(),
+  "estimatedTotal": zod.number(),
+  "createdBy": zod.string(),
+  "updatedBy": zod.string().nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "lastRejectionReason": zod.string().nullable(),
+  "lastRejectedBy": zod.string().nullable(),
+  "lastRejectedAt": zod.coerce.date().nullable(),
   "lines": zod.array(zod.object({
   "id": zod.int(),
   "materialOrderCode": zod.string(),

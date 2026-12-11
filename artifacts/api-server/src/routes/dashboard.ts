@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import {
   db,
   birthstonesTable,
@@ -174,7 +174,15 @@ router.get("/dens/map", async (req, res, next) => {
       db.select().from(supplierPackingListsTable).where(eq(supplierPackingListsTable.organizationId, orgId)),
       db.select().from(supplierPackingListItemsTable).where(eq(supplierPackingListItemsTable.organizationId, orgId)),
       getOrCreateOrganizationFacilities(orgId, req.tenant?.organizationName),
-      db.select().from(procurementPlansTable).where(eq(procurementPlansTable.organizationId, orgId)),
+      db
+        .select()
+        .from(procurementPlansTable)
+        .where(
+          and(
+            eq(procurementPlansTable.organizationId, orgId),
+            inArray(procurementPlansTable.status, ["draft", "approved"]),
+          ),
+        ),
       db.select().from(procurementPlanLinesTable).where(eq(procurementPlanLinesTable.organizationId, orgId)),
     ]);
     const facilityByWhId = new Map(facilities.map((f) => [f.whId, f]));

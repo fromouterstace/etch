@@ -727,6 +727,28 @@ paths:
           description: Plan, supplier, or material not found
         "409":
           description: Only draft plans can be edited
+    delete:
+      operationId: deleteProcurementPlan
+      tags: [procurement]
+      summary: Unsave/archive a draft supplier quote from Den 0.0.0
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Draft supplier quote archived/removed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProcurementPlanDeleteResponse"
+        "404":
+          description: Plan not found
+        "409":
+          description: Only draft supplier quotes can be deleted
 
   /procurement/plans/{id}/approve:
     post:
@@ -757,6 +779,38 @@ paths:
           description: Plan not found
         "409":
           description: Only draft plans can be approved
+
+  /procurement/plans/{id}/reject:
+    post:
+      operationId: rejectProcurementPlan
+      tags: [procurement]
+      summary: Reject an approved material order with a reason and return it to Den 0.0.0 as a draft supplier quote
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProcurementPlanRejection"
+      responses:
+        "200":
+          description: Rejected material order returned to draft supplier quote
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProcurementPlan"
+        "400":
+          description: Rejection reason is required
+        "404":
+          description: Plan not found
+        "409":
+          description: Only approved material orders can be rejected
 
   /containers:
     get:
@@ -3358,6 +3412,21 @@ components:
       properties:
         performedBy: { type: string, minLength: 1, maxLength: 100 }
 
+    ProcurementPlanRejection:
+      type: object
+      required: [performedBy, reason]
+      properties:
+        performedBy: { type: string, minLength: 1, maxLength: 100 }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+
+    ProcurementPlanDeleteResponse:
+      type: object
+      required: [deleted, id, planCode]
+      properties:
+        deleted: { type: boolean }
+        id: { type: integer }
+        planCode: { type: string }
+
     ProcurementPlanLine:
       type: object
       required:
@@ -3405,6 +3474,9 @@ components:
         - updatedBy
         - createdAt
         - updatedAt
+        - lastRejectionReason
+        - lastRejectedBy
+        - lastRejectedAt
         - lines
       properties:
         id: { type: integer }
@@ -3424,6 +3496,9 @@ components:
         updatedBy: { type: ["string", "null"] }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+        lastRejectionReason: { type: ["string", "null"] }
+        lastRejectedBy: { type: ["string", "null"] }
+        lastRejectedAt: { type: ["string", "null"], format: date-time }
         lines:
           type: array
           items:

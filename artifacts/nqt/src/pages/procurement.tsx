@@ -6,15 +6,17 @@ import {
   getListProcurementPlansQueryKey,
   useApproveProcurementPlan,
   useCreateProcurementPlan,
+  useDeleteProcurementPlan,
   useListBirthstones,
   useListProcurementPlans,
   useListSuppliers,
+  useRejectProcurementPlan,
   useUpdateProcurementPlan,
   type ProcurementPlan,
   type ProcurementPlanInput,
   type ProcurementPlanUpdate,
 } from "@workspace/api-client-react";
-import { ArrowRight, Check, ChevronDown, Clock3, Container, FilePlus2, Layers3, Pencil, Plus, RefreshCw, Rows3, Ship, Trash2 } from "lucide-react";
+import { AlertCircle, ArrowRight, Check, ChevronDown, Clock3, Container, FilePlus2, Layers3, Pencil, Plus, RefreshCw, RotateCcw, Rows3, Ship, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -171,10 +173,17 @@ export default function Procurement() {
   const createPlan = useCreateProcurementPlan();
   const updatePlan = useUpdateProcurementPlan();
   const approvePlan = useApproveProcurementPlan();
+  const rejectPlan = useRejectProcurementPlan();
+  const deletePlan = useDeleteProcurementPlan({
+    request: code ? { headers: { "x-operator-code": code } } : undefined,
+  });
   const [filter, setFilter] = useState<"all" | "draft" | "approved">("all");
   const [editing, setEditing] = useState<ProcurementPlan | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [approvingId, setApprovingId] = useState<number | null>(null);
+  const [rejectingId, setRejectingId] = useState<number | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+  const [deletingId, setDeletingId] = useState<number | null>(null);
   const plans = plansQuery.data ?? [];
   const suppliers = suppliersQuery.data ?? [];
   const birthstones = materialsQuery.data ?? [];
@@ -210,6 +219,32 @@ export default function Procurement() {
   const approve = (plan: ProcurementPlan) => approvePlan.mutate({ id: plan.id, data: { performedBy: code } }, {
     onSuccess: (result) => { void invalidatePlans(); setApprovingId(null); toast({ title: "Material plan approved", description: `${result.planCode} is now in Den 0.0.1 · stage -1.` }); },
     onError: (error) => { setApprovingId(null); toast({ title: "Approval failed", description: errMsg(error), variant: "destructive" }); },
+  });
+  const reject = (plan: ProcurementPlan) => {
+    const trimmed = rejectReason.trim();
+    if (!trimmed) return;
+    rejectPlan.mutate({ id: plan.id, data: { performedBy: code, reason: trimmed } }, {
+      onSuccess: (result) => {
+        void invalidatePlans();
+        setRejectingId(null);
+        setRejectReason("");
+        toast({ title: "Material order rejected", description: `${result.planCode} returned to Den 0.0.0 as a supplier quote.` });
+      },
+      onError: (error) => {
+        toast({ title: "Rejection failed", description: errMsg(error), variant: "destructive" });
+      },
+    });
+  };
+  const removeDraft = (plan: ProcurementPlan) => deletePlan.mutate({ id: plan.id }, {
+    onSuccess: (result) => {
+      void invalidatePlans();
+      setDeletingId(null);
+      toast({ title: "Supplier quote deleted", description: `${result.planCode} removed from active procurement.` });
+    },
+    onError: (error) => {
+      setDeletingId(null);
+      toast({ title: "Delete failed", description: errMsg(error), variant: "destructive" });
+    },
   });
   const loading = plansQuery.isLoading || suppliersQuery.isLoading || materialsQuery.isLoading;
   const queryError = plansQuery.isError || suppliersQuery.isError || materialsQuery.isError;
@@ -279,11 +314,25 @@ export default function Procurement() {
               <div className="hidden font-mono text-xs font-semibold tnum lg:block">{money(plan.estimatedTotal)}</div>
               <div className="flex flex-wrap items-center gap-2">
                 <span data-testid={`den-stage-plan-${plan.id}`} className={cn("rounded-sm px-2 py-1 font-mono text-[10px]", plan.movementStage === -2 ? "bg-[#f8f2e3] text-[#77643b]" : "bg-[#edf3ee] text-[#52675a]")}>{plan.denCode} · {plan.movementStage}</span>
-                {plan.status === "draft" ? <div className="ml-auto flex gap-1.5 lg:ml-0">
+                {plan.status === "draft" ? <div className="ml-auto flex flex-wrap gap-1.5 lg:ml-0">
                   <Button data-testid={`button-edit-plan-${plan.id}`} size="sm" variant="outline" className="h-8 rounded-md px-2.5" onClick={() => startEdit(plan)}><Pencil className="mr-1.5 h-3.5 w-3.5" />Edit</Button>
                   <Button data-testid={`button-approve-plan-${plan.id}`} size="sm" className="h-8 rounded-md px-2.5" disabled={approvePlan.isPending || !code} onClick={() => setApprovingId(plan.id)}><Check className="mr-1.5 h-3.5 w-3.5" />Approve</Button>
-                </div> : <span className="ml-auto inline-flex items-center gap-1 text-[10px] text-[#52675a] lg:ml-0"><Check className="h-3.5 w-3.5" />Awaiting Export</span>}
+                  <Button data-testid={`button-delete-plan-${plan.id}`} size="sm" variant="outline" className="h-8 rounded-md px-2 text-destructive border-destructive/30 hover:bg-destructive/10 hover:text-destructive" disabled={deletePlan.isPending} aria-label="Delete supplier quote" onClick={() => setDeletingId(plan.id)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                </div> : <div className="ml-auto flex flex-wrap items-center gap-2 lg:ml-0">
+                  <span className="inline-flex items-center gap-1 text-[10px] text-[#52675a]"><Check className="h-3.5 w-3.5" />Awaiting Export</span>
+                  <Button data-testid={`button-reject-plan-${plan.id}`} size="sm" variant="outline" className="h-8 rounded-md px-2.5 text-amber-800 border-amber-300 bg-amber-50/70 hover:bg-amber-100 hover:text-amber-900" disabled={rejectPlan.isPending || !code} onClick={() => { setRejectReason(""); setRejectingId(plan.id); }}><RotateCcw className="mr-1.5 h-3.5 w-3.5" />Reject</Button>
+                </div>}
               </div>
+              {plan.status === "draft" && plan.lastRejectionReason && (
+                <div data-testid={`banner-rejection-reason-${plan.id}`} className="col-span-full flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-950">
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
+                  <div className="min-w-0">
+                    <span className="font-semibold">Returned from Material Order: </span>
+                    <span>{plan.lastRejectionReason}</span>
+                    {plan.lastRejectedBy && <span className="ml-1.5 font-mono text-[10px] text-amber-800/80">({plan.lastRejectedBy})</span>}
+                  </div>
+                </div>
+              )}
               <details className="group col-span-full rounded border border-border/70">
                 <summary data-testid={`button-expand-plan-${plan.id}`} className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-xs text-muted-foreground"><span className="inline-flex items-center gap-1.5"><Rows3 className="h-3.5 w-3.5" />View material lines ({plan.lines.length})</span><ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" /></summary>
                 <div className="divide-y divide-border border-t border-border/70">
@@ -317,6 +366,63 @@ export default function Procurement() {
         <DialogFooter>
           <Button type="button" variant="outline" className="rounded-md" disabled={approvePlan.isPending} onClick={() => setApprovingId(null)}>Keep as draft</Button>
           <Button data-testid="button-confirm-approve" className="rounded-md" disabled={approvePlan.isPending || !code || approvingId === null} onClick={() => { const plan = plans.find((entry) => entry.id === approvingId); if (plan) approve(plan); }}>{approvePlan.isPending ? "Approving…" : "Confirm approval"}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog open={rejectingId !== null} onOpenChange={(open) => { if (!open && !rejectPlan.isPending) { setRejectingId(null); setRejectReason(""); } }}>
+      <DialogContent className="rounded-lg sm:max-w-md">
+        <DialogHeader>
+          <div className="mb-1 grid h-9 w-9 place-items-center rounded-md bg-amber-100 text-amber-800"><RotateCcw className="h-4 w-4" /></div>
+          <DialogTitle>Reject material order?</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm leading-relaxed text-muted-foreground">This logs a rollback Movement Memo with your reason and returns the order from <span className="font-mono text-foreground">Den 0.0.1 / stage -1</span> back to <span className="font-mono text-foreground">Den 0.0.0 / stage -2</span> as a draft supplier quote so it can be revised or deleted.</p>
+        <div className="space-y-1.5">
+          <Label htmlFor="reject-reason" className="text-xs font-medium">Rejection reason *</Label>
+          <Textarea
+            id="reject-reason"
+            data-testid="input-reject-reason"
+            rows={3}
+            maxLength={1000}
+            value={rejectReason}
+            onChange={(e) => setRejectReason(e.target.value)}
+            placeholder="Explain why this material order is being rejected (e.g. pricing revision, quantity change, material substitution)..."
+            className="rounded-md resize-y"
+          />
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" className="rounded-md" disabled={rejectPlan.isPending} onClick={() => { setRejectingId(null); setRejectReason(""); }}>Cancel</Button>
+          <Button
+            data-testid="button-confirm-reject"
+            variant="destructive"
+            className="rounded-md"
+            disabled={rejectPlan.isPending || !code || rejectingId === null || !rejectReason.trim()}
+            onClick={() => { const plan = plans.find((entry) => entry.id === rejectingId); if (plan) reject(plan); }}
+          >
+            {rejectPlan.isPending ? "Rejecting…" : "Reject & return to quote"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog open={deletingId !== null} onOpenChange={(open) => { if (!open && !deletePlan.isPending) setDeletingId(null); }}>
+      <DialogContent className="rounded-lg sm:max-w-md">
+        <DialogHeader>
+          <div className="mb-1 grid h-9 w-9 place-items-center rounded-md bg-destructive/10 text-destructive"><Trash2 className="h-4 w-4" /></div>
+          <DialogTitle>Delete supplier quote?</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm leading-relaxed text-muted-foreground">This unsaves and removes the draft supplier quote from <span className="font-mono text-foreground">Den 0.0.0</span> and the active procurement register while preserving the Movement Memo audit trail.</p>
+        <DialogFooter>
+          <Button type="button" variant="outline" className="rounded-md" disabled={deletePlan.isPending} onClick={() => setDeletingId(null)}>Keep quote</Button>
+          <Button
+            data-testid="button-confirm-delete"
+            variant="destructive"
+            className="rounded-md"
+            disabled={deletePlan.isPending || deletingId === null}
+            onClick={() => { const plan = plans.find((entry) => entry.id === deletingId); if (plan) removeDraft(plan); }}
+          >
+            {deletePlan.isPending ? "Deleting…" : "Delete supplier quote"}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

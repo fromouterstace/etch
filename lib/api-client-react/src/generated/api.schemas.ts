@@ -1600,6 +1600,25 @@ export interface ProcurementPlanApproval {
   performedBy: string;
 }
 
+export interface ProcurementPlanRejection {
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  performedBy: string;
+  /**
+     * @minLength 1
+     * @maxLength 1000
+     */
+  reason: string;
+}
+
+export interface ProcurementPlanDeleteResponse {
+  deleted: boolean;
+  id: number;
+  planCode: string;
+}
+
 export interface ProcurementPlanLine {
   id: number;
   materialOrderCode: string;
@@ -1663,6 +1682,12 @@ export interface ProcurementPlan {
   updatedBy: string | null;
   createdAt: string;
   updatedAt: string;
+  /** @nullable */
+  lastRejectionReason: string | null;
+  /** @nullable */
+  lastRejectedBy: string | null;
+  /** @nullable */
+  lastRejectedAt: string | null;
   lines: ProcurementPlanLine[];
 }
 
