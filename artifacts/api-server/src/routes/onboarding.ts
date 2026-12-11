@@ -430,7 +430,6 @@ const ONBOARDING_AUDIT_OUTPUT_SCHEMA = {
     summary: { type: "string" },
     items: {
       type: "array",
-      maxItems: 100,
       items: {
         type: "object",
         additionalProperties: false,
@@ -452,7 +451,9 @@ const ONBOARDING_AUDIT_OUTPUT_SCHEMA = {
           slabCount: { type: "number" },
           lengthIn: { type: "number" },
           widthIn: { type: "number" },
-          salesQuotePrice: { type: ["number", "null"] },
+          salesQuotePrice: {
+            anyOf: [{ type: "number" }, { type: "null" }],
+          },
           supplierName: { type: "string" },
           notes: { type: "string" },
         },
