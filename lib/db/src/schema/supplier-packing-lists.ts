@@ -1,5 +1,6 @@
-import { pgTable, serial, integer, text, timestamp, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, timestamp, jsonb, uniqueIndex, index } from "drizzle-orm/pg-core";
 import { supplierInvoicesTable } from "./birthstones";
+import { bundlesTable, slabsTable } from "./inventory";
 
 export type SupplierPackingListLine = {
   materialOrderCode: string;
@@ -29,3 +30,32 @@ export const supplierPackingListsTable = pgTable("supplier_packing_lists", {
 });
 
 export type SupplierPackingListRow = typeof supplierPackingListsTable.$inferSelect;
+
+export const supplierPackingListItemsTable = pgTable(
+  "supplier_packing_list_items",
+  {
+    id: serial("id").primaryKey(),
+    supplierPackingListId: integer("supplier_packing_list_id")
+      .notNull()
+      .references(() => supplierPackingListsTable.id),
+    rowNumber: integer("row_number").notNull(),
+    supplierSlabNumber: text("supplier_slab_number"),
+    materialOrderCode: text("material_order_code").notNull(),
+    supplierBundleCode: text("supplier_bundle_code").notNull(),
+    supplierBlockCode: text("supplier_block_code"),
+    productDescription: text("product_description").notNull(),
+    bundleId: integer("bundle_id").notNull().references(() => bundlesTable.id),
+    bundleQbrId: text("bundle_qbr_id").notNull(),
+    slabId: integer("slab_id").notNull().references(() => slabsTable.id),
+    slabQbrId: text("slab_qbr_id").notNull(),
+    performedBy: text("performed_by").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("supplier_packing_list_items_row_unique").on(table.supplierPackingListId, table.rowNumber),
+    uniqueIndex("supplier_packing_list_items_slab_unique").on(table.slabId),
+    index("supplier_packing_list_items_bundle_idx").on(table.bundleId),
+  ],
+);
+
+export type SupplierPackingListItemRow = typeof supplierPackingListItemsTable.$inferSelect;

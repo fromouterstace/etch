@@ -1,15 +1,17 @@
 import { Router, type IRouter } from "express";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { anthropic } from "@workspace/integrations-anthropic-ai";
 import {
   db,
   birthstonesTable,
   bundlesTable,
   containersTable,
+  movementMemosTable,
   slabsTable,
   supplierInvoicesTable,
+  supplierPackingListItemsTable,
   supplierPackingListsTable,
 } from "@workspace/db";
 import {
@@ -19,6 +21,7 @@ import {
   IngestSupplierPackingListResponse,
 } from "@workspace/api-zod";
 import { ObjectStorageService } from "../lib/objectStorage";
+import { getStageDef, resolveDenForStage } from "../lib/nqt-standards";
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
@@ -37,6 +40,19 @@ type ExpectedMaterial = {
   materialDescription: string;
   bundleCount: number;
   slabCount: number;
+  bundles: Array<{
+    id: number;
+    bundleSeq: number;
+    qbrBundleId: string;
+    supplierBundleCode: string | null;
+    supplierBlockCode: string | null;
+    slabs: Array<{
+      id: number;
+      slabSeq: number;
+      qbrSlabId: string;
+      bundleId: number;
+    }>;
+  }>;
 };
 
 type SignedAnalysisPayload = {
@@ -176,19 +192,45 @@ async function loadInvoiceMaterials(supplierInvoiceId: number) {
     db.select().from(slabsTable).where(eq(slabsTable.status, 1)),
   ]);
   const birthstoneById = new Map(birthstones.map((stone) => [stone.id, stone]));
+  const slabsByBundle = new Map<number, typeof slabs>();
+  for (const slab of slabs) {
+    const nested = slabsByBundle.get(slab.bundleId) ?? [];
+    nested.push(slab);
+    slabsByBundle.set(slab.bundleId, nested);
+  }
   const expectedMaterials: ExpectedMaterial[] = materials.map((material) => {
     const stone = birthstoneById.get(material.birthstoneId);
+    const materialBundles = bundles
+      .filter((bundle) => bundle.containerId === material.id)
+      .sort((left, right) => left.bundleSeq - right.bundleSeq)
+      .map((bundle) => ({
+        id: bundle.id,
+        bundleSeq: bundle.bundleSeq,
+        qbrBundleId: bundle.qbrBundleId,
+        supplierBundleCode: bundle.supplierBundleCode,
+        supplierBlockCode: bundle.supplierBlockCode,
+        slabs: (slabsByBundle.get(bundle.id) ?? [])
+          .slice()
+          .sort((left, right) => left.slabSeq - right.slabSeq)
+          .map((slab) => ({
+            id: slab.id,
+            slabSeq: slab.slabSeq,
+            qbrSlabId: slab.qbrSlabId,
+            bundleId: slab.bundleId,
+          })),
+      }));
     return {
       materialOrderCode: material.qbrContainerId,
       materialDescription: stone
         ? `${stone.stoneSpeciesName} ${stone.stoneFinishName} (${stone.stoneClassName})`
         : material.qbrContainerId,
-      bundleCount: bundles.filter((bundle) => bundle.containerId === material.id).length,
-      slabCount: slabs.filter((slab) => slab.containerId === material.id).length,
+      bundleCount: materialBundles.length,
+      slabCount: materialBundles.reduce((sum, bundle) => sum + bundle.slabs.length, 0),
+      bundles: materialBundles,
     };
   });
 
-  return { invoice, expectedMaterials };
+  return { invoice, materials, expectedMaterials };
 }
 
 function comparePackingList(
@@ -196,65 +238,189 @@ function comparePackingList(
   expectedMaterials: ExpectedMaterial[],
   extracted: Record<string, unknown>,
 ) {
-  const rawLineItems = Array.isArray(extracted["lineItems"])
-    ? extracted["lineItems"] as Record<string, unknown>[]
+  const rawSlabItems = Array.isArray(extracted["slabItems"])
+    ? extracted["slabItems"] as Record<string, unknown>[]
     : [];
-  const linesByCode = new Map<string, {
+  const mismatchSet = new Set<string>();
+  const rows = rawSlabItems.map((raw, index) => ({
+    rowNumber: index + 1,
+    supplierSlabNumber: String(raw["supplierSlabNumber"] ?? "").trim() || null,
+    materialOrderCode: String(raw["materialOrderCode"] ?? "").trim().toUpperCase(),
+    supplierBundleCode: String(raw["supplierBundleCode"] ?? "").trim(),
+    supplierBlockCode: String(raw["supplierBlockCode"] ?? "").trim() || null,
+    productDescription: String(raw["productDescription"] ?? "").trim(),
+  }));
+  if (rows.length === 0) mismatchSet.add("Claude did not return any individual slab rows.");
+
+  const expectedByCode = new Map(
+    expectedMaterials.map((material) => [material.materialOrderCode.toUpperCase(), material]),
+  );
+  const rowsByMaterial = new Map<string, typeof rows>();
+  for (const row of rows) {
+    if (!row.materialOrderCode || !expectedByCode.has(row.materialOrderCode)) {
+      mismatchSet.add(
+        `Packing-list material "${row.materialOrderCode || "missing"}" does not map to a material order on the invoice.`,
+      );
+      continue;
+    }
+    if (!row.supplierBundleCode) {
+      mismatchSet.add(`Packing-list row ${row.rowNumber} has no supplier bundle code.`);
+    }
+    if (!row.supplierSlabNumber) {
+      mismatchSet.add(`Packing-list row ${row.rowNumber} has no supplier slab number, so it cannot be matched audibly.`);
+    }
+    const materialRows = rowsByMaterial.get(row.materialOrderCode) ?? [];
+    materialRows.push(row);
+    rowsByMaterial.set(row.materialOrderCode, materialRows);
+  }
+
+  const lineItems: Array<{
     materialOrderCode: string;
     materialDescription: string;
     bundleCount: number;
     slabCount: number;
     supplierBundleCodes: string[];
-  }>();
-  const mismatches: string[] = [];
+  }> = [];
+  const slabItems: Array<{
+    rowNumber: number;
+    supplierSlabNumber: string | null;
+    materialOrderCode: string;
+    supplierBundleCode: string;
+    supplierBlockCode: string | null;
+    productDescription: string;
+    bundleId: number;
+    bundleQbrId: string;
+    slabId: number;
+    slabQbrId: string;
+  }> = [];
 
-  for (const raw of rawLineItems) {
-    const materialOrderCode = String(raw["materialOrderCode"] ?? "").trim().toUpperCase();
-    const description = String(raw["materialDescription"] ?? "").trim();
-    const bundleCount = parseCount(raw["bundleCount"]);
-    const slabCount = parseCount(raw["slabCount"]);
-    const supplierBundleCodes = Array.isArray(raw["supplierBundleCodes"])
-      ? raw["supplierBundleCodes"].map((value) => String(value).trim()).filter(Boolean)
-      : [];
-
-    if (!materialOrderCode || bundleCount == null || slabCount == null) {
-      mismatches.push(`Claude returned an incomplete material line${description ? ` for ${description}` : ""}.`);
-      continue;
-    }
-    const existing = linesByCode.get(materialOrderCode);
-    if (existing) {
-      existing.bundleCount += bundleCount;
-      existing.slabCount += slabCount;
-      existing.supplierBundleCodes.push(...supplierBundleCodes);
-    } else {
-      linesByCode.set(materialOrderCode, {
-        materialOrderCode,
-        materialDescription: description,
-        bundleCount,
-        slabCount,
-        supplierBundleCodes,
-      });
-    }
-  }
-
-  const expectedByCode = new Map(expectedMaterials.map((material) => [material.materialOrderCode.toUpperCase(), material]));
-  const normalizedLines = [...linesByCode.values()];
-  for (const line of normalizedLines) {
-    if (!expectedByCode.has(line.materialOrderCode)) {
-      mismatches.push(`Packing-list material "${line.materialOrderCode}" does not map to a material order on the invoice.`);
-    }
-  }
   for (const expected of expectedMaterials) {
-    const reported = linesByCode.get(expected.materialOrderCode.toUpperCase());
-    if (!reported) {
-      mismatches.push(`${expected.materialOrderCode}: packing list did not report this invoice material.`);
-      continue;
-    }
-    if (reported.bundleCount !== expected.bundleCount || reported.slabCount !== expected.slabCount) {
-      mismatches.push(
-        `${expected.materialOrderCode}: expected ${expected.bundleCount} crates and ${expected.slabCount} slabs; Claude read ${reported.bundleCount} crates and ${reported.slabCount} slabs.`,
+    const code = expected.materialOrderCode.toUpperCase();
+    const materialRows = (rowsByMaterial.get(code) ?? []).slice().sort((a, b) => a.rowNumber - b.rowNumber);
+    if (materialRows.length !== expected.slabCount) {
+      mismatchSet.add(
+        `${expected.materialOrderCode}: expected ${expected.slabCount} individual slabs; Claude read ${materialRows.length}.`,
       );
     }
+
+    const groupsByCode = new Map<string, typeof rows>();
+    for (const row of materialRows) {
+      const groupCode = row.supplierBundleCode.trim().toUpperCase();
+      if (!groupCode) continue;
+      const groupRows = groupsByCode.get(groupCode) ?? [];
+      groupRows.push(row);
+      groupsByCode.set(groupCode, groupRows);
+    }
+    const groups = [...groupsByCode.entries()].map(([key, groupRows]) => ({
+      key,
+      supplierBundleCode: groupRows[0]!.supplierBundleCode,
+      rows: groupRows,
+    }));
+    if (groups.length !== expected.bundleCount) {
+      mismatchSet.add(
+        `${expected.materialOrderCode}: expected ${expected.bundleCount} distinct supplier bundle codes; Claude read ${groups.length}.`,
+      );
+    }
+
+    for (const group of groups) {
+      const seenSlabNumbers = new Set<string>();
+      const blockCodes = new Set(
+        group.rows.map((row) => normalizeIdentifier(row.supplierBlockCode ?? "")).filter(Boolean),
+      );
+      if (blockCodes.size > 1) {
+        mismatchSet.add(`${expected.materialOrderCode} bundle ${group.supplierBundleCode} has conflicting block codes.`);
+      }
+      for (const row of group.rows) {
+        const slabKey = normalizeIdentifier(row.supplierSlabNumber ?? "");
+        if (slabKey && seenSlabNumbers.has(slabKey)) {
+          mismatchSet.add(`${expected.materialOrderCode}: supplier slab number "${row.supplierSlabNumber}" is repeated.`);
+        }
+        if (slabKey) seenSlabNumbers.add(slabKey);
+      }
+    }
+
+    const unusedBundles = new Set(expected.bundles.map((bundle) => bundle.id));
+    for (const group of groups) {
+      const existingMatch = expected.bundles.find(
+        (bundle) =>
+          bundle.supplierBundleCode &&
+          normalizeIdentifier(bundle.supplierBundleCode) === normalizeIdentifier(group.supplierBundleCode),
+      );
+      const bundle = existingMatch && unusedBundles.has(existingMatch.id)
+        ? existingMatch
+        : expected.bundles.find((candidate) => unusedBundles.has(candidate.id));
+      if (!bundle) {
+        mismatchSet.add(`${expected.materialOrderCode}: supplier bundle "${group.supplierBundleCode}" has no unassigned invoice bundle.`);
+        continue;
+      }
+      unusedBundles.delete(bundle.id);
+      if (
+        bundle.supplierBundleCode &&
+        normalizeIdentifier(bundle.supplierBundleCode) !== normalizeIdentifier(group.supplierBundleCode)
+      ) {
+        mismatchSet.add(
+          `${expected.materialOrderCode}: supplier bundle "${group.supplierBundleCode}" conflicts with the saved bundle code "${bundle.supplierBundleCode}".`,
+        );
+      }
+      if (group.rows.length !== bundle.slabs.length) {
+        mismatchSet.add(
+          `${expected.materialOrderCode} bundle ${group.supplierBundleCode}: expected ${bundle.slabs.length} slabs; Claude read ${group.rows.length}.`,
+        );
+      }
+
+      const orderedRows = group.rows.slice().sort((left, right) => {
+        const bySupplierNumber = (left.supplierSlabNumber ?? "").localeCompare(
+          right.supplierSlabNumber ?? "",
+          undefined,
+          { numeric: true, sensitivity: "base" },
+        );
+        return bySupplierNumber || left.rowNumber - right.rowNumber;
+      });
+      const orderedSlabs = bundle.slabs.slice().sort((left, right) => left.slabSeq - right.slabSeq);
+      orderedRows.forEach((row, index) => {
+        const slab = orderedSlabs[index];
+        if (!slab) return;
+        slabItems.push({
+          ...row,
+          supplierBundleCode: group.supplierBundleCode,
+          productDescription: row.productDescription || expected.materialDescription,
+          bundleId: bundle.id,
+          bundleQbrId: bundle.qbrBundleId,
+          slabId: slab.id,
+          slabQbrId: slab.qbrSlabId,
+        });
+      });
+    }
+    if (unusedBundles.size > 0) {
+      mismatchSet.add(`${expected.materialOrderCode}: one or more invoice bundles have no supplier bundle code in the packing list.`);
+    }
+
+    lineItems.push({
+      materialOrderCode: expected.materialOrderCode,
+      materialDescription: materialRows.find((row) => row.productDescription)?.productDescription
+        ?? expected.materialDescription,
+      bundleCount: groups.length,
+      slabCount: materialRows.length,
+      supplierBundleCodes: groups.map((group) => group.supplierBundleCode),
+    });
+  }
+
+  const unknownRows = rows.filter((row) => !expectedByCode.has(row.materialOrderCode));
+  const unknownByCode = new Map<string, typeof rows>();
+  for (const row of unknownRows) {
+    const unknownCode = row.materialOrderCode || "UNMATCHED";
+    const grouped = unknownByCode.get(unknownCode) ?? [];
+    grouped.push(row);
+    unknownByCode.set(unknownCode, grouped);
+  }
+  for (const [unknownCode, unknownRowsForCode] of unknownByCode) {
+    lineItems.push({
+      materialOrderCode: unknownCode === "UNMATCHED" ? "" : unknownCode,
+      materialDescription: unknownRowsForCode.find((row) => row.productDescription)?.productDescription ?? "",
+      bundleCount: new Set(unknownRowsForCode.map((row) => row.supplierBundleCode.trim().toUpperCase()).filter(Boolean)).size,
+      slabCount: unknownRowsForCode.length,
+      supplierBundleCodes: [...new Set(unknownRowsForCode.map((row) => row.supplierBundleCode).filter(Boolean))],
+    });
   }
 
   const expectedTotals = expectedMaterials.reduce(
@@ -264,7 +430,7 @@ function comparePackingList(
     }),
     { bundleCount: 0, slabCount: 0 },
   );
-  const lineTotals = normalizedLines.reduce(
+  const lineTotals = lineItems.reduce(
     (totals, line) => ({
       bundleCount: totals.bundleCount + line.bundleCount,
       slabCount: totals.slabCount + line.slabCount,
@@ -275,12 +441,12 @@ function comparePackingList(
   const modelBundleCount = parseCount(rawTotals["bundleCount"]);
   const modelSlabCount = parseCount(rawTotals["slabCount"]);
   if (modelBundleCount == null || modelSlabCount == null) {
-    mismatches.push("Claude did not return valid total crate and slab counts.");
+    mismatchSet.add("Claude did not return valid total crate and slab counts.");
   } else if (modelBundleCount !== lineTotals.bundleCount || modelSlabCount !== lineTotals.slabCount) {
-    mismatches.push("Claude's packing-list totals do not equal the sum of its material lines.");
+    mismatchSet.add("Claude's packing-list totals do not equal the sum of its individual slab rows.");
   }
   if (lineTotals.bundleCount !== expectedTotals.bundleCount || lineTotals.slabCount !== expectedTotals.slabCount) {
-    mismatches.push(
+    mismatchSet.add(
       `Packing-list total is ${lineTotals.bundleCount} crates and ${lineTotals.slabCount} slabs; invoice expects ${expectedTotals.bundleCount} crates and ${expectedTotals.slabCount} slabs.`,
     );
   }
@@ -291,7 +457,7 @@ function comparePackingList(
     normalizeIdentifier(invoiceNumber) === normalizeIdentifier(invoice.vendorInvoiceNumber) &&
     normalizeIdentifier(containerNumber) === normalizeIdentifier(invoice.containerNumber);
   if (!identityMatches) {
-    mismatches.push(
+    mismatchSet.add(
       `Packing-list invoice/container (${invoiceNumber || "missing"} / ${containerNumber || "missing"}) does not match linked invoice ${invoice.vendorInvoiceNumber} / ${invoice.containerNumber}.`,
     );
   }
@@ -304,10 +470,11 @@ function comparePackingList(
     summary: String(extracted["summary"] ?? "Packing list read by Claude.").trim(),
     expectedTotals,
     reportedTotals: lineTotals,
-    lineItems: normalizedLines,
+    lineItems,
+    slabItems,
     identityMatches,
-    countsMatch: mismatches.length === 0,
-    mismatches,
+    countsMatch: mismatchSet.size === 0,
+    mismatches: [...mismatchSet],
   };
 }
 
@@ -345,8 +512,14 @@ router.post("/suppliers/ingest-packing-list", async (req, res, next) => {
       .from(supplierPackingListsTable)
       .where(eq(supplierPackingListsTable.supplierInvoiceId, supplierInvoiceId));
     if (existingPackingList) {
-      res.status(409).json({ error: "This supplier invoice already has a packing list attached." });
-      return;
+      const existingMappings = await db
+        .select({ id: supplierPackingListItemsTable.id })
+        .from(supplierPackingListItemsTable)
+        .where(eq(supplierPackingListItemsTable.supplierPackingListId, existingPackingList.id));
+      if (existingMappings.length > 0) {
+        res.status(409).json({ error: "This supplier invoice already has a packing list with assigned slab and bundle IDs." });
+        return;
+      }
     }
 
     const expectedMaterials = invoiceContext.expectedMaterials.map((material) => ({
@@ -354,8 +527,12 @@ router.post("/suppliers/ingest-packing-list", async (req, res, next) => {
       materialDescription: material.materialDescription,
       expectedCrates: material.bundleCount,
       expectedSlabs: material.slabCount,
+      bundles: material.bundles.map((bundle) => ({
+        existingSupplierBundleCode: bundle.supplierBundleCode,
+        expectedSlabs: bundle.slabs.length,
+      })),
     }));
-    const systemPrompt = `You read natural-stone supplier packing lists. Extract only what the document states and return one JSON object, no markdown.
+    const systemPrompt = `You read natural-stone supplier packing lists. Extract each physical slab row exactly once and return one JSON object, no markdown.
 The packing list must belong to this linked invoice:
 ${JSON.stringify({
       invoiceNumber: invoiceContext.invoice.vendorInvoiceNumber,
@@ -363,7 +540,8 @@ ${JSON.stringify({
       expectedMaterials,
     }, null, 2)}
 
-For each material line, identify the matching materialOrderCode from the provided list by stone name, class, and finish. Copy that code exactly; do not invent one. Group repeated slab rows by their supplier bundle/crate code. Count each distinct crate code once for bundleCount and count every slab row once for slabCount. If the document does not show a crate code, use the clearly stated crate count and explain the uncertainty in summary. Never multiply slabs by crates.
+For every physical slab row in the packing-list table, return one slabItems entry. Read in page order. Do not omit rows, combine rows, or multiply counts. For each row, identify the matching materialOrderCode from the provided list by stone name, class, and finish; copy the code exactly. Extract the printed slab number, supplier bundle/crate code, block code, and product description. Keep printed numbers and codes exactly as shown. Return null only when the document truly does not show a value. Never invent identifiers. The server will match each slab number and bundle code to the already-saved bundle and slab records.
+Count distinct supplier bundle codes within each material and count every slab row once. The row data, not a separate material summary, is the source of truth for these totals.
 Return exactly this shape:
 {
   "invoiceNumber": "invoice number printed on packing list or empty string",
@@ -371,17 +549,17 @@ Return exactly this shape:
   "packingListNumber": "packing-list number or null",
   "summary": "short extraction summary",
   "totals": { "bundleCount": 0, "slabCount": 0 },
-  "lineItems": [
+  "slabItems": [
     {
+      "supplierSlabNumber": "printed slab number or null",
       "materialOrderCode": "exact code from expectedMaterials",
-      "materialDescription": "product/material description printed on packing list",
-      "bundleCount": 0,
-      "slabCount": 0,
-      "supplierBundleCodes": ["distinct supplier crate/bundle codes"]
+      "supplierBundleCode": "printed supplier crate/bundle code or empty string",
+      "supplierBlockCode": "printed block code or null",
+      "productDescription": "description printed for this slab row"
     }
   ]
 }
-If a material cannot be matched, use an empty materialOrderCode. Do not change the expected counts to force a match.`;
+If a row's material cannot be matched, use an empty materialOrderCode. Do not change, omit, or duplicate rows to force a match.`;
 
     type CreateMsgParams = Parameters<typeof anthropic.messages.create>[0];
     type ContentBlockParam = Exclude<CreateMsgParams["messages"][number]["content"], string>[number];
@@ -402,13 +580,13 @@ If a material cannot be matched, use an empty materialOrderCode. Do not change t
         text: `Uploaded packing list (${fileName}):\n\n${fileBytes.toString("utf-8").slice(0, 100_000)}`,
       });
     }
-    content.push({ type: "text", text: "Read this supplier packing list and compare it with the linked invoice materials and expected quantities." });
+    content.push({ type: "text", text: "Extract every individual slab row in page order, then compare material and distinct bundle/slab counts with the linked invoice." });
 
     let extracted: Record<string, unknown>;
     try {
       const response = await anthropic.messages.create({
         model: "claude-sonnet-5-5",
-        max_tokens: 8192,
+        max_tokens: 16000,
         system: systemPrompt,
         messages: [{ role: "user", content }],
       });
@@ -422,7 +600,7 @@ If a material cannot be matched, use an empty materialOrderCode. Do not change t
         req.log.warn({ err: parseError }, "Claude returned malformed packing-list JSON; requesting one repair");
         const repaired = await anthropic.messages.create({
           model: "claude-sonnet-5-5",
-          max_tokens: 8192,
+          max_tokens: 16000,
           system: "Repair the supplied response into exactly one valid JSON object without changing intended values. Return JSON only.",
           messages: [{ role: "user", content: `Repair this packing-list JSON:\n\n${text}` }],
         });
@@ -468,7 +646,7 @@ router.post("/suppliers/commit-packing-list", async (req, res, next) => {
       return;
     }
 
-    const { supplierInvoiceId, result, document, performedBy } = parsed.data;
+    const { supplierInvoiceId, result, document, performedBy, advanceToDen102 } = parsed.data;
     if (
       !/^\/objects\/uploads\/[a-f0-9-]{36}$/i.test(document.objectPath) ||
       !ALLOWED_DOCUMENT_TYPES.has(document.contentType) ||
@@ -480,14 +658,6 @@ router.post("/suppliers/commit-packing-list", async (req, res, next) => {
     const invoiceContext = await loadInvoiceMaterials(supplierInvoiceId);
     if (!invoiceContext) {
       res.status(404).json({ error: "The selected supplier invoice was not found." });
-      return;
-    }
-    const [existingPackingList] = await db
-      .select({ id: supplierPackingListsTable.id })
-      .from(supplierPackingListsTable)
-      .where(eq(supplierPackingListsTable.supplierInvoiceId, supplierInvoiceId));
-    if (existingPackingList) {
-      res.status(409).json({ error: "This supplier invoice already has a packing list attached." });
       return;
     }
     if (result.supplierInvoiceId !== supplierInvoiceId) {
@@ -521,40 +691,139 @@ router.post("/suppliers/commit-packing-list", async (req, res, next) => {
       }),
       { bundleCount: 0, slabCount: 0 },
     );
-    const expectedByCode = new Map(invoiceContext.expectedMaterials.map((material) => [material.materialOrderCode.toUpperCase(), material]));
-    const seenCodes = new Set<string>();
-    let lineItemsMatch = result.lineItems.length === invoiceContext.expectedMaterials.length;
-    for (const line of result.lineItems) {
-      const code = line.materialOrderCode.trim().toUpperCase();
-      const expected = expectedByCode.get(code);
-      if (
-        !expected ||
-        seenCodes.has(code) ||
-        line.bundleCount !== expected.bundleCount ||
-        line.slabCount !== expected.slabCount
-      ) {
-        lineItemsMatch = false;
-      }
-      seenCodes.add(code);
-    }
-    const identityMatches =
-      normalizeIdentifier(result.invoiceNumber) === normalizeIdentifier(invoiceContext.invoice.vendorInvoiceNumber) &&
-      normalizeIdentifier(result.containerNumber) === normalizeIdentifier(invoiceContext.invoice.containerNumber);
+    const revalidated = comparePackingList(invoiceContext.invoice, invoiceContext.expectedMaterials, {
+      invoiceNumber: result.invoiceNumber,
+      containerNumber: result.containerNumber,
+      packingListNumber: result.packingListNumber,
+      summary: result.summary,
+      totals: result.reportedTotals,
+      slabItems: result.slabItems.map((item) => ({
+        supplierSlabNumber: item.supplierSlabNumber,
+        materialOrderCode: item.materialOrderCode,
+        supplierBundleCode: item.supplierBundleCode,
+        supplierBlockCode: item.supplierBlockCode,
+        productDescription: item.productDescription,
+      })),
+    });
     const totalsMatch =
       result.expectedTotals.bundleCount === expectedTotals.bundleCount &&
       result.expectedTotals.slabCount === expectedTotals.slabCount &&
       result.reportedTotals.bundleCount === expectedTotals.bundleCount &&
       result.reportedTotals.slabCount === expectedTotals.slabCount;
-    if (!result.identityMatches || !result.countsMatch || !identityMatches || !lineItemsMatch || !totalsMatch) {
+    const assignmentsMatch =
+      hashJson(revalidated.slabItems) === hashJson(result.slabItems) &&
+      hashJson(revalidated.lineItems) === hashJson(result.lineItems);
+    if (
+      !result.identityMatches ||
+      !result.countsMatch ||
+      !revalidated.identityMatches ||
+      !revalidated.countsMatch ||
+      !assignmentsMatch ||
+      !totalsMatch
+    ) {
       res.status(409).json({
-        error: "Packing-list invoice/container identity and per-material crate/slab counts must match the linked supplier invoice before saving.",
+        error: "Packing-list identity, individual slab rows, bundle codes, and counts must match the linked invoice before saving.",
       });
       return;
     }
 
-    const [saved] = await db
-      .insert(supplierPackingListsTable)
-      .values({
+    const commit = await db.transaction(async (tx) => {
+      const [currentInvoice] = await tx
+        .select()
+        .from(supplierInvoicesTable)
+        .where(eq(supplierInvoicesTable.id, supplierInvoiceId));
+      if (!currentInvoice) return { conflict: "The linked supplier invoice no longer exists." } as const;
+      if (advanceToDen102 && currentInvoice.movementStage !== 6) {
+        return { conflict: `This order is at movement stage ${currentInvoice.movementStage}, not stage 6 in Den 1.0.1.` } as const;
+      }
+
+      const currentMaterials = await tx
+        .select()
+        .from(containersTable)
+        .where(and(
+          eq(containersTable.supplierInvoiceId, supplierInvoiceId),
+          eq(containersTable.status, 1),
+        ));
+      if (
+        currentMaterials.length !== invoiceContext.materials.length ||
+        currentMaterials.some((material) => material.movementStage !== currentInvoice.movementStage)
+      ) {
+        return { conflict: "The invoice and its material orders are not synchronized; reconcile them before mapping the packing list." } as const;
+      }
+      const materialIds = currentMaterials.map((material) => material.id);
+      if (materialIds.length === 0) {
+        return { conflict: "The linked invoice has no active material orders." } as const;
+      }
+      const [currentBundles, currentSlabs, existingPackingList] = await Promise.all([
+        tx.select().from(bundlesTable).where(and(inArray(bundlesTable.containerId, materialIds), eq(bundlesTable.status, 1))),
+        tx.select().from(slabsTable).where(and(inArray(slabsTable.containerId, materialIds), eq(slabsTable.status, 1))),
+        tx.select().from(supplierPackingListsTable).where(eq(supplierPackingListsTable.supplierInvoiceId, supplierInvoiceId)),
+      ]);
+      const existingMappings = existingPackingList?.[0]
+        ? await tx
+            .select({ id: supplierPackingListItemsTable.id })
+            .from(supplierPackingListItemsTable)
+            .where(eq(supplierPackingListItemsTable.supplierPackingListId, existingPackingList[0].id))
+        : [];
+      if (existingMappings.length > 0) {
+        return { conflict: "This invoice already has an assigned packing list. Use its existing mapping before advancing." } as const;
+      }
+      if (
+        result.slabItems.length !== currentSlabs.length ||
+        new Set(result.slabItems.map((item) => item.slabId)).size !== currentSlabs.length ||
+        currentBundles.length !== new Set(result.slabItems.map((item) => item.bundleId)).size
+      ) {
+        return { conflict: "The packing-list mapping no longer covers every active slab and bundle on the invoice." } as const;
+      }
+
+      const containerById = new Map(currentMaterials.map((material) => [material.id, material]));
+      const bundleById = new Map(currentBundles.map((bundle) => [bundle.id, bundle]));
+      const slabById = new Map(currentSlabs.map((slab) => [slab.id, slab]));
+      const assignmentCountByBundle = new Map<number, number>();
+      const bundleCodeById = new Map<number, string>();
+      for (const assignment of result.slabItems) {
+        const slab = slabById.get(assignment.slabId);
+        const bundle = bundleById.get(assignment.bundleId);
+        const material = containerById.get(slab?.containerId ?? -1);
+        if (
+          !slab ||
+          !bundle ||
+          !material ||
+          slab.bundleId !== bundle.id ||
+          bundle.containerId !== slab.containerId ||
+          slab.qbrSlabId !== assignment.slabQbrId ||
+          bundle.qbrBundleId !== assignment.bundleQbrId ||
+          material.qbrContainerId !== assignment.materialOrderCode
+        ) {
+          return { conflict: "A packing-list row no longer matches its saved bundle and slab IDs." } as const;
+        }
+        const priorCode = bundleCodeById.get(bundle.id);
+        if (priorCode && normalizeIdentifier(priorCode) !== normalizeIdentifier(assignment.supplierBundleCode)) {
+          return { conflict: `Bundle ${bundle.qbrBundleId} was matched to more than one supplier bundle code.` } as const;
+        }
+        if (
+          bundle.supplierBundleCode &&
+          normalizeIdentifier(bundle.supplierBundleCode) !== normalizeIdentifier(assignment.supplierBundleCode)
+        ) {
+          return { conflict: `Bundle ${bundle.qbrBundleId} already has a different supplier bundle code.` } as const;
+        }
+        bundleCodeById.set(bundle.id, assignment.supplierBundleCode);
+        assignmentCountByBundle.set(bundle.id, (assignmentCountByBundle.get(bundle.id) ?? 0) + 1);
+      }
+      if (currentBundles.some((bundle) => assignmentCountByBundle.get(bundle.id) !== currentSlabs.filter((slab) => slab.bundleId === bundle.id).length)) {
+        return { conflict: "At least one supplier bundle does not map to all of its saved slabs." } as const;
+      }
+      if (
+        advanceToDen102 &&
+        (currentInvoice.movementStage !== 6 ||
+          currentMaterials.some((material) => material.movementStage !== 6) ||
+          currentBundles.some((bundle) => bundle.movementStage !== 6) ||
+          currentSlabs.some((slab) => slab.movementStage !== 6 || slab.activeQuoteId != null))
+      ) {
+        return { conflict: "The order, bundles, and slabs must all be unquoted and synchronized at Den 1.0.1 before advancing." } as const;
+      }
+
+      const packingListValues = {
         supplierInvoiceId,
         packingListNumber: result.packingListNumber,
         documentObjectPath: document.objectPath,
@@ -566,18 +835,158 @@ router.post("/suppliers/commit-packing-list", async (req, res, next) => {
         summary: result.summary,
         lineItems: result.lineItems,
         ingestedBy: performedBy,
-      })
-      .returning();
+      };
+      const saved = existingPackingList?.[0]
+        ? (await tx
+            .update(supplierPackingListsTable)
+            .set(packingListValues)
+            .where(eq(supplierPackingListsTable.id, existingPackingList[0].id))
+            .returning())[0]
+        : (await tx.insert(supplierPackingListsTable).values(packingListValues).returning())[0];
+      if (!saved) return { conflict: "The packing list could not be stored." } as const;
+
+      await tx.insert(supplierPackingListItemsTable).values(
+        result.slabItems.map((item) => ({
+          supplierPackingListId: saved.id,
+          rowNumber: item.rowNumber,
+          supplierSlabNumber: item.supplierSlabNumber,
+          materialOrderCode: item.materialOrderCode,
+          supplierBundleCode: item.supplierBundleCode,
+          supplierBlockCode: item.supplierBlockCode,
+          productDescription: item.productDescription,
+          bundleId: item.bundleId,
+          bundleQbrId: item.bundleQbrId,
+          slabId: item.slabId,
+          slabQbrId: item.slabQbrId,
+          performedBy,
+        })),
+      );
+
+      for (const bundle of currentBundles) {
+        const assignments = result.slabItems.filter((item) => item.bundleId === bundle.id);
+        const blockCodes = [...new Set(assignments.map((item) => item.supplierBlockCode).filter((value): value is string => Boolean(value)))];
+        await tx
+          .update(bundlesTable)
+          .set({
+            supplierBundleCode: bundleCodeById.get(bundle.id)!,
+            ...(blockCodes.length === 1 ? { supplierBlockCode: blockCodes[0] } : {}),
+          })
+          .where(eq(bundlesTable.id, bundle.id));
+      }
+
+      let movedToDen: string | null = null;
+      let movedStage: number | null = null;
+      if (advanceToDen102) {
+        const nextStage = 7;
+        const nextStageDef = getStageDef(nextStage);
+        const orderDen = resolveDenForStage(nextStage, {
+          whLocationId: 1,
+          whSlot: 0,
+          bundleRef: currentInvoice.orderCode ?? currentInvoice.vendorInvoiceNumber,
+        });
+        movedToDen = orderDen.denCode;
+        movedStage = nextStage;
+
+        await tx
+          .update(supplierInvoicesTable)
+          .set({ movementStage: nextStage, denCode: orderDen.denCode })
+          .where(eq(supplierInvoicesTable.id, supplierInvoiceId));
+        for (const material of currentMaterials) {
+          await tx
+            .update(containersTable)
+            .set({ movementStage: nextStage, whId: orderDen.whId, denCode: orderDen.denCode })
+            .where(eq(containersTable.id, material.id));
+        }
+        for (const bundle of currentBundles) {
+          await tx
+            .update(bundlesTable)
+            .set({
+              movementStage: nextStage,
+              whId: orderDen.whId,
+              whLocationId: orderDen.whLocationId,
+              whSlot: orderDen.whSlot,
+              denCode: orderDen.denCode,
+            })
+            .where(eq(bundlesTable.id, bundle.id));
+        }
+        for (const slab of currentSlabs) {
+          await tx
+            .update(slabsTable)
+            .set({
+              movementStage: nextStage,
+              whId: orderDen.whId,
+              whLocationId: orderDen.whLocationId,
+              whSlot: orderDen.whSlot,
+              denCode: orderDen.denCode,
+            })
+            .where(eq(slabsTable.id, slab.id));
+        }
+
+        const addMemo = async (
+          entityType: "container" | "bundle" | "slab",
+          entityId: number,
+          entityRef: string,
+          fromDen: string,
+        ) => {
+          const priorMemos = await tx
+            .select({ id: movementMemosTable.id })
+            .from(movementMemosTable)
+            .where(and(
+              eq(movementMemosTable.entityType, entityType),
+              eq(movementMemosTable.entityId, entityId),
+            ));
+          await tx.insert(movementMemosTable).values({
+            entityType,
+            entityId,
+            entityRef,
+            version: priorMemos.length + 1,
+            fromDen,
+            toDen: orderDen.denCode,
+            fromStage: currentInvoice.movementStage,
+            toStage: nextStage,
+            eventLabel: nextStageDef.warehouseEvent,
+            performedBy,
+            isRollback: false,
+            qaConfirmed: true,
+            notes: `Supplier packing list ${saved.id} matched each slab row to its saved bundle and slab ID.`,
+          });
+        };
+        for (const material of currentMaterials) {
+          await addMemo("container", material.id, material.containerNumber, material.denCode);
+        }
+        for (const bundle of currentBundles) {
+          await addMemo("bundle", bundle.id, bundle.qbrBundleId, bundle.denCode);
+        }
+        for (const slab of currentSlabs) {
+          await addMemo("slab", slab.id, slab.qbrSlabId, slab.denCode);
+        }
+      }
+
+      return {
+        saved,
+        movedToDen,
+        movementStage: movedStage,
+      } as const;
+    });
+    if ("conflict" in commit) {
+      res.status(409).json({ error: commit.conflict });
+      return;
+    }
 
     res.status(201).json(CommitSupplierPackingListResponse.parse({
-      id: saved!.id,
-      supplierInvoiceId: saved!.supplierInvoiceId,
-      documentUrl: `/api/storage/packing-lists/${saved!.id}/document`,
-      documentFileName: saved!.documentFileName,
-      totalBundleCount: saved!.totalBundleCount,
-      totalSlabCount: saved!.totalSlabCount,
-      ingestedBy: saved!.ingestedBy,
-      createdAt: saved!.createdAt.toISOString(),
+      id: commit.saved.id,
+      supplierInvoiceId: commit.saved.supplierInvoiceId,
+      documentUrl: `/api/storage/packing-lists/${commit.saved.id}/document`,
+      documentFileName: commit.saved.documentFileName,
+      totalBundleCount: commit.saved.totalBundleCount,
+      totalSlabCount: commit.saved.totalSlabCount,
+      mappedBundleCount: new Set(result.slabItems.map((item) => item.bundleId)).size,
+      mappedSlabCount: result.slabItems.length,
+      movedToDen: commit.movedToDen,
+      movementStage: commit.movementStage,
+      slabItems: result.slabItems,
+      ingestedBy: commit.saved.ingestedBy,
+      createdAt: commit.saved.createdAt.toISOString(),
     }));
   } catch (error) {
     next(error);

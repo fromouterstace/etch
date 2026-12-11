@@ -1146,6 +1146,8 @@ components:
         - documentFileName
         - totalBundleCount
         - totalSlabCount
+        - mappedBundleCount
+        - mappedSlabCount
         - summary
         - ingestedBy
         - createdAt
@@ -1156,6 +1158,8 @@ components:
         documentFileName: { type: string }
         totalBundleCount: { type: integer }
         totalSlabCount: { type: integer }
+        mappedBundleCount: { type: integer }
+        mappedSlabCount: { type: integer }
         summary: { type: string }
         ingestedBy: { type: string }
         createdAt: { type: string }
@@ -1171,6 +1175,31 @@ components:
         supplierBundleCodes:
           type: array
           items: { type: string }
+
+    PackingListSlabAssignment:
+      type: object
+      required:
+        - rowNumber
+        - supplierSlabNumber
+        - materialOrderCode
+        - supplierBundleCode
+        - supplierBlockCode
+        - productDescription
+        - bundleId
+        - bundleQbrId
+        - slabId
+        - slabQbrId
+      properties:
+        rowNumber: { type: integer, minimum: 1 }
+        supplierSlabNumber: { type: ["string", "null"] }
+        materialOrderCode: { type: string }
+        supplierBundleCode: { type: string }
+        supplierBlockCode: { type: ["string", "null"] }
+        productDescription: { type: string }
+        bundleId: { type: integer }
+        bundleQbrId: { type: string }
+        slabId: { type: integer }
+        slabQbrId: { type: string }
 
     PackingListCounts:
       type: object
@@ -1199,6 +1228,7 @@ components:
         - expectedTotals
         - reportedTotals
         - lineItems
+        - slabItems
         - identityMatches
         - countsMatch
         - mismatches
@@ -1217,6 +1247,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PackingListMaterialCounts"
+        slabItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/PackingListSlabAssignment"
         identityMatches: { type: boolean }
         countsMatch: { type: boolean }
         mismatches:
@@ -1226,7 +1260,7 @@ components:
 
     PackingListCommitInput:
       type: object
-      required: [supplierInvoiceId, result, document, performedBy]
+      required: [supplierInvoiceId, result, document, performedBy, advanceToDen102]
       properties:
         supplierInvoiceId: { type: integer, minimum: 1 }
         result:
@@ -1234,10 +1268,11 @@ components:
         document:
           $ref: "#/components/schemas/SupplierInvoiceDocumentInput"
         performedBy: { type: string, minLength: 1 }
+        advanceToDen102: { type: boolean }
 
     PackingListCommitResult:
       type: object
-      required: [id, supplierInvoiceId, documentUrl, documentFileName, totalBundleCount, totalSlabCount, ingestedBy, createdAt]
+      required: [id, supplierInvoiceId, documentUrl, documentFileName, totalBundleCount, totalSlabCount, mappedBundleCount, mappedSlabCount, movedToDen, movementStage, slabItems, ingestedBy, createdAt]
       properties:
         id: { type: integer }
         supplierInvoiceId: { type: integer }
@@ -1245,6 +1280,14 @@ components:
         documentFileName: { type: string }
         totalBundleCount: { type: integer }
         totalSlabCount: { type: integer }
+        mappedBundleCount: { type: integer }
+        mappedSlabCount: { type: integer }
+        movedToDen: { type: ["string", "null"] }
+        movementStage: { type: ["integer", "null"] }
+        slabItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/PackingListSlabAssignment"
         ingestedBy: { type: string }
         createdAt: { type: string }
 
@@ -1605,6 +1648,10 @@ components:
         birthstoneCode: { type: string }
         supplierBundleCode: { type: ["string", "null"] }
         supplierBlockCode: { type: ["string", "null"] }
+        packingListAssignments:
+          type: array
+          items:
+            $ref: "#/components/schemas/PackingListSlabAssignment"
         whId: { type: integer }
         denCode: { type: string }
         movementStage: { type: integer }
@@ -1999,7 +2046,7 @@ components:
 
     SupplierOrderSummary:
       type: object
-      required: [id, orderCode, vendorInvoiceNumber, containerNumber, supplierCode, supplierName, denCode, stage, stageLabel, totalCrates, totalSlabs, invoiceDocumentUrl, materials]
+      required: [id, orderCode, vendorInvoiceNumber, containerNumber, supplierCode, supplierName, denCode, stage, stageLabel, totalCrates, totalSlabs, invoiceDocumentUrl, packingListId, packingListMapped, materials]
       properties:
         id: { type: integer }
         orderCode: { type: string }
@@ -2013,6 +2060,8 @@ components:
         totalCrates: { type: integer }
         totalSlabs: { type: integer }
         invoiceDocumentUrl: { type: ["string", "null"] }
+        packingListId: { type: ["integer", "null"] }
+        packingListMapped: { type: boolean }
         materials:
           type: array
           items:
