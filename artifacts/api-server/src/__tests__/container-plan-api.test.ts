@@ -1,0 +1,170 @@
+import assert from "node:assert/strict";
+import test, { after, before } from "node:test";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { and, eq } from "drizzle-orm";
+import {
+  db,
+  movementMemosTable,
+  procurementPlanLinesTable,
+  procurementPlansTable,
+} from "@workspace/db";
+import app from "../app.js";
+
+let server: http.Server;
+let baseUrl = "";
+
+before(async () => {
+  server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
+});
+
+after(async () => {
+  await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+});
+
+const json = (value: unknown) => ({
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(value),
+});
+
+test("procurement plans save, reopen, and approve without creating inventory", async () => {
+  const suppliers = await (await fetch(`${baseUrl}/suppliers`)).json() as Array<{ supplierCode: string }>;
+  const materials = await (await fetch(`${baseUrl}/birthstones`)).json() as Array<{
+    id: number;
+    supplierId: string;
+    defaultPricePerSqFt: number;
+  }>;
+  const supplier = suppliers.find((item) => item.supplierCode === "TGM");
+  const catalog = materials.filter((item) => item.supplierId === "TGM");
+  assert.ok(supplier && catalog.length >= 2, "TGM has multiple catalog materials");
+
+  const marker = `VERIFY-PLAN-${process.pid}-${Date.now()}`;
+  const inventoryCounts = async () => Promise.all(["containers", "bundles", "slabs"].map(async (resource) =>
+    ((await (await fetch(`${baseUrl}/${resource}`)).json()) as unknown[]).length));
+  const beforeCounts = await inventoryCounts();
+
+  try {
+    const create = await fetch(`${baseUrl}/procurement/plans`, {
+      method: "POST",
+      ...json({
+        supplierCode: supplier.supplierCode,
+        plannedContainerNumber: marker,
+        etaDate: "2027-01-20",
+        notes: "Integration test draft",
+        performedBy: "TEST",
+        lines: [
+          { birthstoneId: catalog[0]!.id, bundleCount: 2, slabsPerBundle: 5, sqFtPerSlab: 60 },
+          { birthstoneId: catalog[1]!.id, bundleCount: 1, slabsPerBundle: 4, sqFtPerSlab: 50 },
+        ],
+      }),
+    });
+    const created = await create.json() as {
+      id: number;
+      planCode: string;
+      status: string;
+      estimatedTotal: number;
+      denCode: string;
+      movementStage: number;
+    };
+    const expectedTotal = Math.round((
+      2 * 5 * 60 * catalog[0]!.defaultPricePerSqFt +
+      1 * 4 * 50 * catalog[1]!.defaultPricePerSqFt
+    ) * 100) / 100;
+    assert.equal(create.status, 201, "valid multi-material draft is saved");
+    assert.equal(created.estimatedTotal, expectedTotal, "estimate uses supplier catalog prices");
+    assert.equal(created.status, "draft");
+    assert.equal(created.denCode, "0.0.0");
+    assert.equal(created.movementStage, -2);
+
+    const update = await fetch(`${baseUrl}/procurement/plans/${created.id}`, {
+      method: "PATCH",
+      ...json({
+        supplierCode: supplier.supplierCode,
+        plannedContainerNumber: marker,
+        etaDate: "2027-02-02",
+        notes: "Updated draft",
+        performedBy: "TEST",
+        lines: [{ birthstoneId: catalog[0]!.id, bundleCount: 3, slabsPerBundle: 5, sqFtPerSlab: 61.67 }],
+      }),
+    });
+    assert.equal(update.status, 200, "existing draft is editable");
+
+    const savedPlans = await (await fetch(`${baseUrl}/procurement/plans`)).json() as Array<{
+      id: number;
+      etaDate: string | null;
+      lines: unknown[];
+      notes: string | null;
+    }>;
+    const revisited = savedPlans.find((plan) => plan.id === created.id);
+    assert.equal(revisited?.etaDate, "2027-02-02", "updated ETA remains visible on revisit");
+    assert.equal(revisited?.lines.length, 1, "updated lines replace the previous draft lines");
+    assert.equal(revisited?.notes, "Updated draft");
+
+    const approve = await fetch(`${baseUrl}/procurement/plans/${created.id}/approve`, {
+      method: "POST",
+      ...json({ performedBy: "TEST" }),
+    });
+    const approved = await approve.json() as { status: string; denCode: string; movementStage: number };
+    assert.equal(approve.status, 200, "plan can be approved internally");
+    assert.equal(approved.status, "approved");
+    assert.equal(approved.denCode, "0.0.1");
+    assert.equal(approved.movementStage, -1);
+
+    const editApproved = await fetch(`${baseUrl}/procurement/plans/${created.id}`, {
+      method: "PATCH",
+      ...json({
+        supplierCode: supplier.supplierCode,
+        performedBy: "TEST",
+        lines: [{ birthstoneId: catalog[0]!.id, bundleCount: 1, slabsPerBundle: 1, sqFtPerSlab: 61.67 }],
+      }),
+    });
+    assert.equal(editApproved.status, 409, "approved plans are no longer editable");
+  } finally {
+    const testPlans = await db
+      .select({ id: procurementPlansTable.id })
+      .from(procurementPlansTable)
+      .where(eq(procurementPlansTable.plannedContainerNumber, marker));
+    await db.transaction(async (tx) => {
+      for (const plan of testPlans) {
+        await tx.delete(movementMemosTable).where(and(
+          eq(movementMemosTable.entityType, "procurement_plan"),
+          eq(movementMemosTable.entityId, plan.id),
+        ));
+        await tx.delete(procurementPlanLinesTable).where(eq(procurementPlanLinesTable.planId, plan.id));
+        await tx.delete(procurementPlansTable).where(eq(procurementPlansTable.id, plan.id));
+      }
+    });
+  }
+
+  assert.deepEqual(await inventoryCounts(), beforeCounts, "planning and approval do not create operational inventory");
+});
+
+test("procurement rejects supplier mismatches and duplicate material lines", async () => {
+  const materials = await (await fetch(`${baseUrl}/birthstones`)).json() as Array<{
+    id: number;
+    supplierId: string;
+  }>;
+  const foreignMaterial = materials.find((item) => item.supplierId === "VEX");
+  const tgmMaterial = materials.find((item) => item.supplierId === "TGM");
+  assert.ok(foreignMaterial && tgmMaterial, "seed catalog has materials from both suppliers");
+
+  const postPlan = (birthstoneIds: number[]) => fetch(`${baseUrl}/procurement/plans`, {
+    method: "POST",
+    ...json({
+      supplierCode: "TGM",
+      performedBy: "TEST",
+      lines: birthstoneIds.map((birthstoneId) => ({
+        birthstoneId,
+        bundleCount: 1,
+        slabsPerBundle: 1,
+        sqFtPerSlab: 61.67,
+      })),
+    }),
+  });
+  const wrongSupplier = await postPlan([foreignMaterial.id]);
+  const duplicate = await postPlan([tgmMaterial.id, tgmMaterial.id]);
+  assert.equal(wrongSupplier.status, 400, "materials must belong to the selected supplier");
+  assert.equal(duplicate.status, 400, "a material can appear only once per plan");
+});

@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import {
   db,
   birthstonesTable,
@@ -295,7 +295,7 @@ router.patch(
             and(
               eq(procurementPlansTable.id, params.data.id),
               eq(procurementPlansTable.status, "draft"),
-              eq(procurementPlansTable.updatedAt, current.updatedAt),
+              sql`date_trunc('milliseconds', ${procurementPlansTable.updatedAt}) = ${current.updatedAt}`,
             ),
           )
           .returning();

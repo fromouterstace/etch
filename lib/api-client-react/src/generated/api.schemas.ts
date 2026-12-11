@@ -1179,7 +1179,10 @@ export interface ProcurementPlanInput {
      * @nullable
      */
   plannedContainerNumber?: string | null;
-  /** @nullable */
+  /**
+     * @nullable
+     * @pattern ^\d{4}-\d{2}-\d{2}$
+     */
   etaDate?: string | null;
   /**
      * @maxLength 2000
@@ -1209,7 +1212,10 @@ export interface ProcurementPlanUpdate {
      * @nullable
      */
   plannedContainerNumber?: string | null;
-  /** @nullable */
+  /**
+     * @nullable
+     * @pattern ^\d{4}-\d{2}-\d{2}$
+     */
   etaDate?: string | null;
   /**
      * @maxLength 2000
@@ -1280,7 +1286,10 @@ export interface ProcurementPlan {
   supplierName: string;
   /** @nullable */
   plannedContainerNumber: string | null;
-  /** @nullable */
+  /**
+     * @nullable
+     * @pattern ^\d{4}-\d{2}-\d{2}$
+     */
   etaDate: string | null;
   /** @nullable */
   notes: string | null;

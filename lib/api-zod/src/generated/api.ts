@@ -963,13 +963,16 @@ export const CreateBirthstoneResponse = zod.object({
 /**
  * @summary List saved supplier container plans
  */
+export const listProcurementPlansResponseEtaDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+
+
 export const ListProcurementPlansResponseItem = zod.object({
   "id": zod.int(),
   "planCode": zod.string(),
   "supplierCode": zod.string(),
   "supplierName": zod.string(),
   "plannedContainerNumber": zod.string().nullable(),
-  "etaDate": zod.coerce.date().nullable(),
+  "etaDate": zod.string().regex(listProcurementPlansResponseEtaDateRegExp).nullable(),
   "notes": zod.string().nullable(),
   "status": zod.enum(['draft', 'approved']),
   "denCode": zod.enum(['0.0.0', '0.0.1']),
@@ -1005,6 +1008,7 @@ export const createProcurementPlanBodySupplierCodeMax = 6;
 
 export const createProcurementPlanBodyPlannedContainerNumberMax = 80;
 
+export const createProcurementPlanBodyEtaDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 export const createProcurementPlanBodyNotesMax = 2000;
 
 export const createProcurementPlanBodyPerformedByMin = 1;
@@ -1029,7 +1033,7 @@ export const createProcurementPlanBodyLinesMax = 100;
 export const CreateProcurementPlanBody = zod.object({
   "supplierCode": zod.string().min(createProcurementPlanBodySupplierCodeMin).max(createProcurementPlanBodySupplierCodeMax),
   "plannedContainerNumber": zod.string().max(createProcurementPlanBodyPlannedContainerNumberMax).nullish(),
-  "etaDate": zod.coerce.date().nullish(),
+  "etaDate": zod.string().regex(createProcurementPlanBodyEtaDateRegExp).nullish(),
   "notes": zod.string().max(createProcurementPlanBodyNotesMax).nullish(),
   "performedBy": zod.string().min(createProcurementPlanBodyPerformedByMin).max(createProcurementPlanBodyPerformedByMax),
   "lines": zod.array(zod.object({
@@ -1040,13 +1044,16 @@ export const CreateProcurementPlanBody = zod.object({
 })).min(createProcurementPlanBodyLinesMin).max(createProcurementPlanBodyLinesMax)
 })
 
+export const createProcurementPlanResponseEtaDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+
+
 export const CreateProcurementPlanResponse = zod.object({
   "id": zod.int(),
   "planCode": zod.string(),
   "supplierCode": zod.string(),
   "supplierName": zod.string(),
   "plannedContainerNumber": zod.string().nullable(),
-  "etaDate": zod.coerce.date().nullable(),
+  "etaDate": zod.string().regex(createProcurementPlanResponseEtaDateRegExp).nullable(),
   "notes": zod.string().nullable(),
   "status": zod.enum(['draft', 'approved']),
   "denCode": zod.enum(['0.0.0', '0.0.1']),
@@ -1089,6 +1096,7 @@ export const updateProcurementPlanBodySupplierCodeMax = 6;
 
 export const updateProcurementPlanBodyPlannedContainerNumberMax = 80;
 
+export const updateProcurementPlanBodyEtaDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 export const updateProcurementPlanBodyNotesMax = 2000;
 
 export const updateProcurementPlanBodyPerformedByMin = 1;
@@ -1113,7 +1121,7 @@ export const updateProcurementPlanBodyLinesMax = 100;
 export const UpdateProcurementPlanBody = zod.object({
   "supplierCode": zod.string().min(updateProcurementPlanBodySupplierCodeMin).max(updateProcurementPlanBodySupplierCodeMax),
   "plannedContainerNumber": zod.string().max(updateProcurementPlanBodyPlannedContainerNumberMax).nullish(),
-  "etaDate": zod.coerce.date().nullish(),
+  "etaDate": zod.string().regex(updateProcurementPlanBodyEtaDateRegExp).nullish(),
   "notes": zod.string().max(updateProcurementPlanBodyNotesMax).nullish(),
   "performedBy": zod.string().min(updateProcurementPlanBodyPerformedByMin).max(updateProcurementPlanBodyPerformedByMax),
   "lines": zod.array(zod.object({
@@ -1124,13 +1132,16 @@ export const UpdateProcurementPlanBody = zod.object({
 })).min(updateProcurementPlanBodyLinesMin).max(updateProcurementPlanBodyLinesMax)
 })
 
+export const updateProcurementPlanResponseEtaDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+
+
 export const UpdateProcurementPlanResponse = zod.object({
   "id": zod.int(),
   "planCode": zod.string(),
   "supplierCode": zod.string(),
   "supplierName": zod.string(),
   "plannedContainerNumber": zod.string().nullable(),
-  "etaDate": zod.coerce.date().nullable(),
+  "etaDate": zod.string().regex(updateProcurementPlanResponseEtaDateRegExp).nullable(),
   "notes": zod.string().nullable(),
   "status": zod.enum(['draft', 'approved']),
   "denCode": zod.enum(['0.0.0', '0.0.1']),
@@ -1177,13 +1188,16 @@ export const ApproveProcurementPlanBody = zod.object({
   "performedBy": zod.string().min(approveProcurementPlanBodyPerformedByMin).max(approveProcurementPlanBodyPerformedByMax)
 })
 
+export const approveProcurementPlanResponseEtaDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+
+
 export const ApproveProcurementPlanResponse = zod.object({
   "id": zod.int(),
   "planCode": zod.string(),
   "supplierCode": zod.string(),
   "supplierName": zod.string(),
   "plannedContainerNumber": zod.string().nullable(),
-  "etaDate": zod.coerce.date().nullable(),
+  "etaDate": zod.string().regex(approveProcurementPlanResponseEtaDateRegExp).nullable(),
   "notes": zod.string().nullable(),
   "status": zod.enum(['draft', 'approved']),
   "denCode": zod.enum(['0.0.0', '0.0.1']),

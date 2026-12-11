@@ -17,8 +17,11 @@ export interface ProcurementPlan {
   supplierName: string;
   /** @nullable */
   plannedContainerNumber: string | null;
-  /** @nullable */
-  etaDate: Date | null;
+  /**
+     * @nullable
+     * @pattern ^\d{4}-\d{2}-\d{2}$
+     */
+  etaDate: string | null;
   /** @nullable */
   notes: string | null;
   status: ProcurementPlanStatus;

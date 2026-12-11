@@ -35,7 +35,7 @@ type PlanFormValues = {
   lines: { birthstoneId: number; bundleCount: number; slabsPerBundle: number; sqFtPerSlab: number }[];
 };
 
-const blankLine = (): PlanFormValues["lines"][number] => ({ birthstoneId: 0, bundleCount: 1, slabsPerBundle: 6, sqFtPerSlab: 50 });
+const blankLine = (): PlanFormValues["lines"][number] => ({ birthstoneId: 0, bundleCount: 1, slabsPerBundle: 6, sqFtPerSlab: 61.67 });
 const money = (value: number) => usd(value);
 const dateLabel = (value: string | null) => value ? day(value) : "Not set";
 
@@ -50,7 +50,21 @@ function PlanEditor({ open, onOpenChange, plan, suppliers, birthstones, onSave, 
   });
   const { fields, append, remove } = useFieldArray({ control: form.control, name: "lines" });
   const supplierCode = form.watch("supplierCode");
+  const watchedLines = form.watch("lines");
   const filteredMaterials = useMemo(() => birthstones.filter((stone) => stone.supplierId === supplierCode), [birthstones, supplierCode]);
+  const selectedMaterialIds = useMemo(
+    () => new Set((watchedLines ?? []).map((line) => Number(line.birthstoneId)).filter(Boolean)),
+    [watchedLines],
+  );
+  const estimatedTotal = useMemo(() => (watchedLines ?? []).reduce((total, line) => {
+    const material = birthstones.find((stone) => stone.id === Number(line.birthstoneId));
+    const lineTotal =
+      (Number(line.bundleCount) || 0) *
+      (Number(line.slabsPerBundle) || 0) *
+      (Number(line.sqFtPerSlab) || 0) *
+      (material?.defaultPricePerSqFt ?? 0);
+    return total + Math.round(lineTotal * 100) / 100;
+  }, 0), [watchedLines, birthstones]);
 
   useEffect(() => {
     if (!open) return;
@@ -110,7 +124,7 @@ function PlanEditor({ open, onOpenChange, plan, suppliers, birthstones, onSave, 
                     <FormField control={form.control} name={`lines.${index}.birthstoneId`} render={({ field }) => (
                       <Select value={field.value ? String(field.value) : ""} onValueChange={(value) => field.onChange(Number(value))}>
                       <SelectTrigger data-testid={`select-line-material-${index}`} className="h-9 rounded-md text-xs"><SelectValue placeholder={supplierCode ? "Choose material" : "Select supplier first"} /></SelectTrigger>
-                      <SelectContent>{filteredMaterials.map((stone) => <SelectItem key={stone.id} value={String(stone.id)}>{stone.birthstoneCode} · {stone.stoneSpeciesName} / {stone.stoneFinishName}</SelectItem>)}</SelectContent>
+                      <SelectContent>{filteredMaterials.filter((stone) => stone.id === Number(field.value) || !selectedMaterialIds.has(stone.id)).map((stone) => <SelectItem key={stone.id} value={String(stone.id)}>{stone.birthstoneCode} · {stone.stoneSpeciesName} / {stone.stoneFinishName}</SelectItem>)}</SelectContent>
                       </Select>
                     )} />
                   </div>
@@ -128,7 +142,14 @@ function PlanEditor({ open, onOpenChange, plan, suppliers, birthstones, onSave, 
               })}
             </div>
           </section>
-          <div className="rounded-md border border-dashed border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">Saving creates or updates a draft in <span className="font-mono font-semibold text-foreground">Den 0.0.0 · stage -2</span>. Approval is a separate internal action. {operatorCode ? <span className="font-mono">Operator: {operatorCode}</span> : <span className="font-semibold text-destructive">Select an active operator before saving.</span>}</div>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[#cbd9d1] bg-[#eff4f0] px-4 py-3">
+            <div>
+              <div className="text-[10px] font-mono font-semibold uppercase tracking-wide text-[#607a70]">Estimated material total</div>
+              <div data-testid="text-estimated-total" className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#183b35]">{money(estimatedTotal)}</div>
+            </div>
+            <div className="text-right text-xs text-[#567066]">{watchedLines?.length ?? 0} material {(watchedLines?.length ?? 0) === 1 ? "line" : "lines"} · supplier catalog rates</div>
+          </div>
+          <div className="rounded-md border border-dashed border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">Saving creates or updates a draft in <span className="font-mono font-semibold text-foreground">Den 0.0.0 · stage -2</span>. Approval is a separate internal action and never creates inventory. Received shipments still require verified supplier invoice review. {operatorCode ? <span className="font-mono">Operator: {operatorCode}</span> : <span className="font-semibold text-destructive">Select an active operator before saving.</span>}</div>
           <DialogFooter className="gap-2 sm:gap-2">
             <Button type="button" variant="outline" className="rounded-md" onClick={() => onOpenChange(false)}>Cancel</Button>
             <Button type="submit" data-testid="button-save-plan" className="rounded-md" disabled={pending || !operatorCode}>{pending ? <><RefreshCw className="mr-2 h-4 w-4 animate-spin" />Saving plan</> : <>{plan ? "Save changes" : "Save draft"}<ArrowRight className="ml-2 h-4 w-4" /></>}</Button>
@@ -200,7 +221,7 @@ export default function Procurement() {
       <div className="relative flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
         <div className="max-w-lg">
           <div className="mb-2 flex items-center gap-2 text-[10px] font-mono font-semibold uppercase tracking-[.16em] text-[#6f6a5d]"><Ship className="h-3.5 w-3.5" /> Material order lifecycle</div>
-          <p className="text-sm leading-relaxed text-[#545044]">Build a material plan from a supplier catalog, then approve it internally before invoice intake. No supplier order is sent and no inventory is created here.</p>
+          <p className="text-sm leading-relaxed text-[#545044]">Build a material plan from a supplier catalog, then approve it internally before verified supplier invoice review. No supplier order is sent and no inventory is created here.</p>
         </div>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:min-w-[500px]">
           <div data-testid="stage-open-ordered" className="rounded-md border border-[#c9c3b6] bg-[#faf9f5] p-3">
@@ -242,7 +263,7 @@ export default function Procurement() {
                   <span data-testid={`status-plan-${plan.id}`} className={cn("inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-wide", plan.status === "draft" ? "border-[#d7cba8] bg-[#f8f2e3] text-[#77643b]" : "border-[#b8c9bf] bg-[#edf3ee] text-[#52675a]")}>{plan.status === "draft" ? <Clock3 className="h-3 w-3" /> : <Check className="h-3 w-3" />}{plan.status}</span>
                 </div>
                 <div className="mt-1 truncate text-sm font-medium">{plan.supplierName} <span className="font-mono text-[10px] text-muted-foreground">{plan.supplierCode}</span></div>
-                <div className="mt-1 flex flex-wrap gap-x-3 text-[10px] text-muted-foreground lg:hidden"><span>{plan.lines.length} material lines</span><span>{dateLabel(plan.etaDate)}</span><span>{money(plan.estimatedTotal)}</span></div>
+                <div className="mt-1 flex flex-wrap gap-x-3 text-[10px] text-muted-foreground lg:hidden"><span>{plan.lines.length} material lines</span><span>{plan.plannedContainerNumber || "Container not assigned"}</span><span>{dateLabel(plan.etaDate)}</span><span>{money(plan.estimatedTotal)}</span></div>
               </div>
               <div className="hidden min-w-0 lg:block">
                 <div className="truncate text-xs font-medium">{plan.lines.slice(0, 2).map((line) => line.materialName).join(" · ") || "No material lines"}</div>

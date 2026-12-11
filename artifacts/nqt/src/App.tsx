@@ -33,9 +33,9 @@ function WorkspaceRoutes() {
       <RoutedErrorBoundary>
         <Switch>
           <Route path="/inventory" component={StoneInventory} />
+          <Route path="/procurement" component={Procurement} />
           <Route path="/warehouse" component={Warehouse} />
           <Route path="/payments" component={Payments} />
-          <Route path="/procurement" component={Procurement} />
           <Route path="/clients" component={Clients} />
           <Route path="/slabs/:id" component={SlabDetail} />
           <Route path="/dens" component={Warehouse} />

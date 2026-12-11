@@ -1,2 +1,3 @@
 - [Testing Canon](testing-canon.md) — follow single-rule business-intent tests, <=50-line zero-I/O unit tests, seeded clocks, canonical NQT fixtures, and SSOT invariants (docs/testing-canon.md).
 - [Seat creation](system-user-seats.md) — Add Seats creates an internal profile only; it does not grant sign-in or send an invitation.
+- [Supplier container plans](supplier-container-plans.md) — Draft estimates stay separate from operational inventory; only verified supplier invoice ingestion creates received records.
