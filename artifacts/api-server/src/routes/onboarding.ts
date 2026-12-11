@@ -106,6 +106,9 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
       companyName?: unknown;
       slug?: unknown;
       websiteUrl?: unknown;
+      employeeCount?: unknown;
+      companyAddress?: unknown;
+      phoneNumber?: unknown;
       warehouseName?: unknown;
       warehouseCode?: unknown;
       warehouseZones?: unknown;
@@ -114,11 +117,52 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
       showroomZones?: unknown;
       warehouses?: Array<{ name?: unknown; code?: unknown; zoneCount?: unknown; baysPerZone?: unknown }>;
       storefronts?: Array<{ name?: unknown; code?: unknown; zoneCount?: unknown; baysPerZone?: unknown }>;
+      facilities?: Array<{
+        name?: unknown;
+        code?: unknown;
+        zoneCount?: unknown;
+        baysPerZone?: unknown;
+        type?: unknown;
+      }>;
     };
 
     const companyName = typeof body.companyName === "string" ? body.companyName.trim() : "";
     if (!companyName || companyName.length > 160) {
       res.status(400).json({ error: "Company name must be between 1 and 160 characters." });
+      return;
+    }
+
+    const employeeCount =
+      body.employeeCount == null || body.employeeCount === ""
+        ? null
+        : Number(body.employeeCount);
+    if (
+      employeeCount != null &&
+      (!Number.isInteger(employeeCount) || employeeCount < 1 || employeeCount > 1_000_000)
+    ) {
+      res.status(400).json({ error: "Employee count must be a whole number between 1 and 1,000,000." });
+      return;
+    }
+
+    if (body.companyAddress != null && typeof body.companyAddress !== "string") {
+      res.status(400).json({ error: "Company address must be 500 characters or fewer." });
+      return;
+    }
+    const companyAddress =
+      typeof body.companyAddress === "string" ? body.companyAddress.trim() || null : null;
+    if (companyAddress && companyAddress.length > 500) {
+      res.status(400).json({ error: "Company address must be 500 characters or fewer." });
+      return;
+    }
+
+    if (body.phoneNumber != null && typeof body.phoneNumber !== "string") {
+      res.status(400).json({ error: "Phone number must be 60 characters or fewer." });
+      return;
+    }
+    const phoneNumber =
+      typeof body.phoneNumber === "string" ? body.phoneNumber.trim() || null : null;
+    if (phoneNumber && phoneNumber.length > 60) {
+      res.status(400).json({ error: "Phone number must be 60 characters or fewer." });
       return;
     }
 
@@ -138,9 +182,28 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
       return;
     }
 
+    if (body.facilities !== undefined && !Array.isArray(body.facilities)) {
+      res.status(400).json({ error: "Facilities must be a list of warehouse and storefront locations." });
+      return;
+    }
+    const combinedFacilities = body.facilities;
+    if (
+      combinedFacilities?.some(
+        (facility) =>
+          !facility ||
+          typeof facility !== "object" ||
+          (facility.type !== "warehouse" && facility.type !== "storefront"),
+      )
+    ) {
+      res.status(400).json({ error: "Each facility must be a warehouse or storefront." });
+      return;
+    }
+
     const rawWarehouses =
       Array.isArray(body.warehouses) && body.warehouses.length > 0
         ? body.warehouses
+        : combinedFacilities?.some((facility) => facility.type === "warehouse")
+          ? combinedFacilities.filter((facility) => facility.type === "warehouse")
         : [
             {
               code: typeof body.warehouseCode === "string" && body.warehouseCode.trim() ? body.warehouseCode : "WH1",
@@ -156,6 +219,8 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
     const rawStorefronts =
       Array.isArray(body.storefronts) && body.storefronts.length > 0
         ? body.storefronts
+        : combinedFacilities?.some((facility) => facility.type === "storefront")
+          ? combinedFacilities.filter((facility) => facility.type === "storefront")
         : [
             {
               code: typeof body.showroomCode === "string" && body.showroomCode.trim() ? body.showroomCode : "SHW",
@@ -234,6 +299,9 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
         slug: desiredSlug,
         name: companyName,
         websiteUrl,
+        employeeCount,
+        companyAddress,
+        phoneNumber,
         planTier: "trial",
         trialEndsAt,
         status: "active",
@@ -296,6 +364,9 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
         slug: org!.slug,
         name: org!.name,
         websiteUrl: org!.websiteUrl ?? null,
+        employeeCount: org!.employeeCount ?? null,
+        companyAddress: org!.companyAddress ?? null,
+        phoneNumber: org!.phoneNumber ?? null,
       },
       facilities: validatedFacilities,
     });

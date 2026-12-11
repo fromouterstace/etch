@@ -103,6 +103,9 @@ router.get("/settings/organization", async (req, res, next) => {
       name: org.name,
       logoUrl: org.logoUrl ?? null,
       websiteUrl: org.websiteUrl ?? null,
+      employeeCount: org.employeeCount ?? null,
+      companyAddress: org.companyAddress ?? null,
+      phoneNumber: org.phoneNumber ?? null,
       updatedAt: org.updatedAt.toISOString(),
     });
   } catch (err) {
@@ -117,6 +120,9 @@ router.patch("/settings/organization", async (req, res, next) => {
       name?: unknown;
       logoUrl?: unknown;
       websiteUrl?: unknown;
+      employeeCount?: unknown;
+      companyAddress?: unknown;
+      phoneNumber?: unknown;
     };
 
     const [current] = await db
@@ -154,12 +160,67 @@ router.patch("/settings/organization", async (req, res, next) => {
       return;
     }
 
+    const nextEmployeeCount =
+      body.employeeCount === undefined
+        ? current.employeeCount
+        : body.employeeCount == null || body.employeeCount === ""
+          ? null
+          : Number(body.employeeCount);
+    if (
+      nextEmployeeCount != null &&
+      (!Number.isInteger(nextEmployeeCount) || nextEmployeeCount < 1 || nextEmployeeCount > 1_000_000)
+    ) {
+      res.status(400).json({ error: "Employee count must be a whole number between 1 and 1,000,000." });
+      return;
+    }
+
+    if (
+      body.companyAddress !== undefined &&
+      body.companyAddress !== null &&
+      typeof body.companyAddress !== "string"
+    ) {
+      res.status(400).json({ error: "Company address must be 500 characters or fewer." });
+      return;
+    }
+    const nextAddress =
+      body.companyAddress === undefined
+        ? current.companyAddress
+        : typeof body.companyAddress === "string"
+          ? body.companyAddress.trim() || null
+          : null;
+    if (nextAddress && nextAddress.length > 500) {
+      res.status(400).json({ error: "Company address must be 500 characters or fewer." });
+      return;
+    }
+
+    if (
+      body.phoneNumber !== undefined &&
+      body.phoneNumber !== null &&
+      typeof body.phoneNumber !== "string"
+    ) {
+      res.status(400).json({ error: "Phone number must be 60 characters or fewer." });
+      return;
+    }
+    const nextPhone =
+      body.phoneNumber === undefined
+        ? current.phoneNumber
+        : typeof body.phoneNumber === "string"
+          ? body.phoneNumber.trim() || null
+          : null;
+    if (nextPhone && nextPhone.length > 60) {
+      res.status(400).json({ error: "Phone number must be 60 characters or fewer." });
+      return;
+    }
+
     const [updated] = await db
       .update(organizationsTable)
       .set({
         name: nextName,
         logoUrl: nextLogo,
         websiteUrl: nextWebsite,
+        employeeCount: nextEmployeeCount,
+        companyAddress: nextAddress,
+        phoneNumber: nextPhone,
         updatedAt: new Date(),
       })
       .where(eq(organizationsTable.id, orgId))
@@ -171,6 +232,9 @@ router.patch("/settings/organization", async (req, res, next) => {
       name: updated!.name,
       logoUrl: updated!.logoUrl ?? null,
       websiteUrl: updated!.websiteUrl ?? null,
+      employeeCount: updated!.employeeCount ?? null,
+      companyAddress: updated!.companyAddress ?? null,
+      phoneNumber: updated!.phoneNumber ?? null,
       updatedAt: updated!.updatedAt.toISOString(),
     });
   } catch (err) {

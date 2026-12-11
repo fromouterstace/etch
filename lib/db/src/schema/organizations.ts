@@ -1,4 +1,4 @@
-import { pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { integer, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
 
 export const DEFAULT_ORG_SLUG = "tcf";
 
@@ -23,6 +23,9 @@ export const organizationsTable = pgTable("organizations", {
   name: text("name").notNull(),
   logoUrl: text("logo_url"),
   websiteUrl: text("website_url"),
+  employeeCount: integer("employee_count"),
+  companyAddress: text("company_address"),
+  phoneNumber: text("phone_number"),
   stripeCustomerId: text("stripe_customer_id"),
   stripeSubscriptionId: text("stripe_subscription_id"),
   planTier: text("plan_tier").notNull().default("trial"), // trial | starter | pro | enterprise

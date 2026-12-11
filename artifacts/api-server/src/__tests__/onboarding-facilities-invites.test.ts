@@ -160,17 +160,50 @@ describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff In
         headers: { ...ownerSession.headers, "Content-Type": "application/json" },
         body: JSON.stringify({
           companyName: "Phoenix Marble House",
-          warehouseName: "Phoenix Yard",
-          warehouseCode: "PHX",
-          warehouseZones: 5,
-          showroomName: "Scottsdale Showroom",
-          showroomCode: "SCT",
-          showroomZones: 7,
+          employeeCount: 24,
+          companyAddress: "123 Stone Way, Phoenix, AZ 85001",
+          phoneNumber: "+1 602 555 0142",
+          facilities: [
+            { type: "warehouse", name: "Phoenix Yard", code: "PHX", zoneCount: 5 },
+            { type: "storefront", name: "Scottsdale Showroom", code: "SCT", zoneCount: 7 },
+          ],
         }),
       });
       assert.equal(createRes.status, 201);
-      const created = (await createRes.json()) as { organization: { id: number; slug: string } };
+      const created = (await createRes.json()) as {
+        organization: {
+          id: number;
+          slug: string;
+          employeeCount: number | null;
+          companyAddress: string | null;
+          phoneNumber: string | null;
+        };
+        facilities: Array<{ name: string; code: string; whId: number; zoneCount: number }>;
+      };
       createdOrgId = created.organization.id;
+      assert.equal(created.organization.employeeCount, 24);
+      assert.equal(created.organization.companyAddress, "123 Stone Way, Phoenix, AZ 85001");
+      assert.equal(created.organization.phoneNumber, "+1 602 555 0142");
+      assert.deepEqual(
+        created.facilities.map((facility) => [facility.name, facility.code, facility.whId, facility.zoneCount]),
+        [
+          ["Phoenix Yard", "PHX", 1, 5],
+          ["Scottsdale Showroom", "SCT", 2, 7],
+        ],
+      );
+
+      const websiteRes = await fetch(`${baseUrl}/api/settings/organization`, {
+        method: "PATCH",
+        headers: { ...ownerSession.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ websiteUrl: "https://phoenixmarble.example" }),
+      });
+      assert.equal(websiteRes.status, 200);
+      const websiteProfile = (await websiteRes.json()) as {
+        websiteUrl: string | null;
+        employeeCount: number | null;
+      };
+      assert.equal(websiteProfile.websiteUrl, "https://phoenixmarble.example/");
+      assert.equal(websiteProfile.employeeCount, 24);
 
       // 30-day 1-seat free trial blocks inviting a 2nd seat until upgraded
       const trialBlockedRes = await fetch(`${baseUrl}/api/invitations`, {
