@@ -221,6 +221,44 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
     movementStage: number;
   }) => {
     if (bundle.movementStage < 7 || bundle.movementStage >= 15) return null;
+    if (bundle.movementStage === 12) {
+      return (
+        <div className="mt-2">
+          <Button
+            data-testid={`button-accept-bundle-${bundle.id}`}
+            size="sm"
+            className="w-full h-8"
+            disabled={advanceBundle.isPending}
+            onClick={() => {
+              advanceBundle.mutate(
+                {
+                  id: bundle.id,
+                  data: {
+                    performedBy: code,
+                    targetStage: 13,
+                    notes: `Bundle approved at TCF-IN (2.0.0) and moved with nested slabs to 2.0.1 (TCF-DELTA).`,
+                  },
+                },
+                {
+                  onSuccess: (updated) => {
+                    invalidate();
+                    toast({
+                      title: "Bundle accepted for TCF intake",
+                      description: `${bundle.qbrBundleId} and nested slabs moved to ${updated.denCode}.`,
+                    });
+                  },
+                  onError: (e) => toast({ title: "Bundle acceptance refused", description: errMsg(e), variant: "destructive" }),
+                },
+              );
+            }}
+          >
+            <ArrowRight className="h-3.5 w-3.5" />
+            Accept bundle &amp; move to 2.0.1
+          </Button>
+        </div>
+      );
+    }
+    if (bundle.movementStage > 12) return null;
     const specialDestinations = [
       { value: "1.0.2", label: "1.0.2 (HOU Hold-In)" },
       { value: `1.11.${bundle.qbrBundleId}`, label: `1.11.${bundle.qbrBundleId} (HOU Hold-Out)` },
