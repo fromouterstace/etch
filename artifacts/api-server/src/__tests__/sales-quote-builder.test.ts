@@ -72,6 +72,8 @@ describe("Sales Quote Builder — Canonical IDs, Hold Rollback & Gmail Payload",
       paymentProcessingFeePercent: 3.0,
       processingFeeAmount: 98.36,
       totalAmount: 3376.86,
+      paymentUrl: "https://square.link/u/test-quote-link",
+      paymentProviderName: "Square",
       lineItems: [
         { qbrSlabId: "126.3.THRQTETAJPOL.3.2", description: "Taj Mahal Polished", amount: 3228.64, lineType: "inventory" },
       ],
@@ -82,5 +84,6 @@ describe("Sales Quote Builder — Canonical IDs, Hold Rollback & Gmail Payload",
     assert.match(decoded, /Subject: Texas Counter Fitters — Sales Quote SBR121020261/);
     assert.match(decoded, /2\.11\.SBR121020261/);
     assert.match(decoded, /Cash Price \(No Processing Fee\)/);
+    assert.match(decoded, /https:\/\/square\.link\/u\/test-quote-link/);
   });
 });
