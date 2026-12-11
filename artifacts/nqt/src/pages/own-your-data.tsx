@@ -139,6 +139,13 @@ export default function OwnYourDataPage() {
                 <strong>No Sale of Data:</strong> etch does not sell, rent, or trade Customer Data
                 or personal information to third parties or data brokers.
               </li>
+              <li>
+                <strong>Never Shared with Other Platform Users or Competitors:</strong> Your
+                Customer Data — including supplier pricing, invoices, packing lists, inventory
+                margins, client records, quotes, and trial data — is strictly isolated to your
+                organization and is never shared with, disclosed to, or made accessible to other
+                organizations on the platform or competing stone distributors.
+              </li>
             </ul>
           </section>
 
