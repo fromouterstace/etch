@@ -56,7 +56,7 @@ describe("Onboarding Public Inventory Audit — Pure Unit Rules", () => {
     const text = "alpha row\nbeta row\na very long inventory record";
     const chunks = splitInventoryAuditText(text, 12);
     assert.ok(chunks.every((chunk) => chunk.length <= 12));
-    assert.equal(chunks.join("\n"), text);
+    assert.equal(chunks.join(""), text);
   });
 
   it("merges repeated products found in separate inventory sections", () => {

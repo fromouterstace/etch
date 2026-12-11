@@ -43,6 +43,7 @@ import {
 } from "../lib/onboarding-inventory-audit";
 
 const router: IRouter = Router();
+const MAX_ONBOARDING_IMPORT_BYTES = 100 * 1024 * 1024;
 
 // Public preview of an invitation link (never exposes tokenHash or internal IDs)
 router.get("/onboarding/invitations/:token", async (req, res, next) => {
@@ -484,6 +485,10 @@ router.post(
         typeof body.sourceName === "string" ? body.sourceName.trim().slice(0, 120) : "";
       if (!rawUrl && !suppliedContent) {
         res.status(400).json({ error: "Enter a public inventory URL or upload/paste an inventory export." });
+        return;
+      }
+      if (Buffer.byteLength(suppliedContent, "utf8") > MAX_ONBOARDING_IMPORT_BYTES) {
+        res.status(413).json({ error: "Inventory imports can be up to 100 MB." });
         return;
       }
 

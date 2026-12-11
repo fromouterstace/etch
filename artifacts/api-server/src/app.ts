@@ -60,7 +60,15 @@ app.use(
 );
 app.use(cors({ credentials: true, origin: true }));
 app.use(cookieParser());
-app.use(express.json({ limit: "30mb" }));
+const standardJsonParser = express.json({ limit: "30mb" });
+const inventoryImportJsonParser = express.json({ limit: "210mb" });
+app.use((req, res, next) => {
+  if (req.path === "/api/onboarding/audit-public-inventory") {
+    inventoryImportJsonParser(req, res, next);
+    return;
+  }
+  standardJsonParser(req, res, next);
+});
 app.use(express.urlencoded({ extended: true, limit: "30mb" }));
 app.use(authMiddleware);
 
@@ -71,7 +79,9 @@ app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
   const status = e.status ?? e.statusCode ?? 500;
   const message =
     e.type === "entity.too.large"
-      ? "Uploaded file is too large. Please upload a smaller PDF or image (under 20MB)."
+      ? req.path === "/api/onboarding/audit-public-inventory"
+        ? "Inventory imports can be up to 100 MB."
+        : "Uploaded file is too large. Please upload a smaller PDF or image (under 20MB)."
       : e.message || "Internal server error";
   req.log?.error({ err, status }, "Unhandled API error");
   res.status(status).json({ error: message });

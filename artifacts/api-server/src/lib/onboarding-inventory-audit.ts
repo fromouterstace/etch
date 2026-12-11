@@ -99,19 +99,18 @@ export function extractPageTextForAudit(html: string): {
 }
 
 export function splitInventoryAuditText(text: string, maxChars = 30000): string[] {
-  const normalized = text.trim();
-  if (!normalized) return [];
+  if (!text.trim()) return [];
   const chunkSize = Math.max(1, Math.floor(maxChars));
   const chunks: string[] = [];
   let start = 0;
-  while (start < normalized.length) {
-    const maxEnd = Math.min(start + chunkSize, normalized.length);
+  while (start < text.length) {
+    const maxEnd = Math.min(start + chunkSize, text.length);
     let end = maxEnd;
-    if (maxEnd < normalized.length) {
-      const newline = normalized.lastIndexOf("\n", maxEnd - 1);
+    if (maxEnd < text.length) {
+      const newline = text.lastIndexOf("\n", maxEnd - 1);
       if (newline > start) end = newline + 1;
     }
-    chunks.push(normalized.slice(start, end));
+    chunks.push(text.slice(start, end));
     start = end;
   }
   return chunks;

@@ -52,6 +52,7 @@ function siteKeyFor(whId: 1 | 2, idx: number, total: number): string {
 }
 
 const ONBOARDING_DRAFT_KEY = "etch_onboarding_draft_v1";
+const MAX_ONBOARDING_IMPORT_BYTES = 100 * 1024 * 1024;
 
 export default function OnboardingPage() {
   const { toast } = useToast();
@@ -227,6 +228,10 @@ export default function OnboardingPage() {
 
   const handleAuditPublicInventory = async () => {
     if (!inventoryUrl.trim() && !inventoryContent.trim()) return;
+    if (inventoryContent && new Blob([inventoryContent]).size > MAX_ONBOARDING_IMPORT_BYTES) {
+      setAuditError("Inventory imports can be up to 100 MB.");
+      return;
+    }
     setAuditing(true);
     setAuditError(null);
     try {
@@ -267,6 +272,10 @@ export default function OnboardingPage() {
 
   const handleInventoryExport = async (file?: File) => {
     if (!file) return;
+    if (file.size > MAX_ONBOARDING_IMPORT_BYTES) {
+      setAuditError("Inventory imports can be up to 100 MB.");
+      return;
+    }
     try {
       const text = await file.text();
       setInventoryContent(text);
@@ -784,7 +793,7 @@ export default function OnboardingPage() {
                   <div>
                     <div className="text-xs font-semibold">If the inventory site blocks access</div>
                     <p className="text-[11px] text-muted-foreground mt-1">
-                      Some inventory platforms reject automated requests. Export the inventory as CSV or text from your site, then upload it here or paste the exported contents. Large exports are split and audited automatically; you do not need to divide them. You can approve the results into Den 2.0.2.
+                      Some inventory platforms reject automated requests. Export the inventory as CSV or text from your site, then upload it here or paste the exported contents. Large exports up to 100 MB are split and audited automatically; you do not need to divide them. You can approve the results into Den 2.0.2.
                     </p>
                   </div>
                   <div className="flex flex-col sm:flex-row sm:items-center gap-3">
