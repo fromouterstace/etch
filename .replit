@@ -32,6 +32,10 @@ args = "smoke"
 task = "workflow.run"
 args = "build"
 
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "canon-check"
+
 [[workflows.workflow]]
 name = "typecheck"
 author = "agent"
@@ -72,6 +76,17 @@ author = "agent"
 [[workflows.workflow.tasks]]
 task = "shell.exec"
 args = "pnpm --filter @workspace/api-server run build && PORT=25843 BASE_PATH=/ pnpm --filter @workspace/nqt run build"
+
+[workflows.workflow.metadata]
+isValidation = true
+
+[[workflows.workflow]]
+name = "canon-check"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "pnpm run canon-check"
 
 [workflows.workflow.metadata]
 isValidation = true

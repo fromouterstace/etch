@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { after, before, describe, it } from "node:test";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { eq } from "drizzle-orm";
+import { clientsTable, db } from "@workspace/db";
+import app from "../app.js";
+
+let server: Server;
+let baseUrl = "";
+const createdIds: number[] = [];
+
+before(async () => {
+  server = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, "127.0.0.1", () => resolve(s));
+  });
+  const addr = server.address() as AddressInfo;
+  baseUrl = `http://127.0.0.1:${addr.port}`;
+});
+
+after(async () => {
+  for (const id of createdIds) {
+    await db.delete(clientsTable).where(eq(clientsTable.id, id));
+  }
+  await new Promise<void>((resolve, reject) => {
+    server.close((err) => (err ? reject(err) : resolve()));
+  });
+});
+
+describe("API Contract — Clients CRUD, Tags & Conflicts", () => {
+  it("creates, updates tags/contact, and archives a client via /api/clients", async () => {
+    const uniqueName = `Canon Test Client ${Date.now()}`;
+    const createRes = await fetch(`${baseUrl}/api/clients`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: uniqueName,
+        email: "canon@example.com",
+        phone: "512-555-0100",
+        tags: ["realtor", "architect"],
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const created = (await createRes.json()) as { id: number; tags: string[] };
+    createdIds.push(created.id);
+    assert.deepEqual(created.tags, ["architect", "realtor"]);
+
+    const patchRes = await fetch(`${baseUrl}/api/clients/${created.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: uniqueName,
+        email: "updated@example.com",
+        phone: "512-555-0199",
+        tags: ["home owner", "designer"],
+      }),
+    });
+    assert.equal(patchRes.status, 200);
+    const updated = (await patchRes.json()) as { email: string; tags: string[] };
+    assert.equal(updated.email, "updated@example.com");
+    assert.deepEqual(updated.tags, ["home owner", "designer"]);
+
+    const archiveRes = await fetch(`${baseUrl}/api/clients/archive`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: uniqueName }),
+    });
+    assert.equal(archiveRes.status, 200);
+  });
+
+  it("rejects invalid client IDs with 400 and missing clients with 404 on PATCH /api/clients/:id", async () => {
+    const badRes = await fetch(`${baseUrl}/api/clients/not-a-number`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Any" }),
+    });
+    const missingRes = await fetch(`${baseUrl}/api/clients/999999`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Any" }),
+    });
+
+    assert.equal(badRes.status, 400);
+    assert.equal(missingRes.status, 404);
+  });
+});

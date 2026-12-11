@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import { after, before, describe, it } from "node:test";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import app from "../app.js";
+import { computeQuotePricing } from "../routes/sales-quote-builder.js";
+
+let server: Server;
+let baseUrl = "";
+
+before(async () => {
+  server = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, "127.0.0.1", () => resolve(s));
+  });
+  const addr = server.address() as AddressInfo;
+  baseUrl = `http://127.0.0.1:${addr.port}`;
+});
+
+after(async () => {
+  await new Promise<void>((resolve, reject) => {
+    server.close((err) => (err ? reject(err) : resolve()));
+  });
+});
+
+describe("Quote Pricing Regression — Post-Discount Tax & Fee Math", () => {
+  it("applies sales tax to post-discount subtotal and processing fee to subtotal plus tax", () => {
+    const pricing = computeQuotePricing({
+      subtotal: 9685.92,
+      discountMode: "amount",
+      discountValue: 226,
+      salesTaxRatePercent: 8.25,
+      paymentProcessingFeePercent: 3.0,
+    });
+
+    assert.equal(pricing.taxableSubtotal, 9459.92);
+    assert.equal(pricing.salesTaxAmount, 780.44);
+    assert.equal(pricing.cashTotal, 10240.36);
+    assert.equal(pricing.processingFeeAmount, 307.21);
+    assert.equal(pricing.totalAmount, 10547.57);
+  });
+
+  it("clamps flat discounts exceeding subtotal to zero taxable total", () => {
+    const pricing = computeQuotePricing({
+      subtotal: 500,
+      discountMode: "amount",
+      discountValue: 900,
+      salesTaxRatePercent: 8.25,
+      paymentProcessingFeePercent: 3.0,
+    });
+
+    assert.equal(pricing.discountAmount, 500);
+    assert.equal(pricing.taxableSubtotal, 0);
+    assert.equal(pricing.totalAmount, 0);
+  });
+});
+
+describe("API Contract — Quotes, Settings, Secret Masking & Observability", () => {
+  it("rejects invalid quote IDs with 400 and missing quotes with 404 on POST /api/quotes/:id/payment-link", async () => {
+    const badRes = await fetch(`${baseUrl}/api/quotes/abc/payment-link`, { method: "POST" });
+    const missingRes = await fetch(`${baseUrl}/api/quotes/999999/payment-link`, { method: "POST" });
+
+    assert.equal(badRes.status, 400);
+    assert.equal(missingRes.status, 404);
+  });
+
+  it("never exposes encryptedCredentials or raw tokens from GET /api/settings/payment-provider", async () => {
+    const res = await fetch(`${baseUrl}/api/settings/payment-provider`);
+    const body = (await res.json()) as { config: Record<string, unknown>; catalog: unknown[] };
+
+    assert.equal(res.status, 200);
+    assert.equal("encryptedCredentials" in body.config, false);
+    assert.equal("credentials" in body.config, false);
+  });
+
+  it("rejects out-of-range tax and processing fee rates on PATCH /api/settings", async () => {
+    const negRes = await fetch(`${baseUrl}/api/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ salesTaxRatePercent: -1 }),
+    });
+    const overRes = await fetch(`${baseUrl}/api/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ paymentProcessingFeePercent: 120 }),
+    });
+
+    assert.equal(negRes.status, 400);
+    assert.equal(overRes.status, 400);
+  });
+
+  it("preserves Site Count Completeness (OTW+HOU+TCF+SOLD === total) and emits movement memos", async () => {
+    const [slabsRes, memosRes] = await Promise.all([
+      fetch(`${baseUrl}/api/slabs`),
+      fetch(`${baseUrl}/api/movements`),
+    ]);
+    const slabs = (await slabsRes.json()) as Array<{ whId: number }>;
+    const memos = (await memosRes.json()) as Array<{ entityRef: string; eventLabel: string }>;
+
+    const counted = slabs.filter((s) => s.whId >= 0 && s.whId <= 3).length;
+    assert.equal(counted, slabs.length, "Every active slab must belong to whId 0..3 (OTW/HOU/TCF/SOLD)");
+    assert.equal(memosRes.status, 200);
+    assert.equal(Array.isArray(memos), true);
+  });
+});
