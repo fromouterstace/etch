@@ -1,4 +1,4 @@
-# etch (NaturalQuoteTracker)
+# etch
 
 Multi-tenant SaaS natural stone inventory, warehouse Den tracking, 23-stage Movement Memo lifecycle, Claude supplier invoice/packing-list ingestion, reservation-locked sales quoting & invoicing, Stripe tenant billing, and super-admin support OS.
 

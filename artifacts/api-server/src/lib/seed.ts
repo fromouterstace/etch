@@ -33,7 +33,7 @@ async function seedDatabaseIfEmptyInTransaction() {
     return;
   }
 
-  logger.info("Seeding NaturalQuoteTracker database with TCF Foundational Standards data...");
+  logger.info("Seeding etch database with TCF Foundational Standards data...");
 
   // 1. System Users following (TEAM)_(INITIALS)_(ROLE)
   await db.insert(systemUsersTable).values([
@@ -581,5 +581,5 @@ async function seedDatabaseIfEmptyInTransaction() {
   void _unused;
   void containers;
 
-  logger.info("NaturalQuoteTracker database seeded successfully.");
+  logger.info("etch database seeded successfully.");
 }

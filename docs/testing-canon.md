@@ -1,6 +1,6 @@
 # etch / NQT Testing Canon
 
-Distilled standards for writing meaningful, fast, deterministic tests across the etch (NaturalQuoteTracker) workspace.
+Distilled standards for writing meaningful, fast, deterministic tests across the etch workspace.
 
 ## Core Principles
 

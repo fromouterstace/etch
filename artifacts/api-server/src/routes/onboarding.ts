@@ -1049,7 +1049,7 @@ router.post(
             {
               role: "user",
               content: [
-                `You are an expert natural stone inventory auditor for etch (NaturalQuoteTracker).`,
+                `You are an expert natural stone inventory auditor for etch.`,
                 `Audit section ${chunkIndex + 1} of ${chunkTotal} from ${normalizedUrl || sourceName || "the supplied inventory export"} (title: "${pageTitle || "Untitled"}") and extract every natural stone slab/product in this section.`,
                 `Return one JSON object matching the required schema.`,
                 `Rules:`,
