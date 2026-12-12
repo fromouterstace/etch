@@ -34,6 +34,7 @@ import {
   initPostHog,
   resetPostHog,
 } from '@/lib/posthog';
+import { ensurePublicGtmLoaded } from '@/lib/gtm';
 import { useGetCurrentAuthUser, type AuthUserEnvelope } from '@workspace/api-client-react';
 import { Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
 
@@ -170,6 +171,16 @@ function PostHogTracker() {
   return null;
 }
 
+function PublicGtmTracker() {
+  const [location] = useLocation();
+
+  useEffect(() => {
+    ensurePublicGtmLoaded(location);
+  }, [location]);
+
+  return null;
+}
+
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
@@ -177,6 +188,7 @@ function App() {
         <OperatorProvider>
           <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
             <PostHogTracker />
+            <PublicGtmTracker />
             <Router />
           </WouterRouter>
         </OperatorProvider>
