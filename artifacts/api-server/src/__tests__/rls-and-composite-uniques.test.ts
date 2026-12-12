@@ -218,7 +218,7 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
         stoneSpeciesName: "Taj Mahal",
         stoneFinishId: "POL",
         stoneFinishName: "Polished",
-        birthstoneCode: `AUD-QTE-TAJ-POL-${org.id}`,
+        birthstoneCode: "AUDQTETAJPOL",
         defaultPricePerSqFt: 100,
       }).returning();
       const response = await fetch(`${baseUrl}/api/containers`, {

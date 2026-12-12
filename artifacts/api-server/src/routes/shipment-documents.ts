@@ -396,19 +396,19 @@ async function loadInvoiceItemPriceMap(
   const invoiceItems = await db
     .select({
       id: supplierInvoiceItemsTable.id,
-      materialOrderId: supplierInvoiceItemsTable.materialOrderId,
+      materialOrderRowId: supplierInvoiceItemsTable.materialOrderRowId,
       unitPricePerSqft: supplierInvoiceItemsTable.unitPricePerSqft,
     })
     .from(supplierInvoiceItemsTable)
     .where(
       and(
         eq(supplierInvoiceItemsTable.organizationId, organizationId),
-        inArray(supplierInvoiceItemsTable.materialOrderId, containerIds),
+        inArray(supplierInvoiceItemsTable.materialOrderRowId, containerIds),
       ),
     );
   for (const item of invoiceItems) {
-    if (item.materialOrderId != null) {
-      map.set(item.materialOrderId, {
+    if (item.materialOrderRowId != null) {
+      map.set(item.materialOrderRowId, {
         id: item.id,
         unitPricePerSqft: Number(item.unitPricePerSqft) || 0,
       });

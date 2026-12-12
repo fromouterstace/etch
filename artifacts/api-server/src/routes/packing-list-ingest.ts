@@ -1043,7 +1043,9 @@ async function persistCommittedSlabsAndCostLedger(input: {
   ]);
   const birthstoneById = new Map(birthstonesForCost.map((stone) => [stone.id, stone]));
   const invoiceItemByMaterialId = new Map(
-    invoiceItemsForCost.filter((row) => row.materialOrderId != null).map((row) => [row.materialOrderId!, row]),
+    invoiceItemsForCost
+      .filter((row) => row.materialOrderRowId != null)
+      .map((row) => [row.materialOrderRowId!, row]),
   );
 
   for (const item of slabItems) {

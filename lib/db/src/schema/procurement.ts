@@ -98,12 +98,12 @@ export const supplierInvoiceItemsTable = procurementSchema.table(
     supplierInvoiceId: integer("supplier_invoice_id")
       .notNull()
       .references(() => supplierInvoicesTable.id, { onDelete: "cascade" }),
-    materialOrderId: integer("material_order_id"),
+    materialOrderRowId: integer("material_order_row_id"),
     birthstoneId: integer("birthstone_id")
       .notNull()
       .references(() => birthstonesTable.id),
     lineNumber: integer("line_number").notNull(),
-    materialOrderCode: text("material_order_code").notNull(),
+    materialOrderId: text("material_order_id").notNull(),
     productDescription: text("product_description").notNull(),
     bundleCount: integer("bundle_count").notNull(),
     slabCount: integer("slab_count").notNull(),

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildMaterialOrderCode,
+  buildMaterialOrderId,
   buildOrderOrdinal,
   buildProcurementPlanCode,
   calculateProcurementLineTotal,
@@ -43,24 +43,21 @@ test("order ordinals combine yearly order sequence with 2-digit year (N-one)", (
   assert.equal(nextOrderOrdinalForYear(["126.7.THR", 926], SEEDED_2026), 1026);
 });
 
-test("builds canonical material_order_id and multi-line order_id codes", () => {
-  assert.equal(buildMaterialOrderCode(226, 1, "THRQTEBELPOL"), "226.1.THRQTEBELPOL");
+test("separates material_order_id from the supplier order_id", () => {
+  assert.equal(buildMaterialOrderId(226, 1, "THRQTEBELPOL"), "226.1.THRQTEBELPOL");
   assert.equal(
     buildProcurementPlanCode({
       orderOrdinal: 226,
       supplierCode: "THR",
-      lines: [{ bundleCount: 1, birthstoneCode: "THRQTEBELPOL" }],
+      lines: [{ bundleCount: 1 }],
     }),
-    "226.1.THRQTEBELPOL",
+    "226.1.THR",
   );
   assert.equal(
     buildProcurementPlanCode({
       orderOrdinal: 226,
       supplierCode: "THR",
-      lines: [
-        { bundleCount: 3, birthstoneCode: "THRQTETAJPOL" },
-        { bundleCount: 4, birthstoneCode: "THRQTEBELPOL" },
-      ],
+      lines: [{ bundleCount: 3 }, { bundleCount: 4 }],
     }),
     "226.7.THR",
   );

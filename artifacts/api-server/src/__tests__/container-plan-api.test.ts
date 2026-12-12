@@ -47,7 +47,7 @@ before(async () => {
   await db.insert(birthstonesTable).values([
     {
       organizationId: testOrgId,
-      birthstoneCode: "TGM/QTZ/TAJ/POL",
+      birthstoneCode: "TGMQTZTAJPOL",
       supplierId: "TGM",
       supplierName: "Test Granite Mill",
       stoneClassId: "QTZ",
@@ -60,7 +60,7 @@ before(async () => {
     },
     {
       organizationId: testOrgId,
-      birthstoneCode: "TGM/QTZ/MBL/POL",
+      birthstoneCode: "TGMQTZMBLPOL",
       supplierId: "TGM",
       supplierName: "Test Granite Mill",
       stoneClassId: "QTZ",
@@ -73,7 +73,7 @@ before(async () => {
     },
     {
       organizationId: testOrgId,
-      birthstoneCode: "VEX/MRB/CAL/HON",
+      birthstoneCode: "VEXMRBCALHON",
       supplierId: "VEX",
       supplierName: "Vex Stone Export",
       stoneClassId: "MRB",

@@ -245,6 +245,7 @@ const SCHEMA_VAR_TO_NAME: Record<string, string> = {
   paymentsSchema: "payments",
   financeSchema: "finance",
   warehouseSchema: "warehouse",
+  tcfSchema: "tcf",
 };
 const schemaDir = join(ROOT, "lib/db/src/schema");
 for (const fileName of readdirSync(schemaDir)) {

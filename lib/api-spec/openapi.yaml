@@ -3180,11 +3180,11 @@ components:
 
     SupplierOrderMaterial:
       type: object
-      required: [id, materialOrderCode, birthstoneCode, speciesName, finishName, crateCount, slabCount]
+      required: [id, materialOrderId, materialOrderCode, speciesName, finishName, crateCount, slabCount]
       properties:
         id: { type: integer }
-        materialOrderCode: { type: string }
-        birthstoneCode: { type: string }
+        materialOrderId: { type: string }
+        materialOrderCode: { type: string, pattern: '^[A-Z0-9]{12}$' }
         speciesName: { type: string }
         finishName: { type: string }
         crateCount: { type: integer }
@@ -3464,9 +3464,9 @@ components:
       type: object
       required:
         - id
+        - materialOrderId
         - materialOrderCode
         - birthstoneId
-        - birthstoneCode
         - materialName
         - bundleCount
         - slabsPerBundle
@@ -3476,9 +3476,9 @@ components:
         - estimatedTotal
       properties:
         id: { type: integer }
-        materialOrderCode: { type: string }
+        materialOrderId: { type: string }
+        materialOrderCode: { type: string, pattern: '^[A-Z0-9]{12}$' }
         birthstoneId: { type: integer }
-        birthstoneCode: { type: string }
         materialName: { type: string }
         bundleCount: { type: integer }
         slabsPerBundle: { type: integer }

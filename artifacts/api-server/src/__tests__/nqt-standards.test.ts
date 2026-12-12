@@ -2,7 +2,10 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   LIFECYCLE_STAGES,
-  buildBirthstoneCode,
+  buildMaterialCode,
+  buildMaterialOrderCode,
+  buildMaterialOrderId,
+  buildQbrIdentity,
   buildBundleQbr,
   buildInvoiceCode,
   buildQuoteCode,
@@ -15,25 +18,26 @@ import {
 const SEEDED_DATE = new Date("2026-04-01T15:30:45.000Z");
 
 describe("etch Standards — Birthstones & QBR IDs", () => {
-  it("formats a deterministic uppercase 12-char Birthstone code from canonical segments", () => {
-    const code = buildBirthstoneCode("thr", "qte", "taj", "pol");
+  it("builds material_code and material_order_code from their distinct canonical segments", () => {
+    const materialCode = buildMaterialCode("qte", "taj", "pol");
+    const materialOrderCode = buildMaterialOrderCode("thr", materialCode);
 
-    assert.equal(code, "THRQTETAJPOL", "Birthstone code must concatenate uppercase supplier/class/species/finish");
-    assert.equal(code.length, 12, "Canonical Birthstone code must be 12 characters");
+    assert.equal(materialCode, "QTETAJPOL");
+    assert.equal(materialCode.length, 9);
+    assert.equal(materialOrderCode, "THRQTETAJPOL");
+    assert.equal(materialOrderCode.length, 12);
   });
 
-  it("produces palindromic left-referenced bundle IDs from canonical container parts", () => {
-    const result = buildBundleQbr("FCIU6384095", 3, 2, "THRQTETAJPOL");
+  it("builds bundle and slab child IDs without database row IDs or Den values", () => {
+    const materialOrderId = buildMaterialOrderId(126, 3, "THRQTETAJPOL");
+    const bundle = buildBundleQbr("FCIU6384095", materialOrderId, 2);
+    const slab = buildSlabQbr("FCIU6384095", materialOrderId, 2, 1);
 
-    assert.equal(result.qbrBundleId, "1.3.THRQTETAJPOL.2");
-    assert.equal(result.qbrLeftRef, "FCIU6384095_1.2.THRQTETAJPOL");
-  });
-
-  it("produces palindromic right-referenced slab IDs nested under their bundle", () => {
-    const result = buildSlabQbr("FCIU6384095", 3, 2, 1, "THRQTETAJPOL");
-
-    assert.equal(result.qbrSlabId, "1.3.THRQTETAJPOL.2.1");
-    assert.equal(result.qbrRightRef, "THRQTETAJPOL.2.1_FCIU6384095");
+    assert.equal(bundle.qbrBundleId, "126.3.THRQTETAJPOL.2");
+    assert.equal(bundle.qbrLeftRef, "FCIU6384095_126.3.THRQTETAJPOL.2");
+    assert.equal(slab.qbrSlabId, "126.3.THRQTETAJPOL.2.1");
+    assert.equal(slab.qbrRightRef, "FCIU6384095_126.3.THRQTETAJPOL.2.1");
+    assert.equal(buildQbrIdentity("FCIU6384095", slab.qbrSlabId), slab.qbrRightRef);
   });
 });
 

@@ -24,7 +24,8 @@ import {
   CommitSupplierInvoiceBody,
 } from "@workspace/api-zod";
 import {
-  buildBirthstoneCode,
+  buildMaterialCode,
+  buildMaterialOrderCode,
 } from "../lib/nqt-standards";
 import { nextOrderOrdinalForYear } from "../lib/procurement";
 
@@ -89,7 +90,10 @@ function normalizeInvoiceLineItem(
   const stoneClassId = String(item["stoneClassId"] ?? "QTE").toUpperCase().slice(0, 6);
   const stoneSpeciesId = String(item["stoneSpeciesId"] ?? "STN").toUpperCase().slice(0, 6);
   const stoneFinishId = String(item["stoneFinishId"] ?? "POL").toUpperCase().slice(0, 6);
-  const code = buildBirthstoneCode(supplierCode, stoneClassId, stoneSpeciesId, stoneFinishId);
+  const code = buildMaterialOrderCode(
+    supplierCode,
+    buildMaterialCode(stoneClassId, stoneSpeciesId, stoneFinishId),
+  );
   const matchedBirthstone = existingBirthstones.find((birthstone) => birthstone.birthstoneCode === code);
   const numericValue = (key: string, fallback: number) => Number(item[key]) || fallback;
   const optionalCode = (key: string) => item[key] ? String(item[key]) : null;
@@ -699,11 +703,13 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
 
     // 3. Create one material-order container per line under the parent supplier order.
     const processMaterialLine = async (idx: number, item: (typeof lineItems)[number]) => {
-      const bsCode = buildBirthstoneCode(
+      const bsCode = buildMaterialOrderCode(
         supplierCode,
-        item.stoneClassId,
-        item.stoneSpeciesId,
-        item.stoneFinishId,
+        buildMaterialCode(
+          item.stoneClassId,
+          item.stoneSpeciesId,
+          item.stoneFinishId,
+        ),
       );
 
       let [bs] = await db
@@ -745,6 +751,7 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         candidateContainerNum = `${candidateContainerNum}-${Date.now().toString().slice(-3)}`;
       }
 
+      const materialOrderId = `${nextOrderOrdinal}.${item.bundleCount}.${bs.birthstoneCode}`;
       const [rawContainer] = await db
         .insert(containersTable)
         .values({
@@ -754,7 +761,7 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
           vendorInvoiceNumber: invoiceMeta.vendorInvoiceNumber.trim(),
           supplierInvoiceId: invoiceRow!.id,
           birthstoneId: bs.id,
-          qbrContainerId: `${nextOrderOrdinal}.${item.bundleCount}.${bs.birthstoneCode}`,
+          qbrContainerId: materialOrderId,
           whId: 0,
           denCode: "0.0.1",
           movementStage: -1,
@@ -763,7 +770,6 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         })
         .returning();
 
-      const materialOrderCode = `${nextOrderOrdinal}.${item.bundleCount}.${bs.birthstoneCode}`;
       const invoicedSqft = Math.round(item.totalSlabCount * item.sqFtPerSlab * 100) / 100;
       const lineTotal = Math.round(invoicedSqft * item.pricePerSqFt * 100) / 100;
       const [invoiceItemRow] = await db
@@ -771,10 +777,10 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         .values({
           organizationId: orgId,
           supplierInvoiceId: invoiceRow!.id,
-          materialOrderId: rawContainer!.id,
+          materialOrderRowId: rawContainer!.id,
           birthstoneId: bs.id,
           lineNumber: idx + 1,
-          materialOrderCode,
+          materialOrderId,
           productDescription: `${item.stoneSpeciesName} ${item.stoneFinishName}`,
           bundleCount: item.bundleCount,
           slabCount: item.totalSlabCount,
@@ -791,7 +797,7 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
       const slabsPerCrate = Math.floor(item.totalSlabCount / item.bundleCount);
       const extraSlabs = item.totalSlabCount % item.bundleCount;
       for (let bSeq = 1; bSeq <= item.bundleCount; bSeq++) {
-        const bundleQbrId = `${materialOrderCode}.${bSeq}`;
+        const bundleQbrId = `${materialOrderId}.${bSeq}`;
         const [bundle] = await db
           .insert(bundlesTable)
           .values({
@@ -820,7 +826,7 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         const slabRows = [];
         const slabsInCrate = slabsPerCrate + (bSeq <= extraSlabs ? 1 : 0);
         for (let sSeq = 1; sSeq <= slabsInCrate; sSeq++) {
-          const qbrSlabId = `${materialOrderCode}.${bSeq}.${sSeq}`;
+          const qbrSlabId = `${materialOrderId}.${bSeq}.${sSeq}`;
           const estSqft = Math.round(item.sqFtPerSlab * 100) / 100;
           slabRows.push({
             organizationId: orgId,
@@ -829,7 +835,7 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
             birthstoneId: bs.id,
             slabSeq: sSeq,
             qbrSlabId,
-            qbrRightRef: `${bs.birthstoneCode}.${bSeq}.${sSeq}_${candidateContainerNum}`,
+            qbrRightRef: `${candidateContainerNum}_${qbrSlabId}`,
             slabWidth: 120,
             slabHeight: 74,
             slabSqft: estSqft,
@@ -869,7 +875,7 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         performedBy,
         isRollback: false,
         qaConfirmed: true,
-        notes: `Order ${orderCode} · material ${materialOrderCode} · ${item.bundleCount} crate(s) / ${item.totalSlabCount} total slabs`,
+        notes: `Order ${orderCode} · material ${materialOrderId} · ${item.bundleCount} crate(s) / ${item.totalSlabCount} total slabs`,
       });
     };
     for (let idx = 0; idx < lineItems.length; idx++) {

@@ -83,9 +83,9 @@ function DenDetailSidebar({ selected }: { selected: DenMapSlot | undefined }) {
               <div className="text-xs text-muted-foreground">{order.totalCrates} crates · {order.totalSlabs} slabs ordered</div>
               {order.materials.map((material) => (
                 <div key={material.id} className="rounded border border-card-border px-2 py-1.5 text-xs">
-                  <div className="font-mono">{material.materialOrderCode}</div>
+                  <div className="font-mono">{material.materialOrderId}</div>
                   <div className="text-muted-foreground">
-                    {material.speciesName} · {material.finishName} · {material.crateCount} crates · {material.slabCount} slabs
+                    {material.materialOrderCode} · {material.speciesName} · {material.finishName} · {material.crateCount} crates · {material.slabCount} slabs
                   </div>
                 </div>
               ))}

@@ -23,7 +23,7 @@ import {
   getStageDef,
 } from "../lib/nqt-standards";
 import {
-  buildMaterialOrderCode,
+  buildMaterialOrderId,
   buildOrderOrdinal,
   buildProcurementPlanCode,
 } from "../lib/procurement";
@@ -140,8 +140,8 @@ router.get("/dashboard/summary", async (req, res, next) => {
 
 type DenOrderMaterial = {
   id: number;
+  materialOrderId: string;
   materialOrderCode: string;
-  birthstoneCode: string;
   speciesName: string;
   finishName: string;
   crateCount: number;
@@ -198,8 +198,8 @@ function buildInvoiceOrderRows(input: {
       const birthstone = input.bsMap.get(container.birthstoneId);
       return {
         id: container.id,
-        materialOrderCode: container.qbrContainerId,
-        birthstoneCode: birthstone?.birthstoneCode ?? "",
+        materialOrderId: container.qbrContainerId,
+        materialOrderCode: birthstone?.birthstoneCode ?? "",
         speciesName: birthstone?.stoneSpeciesName ?? "",
         finishName: birthstone?.stoneFinishName ?? "",
         crateCount: input.bundlesByContainer.get(container.id)?.length ?? 0,
@@ -271,8 +271,8 @@ function buildLegacyContainerOrderRows(input: {
       packingListMapped: false,
       materials: [{
         id: container.id,
-        materialOrderCode: container.qbrContainerId,
-        birthstoneCode: birthstone?.birthstoneCode ?? "",
+        materialOrderId: container.qbrContainerId,
+        materialOrderCode: birthstone?.birthstoneCode ?? "",
         speciesName: birthstone?.stoneSpeciesName ?? "",
         finishName: birthstone?.stoneFinishName ?? "",
         crateCount,
@@ -295,8 +295,8 @@ function buildProcurementPlanOrderRows(input: {
       const birthstoneCode = bs?.birthstoneCode ?? "";
       return {
         id: -1_000_000 - line.id,
-        materialOrderCode: buildMaterialOrderCode(orderOrdinal, line.bundleCount, birthstoneCode),
-        birthstoneCode,
+        materialOrderId: buildMaterialOrderId(orderOrdinal, line.bundleCount, birthstoneCode),
+        materialOrderCode: birthstoneCode,
         speciesName: bs?.stoneSpeciesName ?? "",
         finishName: bs?.stoneFinishName ?? "",
         crateCount: line.bundleCount,
@@ -306,10 +306,7 @@ function buildProcurementPlanOrderRows(input: {
     const planCode = buildProcurementPlanCode({
       orderOrdinal,
       supplierCode: plan.supplierCode,
-      lines: materials.map((m) => ({
-        bundleCount: m.crateCount,
-        birthstoneCode: m.birthstoneCode,
-      })),
+      lines: materials.map((material) => ({ bundleCount: material.crateCount })),
     });
     const stageDef = getStageDef(plan.movementStage);
     return {

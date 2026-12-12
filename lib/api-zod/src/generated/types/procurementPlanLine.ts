@@ -8,9 +8,10 @@
 
 export interface ProcurementPlanLine {
   id: number;
+  materialOrderId: string;
+  /** @pattern ^[A-Z0-9]{12}$ */
   materialOrderCode: string;
   birthstoneId: number;
-  birthstoneCode: string;
   materialName: string;
   bundleCount: number;
   slabsPerBundle: number;

@@ -34,7 +34,9 @@ import {
   ListMovementMemosQueryParams,
 } from "@workspace/api-zod";
 import {
-  buildContainerQbrId,
+  buildMaterialCode,
+  buildMaterialOrderCode,
+  buildMaterialOrderId,
   buildBundleQbr,
   buildSlabQbr,
   getStageDef,
@@ -346,7 +348,7 @@ async function seedNestedBundlesAndSlabsAtDen000(input: {
   slabsPerBundle: number;
 }): Promise<void> {
   for (let bSeq = 1; bSeq <= input.bundleCount; bSeq++) {
-    const bQbr = buildBundleQbr(input.container.containerNumber, input.container.id, bSeq, input.bs.birthstoneCode);
+    const bQbr = buildBundleQbr(input.container.containerNumber, input.container.qbrContainerId, bSeq);
     const [bundle] = await db
       .insert(bundlesTable)
       .values({
@@ -365,7 +367,7 @@ async function seedNestedBundlesAndSlabsAtDen000(input: {
 
     const slabRows = Array.from({ length: input.slabsPerBundle }, (_, idx) => {
       const sSeq = idx + 1;
-      const sQbr = buildSlabQbr(input.container.containerNumber, input.container.id, bSeq, sSeq, input.bs.birthstoneCode);
+      const sQbr = buildSlabQbr(input.container.containerNumber, input.container.qbrContainerId, bSeq, sSeq);
       return {
         organizationId: input.orgId,
         bundleId: bundle!.id,
@@ -407,6 +409,16 @@ router.post("/containers", async (req, res, next) => {
       res.status(404).json({ error: "Birthstone not found" });
       return;
     }
+    const expectedMaterialOrderCode = buildMaterialOrderCode(
+      bs.supplierId,
+      buildMaterialCode(bs.stoneClassId, bs.stoneSpeciesId, bs.stoneFinishId),
+    );
+    if (bs.birthstoneCode.trim().toUpperCase() !== expectedMaterialOrderCode) {
+      res.status(409).json({
+        error: "This legacy catalog entry does not match the canonical material_order_code. Reconcile it before creating inventory.",
+      });
+      return;
+    }
 
     const containerNumber = getPhysicalContainerNumber(d.containerNumber);
     const orderResult = await findOrCreateParentOrderForContainer({
@@ -438,7 +450,8 @@ router.post("/containers", async (req, res, next) => {
       })
       .returning();
 
-    const qbrContainerId = buildContainerQbrId(created!.id, bs.birthstoneCode);
+    const orderOrdinal = Number(orderResult.order.orderCode.split(".")[0]);
+    const qbrContainerId = buildMaterialOrderId(orderOrdinal, d.bundleCount, bs.birthstoneCode);
     const [container] = await db
       .update(containersTable)
       .set({ qbrContainerId })
@@ -935,7 +948,7 @@ router.post("/bundles", async (req, res, next) => {
       .from(bundlesTable)
       .where(eq(bundlesTable.containerId, container.id));
     const bundleSeq = existingBundles.length + 1;
-    const bQbr = buildBundleQbr(container.containerNumber, container.id, bundleSeq, bs!.birthstoneCode);
+    const bQbr = buildBundleQbr(container.containerNumber, container.qbrContainerId, bundleSeq);
 
     const [bundle] = await db
       .insert(bundlesTable)
@@ -959,10 +972,9 @@ router.post("/bundles", async (req, res, next) => {
     for (let sSeq = 1; sSeq <= d.slabCount; sSeq++) {
       const sQbr = buildSlabQbr(
         container.containerNumber,
-        container.id,
+        container.qbrContainerId,
         bundleSeq,
         sSeq,
-        bs!.birthstoneCode,
       );
       slabRows.push({
         organizationId: orgId,

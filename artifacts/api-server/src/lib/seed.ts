@@ -13,8 +13,9 @@ import {
   withTrustedRlsTransaction,
 } from "@workspace/db";
 import {
-  buildBirthstoneCode,
-  buildContainerQbrId,
+  buildMaterialCode,
+  buildMaterialOrderCode,
+  buildMaterialOrderId,
   buildBundleQbr,
   buildSlabQbr,
   buildQuoteCode,
@@ -92,7 +93,7 @@ async function seedDatabaseIfEmptyInTransaction() {
         stoneSpeciesName: "Taj Mahal",
         stoneFinishId: "LTH",
         stoneFinishName: "Leathered",
-        birthstoneCode: buildBirthstoneCode("TGM", "QTE", "TAJ", "LTH"),
+        birthstoneCode: buildMaterialOrderCode("TGM", buildMaterialCode("QTE", "TAJ", "LTH")),
         defaultPricePerSqFt: 118,
       },
       {
@@ -104,7 +105,7 @@ async function seedDatabaseIfEmptyInTransaction() {
         stoneSpeciesName: "Bellagio",
         stoneFinishId: "POL",
         stoneFinishName: "Polished",
-        birthstoneCode: buildBirthstoneCode("TGM", "GRA", "BEL", "POL"),
+        birthstoneCode: buildMaterialOrderCode("TGM", buildMaterialCode("GRA", "BEL", "POL")),
         defaultPricePerSqFt: 84,
       },
       {
@@ -116,7 +117,7 @@ async function seedDatabaseIfEmptyInTransaction() {
         stoneSpeciesName: "Maestro",
         stoneFinishId: "RIV",
         stoneFinishName: "River Washed",
-        birthstoneCode: buildBirthstoneCode("VEX", "QTE", "MAS", "RIV"),
+        birthstoneCode: buildMaterialOrderCode("VEX", buildMaterialCode("QTE", "MAS", "RIV")),
         defaultPricePerSqFt: 132,
       },
       {
@@ -128,7 +129,7 @@ async function seedDatabaseIfEmptyInTransaction() {
         stoneSpeciesName: "Calacatta Viola",
         stoneFinishId: "HON",
         stoneFinishName: "Honed",
-        birthstoneCode: buildBirthstoneCode("ITL", "MRB", "CVI", "HON"),
+        birthstoneCode: buildMaterialOrderCode("ITL", buildMaterialCode("MRB", "CVI", "HON")),
         defaultPricePerSqFt: 165,
       },
     ])
@@ -138,6 +139,10 @@ async function seedDatabaseIfEmptyInTransaction() {
   const bel = birthstones[1]!;
   const mas = birthstones[2]!;
   const cvi = birthstones[3]!;
+  const tajMaterialOrderId = buildMaterialOrderId(126, 1, taj.birthstoneCode);
+  const belMaterialOrderId = buildMaterialOrderId(126, 1, bel.birthstoneCode);
+  const masMaterialOrderId = buildMaterialOrderId(126, 1, mas.birthstoneCode);
+  const cviMaterialOrderId = buildMaterialOrderId(126, 1, cvi.birthstoneCode);
 
   // 3. Containers across the lifecycle:
   // Container 1: TCF Showroom (Taj Mahal Quartzite Leathered) - slabs available in 2.(1-10).(0-9), plus quoted & sold
@@ -151,7 +156,7 @@ async function seedDatabaseIfEmptyInTransaction() {
         containerNumber: "TCF26-041",
         vendorInvoiceNumber: "TGM-BR-8841",
         birthstoneId: taj.id,
-        qbrContainerId: buildContainerQbrId(1, taj.birthstoneCode),
+        qbrContainerId: tajMaterialOrderId,
         whId: 2,
         denCode: "2.1.0",
         movementStage: 15,
@@ -162,7 +167,7 @@ async function seedDatabaseIfEmptyInTransaction() {
         containerNumber: "TCF26-042",
         vendorInvoiceNumber: "TGM-BR-8895",
         birthstoneId: bel.id,
-        qbrContainerId: buildContainerQbrId(2, bel.birthstoneCode),
+        qbrContainerId: belMaterialOrderId,
         whId: 1,
         denCode: "1.2.1",
         movementStage: 8,
@@ -173,7 +178,7 @@ async function seedDatabaseIfEmptyInTransaction() {
         containerNumber: "TCF26-043",
         vendorInvoiceNumber: "VEX-2026-312",
         birthstoneId: mas.id,
-        qbrContainerId: buildContainerQbrId(3, mas.birthstoneCode),
+        qbrContainerId: masMaterialOrderId,
         whId: 0,
         denCode: "0.0.4",
         movementStage: 2,
@@ -184,7 +189,7 @@ async function seedDatabaseIfEmptyInTransaction() {
         containerNumber: "TCF26-044",
         vendorInvoiceNumber: "ITL-CAR-559",
         birthstoneId: cvi.id,
-        qbrContainerId: buildContainerQbrId(4, cvi.birthstoneCode),
+        qbrContainerId: cviMaterialOrderId,
         whId: 2,
         denCode: "2.3.0",
         movementStage: 15,
@@ -194,19 +199,11 @@ async function seedDatabaseIfEmptyInTransaction() {
     ])
     .returning();
 
-  // Fix QBR container IDs with actual DB IDs
-  const containers = [
-    { row: c1!, bs: taj },
-    { row: c2!, bs: bel },
-    { row: c3!, bs: mas },
-    { row: c4!, bs: cvi },
-  ];
-
   // 4. Bundles
-  const b1Qbr = buildBundleQbr(c1!.containerNumber, c1!.id, 1, taj.birthstoneCode);
-  const b2Qbr = buildBundleQbr(c2!.containerNumber, c2!.id, 1, bel.birthstoneCode);
-  const b3Qbr = buildBundleQbr(c3!.containerNumber, c3!.id, 1, mas.birthstoneCode);
-  const b4Qbr = buildBundleQbr(c4!.containerNumber, c4!.id, 1, cvi.birthstoneCode);
+  const b1Qbr = buildBundleQbr(c1!.containerNumber, tajMaterialOrderId, 1);
+  const b2Qbr = buildBundleQbr(c2!.containerNumber, belMaterialOrderId, 1);
+  const b3Qbr = buildBundleQbr(c3!.containerNumber, masMaterialOrderId, 1);
+  const b4Qbr = buildBundleQbr(c4!.containerNumber, cviMaterialOrderId, 1);
 
   const [b1, b2, b3, b4] = await db
     .insert(bundlesTable)
@@ -318,7 +315,7 @@ async function seedDatabaseIfEmptyInTransaction() {
   const slabValues = [
     // Taj Mahal slabs in TCF Showroom (available in 2.1.0, 2.1.1, 2.1.2)
     ...[1, 2, 3].map((seq) => {
-      const q = buildSlabQbr(c1!.containerNumber, c1!.id, 1, seq, taj.birthstoneCode);
+      const q = buildSlabQbr(c1!.containerNumber, tajMaterialOrderId, 1, seq);
       return {
         bundleId: b1!.id,
         containerId: c1!.id,
@@ -342,7 +339,7 @@ async function seedDatabaseIfEmptyInTransaction() {
     }),
     // Taj Mahal slab 4: held by active Sent Quote in 2.0.4.<quoteCode>
     (() => {
-      const q = buildSlabQbr(c1!.containerNumber, c1!.id, 1, 4, taj.birthstoneCode);
+      const q = buildSlabQbr(c1!.containerNumber, tajMaterialOrderId, 1, 4);
       return {
         bundleId: b1!.id,
         containerId: c1!.id,
@@ -366,7 +363,7 @@ async function seedDatabaseIfEmptyInTransaction() {
     })(),
     // Bellagio Granite slabs in Houston Warehouse (1.2.1, 1.2.2)
     ...[1, 2].map((seq) => {
-      const q = buildSlabQbr(c2!.containerNumber, c2!.id, 1, seq, bel.birthstoneCode);
+      const q = buildSlabQbr(c2!.containerNumber, belMaterialOrderId, 1, seq);
       return {
         bundleId: b2!.id,
         containerId: c2!.id,
@@ -390,7 +387,7 @@ async function seedDatabaseIfEmptyInTransaction() {
     }),
     // Maestro Quartzite slabs in International Transit (0.0.4 Customs)
     ...[1, 2].map((seq) => {
-      const q = buildSlabQbr(c3!.containerNumber, c3!.id, 1, seq, mas.birthstoneCode);
+      const q = buildSlabQbr(c3!.containerNumber, masMaterialOrderId, 1, seq);
       return {
         bundleId: b3!.id,
         containerId: c3!.id,
@@ -414,7 +411,7 @@ async function seedDatabaseIfEmptyInTransaction() {
     }),
     // Calacatta Viola slabs in TCF Showroom (available in 2.3.0, 2.3.1)
     ...[1, 2].map((seq) => {
-      const q = buildSlabQbr(c4!.containerNumber, c4!.id, 1, seq, cvi.birthstoneCode);
+      const q = buildSlabQbr(c4!.containerNumber, cviMaterialOrderId, 1, seq);
       return {
         bundleId: b4!.id,
         containerId: c4!.id,
@@ -438,7 +435,7 @@ async function seedDatabaseIfEmptyInTransaction() {
     }),
     // Calacatta Viola slab 3: Paid in full (3.0.0)
     (() => {
-      const q = buildSlabQbr(c4!.containerNumber, c4!.id, 1, 3, cvi.birthstoneCode);
+      const q = buildSlabQbr(c4!.containerNumber, cviMaterialOrderId, 1, 3);
       return {
         bundleId: b4!.id,
         containerId: c4!.id,
@@ -579,7 +576,6 @@ async function seedDatabaseIfEmptyInTransaction() {
   // requesting a -1 soft delete themselves cleanly.
   const _unused = deletionRequestsTable;
   void _unused;
-  void containers;
 
   logger.info("etch database seeded successfully.");
 }

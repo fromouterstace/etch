@@ -27,12 +27,12 @@ describe("etch Standards — Full Stage Boundary & Parity Canon", () => {
   });
 
   it("produces deterministic first and last bundle/slab QBR IDs at boundaries", () => {
-    const first = buildSlabQbr("FCIU6384095", 1, 1, 1, "THRQTETAJPOL");
-    const last = buildSlabQbr("FCIU6384095", 10, 12, 24, "THRQTETAJPOL");
-    const bundle = buildBundleQbr("FCIU6384095", 10, 12, "THRQTETAJPOL");
+    const first = buildSlabQbr("FCIU6384095", "126.1.THRQTETAJPOL", 1, 1);
+    const last = buildSlabQbr("FCIU6384095", "126.12.THRQTETAJPOL", 12, 24);
+    const bundle = buildBundleQbr("FCIU6384095", "126.12.THRQTETAJPOL", 12);
 
-    assert.equal(first.qbrSlabId, "1.1.THRQTETAJPOL.1.1");
-    assert.equal(last.qbrSlabId, "1.10.THRQTETAJPOL.12.24");
+    assert.equal(first.qbrSlabId, "126.1.THRQTETAJPOL.1.1");
+    assert.equal(last.qbrSlabId, "126.12.THRQTETAJPOL.12.24");
     assert.equal(last.qbrSlabId.startsWith(`${bundle.qbrBundleId}.`), true);
   });
 });

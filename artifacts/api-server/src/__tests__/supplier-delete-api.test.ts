@@ -33,7 +33,7 @@ after(async () => {
 });
 
 test("DELETE /api/suppliers/:id removes an unused supplier and its birthstones while blocking active inventory and cross-tenant access", async () => {
-  const code = `D${String(Date.now()).slice(-4)}`;
+  const code = `T${String(Date.now()).slice(-2)}`;
   const createRes = await fetch(`${baseUrl}/suppliers`, {
     method: "POST",
     headers: { "content-type": "application/json" },

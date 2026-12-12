@@ -243,41 +243,94 @@ export function getStageDef(stage: number): LifecycleStageDefinition {
   return STAGE_MAP.get(stage) ?? LIFECYCLE_STAGES[0]!;
 }
 
-export function buildBirthstoneCode(
-  supplierId: string,
+function normalizeCodeSegment(label: string, value: string): string {
+  const normalized = value.trim().toUpperCase();
+  if (!/^[A-Z0-9]{3}$/.test(normalized)) {
+    throw new Error(`${label} must be exactly 3 uppercase alphanumeric characters.`);
+  }
+  return normalized;
+}
+
+export function buildMaterialCode(
   stoneClassId: string,
   stoneSpeciesId: string,
   stoneFinishId: string,
 ): string {
-  return `${supplierId.toUpperCase()}${stoneClassId.toUpperCase()}${stoneSpeciesId.toUpperCase()}${stoneFinishId.toUpperCase()}`;
+  return `${normalizeCodeSegment("stone_class_id", stoneClassId)}${normalizeCodeSegment("stone_species_id", stoneSpeciesId)}${normalizeCodeSegment("stone_finish_id", stoneFinishId)}`;
 }
 
-export function buildContainerQbrId(containerId: number, birthstoneCode: string): string {
-  return `1.${containerId}.${birthstoneCode}`;
+export function buildMaterialOrderCode(stoneSupplierId: string, materialCode: string): string {
+  const supplier = normalizeCodeSegment("stone_supplier_id", stoneSupplierId);
+  const material = materialCode.trim().toUpperCase();
+  if (!/^[A-Z0-9]{9}$/.test(material)) {
+    throw new Error("material_code must be exactly 9 uppercase alphanumeric characters.");
+  }
+  return `${supplier}${material}`;
+}
+
+export function buildQbrIdentity(containerId: string, slabId: string): string {
+  const normalizedContainerId = containerId.trim().toUpperCase();
+  if (!/^[A-Z]{4}[0-9]{7}$/.test(normalizedContainerId)) {
+    throw new Error("container_id must be 4 letters followed by 7 digits.");
+  }
+  return `${normalizedContainerId}_${slabId}`;
+}
+
+export function buildMaterialOrderId(
+  orderOrdinal: number,
+  bundleCount: number,
+  materialOrderCode: string,
+): string {
+  if (!Number.isInteger(orderOrdinal) || orderOrdinal < 1) {
+    throw new Error("N-one must be a positive integer.");
+  }
+  if (!Number.isInteger(bundleCount) || bundleCount < 1) {
+    throw new Error("N-two must be a positive integer.");
+  }
+  const normalizedCode = materialOrderCode.trim().toUpperCase();
+  if (!/^[A-Z0-9]{12}$/.test(normalizedCode)) {
+    throw new Error("material_order_code must be exactly 12 uppercase alphanumeric characters.");
+  }
+  return `${orderOrdinal}.${bundleCount}.${normalizedCode}`;
+}
+
+export function buildBundleId(materialOrderId: string, bundleSeq: number): string {
+  if (!Number.isInteger(bundleSeq) || bundleSeq < 1) {
+    throw new Error("N-three must be a positive integer.");
+  }
+  return `${materialOrderId}.${bundleSeq}`;
+}
+
+export function buildSlabId(bundleId: string, slabSeq: number): string {
+  if (!Number.isInteger(slabSeq) || slabSeq < 1) {
+    throw new Error("N-four must be a positive integer.");
+  }
+  return `${bundleId}.${slabSeq}`;
 }
 
 export function buildBundleQbr(
   containerNumber: string,
-  containerId: number,
+  materialOrderId: string,
   bundleSeq: number,
-  birthstoneCode: string,
 ): { qbrBundleId: string; qbrLeftRef: string } {
+  const qbrBundleId = buildBundleId(materialOrderId, bundleSeq);
   return {
-    qbrBundleId: `1.${containerId}.${birthstoneCode}.${bundleSeq}`,
-    qbrLeftRef: `${containerNumber}_1.${bundleSeq}.${birthstoneCode}`,
+    qbrBundleId,
+    qbrLeftRef: `${containerNumber}_${qbrBundleId}`,
   };
 }
 
 export function buildSlabQbr(
   containerNumber: string,
-  containerId: number,
+  materialOrderId: string,
   bundleSeq: number,
   slabSeq: number,
-  birthstoneCode: string,
 ): { qbrSlabId: string; qbrRightRef: string } {
+  const bundleId = buildBundleId(materialOrderId, bundleSeq);
+  const qbrSlabId = buildSlabId(bundleId, slabSeq);
   return {
-    qbrSlabId: `1.${containerId}.${birthstoneCode}.${bundleSeq}.${slabSeq}`,
-    qbrRightRef: `${birthstoneCode}.${bundleSeq}.${slabSeq}_${containerNumber}`,
+    qbrSlabId,
+    qbrRightRef: `${containerNumber}_${qbrSlabId}`,
   };
 }
 

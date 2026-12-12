@@ -68,6 +68,9 @@ export const GetDenMapQueryParams = zod.object({
   "warehouseId": zod.union([zod.literal(0),zod.literal(1),zod.literal(2),zod.literal(3)]).optional()
 })
 
+export const getDenMapResponseSlotsItemOrdersItemMaterialsItemMaterialOrderCodeRegExp = new RegExp('^[A-Z0-9]{12}$');
+
+
 export const GetDenMapResponse = zod.object({
   "warehouses": zod.array(zod.object({
   "whId": zod.int(),
@@ -141,8 +144,8 @@ export const GetDenMapResponse = zod.object({
   "packingListMapped": zod.boolean(),
   "materials": zod.array(zod.object({
   "id": zod.int(),
-  "materialOrderCode": zod.string(),
-  "birthstoneCode": zod.string(),
+  "materialOrderId": zod.string(),
+  "materialOrderCode": zod.string().regex(getDenMapResponseSlotsItemOrdersItemMaterialsItemMaterialOrderCodeRegExp),
   "speciesName": zod.string(),
   "finishName": zod.string(),
   "crateCount": zod.int(),
@@ -1156,6 +1159,7 @@ export const CreateBirthstoneResponse = zod.object({
  * @summary List saved supplier container plans
  */
 export const listProcurementPlansResponseEtaDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+export const listProcurementPlansResponseLinesItemMaterialOrderCodeRegExp = new RegExp('^[A-Z0-9]{12}$');
 
 
 export const ListProcurementPlansResponseItem = zod.object({
@@ -1181,9 +1185,9 @@ export const ListProcurementPlansResponseItem = zod.object({
   "lastRejectedAt": zod.coerce.date().nullable(),
   "lines": zod.array(zod.object({
   "id": zod.int(),
-  "materialOrderCode": zod.string(),
+  "materialOrderId": zod.string(),
+  "materialOrderCode": zod.string().regex(listProcurementPlansResponseLinesItemMaterialOrderCodeRegExp),
   "birthstoneId": zod.int(),
-  "birthstoneCode": zod.string(),
   "materialName": zod.string(),
   "bundleCount": zod.int(),
   "slabsPerBundle": zod.int(),
@@ -1241,6 +1245,7 @@ export const CreateProcurementPlanBody = zod.object({
 })
 
 export const createProcurementPlanResponseEtaDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+export const createProcurementPlanResponseLinesItemMaterialOrderCodeRegExp = new RegExp('^[A-Z0-9]{12}$');
 
 
 export const CreateProcurementPlanResponse = zod.object({
@@ -1266,9 +1271,9 @@ export const CreateProcurementPlanResponse = zod.object({
   "lastRejectedAt": zod.coerce.date().nullable(),
   "lines": zod.array(zod.object({
   "id": zod.int(),
-  "materialOrderCode": zod.string(),
+  "materialOrderId": zod.string(),
+  "materialOrderCode": zod.string().regex(createProcurementPlanResponseLinesItemMaterialOrderCodeRegExp),
   "birthstoneId": zod.int(),
-  "birthstoneCode": zod.string(),
   "materialName": zod.string(),
   "bundleCount": zod.int(),
   "slabsPerBundle": zod.int(),
@@ -1333,6 +1338,7 @@ export const UpdateProcurementPlanBody = zod.object({
 })
 
 export const updateProcurementPlanResponseEtaDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+export const updateProcurementPlanResponseLinesItemMaterialOrderCodeRegExp = new RegExp('^[A-Z0-9]{12}$');
 
 
 export const UpdateProcurementPlanResponse = zod.object({
@@ -1358,9 +1364,9 @@ export const UpdateProcurementPlanResponse = zod.object({
   "lastRejectedAt": zod.coerce.date().nullable(),
   "lines": zod.array(zod.object({
   "id": zod.int(),
-  "materialOrderCode": zod.string(),
+  "materialOrderId": zod.string(),
+  "materialOrderCode": zod.string().regex(updateProcurementPlanResponseLinesItemMaterialOrderCodeRegExp),
   "birthstoneId": zod.int(),
-  "birthstoneCode": zod.string(),
   "materialName": zod.string(),
   "bundleCount": zod.int(),
   "slabsPerBundle": zod.int(),
@@ -1411,6 +1417,7 @@ export const ApproveProcurementPlanBody = zod.object({
 })
 
 export const approveProcurementPlanResponseEtaDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+export const approveProcurementPlanResponseLinesItemMaterialOrderCodeRegExp = new RegExp('^[A-Z0-9]{12}$');
 
 
 export const ApproveProcurementPlanResponse = zod.object({
@@ -1436,9 +1443,9 @@ export const ApproveProcurementPlanResponse = zod.object({
   "lastRejectedAt": zod.coerce.date().nullable(),
   "lines": zod.array(zod.object({
   "id": zod.int(),
-  "materialOrderCode": zod.string(),
+  "materialOrderId": zod.string(),
+  "materialOrderCode": zod.string().regex(approveProcurementPlanResponseLinesItemMaterialOrderCodeRegExp),
   "birthstoneId": zod.int(),
-  "birthstoneCode": zod.string(),
   "materialName": zod.string(),
   "bundleCount": zod.int(),
   "slabsPerBundle": zod.int(),
@@ -1475,6 +1482,7 @@ export const RejectProcurementPlanBody = zod.object({
 })
 
 export const rejectProcurementPlanResponseEtaDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+export const rejectProcurementPlanResponseLinesItemMaterialOrderCodeRegExp = new RegExp('^[A-Z0-9]{12}$');
 
 
 export const RejectProcurementPlanResponse = zod.object({
@@ -1500,9 +1508,9 @@ export const RejectProcurementPlanResponse = zod.object({
   "lastRejectedAt": zod.coerce.date().nullable(),
   "lines": zod.array(zod.object({
   "id": zod.int(),
-  "materialOrderCode": zod.string(),
+  "materialOrderId": zod.string(),
+  "materialOrderCode": zod.string().regex(rejectProcurementPlanResponseLinesItemMaterialOrderCodeRegExp),
   "birthstoneId": zod.int(),
-  "birthstoneCode": zod.string(),
   "materialName": zod.string(),
   "bundleCount": zod.int(),
   "slabsPerBundle": zod.int(),

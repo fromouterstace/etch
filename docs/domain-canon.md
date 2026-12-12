@@ -13,15 +13,23 @@ Authoritative engineering reference translating the **etch Foundational Standard
 
 | Entity | Format | Example | Source of Truth |
 | --- | --- | --- | --- |
-| Material Code (`material_code`) | `<CLS><SPE><FIN>` (9 uppercase chars; `class_id` aligns with scientific class of `species_id`) | `QTEBELPOL` | `buildBirthstoneCode` in `nqt-standards.ts` |
-| Birthstone Code | `<SUP><material_code>` (12 uppercase chars) | `THRQTEBELPOL` | `buildBirthstoneCode` in `nqt-standards.ts` |
-| Physical Container (`container_id`) | Normalized alphanumeric (4 letters + 7 digits) | `FCIU6384095` | Normalized from `container_number` |
-| Order ID (`order_id`) | `<N-one>.<N-two>.<SUP>` (`N-one` = `<orderSeqInYear><YY>` up to 4 digits; `N-two` = total bundles/crates) | `126.7.THR`, `226.7.THR` | `nextOrderOrdinalForYear` in `procurement.ts` / `invoice-ingest.ts` |
-| Supplier Invoice ID (`supplier_invoice_id`) | `<container_id>_<N-one>.<N-two>.<SUP>` | `FCIU6384095_126.7.THR` | `birthstones.ts` |
-| Supplier Packing List ID (`supplier_packing_list_id`) | `<container_id>_<N-one>.<N-two+1>.<SUP>` | `FCIU6384095_126.8.THR` | `birthstones.ts` |
-| Material Order ID (`material_order_id`) | `<N-one>.<N-two>.<SUP><material_code>` (`N-two` = bundles of that material) | `226.1.THRQTEBELPOL` | `buildMaterialOrderCode` in `procurement.ts` / `invoice-ingest.ts` |
-| Bundle ID (`bundle_id`) | `<material_order_id>.<N-three>` (`N-three` = bundle number) | `226.1.THRQTEBELPOL.1` | `invoice-ingest.ts` / `buildBundleQbr` |
-| Slab ID (`slab_id`) | `<bundle_id>.<N-four>` (`N-four` = slab number within bundle) | `226.1.THRQTEBELPOL.1.1` | `invoice-ingest.ts` / `buildSlabQbr` |
+| Supplier ID (`stone_supplier_id`) | 3 uppercase alphanumeric characters | `THR` | `tcf.stone_suppliers` |
+| Stone Class ID (`stone_class_id`) | 3 uppercase alphanumeric characters | `QTE` | `tcf.stone_classes` |
+| Stone Species ID (`stone_species_id`) | 3 uppercase alphanumeric characters; each species is tied to its scientific class | `TAJ` | `tcf.stone_species` |
+| Stone Finish ID (`stone_finish_id`) | 3 uppercase alphanumeric characters | `POL` | `tcf.stone_finishes` |
+| Natural Stone ID (`natural_stone_id`) | `<CLS><SPE>` (6 characters) | `QTETAJ` | Class + species |
+| Material Code (`material_code`) | `<CLS><SPE><FIN>` (9 characters); the table stores its name and description | `QTETAJPOL` | `tcf.material_codes` |
+| Material Order Code (`material_order_code`) | `<SUP><material_code>` (12 characters) | `THRQTETAJPOL` | `tcf.material_order_codes` |
+| Physical Container ID (`container_id`) | Supplier-assigned identifier (4 letters + 7 digits) | `FCIU6384095` | Normalized from supplier documentation |
+| Order ID (`order_id`) | `<N-one>.<N-two>.<SUP>`; `N-two` is total bundles/crates across the order | `126.7.THR` | `nextOrderOrdinalForYear` in `procurement.ts` / `invoice-ingest.ts` |
+| Supplier Invoice ID (`supplier_invoice_id`) | `<container_id>_<N-one>.<N-two>.<SUP>` | `FCIU6384095_126.7.THR` | Supplier invoice identity |
+| Supplier Packing List ID (`supplier_packing_list_id`) | `<container_id>_<N-one>.<N-two+1>.<SUP>` | `FCIU6384095_126.8.THR` | Supplier packing-list identity |
+| Material Order ID (`material_order_id`) | `<N-one>.<N-two>.<material_order_code>`; here `N-two` is bundles of that material | `126.1.THRQTETAJPOL` | `buildMaterialOrderId` |
+| Bundle ID (`bundle_id`) | `<material_order_id>.<N-three>` (`N-three` = bundle number) | `126.1.THRQTETAJPOL.1` | `material_order_id` + bundle sequence |
+| Slab ID (`slab_id`) | `<bundle_id>.<N-four>` (`N-four` = slab number within bundle) | `126.1.THRQTETAJPOL.1.1` | `bundle_id` + slab sequence |
+| Den ID (`den_id`) | `<N-site>.<N-bay>.<N-slot>`; current location, not part of immutable QBR identity | `1.2.5` | Movement Memo / inventory location |
+
+The immutable QBR identity is `<container_id>_<material_order_id>.<N-three>.<N-four>`. The current Den is stored separately and may change as inventory moves.
 | Sales Quote ID (`sales_quote_id`) | `<ABC><MMDDYYYY><N>` (3-letter rep initials + 8-digit date + daily seq) | `SBR040120261` | `buildQuoteCode` in `nqt-standards.ts` |
 | Sales Invoice ID (`sales_invoice_id`) | `<N><MMDDYYYY><ABC>` (daily seq + 8-digit date + 3-letter rep initials) | `104012026SBR` | `buildInvoiceCode` in `nqt-standards.ts` |
 | Transaction ID | `<sales_invoice_id>_<MMDDYY>_<HHMMSS>` | `104012026SBR_040126_153045` | `buildTransactionId` in `nqt-standards.ts` |

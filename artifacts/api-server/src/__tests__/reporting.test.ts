@@ -19,7 +19,7 @@ function fixtureDataset(): ReportingDataset {
         stoneClassName: "Quartzite",
         stoneSpeciesName: "Taj Mahal",
         stoneFinishName: "Polished",
-        birthstoneCode: "SUPA-QZ-TM-P",
+        birthstoneCode: "SUPQTZTAJPOL",
         defaultPricePerSqFt: 100,
       },
     ],

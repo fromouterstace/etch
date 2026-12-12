@@ -202,7 +202,7 @@ describe("API Contract — Secondary Tenant Isolation & Cross-Endpoint Rollup Pa
           stoneSpeciesName: "Taj Mahal",
           stoneFinishId: "POL",
           stoneFinishName: "Polished",
-          birthstoneCode: `PRY-QTE-TAJ-POL-${org.id}`,
+          birthstoneCode: "PRYQTETAJPOL",
           defaultPricePerSqFt: 110,
         })
         .returning();

@@ -1,4 +1,7 @@
+import { buildMaterialOrderId } from "./nqt-standards.js";
+
 export type ProcurementPlanStatus = "draft" | "approved";
+export { buildMaterialOrderId };
 
 export function getProcurementStage(status: ProcurementPlanStatus) {
   return status === "draft"
@@ -49,23 +52,11 @@ export function nextOrderOrdinalForYear(
   return buildOrderOrdinal(maxSeq + 1, date);
 }
 
-export function buildMaterialOrderCode(
-  orderOrdinal: number,
-  bundleCount: number,
-  birthstoneCode: string,
-): string {
-  return `${orderOrdinal}.${bundleCount}.${birthstoneCode.trim().toUpperCase()}`;
-}
-
 export function buildProcurementPlanCode(input: {
   orderOrdinal: number;
   supplierCode: string;
-  lines: Array<{ bundleCount: number; birthstoneCode: string }>;
+  lines: Array<{ bundleCount: number }>;
 }): string {
-  if (input.lines.length === 1) {
-    const only = input.lines[0]!;
-    return buildMaterialOrderCode(input.orderOrdinal, only.bundleCount, only.birthstoneCode);
-  }
   const totalBundles = input.lines.reduce((sum, l) => sum + l.bundleCount, 0);
   return `${input.orderOrdinal}.${totalBundles}.${input.supplierCode.trim().toUpperCase()}`;
 }

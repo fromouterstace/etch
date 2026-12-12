@@ -41,7 +41,7 @@ import {
   extractEmailDomain,
   findDuplicateOrganizationIdentity,
 } from "../lib/organization-identity";
-import { buildBirthstoneCode } from "../lib/nqt-standards";
+import { buildMaterialCode, buildMaterialOrderCode } from "../lib/nqt-standards";
 import {
   extractPageTextForAudit,
   isEmptyDynamicInventoryShell,
@@ -1196,9 +1196,12 @@ router.post(
 
         const seedItem = async (item: (typeof items)[number], idx: number) => {
           const classId = makeCodeSegment(item.stoneClassName, 3, "NAT");
-          const speciesId = makeCodeSegment(item.speciesName, 4, "STON");
+          const speciesId = makeCodeSegment(item.speciesName, 3, "SPE");
           const finishId = makeCodeSegment(item.finishName, 3, "POL");
-          const birthstoneCode = buildBirthstoneCode("ONB", classId, speciesId, finishId);
+          const materialOrderCode = buildMaterialOrderCode(
+            "ONB",
+            buildMaterialCode(classId, speciesId, finishId),
+          );
 
           let [bs] = await tx
             .select()
@@ -1206,7 +1209,7 @@ router.post(
             .where(
               and(
                 eq(birthstonesTable.organizationId, orgId),
-                eq(birthstonesTable.birthstoneCode, birthstoneCode),
+                eq(birthstonesTable.birthstoneCode, materialOrderCode),
               ),
             )
             .limit(1);
@@ -1230,7 +1233,7 @@ router.post(
                 stoneSpeciesName: item.speciesName,
                 stoneFinishId: finishId,
                 stoneFinishName: item.finishName,
-                birthstoneCode,
+                birthstoneCode: materialOrderCode,
                 defaultPricePerSqFt,
               })
               .returning();
@@ -1240,7 +1243,7 @@ router.post(
 
           const seq = idx + 1;
           const containerNumber = `ONB-${dateStamp}-${batchToken}-${seq}`;
-          const qbrContainerId = `ONB.${batchToken}.${seq}.${birthstoneCode}`;
+          const qbrContainerId = `ONB.${batchToken}.${seq}.${materialOrderCode}`;
 
           const [container] = await tx
             .insert(containersTable)

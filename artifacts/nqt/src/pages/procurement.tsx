@@ -306,10 +306,10 @@ function ProcurementPlanRow({
             <div key={line.id} data-testid={`line-plan-${plan.id}-${line.id}`} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-[11px] font-semibold text-foreground">{line.materialOrderCode}</span>
+                  <span className="font-mono text-[11px] font-semibold text-foreground">{line.materialOrderId}</span>
                   <span className="truncate font-medium">{line.materialName}</span>
                 </div>
-                <div className="font-mono text-[10px] text-muted-foreground">{line.birthstoneCode} · {line.bundleCount} bdl × {line.slabsPerBundle} slabs</div>
+                <div className="font-mono text-[10px] text-muted-foreground">{line.materialOrderCode} · {line.bundleCount} bdl × {line.slabsPerBundle} slabs</div>
               </div>
               <div className="shrink-0 text-right">
                 <div className="font-mono">{line.slabCount} slabs</div>

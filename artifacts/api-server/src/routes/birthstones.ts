@@ -30,7 +30,7 @@ import {
   RemoveSupplierPocParams,
   AddSupplierPocResponse,
 } from "@workspace/api-zod";
-import { buildBirthstoneCode, getStageDef } from "../lib/nqt-standards";
+import { buildMaterialCode, buildMaterialOrderCode, getStageDef } from "../lib/nqt-standards";
 import { buildInventoryRollups } from "../lib/inventory-rollups";
 
 const router: IRouter = Router();
@@ -1132,19 +1132,21 @@ router.post("/birthstones", async (req, res, next) => {
     }
 
     const d = parsed.data;
-    const birthstoneCode = buildBirthstoneCode(
+    const materialOrderCode = buildMaterialOrderCode(
       d.supplierId,
-      d.stoneClassId,
-      d.stoneSpeciesId,
-      d.stoneFinishId,
+      buildMaterialCode(
+        d.stoneClassId,
+        d.stoneSpeciesId,
+        d.stoneFinishId,
+      ),
     );
 
     const existing = await db
       .select()
       .from(birthstonesTable)
-      .where(eq(birthstonesTable.birthstoneCode, birthstoneCode));
+      .where(eq(birthstonesTable.birthstoneCode, materialOrderCode));
     if (existing.length > 0) {
-      res.status(400).json({ error: `Birthstone code ${birthstoneCode} already exists.` });
+      res.status(400).json({ error: `Material order code ${materialOrderCode} already exists.` });
       return;
     }
 
@@ -1168,7 +1170,7 @@ router.post("/birthstones", async (req, res, next) => {
         stoneSpeciesName: d.stoneSpeciesName,
         stoneFinishId: d.stoneFinishId.toUpperCase(),
         stoneFinishName: d.stoneFinishName,
-        birthstoneCode,
+        birthstoneCode: materialOrderCode,
         defaultPricePerSqFt: d.defaultPricePerSqFt,
       })
       .returning();

@@ -24,7 +24,7 @@ import {
   UpdateProcurementPlanParams,
 } from "@workspace/api-zod";
 import {
-  buildMaterialOrderCode,
+  buildMaterialOrderId,
   buildOrderOrdinal,
   buildProcurementPlanCode,
   calculateProcurementLineTotal,
@@ -136,9 +136,9 @@ async function getPlanResponse(id: number) {
   const orderOrdinal = plan.orderOrdinal ?? buildOrderOrdinal(plan.id, plan.createdAt);
   const lines = rows.map(({ line, stone }) => ({
     id: line.id,
-    materialOrderCode: buildMaterialOrderCode(orderOrdinal, line.bundleCount, stone.birthstoneCode),
+    materialOrderId: buildMaterialOrderId(orderOrdinal, line.bundleCount, stone.birthstoneCode),
+    materialOrderCode: stone.birthstoneCode,
     birthstoneId: stone.id,
-    birthstoneCode: stone.birthstoneCode,
     materialName: `${stone.stoneClassName} · ${stone.stoneSpeciesName} · ${stone.stoneFinishName}`,
     bundleCount: line.bundleCount,
     slabsPerBundle: line.slabsPerBundle,
