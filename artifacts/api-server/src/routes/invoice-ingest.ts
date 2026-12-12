@@ -38,6 +38,23 @@ const ALLOWED_DOCUMENT_TYPES = new Set([
   "text/plain",
   "text/csv",
 ]);
+const KNOWN_MIME_TYPES = new Set([
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+]);
+const FILE_EXTENSION_MIME_TYPES: Record<string, string> = {
+  pdf: "application/pdf",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  csv: "text/csv",
+  txt: "text/plain",
+};
 
 function extractJsonObject(raw: string): Record<string, unknown> {
   const trimmed = raw.trim();
@@ -55,24 +72,12 @@ function extractJsonObject(raw: string): Record<string, unknown> {
 function inferMimeType(fileName?: string, rawMime?: string): string {
   const normalized = (rawMime ?? "").trim().toLowerCase();
   if (normalized === "image/jpg") return "image/jpeg";
-  if (
-    normalized === "application/pdf" ||
-    normalized === "image/png" ||
-    normalized === "image/jpeg" ||
-    normalized === "image/webp" ||
-    normalized === "image/gif" ||
-    normalized.startsWith("text/")
-  ) {
+  if (KNOWN_MIME_TYPES.has(normalized) || normalized.startsWith("text/")) {
     return normalized;
   }
-  const lower = (fileName ?? "").toLowerCase();
-  if (lower.endsWith(".pdf")) return "application/pdf";
-  if (lower.endsWith(".png")) return "image/png";
-  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
-  if (lower.endsWith(".webp")) return "image/webp";
-  if (lower.endsWith(".gif")) return "image/gif";
-  if (lower.endsWith(".csv")) return "text/csv";
-  if (lower.endsWith(".txt")) return "text/plain";
+  const extension = (fileName ?? "").toLowerCase().split(".").pop() ?? "";
+  const inferredMime = FILE_EXTENSION_MIME_TYPES[extension];
+  if (inferredMime) return inferredMime;
   return normalized || "application/octet-stream";
 }
 

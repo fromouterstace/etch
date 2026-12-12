@@ -86,7 +86,7 @@ type InvoiceQuoteDetail = {
 };
 
 export default function SalesInvoicing() {
-  const { code, salesRepCode, salesRepUser } = useOperator();
+  const { salesRepCode, salesRepUser } = useOperator();
   const [scope, setScope] = useState<"mine" | "all">("mine");
   const [open, setOpen] = useState(false);
 

@@ -19,6 +19,32 @@ export type BillingPlan = {
   prices: BillingPrice[];
 };
 
+function appendBillingPlanRow(map: Map<string, BillingPlan>, row: Record<string, unknown>): void {
+  const productId = String(row.product_id);
+  let plan = map.get(productId);
+  if (!plan) {
+    plan = {
+      id: productId,
+      name: String(row.product_name ?? ""),
+      description: row.product_description ? String(row.product_description) : null,
+      metadata: (row.product_metadata as Record<string, unknown> | null) ?? null,
+      prices: [],
+    };
+    map.set(productId, plan);
+  }
+  if (!row.price_id) return;
+
+  const recurring = (row.recurring as { interval?: string; interval_count?: number } | null) ?? null;
+  plan.prices.push({
+    id: String(row.price_id),
+    unitAmount: row.unit_amount != null ? Number(row.unit_amount) : null,
+    currency: String(row.currency ?? "usd"),
+    interval: recurring?.interval ?? null,
+    intervalCount: recurring?.interval_count ?? null,
+    active: Boolean(row.price_active),
+  });
+}
+
 export async function listSyncedBillingPlans(): Promise<BillingPlan[]> {
   try {
     const result = await db.execute(sql`
@@ -46,27 +72,7 @@ export async function listSyncedBillingPlans(): Promise<BillingPlan[]> {
 
     const map = new Map<string, BillingPlan>();
     for (const row of result.rows as Array<Record<string, unknown>>) {
-      const productId = String(row.product_id);
-      if (!map.has(productId)) {
-        map.set(productId, {
-          id: productId,
-          name: String(row.product_name ?? ""),
-          description: row.product_description ? String(row.product_description) : null,
-          metadata: (row.product_metadata as Record<string, unknown> | null) ?? null,
-          prices: [],
-        });
-      }
-      if (row.price_id) {
-        const recurring = (row.recurring as { interval?: string; interval_count?: number } | null) ?? null;
-        map.get(productId)!.prices.push({
-          id: String(row.price_id),
-          unitAmount: row.unit_amount != null ? Number(row.unit_amount) : null,
-          currency: String(row.currency ?? "usd"),
-          interval: recurring?.interval ?? null,
-          intervalCount: recurring?.interval_count ?? null,
-          active: Boolean(row.price_active),
-        });
-      }
+      appendBillingPlanRow(map, row);
     }
     return Array.from(map.values());
   } catch (err) {
@@ -78,46 +84,61 @@ export async function listSyncedBillingPlans(): Promise<BillingPlan[]> {
   }
 }
 
-export async function getOrganizationStripeSubscription(organizationId: number) {
-  const [org] = await db
-    .select()
-    .from(organizationsTable)
-    .where(eq(organizationsTable.id, organizationId))
-    .limit(1);
+type StripeOrganization = typeof organizationsTable.$inferSelect;
+type StripeSubscriptionRow = Record<string, unknown> | null;
 
-  if (!org) return null;
+async function findStripeSubscriptionById(id: string): Promise<StripeSubscriptionRow> {
+  const result = await db.execute(
+    sql`SELECT * FROM stripe.subscriptions WHERE id = ${id} LIMIT 1`,
+  );
+  return (result.rows[0] as Record<string, unknown> | undefined) ?? null;
+}
 
-  let subscription: Record<string, unknown> | null = null;
+async function findLatestStripeSubscriptionForCustomer(customerId: string): Promise<StripeSubscriptionRow> {
+  const result = await db.execute(sql`
+    SELECT * FROM stripe.subscriptions
+    WHERE customer = ${customerId}
+    ORDER BY created DESC NULLS LAST
+    LIMIT 1
+  `);
+  return (result.rows[0] as Record<string, unknown> | undefined) ?? null;
+}
+
+async function persistStripeSubscriptionId(organizationId: number, subscriptionId: string): Promise<void> {
+  await db
+    .update(organizationsTable)
+    .set({ stripeSubscriptionId: subscriptionId, updatedAt: new Date() })
+    .where(eq(organizationsTable.id, organizationId));
+}
+
+function isStripeSubscriptionsSchemaMissing(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes("stripe.subscriptions");
+}
+
+async function loadOrganizationSubscription(org: StripeOrganization): Promise<StripeSubscriptionRow> {
   try {
-    if (org.stripeSubscriptionId) {
-      const result = await db.execute(
-        sql`SELECT * FROM stripe.subscriptions WHERE id = ${org.stripeSubscriptionId} LIMIT 1`,
-      );
-      subscription = (result.rows[0] as Record<string, unknown> | undefined) ?? null;
-    }
+    let subscription = org.stripeSubscriptionId
+      ? await findStripeSubscriptionById(org.stripeSubscriptionId)
+      : null;
 
     if (!subscription && org.stripeCustomerId) {
-      const result = await db.execute(
-        sql`
-          SELECT * FROM stripe.subscriptions
-          WHERE customer = ${org.stripeCustomerId}
-          ORDER BY created DESC NULLS LAST
-          LIMIT 1
-        `,
-      );
-      subscription = (result.rows[0] as Record<string, unknown> | undefined) ?? null;
+      subscription = await findLatestStripeSubscriptionForCustomer(org.stripeCustomerId);
       if (subscription?.id && String(subscription.id) !== org.stripeSubscriptionId) {
-        await db
-          .update(organizationsTable)
-          .set({ stripeSubscriptionId: String(subscription.id), updatedAt: new Date() })
-          .where(eq(organizationsTable.id, org.id));
+        await persistStripeSubscriptionId(org.id, String(subscription.id));
       }
     }
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (!msg.includes("stripe.subscriptions")) throw err;
+    return subscription;
+  } catch (error) {
+    if (!isStripeSubscriptionsSchemaMissing(error)) throw error;
+    return null;
   }
+}
 
+function formatOrganizationSubscription(
+  org: StripeOrganization,
+  subscription: StripeSubscriptionRow,
+) {
   return {
     organizationId: org.id,
     organizationSlug: org.slug,
@@ -133,6 +154,19 @@ export async function getOrganizationStripeSubscription(organizationId: number) 
         }
       : null,
   };
+}
+
+export async function getOrganizationStripeSubscription(organizationId: number) {
+  const [org] = await db
+    .select()
+    .from(organizationsTable)
+    .where(eq(organizationsTable.id, organizationId))
+    .limit(1);
+
+  if (!org) return null;
+
+  const subscription = await loadOrganizationSubscription(org);
+  return formatOrganizationSubscription(org, subscription);
 }
 
 export async function ensureOrganizationStripeCustomer(params: {

@@ -24,6 +24,33 @@ export type PublicStorefrontInfo = {
   baysPerZone: number;
 };
 
+function legacyStorefrontForDen(
+  prefix: string,
+  zone: number,
+  bay: number,
+): PublicStorefrontInfo | null {
+  if (zone < 1 || zone > 20 || bay < 0 || bay > 9) return null;
+  return {
+    siteKey: prefix,
+    code: "SHW",
+    name: `Retail Storefront ${prefix}`,
+    zoneCount: 20,
+    baysPerZone: 10,
+  };
+}
+
+function findStorefront(prefix: string, storefronts: PublicStorefrontInfo[]): PublicStorefrontInfo | undefined {
+  return storefronts.find((storefront) => storefront.siteKey === prefix)
+    ?? (prefix === "2" ? storefronts[0] : undefined);
+}
+
+function containsDen(storefront: PublicStorefrontInfo, zone: number, bay: number): boolean {
+  return zone >= 1
+    && zone <= storefront.zoneCount
+    && bay >= 0
+    && bay < storefront.baysPerZone;
+}
+
 export function resolveStorefrontForDen(
   denCode: string,
   storefronts?: PublicStorefrontInfo[],
@@ -36,29 +63,9 @@ export function resolveStorefrontForDen(
   const bay = Number(match[3]);
   if (!Number.isInteger(zone) || !Number.isInteger(bay)) return null;
 
-  if (!storefronts || storefronts.length === 0) {
-    if (zone < 1 || zone > 20 || bay < 0 || bay > 9) return null;
-    return {
-      siteKey: prefix,
-      code: "SHW",
-      name: `Retail Storefront ${prefix}`,
-      zoneCount: 20,
-      baysPerZone: 10,
-    };
-  }
-
-  // Exact siteKey match first (e.g. "2A" -> 2A, "2B" -> 2B, "2" -> 2)
-  let matched = storefronts.find((sf) => sf.siteKey === prefix);
-  // Backward compatibility: if tenant upgraded from single storefront ("2") to multi ("2A", "2B"...),
-  // existing slabs stored as "2.x.y" belong to primary storefront "2A" (first storefront).
-  if (!matched && prefix === "2") {
-    matched = storefronts[0];
-  }
-  if (!matched) return null;
-
-  if (zone < 1 || zone > matched.zoneCount || bay < 0 || bay >= matched.baysPerZone) {
-    return null;
-  }
+  if (!storefronts?.length) return legacyStorefrontForDen(prefix, zone, bay);
+  const matched = findStorefront(prefix, storefronts);
+  if (!matched || !containsDen(matched, zone, bay)) return null;
   return matched;
 }
 

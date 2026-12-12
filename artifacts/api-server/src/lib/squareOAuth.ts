@@ -21,23 +21,27 @@ export const SQUARE_OAUTH_SCOPES = [
   "CUSTOMERS_WRITE",
 ] as const;
 
-export function getSquareOAuthConfig(mode: SquareOAuthMode): SquareOAuthConfig {
-  const isSandbox = mode === "sandbox";
+function resolveSquareCredentials(mode: SquareOAuthMode): Pick<SquareOAuthConfig, "clientId" | "clientSecret"> {
   const sandboxId = process.env.SQUARE_OAUTH_SANDBOX_CLIENT_ID?.trim() || "";
   const sandboxSecret = process.env.SQUARE_OAUTH_SANDBOX_CLIENT_SECRET?.trim() || "";
   const defaultId = process.env.SQUARE_OAUTH_CLIENT_ID?.trim() || "";
   const defaultSecret = process.env.SQUARE_OAUTH_CLIENT_SECRET?.trim() || "";
+  const defaultIsSandbox = defaultId.startsWith("sandbox-");
 
-  const clientId = isSandbox
-    ? sandboxId || (defaultId.startsWith("sandbox-") ? defaultId : "")
-    : defaultId.startsWith("sandbox-")
-      ? ""
-      : defaultId;
-  const clientSecret = isSandbox
-    ? (sandboxId ? sandboxSecret : defaultId.startsWith("sandbox-") ? defaultSecret : "")
-    : defaultSecret;
+  if (mode === "sandbox") {
+    if (sandboxId) return { clientId: sandboxId, clientSecret: sandboxSecret };
+    if (defaultIsSandbox) return { clientId: defaultId, clientSecret: defaultSecret };
+    return { clientId: "", clientSecret: "" };
+  }
+  return {
+    clientId: defaultIsSandbox ? "" : defaultId,
+    clientSecret: defaultSecret,
+  };
+}
 
-  const effectiveSandbox = isSandbox || clientId.startsWith("sandbox-");
+export function getSquareOAuthConfig(mode: SquareOAuthMode): SquareOAuthConfig {
+  const { clientId, clientSecret } = resolveSquareCredentials(mode);
+  const effectiveSandbox = mode === "sandbox" || clientId.startsWith("sandbox-");
   return {
     configured: Boolean(clientId && clientSecret),
     mode: effectiveSandbox ? "sandbox" : "live",

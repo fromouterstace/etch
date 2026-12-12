@@ -513,27 +513,25 @@ export async function handleMerchantPaymentWebhook(req: Request, res: Response):
     }
 
     const rawBody = req.body.toString("utf8");
-    let verified = false;
-
-    if (provider === "square") {
+    const verified =
+      provider === "square"
+        ? (() => {
       const sigHeader = String(req.headers["x-square-hmacsha256-signature"] ?? "");
       const proto = req.headers["x-forwarded-proto"] || req.protocol || "https";
       const host = req.headers["x-forwarded-host"] || req.headers.host || "";
       const notificationUrl = `${Array.isArray(proto) ? proto[0] : proto}://${Array.isArray(host) ? host[0] : host}${req.originalUrl}`;
-      verified = verifySquareWebhookSignature({
+      return verifySquareWebhookSignature({
         rawBody,
         signatureHeader: sigHeader,
         notificationUrl,
         signatureKey: creds.webhookSignatureKey ?? "",
       });
-    } else {
-      const sigHeader = String(req.headers["stripe-signature"] ?? "");
-      verified = verifyStripeWebhookSignature({
-        rawBody,
-        signatureHeader: sigHeader,
-        webhookSecret: creds.webhookSecret ?? "",
-      });
-    }
+    })()
+        : verifyStripeWebhookSignature({
+          rawBody,
+          signatureHeader: String(req.headers["stripe-signature"] ?? ""),
+          webhookSecret: creds.webhookSecret ?? "",
+        });
 
     if (!verified) {
       res.status(401).json({ error: "Invalid webhook signature." });

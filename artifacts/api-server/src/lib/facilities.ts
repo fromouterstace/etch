@@ -19,6 +19,30 @@ export function computeSiteKeysForGroup(whId: 1 | 2, count: number): string[] {
   return Array.from({ length: safeCount }, (_, idx) => `${whId}${String.fromCharCode(65 + idx)}`);
 }
 
+function parseFacilityWhId(value: number): 1 | 2 | null {
+  return value === 1 || value === 2 ? value : null;
+}
+
+function normalizeFacilityCode(value: string): string | null {
+  const code = String(value ?? "").trim().toUpperCase();
+  return /^[A-Z0-9]{2,6}$/.test(code) ? code : null;
+}
+
+function normalizeFacilityName(value: string): string | null {
+  const name = String(value ?? "").trim();
+  return name.length > 0 && name.length <= 80 ? name : null;
+}
+
+function parseIntegerRange(
+  value: number | undefined,
+  min: number,
+  max: number,
+  fallback?: number,
+): number | null {
+  const parsed = Number(value ?? fallback);
+  return Number.isInteger(parsed) && parsed >= min && parsed <= max ? parsed : null;
+}
+
 export function validateFacilityInput(input: FacilityUpdateInput): {
   ok: true;
   value: {
@@ -32,30 +56,31 @@ export function validateFacilityInput(input: FacilityUpdateInput): {
     isShowroom: boolean;
   };
 } | { ok: false; error: string } {
-  if (input.whId !== 1 && input.whId !== 2) {
+  const whId = parseFacilityWhId(input.whId);
+  if (whId === null) {
     return { ok: false, error: "Facility whId must be 1 (Warehouse) or 2 (Retail Storefront)." };
   }
-  const code = String(input.code ?? "").trim().toUpperCase();
-  if (!/^[A-Z0-9]{2,6}$/.test(code)) {
+  const code = normalizeFacilityCode(input.code);
+  if (code === null) {
     return { ok: false, error: "Facility code must be 2 to 6 uppercase letters or digits." };
   }
-  const name = String(input.name ?? "").trim();
-  if (!name || name.length > 80) {
+  const name = normalizeFacilityName(input.name);
+  if (name === null) {
     return { ok: false, error: "Facility name must be 1 to 80 characters." };
   }
-  const zoneCount = Number(input.zoneCount);
-  if (!Number.isInteger(zoneCount) || zoneCount < 1 || zoneCount > 20) {
+  const zoneCount = parseIntegerRange(input.zoneCount, 1, 20);
+  if (zoneCount === null) {
     return { ok: false, error: "Zone count must be an integer between 1 and 20." };
   }
-  const baysPerZone = Number(input.baysPerZone ?? 10);
-  if (!Number.isInteger(baysPerZone) || baysPerZone < 1 || baysPerZone > 10) {
+  const baysPerZone = parseIntegerRange(input.baysPerZone, 1, 10, 10);
+  if (baysPerZone === null) {
     return { ok: false, error: "Bays per zone must be an integer between 1 and 10." };
   }
   return {
     ok: true,
     value: {
       ...(input.id != null ? { id: input.id } : {}),
-      whId: input.whId,
+      whId,
       siteKey: input.siteKey?.trim().toUpperCase() || String(input.whId),
       code,
       name,
@@ -129,26 +154,12 @@ export async function rekeyOrganizationFacilities(organizationId: number): Promi
     );
 }
 
-export async function getOrCreateOrganizationFacilities(
+function buildDefaultOrganizationFacilities(
   organizationId: number,
-  orgName?: string,
-): Promise<OrganizationFacilityRow[]> {
-  const existing = await db
-    .select()
-    .from(organizationFacilitiesTable)
-    .where(eq(organizationFacilitiesTable.organizationId, organizationId))
-    .orderBy(
-      asc(organizationFacilitiesTable.whId),
-      asc(organizationFacilitiesTable.sortOrder),
-      asc(organizationFacilitiesTable.id),
-    );
-
-  const hasWh1 = existing.some((f) => f.whId === 1);
-  const hasWh2 = existing.some((f) => f.whId === 2);
-  if (hasWh1 && hasWh2) return existing;
-
+  orgName: string | undefined,
+) {
   const isTcf = organizationId === 1;
-  const defaults = [
+  return [
     {
       organizationId,
       whId: 1,
@@ -172,13 +183,41 @@ export async function getOrCreateOrganizationFacilities(
       isShowroom: true,
     },
   ];
+}
 
-  for (const row of defaults) {
-    if ((row.whId === 1 && !hasWh1) || (row.whId === 2 && !hasWh2)) {
+async function insertMissingOrganizationFacilities(
+  rows: ReturnType<typeof buildDefaultOrganizationFacilities>,
+  hasWh1: boolean,
+  hasWh2: boolean,
+): Promise<void> {
+  for (const row of rows) {
+    const missing = row.whId === 1 ? !hasWh1 : !hasWh2;
+    if (missing) {
       await db.insert(organizationFacilitiesTable).values(row).onConflictDoNothing();
     }
   }
+}
 
+export async function getOrCreateOrganizationFacilities(
+  organizationId: number,
+  orgName?: string,
+): Promise<OrganizationFacilityRow[]> {
+  const existing = await db
+    .select()
+    .from(organizationFacilitiesTable)
+    .where(eq(organizationFacilitiesTable.organizationId, organizationId))
+    .orderBy(
+      asc(organizationFacilitiesTable.whId),
+      asc(organizationFacilitiesTable.sortOrder),
+      asc(organizationFacilitiesTable.id),
+    );
+
+  const hasWh1 = existing.some((f) => f.whId === 1);
+  const hasWh2 = existing.some((f) => f.whId === 2);
+  if (hasWh1 && hasWh2) return existing;
+
+  const defaults = buildDefaultOrganizationFacilities(organizationId, orgName);
+  await insertMissingOrganizationFacilities(defaults, hasWh1, hasWh2);
   return rekeyOrganizationFacilities(organizationId);
 }
 

@@ -242,8 +242,8 @@ export async function runSeoAeoGeoAudit(input: {
   const parsed = new URL(input.targetUrl);
   const origin = parsed.origin;
 
-  let html = "";
-  let httpStatus = 0;
+  let html: string;
+  let httpStatus: number;
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 6000);

@@ -189,6 +189,36 @@ function round1(n: number): number {
   return Math.round((Number.isFinite(n) ? n : 0) * 10) / 10;
 }
 
+function invoiceForPayment(
+  payment: ReportingPayment,
+  invoicesById: Map<number, ReportingInvoice>,
+): ReportingInvoice | undefined {
+  return payment.salesInvoiceId == null ? undefined : invoicesById.get(payment.salesInvoiceId);
+}
+
+function quoteForPayment(
+  payment: ReportingPayment,
+  invoice: ReportingInvoice | undefined,
+  quotesById: Map<number, ReportingQuote>,
+): ReportingQuote | undefined {
+  if (invoice || payment.salesQuoteId == null) return undefined;
+  return quotesById.get(payment.salesQuoteId);
+}
+
+function firstNonEmptyText(...values: Array<string | null | undefined>): string {
+  return values.find((value) => Boolean(value)) ?? "UNASSIGNED";
+}
+
+function clientReference(
+  clientId: number | null,
+  clientName: string,
+  clientById: Map<number, ReportingClient>,
+) {
+  const matchedClient = clientId == null ? undefined : clientById.get(clientId);
+  const key = clientId == null ? `name:${clientName.trim().toLowerCase()}` : `client:${clientId}`;
+  return { matchedClient, key };
+}
+
 function pctDelta(current: number, previous: number): number | null {
   if (previous <= 0) return current > 0 ? 100 : null;
   return round1(((current - previous) / previous) * 100);
@@ -334,6 +364,7 @@ export function buildBusinessReport(
   const clientByKey = new Map(dataset.clients.map((c) => [c.nameKey, c]));
   const clientById = new Map(dataset.clients.map((c) => [c.id, c]));
 
+  const reportRows = (() => {
   const supplierFilter = filters.supplierCode?.trim().toUpperCase() || null;
   const facilityFilter =
     filters.facilityWhId !== undefined && filters.facilityWhId !== null && Number.isInteger(filters.facilityWhId)
@@ -373,12 +404,6 @@ export function buildBusinessReport(
   const periodPaidInvoices = paidInvoices.filter((invoice) =>
     invoice.paidAt != null && inRange(invoice.paidAt, window.from, window.to),
   );
-  const prevPaidInvoices =
-    window.previousFrom && window.previousTo
-      ? paidInvoices.filter((invoice) =>
-          invoice.paidAt != null && inRange(invoice.paidAt, window.previousFrom, window.previousTo),
-        )
-      : [];
   const paidPayments = dataset.payments.filter((payment) => payment.status === "paid");
   const periodCollectedPayments = paidPayments.filter((payment) =>
     inRange(payment.paidAt ?? payment.createdAt, window.from, window.to),
@@ -402,8 +427,50 @@ export function buildBusinessReport(
   const periodOpenQuotes = periodQuotes.filter(isOpen);
   const prevOpenQuotes = prevPeriodQuotes.filter(isOpen);
   const periodCancelledQuotes = periodQuotes.filter(isCancelled);
+  return {
+    supplierFilter,
+    facilityFilter,
+    filteredSlabs,
+    activeContainers,
+    filteredInvoices,
+    invoicesById,
+    quotesById,
+    periodPaidInvoices,
+    periodCollectedPayments,
+    prevCollectedPayments,
+    periodQuotes,
+    prevPeriodQuotes,
+    isPaid,
+    isCancelled,
+    isOpen,
+    periodOpenQuotes,
+    prevOpenQuotes,
+    periodCancelledQuotes,
+  };
+  })();
+  const {
+    supplierFilter,
+    facilityFilter,
+    filteredSlabs,
+    activeContainers,
+    filteredInvoices,
+    invoicesById,
+    quotesById,
+    periodPaidInvoices,
+    periodCollectedPayments,
+    prevCollectedPayments,
+    periodQuotes,
+    prevPeriodQuotes,
+    isPaid,
+    isCancelled,
+    isOpen,
+    periodOpenQuotes,
+    prevOpenQuotes,
+    periodCancelledQuotes,
+  } = reportRows;
 
   // Executive KPIs
+  const executiveMetrics = (() => {
   const collectedRevenue = round2(periodCollectedPayments.reduce((sum, payment) => sum + payment.amount, 0));
   const prevCollectedRevenue = round2(prevCollectedPayments.reduce((sum, payment) => sum + payment.amount, 0));
   const grossSales = round2(periodPaidInvoices.reduce((sum, invoice) => sum + invoice.subtotal, 0));
@@ -442,8 +509,40 @@ export function buildBusinessReport(
     closeDurations.length > 0
       ? round1(closeDurations.reduce((a, b) => a + b, 0) / closeDurations.length)
       : 0;
+  return {
+    collectedRevenue,
+    prevCollectedRevenue,
+    grossSales,
+    discountsGranted,
+    discountRatePct,
+    netCollectedRevenue,
+    openPipelineValue,
+    prevOpenPipelineValue,
+    conversionRatePct,
+    prevConversionRatePct,
+    winRateVsDecidedPct,
+    avgDealSize,
+    avgDaysToClose,
+  };
+  })();
+  const {
+    collectedRevenue,
+    prevCollectedRevenue,
+    grossSales,
+    discountsGranted,
+    discountRatePct,
+    netCollectedRevenue,
+    openPipelineValue,
+    prevOpenPipelineValue,
+    conversionRatePct,
+    prevConversionRatePct,
+    winRateVsDecidedPct,
+    avgDealSize,
+    avgDaysToClose,
+  } = executiveMetrics;
 
   // Inventory Valuation (on-hand = whId !== 3)
+  const inventoryMetrics = (() => {
   const onHandSlabs = filteredSlabs.filter((s) => s.whId !== 3);
   const soldSlabs = filteredSlabs.filter((s) => s.whId === 3);
   const onHandRollup = buildInventoryRollups({
@@ -495,8 +594,40 @@ export function buildBusinessReport(
   const totalLandedSpendAll = round2(
     filteredInvoices.reduce((s, inv) => s + (inv.totalAmount ?? 0), 0),
   );
+  return {
+    onHandSlabs,
+    soldSlabs,
+    onHandRollup,
+    soldRollup,
+    filteredInventoryRollup,
+    onHandSqFt,
+    soldSqFt,
+    inventoryRetailValue,
+    soldRetailValue,
+    lockedSlabsCount,
+    availableShowroomSlabs,
+    landedSpendPeriod,
+    totalLandedSpendAll,
+  };
+  })();
+  const {
+    onHandSlabs,
+    soldSlabs,
+    onHandRollup,
+    soldRollup,
+    filteredInventoryRollup,
+    onHandSqFt,
+    soldSqFt,
+    inventoryRetailValue,
+    soldRetailValue,
+    lockedSlabsCount,
+    availableShowroomSlabs,
+    landedSpendPeriod,
+    totalLandedSpendAll,
+  } = inventoryMetrics;
 
   // Movement Memos in period
+  const movementMetrics = (() => {
   const periodMemos = dataset.memos.filter((m) => inRange(m.createdAt, window.from, window.to));
   const prevPeriodMemos =
     window.previousFrom && window.previousTo
@@ -508,9 +639,13 @@ export function buildBusinessReport(
     periodMemos.length > 0 ? round1((rollbackCount / periodMemos.length) * 100) : 0;
   const qaRatePct =
     periodMemos.length > 0 ? round1((qaConfirmedCount / periodMemos.length) * 100) : 100;
+  return { periodMemos, prevPeriodMemos, rollbackCount, rollbackRatePct, qaRatePct };
+  })();
+  const { periodMemos, prevPeriodMemos, rollbackCount, rollbackRatePct, qaRatePct } = movementMetrics;
 
   // 1. Revenue & Pipeline Trend
-  const revBucketMap = new Map<
+  const revenueTrend = (() => {
+    const revBucketMap = new Map<
     string,
     {
       bucket: string;
@@ -520,66 +655,68 @@ export function buildBusinessReport(
       quotesCreated: number;
       paidDeals: number;
     }
-  >();
-  const ensureRevBucket = (key: string) => {
-    let row = revBucketMap.get(key);
-    if (!row) {
-      row = {
-        bucket: key,
-        collectedRevenue: 0,
-        pipelineCreated: 0,
-        discounts: 0,
-        quotesCreated: 0,
-        paidDeals: 0,
-      };
-      revBucketMap.set(key, row);
-    }
-    return row;
-  };
+    >();
+    const ensureRevBucket = (key: string) => {
+      let row = revBucketMap.get(key);
+      if (!row) {
+        row = {
+          bucket: key,
+          collectedRevenue: 0,
+          pipelineCreated: 0,
+          discounts: 0,
+          quotesCreated: 0,
+          paidDeals: 0,
+        };
+        revBucketMap.set(key, row);
+      }
+      return row;
+    };
 
-  for (const q of periodQuotes) {
-    const b = ensureRevBucket(formatBucketKey(q.createdAt, bucketMode));
-    b.quotesCreated += 1;
-    if (!isCancelled(q)) {
-      b.pipelineCreated = round2(b.pipelineCreated + q.totalAmount);
+    for (const q of periodQuotes) {
+      const b = ensureRevBucket(formatBucketKey(q.createdAt, bucketMode));
+      b.quotesCreated += 1;
+      if (!isCancelled(q)) {
+        b.pipelineCreated = round2(b.pipelineCreated + q.totalAmount);
+      }
     }
-  }
-  for (const payment of periodCollectedPayments) {
-    const b = ensureRevBucket(formatBucketKey(payment.paidAt ?? payment.createdAt, bucketMode));
-    b.collectedRevenue = round2(b.collectedRevenue + payment.amount);
-  }
-  for (const invoice of periodPaidInvoices) {
-    const b = ensureRevBucket(formatBucketKey(invoice.paidAt!, bucketMode));
-    b.discounts = round2(b.discounts + invoice.discountTotal);
-    b.paidDeals += 1;
-  }
-  const revenueTrend = Array.from(revBucketMap.values()).sort((a, b) =>
-    a.bucket.localeCompare(b.bucket),
-  );
+    for (const payment of periodCollectedPayments) {
+      const b = ensureRevBucket(formatBucketKey(payment.paidAt ?? payment.createdAt, bucketMode));
+      b.collectedRevenue = round2(b.collectedRevenue + payment.amount);
+    }
+    for (const invoice of periodPaidInvoices) {
+      const b = ensureRevBucket(formatBucketKey(invoice.paidAt!, bucketMode));
+      b.discounts = round2(b.discounts + invoice.discountTotal);
+      b.paidDeals += 1;
+    }
+    return Array.from(revBucketMap.values()).sort((a, b) =>
+      a.bucket.localeCompare(b.bucket),
+    );
+  })();
 
   // 2. Quote Funnel
-  const funnelDefs = [
-    { key: "draft", label: "Draft / Unsent", match: (q: ReportingQuote) => q.stage === -1 && !isPaid(q) && !isCancelled(q) },
-    { key: "quoted", label: "Quoted (Locked)", match: (q: ReportingQuote) => q.stage === 1 && !isPaid(q) && !isCancelled(q) },
-    { key: "invoiced", label: "Invoiced / Payment Pending", match: (q: ReportingQuote) => (q.stage === 2 || q.stage === 3) && !isPaid(q) && !isCancelled(q) },
-    { key: "paid", label: "Paid & Closed", match: isPaid },
-    { key: "cancelled", label: "Cancelled / Released", match: isCancelled },
-  ];
-  const quoteFunnel = funnelDefs.map((def) => {
-    const rows = periodQuotes.filter(def.match);
-    return {
-      key: def.key,
-      label: def.label,
-      count: rows.length,
-      value: round2(rows.reduce((s, q) => s + q.totalAmount, 0)),
-      sharePct: periodQuotes.length > 0 ? round1((rows.length / periodQuotes.length) * 100) : 0,
-    };
-  });
+  const quoteFunnel = (() => {
+    const funnelDefs = [
+      { key: "draft", label: "Draft / Unsent", match: (q: ReportingQuote) => q.stage === -1 && !isPaid(q) && !isCancelled(q) },
+      { key: "quoted", label: "Quoted (Locked)", match: (q: ReportingQuote) => q.stage === 1 && !isPaid(q) && !isCancelled(q) },
+      { key: "invoiced", label: "Invoiced / Payment Pending", match: (q: ReportingQuote) => (q.stage === 2 || q.stage === 3) && !isPaid(q) && !isCancelled(q) },
+      { key: "paid", label: "Paid & Closed", match: isPaid },
+      { key: "cancelled", label: "Cancelled / Released", match: isCancelled },
+    ];
+    return funnelDefs.map((def) => {
+      const rows = periodQuotes.filter(def.match);
+      return {
+        key: def.key,
+        label: def.label,
+        count: rows.length,
+        value: round2(rows.reduce((s, q) => s + q.totalAmount, 0)),
+        sharePct: periodQuotes.length > 0 ? round1((rows.length / periodQuotes.length) * 100) : 0,
+      };
+    });
+  })();
 
   // 3. Sales Rep Leaderboard
-  const repMap = new Map<
-    string,
-    {
+  const salesReps = (() => {
+    type RepSummary = {
       repCode: string;
       repName: string;
       initials: string;
@@ -592,42 +729,13 @@ export function buildBusinessReport(
       discountsGiven: number;
       closeDaysSum: number;
       closeDaysCount: number;
-    }
-  >();
-  for (const q of periodQuotes) {
-    const code = q.salesRepUserId || q.employeeInitials || "UNASSIGNED";
-    let rep = repMap.get(code);
-    if (!rep) {
-      const u = userByCode.get(code);
-      rep = {
-        repCode: code,
-        repName: u?.fullName ?? code,
-        initials: u?.initials ?? q.employeeInitials ?? "--",
-        totalQuotes: 0,
-        paidDeals: 0,
-        cancelledQuotes: 0,
-        openQuotes: 0,
-        collectedRevenue: 0,
-        openPipeline: 0,
-        discountsGiven: 0,
-        closeDaysSum: 0,
-        closeDaysCount: 0,
-      };
-      repMap.set(code, rep);
-    }
-    rep.totalQuotes += 1;
-    if (isCancelled(q)) {
-      rep.cancelledQuotes += 1;
-    } else if (isOpen(q)) {
-      rep.openQuotes += 1;
-      rep.openPipeline = round2(rep.openPipeline + q.totalAmount);
-    }
-  }
-  const ensureRep = (code: string, initials: string): NonNullable<ReturnType<typeof repMap.get>> => {
-    let rep = repMap.get(code);
-    if (!rep) {
+    };
+    const repMap = new Map<string, RepSummary>();
+    const ensureRep = (code: string, initials?: string | null): RepSummary => {
+      const existing = repMap.get(code);
+      if (existing) return existing;
       const user = userByCode.get(code);
-      rep = {
+      const rep: RepSummary = {
         repCode: code,
         repName: user?.fullName ?? code,
         initials: user?.initials ?? initials ?? "--",
@@ -642,48 +750,66 @@ export function buildBusinessReport(
         closeDaysCount: 0,
       };
       repMap.set(code, rep);
-    }
-    return rep;
-  };
-  for (const invoice of periodPaidInvoices) {
-    const code = invoice.salesRepUserId || invoice.employeeInitials || "UNASSIGNED";
-    const rep = ensureRep(code, invoice.employeeInitials);
-    rep.paidDeals += 1;
-    rep.discountsGiven = round2(rep.discountsGiven + invoice.discountTotal);
-    const sourceQuote = quotesById.get(invoice.sourceQuoteId);
-    const start = sourceQuote?.quotedAt ?? sourceQuote?.createdAt ?? invoice.issuedAt;
-    rep.closeDaysSum += Math.max(0, (invoice.paidAt!.getTime() - start.getTime()) / MS_PER_DAY);
-    rep.closeDaysCount += 1;
-  }
-  for (const payment of periodCollectedPayments) {
-    const invoice = payment.salesInvoiceId == null ? undefined : invoicesById.get(payment.salesInvoiceId);
-    const quote = invoice ? undefined : payment.salesQuoteId == null ? undefined : quotesById.get(payment.salesQuoteId);
-    const code = invoice?.salesRepUserId || quote?.salesRepUserId || invoice?.employeeInitials || quote?.employeeInitials || "UNASSIGNED";
-    const rep = ensureRep(code, invoice?.employeeInitials ?? quote?.employeeInitials ?? "--");
-    rep.collectedRevenue = round2(rep.collectedRevenue + payment.amount);
-  }
-  const salesReps = Array.from(repMap.values())
-    .map((r) => ({
-      repCode: r.repCode,
-      repName: r.repName,
-      initials: r.initials,
-      totalQuotes: r.totalQuotes,
-      paidDeals: r.paidDeals,
-      openQuotes: r.openQuotes,
-      cancelledQuotes: r.cancelledQuotes,
-      collectedRevenue: r.collectedRevenue,
-      openPipeline: r.openPipeline,
-      discountsGiven: r.discountsGiven,
-      winRatePct: r.totalQuotes > 0 ? round1((r.paidDeals / r.totalQuotes) * 100) : 0,
-      avgDealSize: r.paidDeals > 0 ? round2(r.collectedRevenue / r.paidDeals) : 0,
-      avgDaysToClose: r.closeDaysCount > 0 ? round1(r.closeDaysSum / r.closeDaysCount) : 0,
-    }))
-    .sort((a, b) => b.collectedRevenue - a.collectedRevenue || b.openPipeline - a.openPipeline);
+      return rep;
+    };
+    const addQuote = (q: ReportingQuote) => {
+      const code = q.salesRepUserId || q.employeeInitials || "UNASSIGNED";
+      const rep = ensureRep(code, q.employeeInitials);
+      rep.totalQuotes += 1;
+      if (isCancelled(q)) {
+        rep.cancelledQuotes += 1;
+      } else if (isOpen(q)) {
+        rep.openQuotes += 1;
+        rep.openPipeline = round2(rep.openPipeline + q.totalAmount);
+      }
+    };
+    const addPaidInvoice = (invoice: ReportingInvoice) => {
+      const code = invoice.salesRepUserId || invoice.employeeInitials || "UNASSIGNED";
+      const rep = ensureRep(code, invoice.employeeInitials);
+      rep.paidDeals += 1;
+      rep.discountsGiven = round2(rep.discountsGiven + invoice.discountTotal);
+      const sourceQuote = quotesById.get(invoice.sourceQuoteId);
+      const start = sourceQuote?.quotedAt ?? sourceQuote?.createdAt ?? invoice.issuedAt;
+      rep.closeDaysSum += Math.max(0, (invoice.paidAt!.getTime() - start.getTime()) / MS_PER_DAY);
+      rep.closeDaysCount += 1;
+    };
+    const addPayment = (payment: ReportingPayment) => {
+      const invoice = invoiceForPayment(payment, invoicesById);
+      const quote = quoteForPayment(payment, invoice, quotesById);
+      const code = firstNonEmptyText(
+        invoice?.salesRepUserId,
+        quote?.salesRepUserId,
+        invoice?.employeeInitials,
+        quote?.employeeInitials,
+      );
+      const rep = ensureRep(code, invoice?.employeeInitials ?? quote?.employeeInitials ?? "--");
+      rep.collectedRevenue = round2(rep.collectedRevenue + payment.amount);
+    };
+    periodQuotes.forEach(addQuote);
+    periodPaidInvoices.forEach(addPaidInvoice);
+    periodCollectedPayments.forEach(addPayment);
+    return Array.from(repMap.values())
+      .map((r) => ({
+        repCode: r.repCode,
+        repName: r.repName,
+        initials: r.initials,
+        totalQuotes: r.totalQuotes,
+        paidDeals: r.paidDeals,
+        openQuotes: r.openQuotes,
+        cancelledQuotes: r.cancelledQuotes,
+        collectedRevenue: r.collectedRevenue,
+        openPipeline: r.openPipeline,
+        discountsGiven: r.discountsGiven,
+        winRatePct: r.totalQuotes > 0 ? round1((r.paidDeals / r.totalQuotes) * 100) : 0,
+        avgDealSize: r.paidDeals > 0 ? round2(r.collectedRevenue / r.paidDeals) : 0,
+        avgDaysToClose: r.closeDaysCount > 0 ? round1(r.closeDaysSum / r.closeDaysCount) : 0,
+      }))
+      .sort((a, b) => b.collectedRevenue - a.collectedRevenue || b.openPipeline - a.openPipeline);
+  })();
 
   // 4. Top Clients & Client Segments
-  const clientAggMap = new Map<
-    string,
-    {
+  const { topClients, clientSegments } = (() => {
+  type ClientAggregate = {
       clientName: string;
       tags: string[];
       quoteCount: number;
@@ -691,44 +817,41 @@ export function buildBusinessReport(
       collectedRevenue: number;
       openPipeline: number;
       lastActivityAt: Date;
-    }
-  >();
+  };
+  const clientAggMap = new Map<string, ClientAggregate>();
   const ensureClient = (
     key: string,
     clientName: string,
     tags: string[],
     activityAt: Date,
-  ): NonNullable<ReturnType<typeof clientAggMap.get>> => {
-    let entry = clientAggMap.get(key);
-    if (!entry) {
-      entry = {
-        clientName,
-        tags,
-        quoteCount: 0,
-        paidDeals: 0,
-        collectedRevenue: 0,
-        openPipeline: 0,
-        lastActivityAt: activityAt,
-      };
-      clientAggMap.set(key, entry);
-    }
+  ): ClientAggregate => {
+    const existing = clientAggMap.get(key);
+    if (existing) return existing;
+    const entry: ClientAggregate = {
+      clientName,
+      tags,
+      quoteCount: 0,
+      paidDeals: 0,
+      collectedRevenue: 0,
+      openPipeline: 0,
+      lastActivityAt: activityAt,
+    };
+    clientAggMap.set(key, entry);
     return entry;
   };
-  for (const q of periodQuotes) {
+  const addQuote = (q: ReportingQuote) => {
     const nameKey = q.clientName.trim().toLowerCase();
-    const matchedClient =
-      q.stage < 2 && q.clientId != null
-        ? clientById.get(q.clientId)
-        : clientByKey.get(nameKey);
-    const key = q.stage < 2 && q.clientId != null ? `client:${q.clientId}` : `name:${nameKey}`;
+    const hasClientId = q.stage < 2 && q.clientId != null;
+    const matchedClient = hasClientId ? clientById.get(q.clientId!) : clientByKey.get(nameKey);
+    const key = hasClientId ? `client:${q.clientId}` : `name:${nameKey}`;
     const entry = ensureClient(key, matchedClient?.name ?? q.clientName, matchedClient?.tags ?? [], q.createdAt);
     entry.quoteCount += 1;
     if (q.createdAt > entry.lastActivityAt) entry.lastActivityAt = q.createdAt;
     if (isOpen(q)) {
       entry.openPipeline = round2(entry.openPipeline + q.totalAmount);
     }
-  }
-  for (const invoice of periodPaidInvoices) {
+  };
+  const addPaidInvoice = (invoice: ReportingInvoice) => {
     const matchedClient = invoice.clientId == null ? undefined : clientById.get(invoice.clientId);
     const key = invoice.clientId == null
       ? `name:${invoice.clientName.trim().toLowerCase()}`
@@ -736,19 +859,21 @@ export function buildBusinessReport(
     const entry = ensureClient(key, matchedClient?.name ?? invoice.clientName, matchedClient?.tags ?? [], invoice.paidAt!);
     entry.paidDeals += 1;
     if (invoice.paidAt! > entry.lastActivityAt) entry.lastActivityAt = invoice.paidAt!;
-  }
-  for (const payment of periodCollectedPayments) {
-    const invoice = payment.salesInvoiceId == null ? undefined : invoicesById.get(payment.salesInvoiceId);
-    const quote = invoice ? undefined : payment.salesQuoteId == null ? undefined : quotesById.get(payment.salesQuoteId);
+  };
+  const addPayment = (payment: ReportingPayment) => {
+    const invoice = invoiceForPayment(payment, invoicesById);
+    const quote = quoteForPayment(payment, invoice, quotesById);
     const clientId = invoice?.clientId ?? quote?.clientId ?? null;
     const clientName = invoice?.clientName ?? quote?.clientName ?? "Unassigned Client";
-    const matchedClient = clientId == null ? undefined : clientById.get(clientId);
-    const key = clientId == null ? `name:${clientName.trim().toLowerCase()}` : `client:${clientId}`;
+    const { matchedClient, key } = clientReference(clientId, clientName, clientById);
     const activityAt = payment.paidAt ?? payment.createdAt;
     const entry = ensureClient(key, matchedClient?.name ?? clientName, matchedClient?.tags ?? [], activityAt);
     entry.collectedRevenue = round2(entry.collectedRevenue + payment.amount);
     if (activityAt > entry.lastActivityAt) entry.lastActivityAt = activityAt;
-  }
+  };
+  periodQuotes.forEach(addQuote);
+  periodPaidInvoices.forEach(addPaidInvoice);
+  periodCollectedPayments.forEach(addPayment);
   const topClients = Array.from(clientAggMap.values())
     .map((c) => ({
       clientName: c.clientName,
@@ -763,20 +888,24 @@ export function buildBusinessReport(
     .sort((a, b) => b.collectedRevenue - a.collectedRevenue || b.openPipeline - a.openPipeline)
     .slice(0, 20);
 
-  const segmentMap = new Map<string, { segment: string; clients: number; revenue: number; pipeline: number }>();
-  for (const c of clientAggMap.values()) {
-    const tags = c.tags.length > 0 ? c.tags : ["untagged"];
-    for (const tag of tags) {
-      const seg = segmentMap.get(tag) ?? { segment: tag, clients: 0, revenue: 0, pipeline: 0 };
-      seg.clients += 1;
-      seg.revenue = round2(seg.revenue + c.collectedRevenue);
-      seg.pipeline = round2(seg.pipeline + c.openPipeline);
-      segmentMap.set(tag, seg);
+  const clientSegments = (() => {
+    const segmentMap = new Map<string, { segment: string; clients: number; revenue: number; pipeline: number }>();
+    for (const client of clientAggMap.values()) {
+      const tags = client.tags.length > 0 ? client.tags : ["untagged"];
+      for (const tag of tags) {
+        const segment = segmentMap.get(tag) ?? { segment: tag, clients: 0, revenue: 0, pipeline: 0 };
+        segment.clients += 1;
+        segment.revenue = round2(segment.revenue + client.collectedRevenue);
+        segment.pipeline = round2(segment.pipeline + client.openPipeline);
+        segmentMap.set(tag, segment);
+      }
     }
-  }
-  const clientSegments = Array.from(segmentMap.values()).sort(
-    (a, b) => b.revenue - a.revenue || b.pipeline - a.pipeline,
-  );
+    return Array.from(segmentMap.values()).sort(
+      (a, b) => b.revenue - a.revenue || b.pipeline - a.pipeline,
+    );
+  })();
+  return { topClients, clientSegments };
+  })();
 
   // 5. Facility Breakdown (dynamic organization_facilities)
   const rollupByWarehouse = new Map(filteredInventoryRollup.byWarehouse.map((row) => [row.whId, row]));
@@ -797,6 +926,7 @@ export function buildBusinessReport(
   });
 
   // 6. Stone Class & Species Mix
+  const { stoneClassMix, topSpecies } = (() => {
   const classMap = new Map<
     string,
     { stoneClass: string; onHandSlabs: number; soldSlabs: number; onHandSqFt: number; onHandValue: number }
@@ -897,8 +1027,11 @@ export function buildBusinessReport(
     })
     .sort((a, b) => b.onHandValue - a.onHandValue || b.onHandSlabs - a.onHandSlabs)
     .slice(0, 20);
+  return { stoneClassMix, topSpecies };
+  })();
 
   // 7. Slab Aging & Slow-Moving Alerts (unsold slabs)
+  const { agingBuckets, slowMovingSlabs } = (() => {
   const agingDefs = [
     { key: "0-30", label: "0–30 Days", min: 0, max: 30 },
     { key: "31-60", label: "31–60 Days", min: 31, max: 60 },
@@ -952,8 +1085,11 @@ export function buildBusinessReport(
   const slowMovingSlabs = slowMovingCandidates
     .sort((a, b) => b.daysOnHand - a.daysOnHand || b.estimatedValue - a.estimatedValue)
     .slice(0, 25);
+  return { agingBuckets, slowMovingSlabs };
+  })();
 
   // 8. Supplier Scorecard
+  const supplierScorecard = (() => {
   const supplierAgg = new Map<
     string,
     {
@@ -1030,7 +1166,7 @@ export function buildBusinessReport(
     else row.onHandSlabs += 1;
   }
 
-  const supplierScorecard = Array.from(supplierAgg.values())
+  return Array.from(supplierAgg.values())
     .map((r) => ({
       supplierCode: r.supplierCode,
       supplierName: r.supplierName,
@@ -1048,8 +1184,10 @@ export function buildBusinessReport(
       retailMultiple: r.landedSpend > 0 ? round2(r.estimatedRetailValue / r.landedSpend) : null,
     }))
     .sort((a, b) => b.estimatedRetailValue - a.estimatedRetailValue || b.landedSpend - a.landedSpend);
+  })();
 
   // 9. Operations & Movement Velocity
+  const { movementTrend, operatorVelocity, stageDistribution, activeOtwContainers } = (() => {
   const moveBucketMap = new Map<string, { bucket: string; advances: number; rollbacks: number; total: number }>();
   const opMap = new Map<string, { operator: string; total: number; rollbacks: number; qaConfirmed: number }>();
 
@@ -1112,6 +1250,8 @@ export function buildBusinessReport(
       .filter((c) => c.whId === 0)
       .map((c) => getPhysicalContainerNumber(c.containerNumber)),
   ).size;
+  return { movementTrend, operatorVelocity, stageDistribution, activeOtwContainers };
+  })();
 
   return {
     generatedAt: now.toISOString(),

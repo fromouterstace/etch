@@ -51,7 +51,7 @@ export default function Payments() {
   const [ng, setNg] = useState<{ name: string; type: "Count" | "Revenue"; target: string }>({ name: "", type: "Revenue", target: "" });
 
   const inPeriod = (p: Period) => { const [a, b] = range(p); return data.filter((q) => { const d = new Date(q.createdAt); return d >= a && d <= b; }); };
-  const scoped = useMemo(() => inPeriod(period), [data, period]); // eslint-disable-line
+  const scoped = useMemo(() => inPeriod(period), [data, period]);
   const invoices = scoped.filter((q) => q.invoiceCode || q.paidAt);
   const paid = scoped.filter((q) => q.paidAt);
   const cancelled = scoped.filter(isCancelled);

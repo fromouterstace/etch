@@ -300,50 +300,72 @@ export function getVirtualDenLocations(zoneCount = 10): {
   };
 }
 
+type ResolveDenForStageOptions = {
+  whLocationId?: number | null;
+  whSlot?: number | null;
+  bundleRef?: string | null;
+  quoteCode?: string | null;
+  invoiceCode?: string | null;
+  zoneCount?: number | null;
+};
+
+type ResolvedStageDen = {
+  whId: number;
+  whLocationId: number | null;
+  whSlot: number | null;
+  denCode: string;
+};
+
+function resolveFacilityDen(whId: number, opts: ResolveDenForStageOptions): ResolvedStageDen {
+  const loc = opts.whLocationId ?? 1;
+  const slot = opts.whSlot ?? 0;
+  return { whId, whLocationId: loc, whSlot: slot, denCode: `${whId}.${loc}.${slot}` };
+}
+
+function resolveBundleDen(
+  whId: number,
+  slot: number,
+  bundleRef: string | null | undefined,
+): ResolvedStageDen {
+  return {
+    whId,
+    whLocationId: 0,
+    whSlot: slot,
+    denCode: `${whId}.0.${slot}.${bundleRef ?? "BND"}`,
+  };
+}
+
+const stageDenResolvers: Partial<
+  Record<number, (opts: ResolveDenForStageOptions) => ResolvedStageDen>
+> = {
+  8: (opts) => resolveFacilityDen(1, opts),
+  9: (opts) => resolveBundleDen(1, 4, opts.bundleRef),
+  10: (opts) => resolveBundleDen(1, 5, opts.bundleRef),
+  11: (opts) => resolveBundleDen(1, 6, opts.bundleRef),
+  15: (opts) => resolveFacilityDen(2, opts),
+  16: (opts) => ({
+    whId: 2,
+    whLocationId: 0,
+    whSlot: 4,
+    denCode: `2.0.4.${opts.quoteCode ?? "QUOTE"}`,
+  }),
+  17: (opts) => ({
+    whId: 2,
+    whLocationId: 0,
+    whSlot: 5,
+    denCode: `2.0.5.${opts.invoiceCode ?? "INV"}`,
+  }),
+  18: () => ({ whId: 2, whLocationId: 0, whSlot: 6, denCode: "2.0.6" }),
+};
+
 export function resolveDenForStage(
   stage: number,
-  opts?: {
-    whLocationId?: number | null;
-    whSlot?: number | null;
-    bundleRef?: string | null;
-    quoteCode?: string | null;
-    invoiceCode?: string | null;
-    zoneCount?: number | null;
-  },
-): { whId: number; whLocationId: number | null; whSlot: number | null; denCode: string } {
+  opts?: ResolveDenForStageOptions,
+): ResolvedStageDen {
   const def = getStageDef(stage);
-  const whId = def.phase;
-
-  if (stage === 8) {
-    const loc = opts?.whLocationId ?? 1;
-    const slot = opts?.whSlot ?? 0;
-    return { whId: 1, whLocationId: loc, whSlot: slot, denCode: `1.${loc}.${slot}` };
-  }
-  if (stage === 9) {
-    return { whId: 1, whLocationId: 0, whSlot: 4, denCode: `1.0.4.${opts?.bundleRef ?? "BND"}` };
-  }
-  if (stage === 10) {
-    return { whId: 1, whLocationId: 0, whSlot: 5, denCode: `1.0.5.${opts?.bundleRef ?? "BND"}` };
-  }
-  if (stage === 11) {
-    return { whId: 1, whLocationId: 0, whSlot: 6, denCode: `1.0.6.${opts?.bundleRef ?? "BND"}` };
-  }
-  if (stage === 15) {
-    const loc = opts?.whLocationId ?? 1;
-    const slot = opts?.whSlot ?? 0;
-    return { whId: 2, whLocationId: loc, whSlot: slot, denCode: `2.${loc}.${slot}` };
-  }
-  if (stage === 16) {
-    return { whId: 2, whLocationId: 0, whSlot: 4, denCode: `2.0.4.${opts?.quoteCode ?? "QUOTE"}` };
-  }
-  if (stage === 17) {
-    return { whId: 2, whLocationId: 0, whSlot: 5, denCode: `2.0.5.${opts?.invoiceCode ?? "INV"}` };
-  }
-  if (stage === 18) {
-    return { whId: 2, whLocationId: 0, whSlot: 6, denCode: "2.0.6" };
-  }
-
-  return { whId, whLocationId: null, whSlot: null, denCode: def.denPattern };
+  const resolveSpecialDen = stageDenResolvers[stage];
+  if (resolveSpecialDen) return resolveSpecialDen(opts ?? {});
+  return { whId: def.phase, whLocationId: null, whSlot: null, denCode: def.denPattern };
 }
 
 export function formatMmDdYy(date = new Date()): string {

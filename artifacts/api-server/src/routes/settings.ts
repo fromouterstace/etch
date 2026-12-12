@@ -2,7 +2,6 @@ import { Router, type IRouter } from "express";
 import { and, eq } from "drizzle-orm";
 import { findDuplicateOrganizationIdentity } from "../lib/organization-identity";
 import { refreshSquareCredentials } from "../lib/squareOAuth";
-import { getStripePlatformSecretKey } from "../lib/stripeOAuth";
 import {
   db,
   appSettingsTable,

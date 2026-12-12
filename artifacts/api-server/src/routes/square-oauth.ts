@@ -41,6 +41,16 @@ export function signSquareOAuthState(
   return `${encoded}.${sig}`;
 }
 
+function isValidSquareOAuthPayload(payload: SquareOAuthStatePayload, now: number): boolean {
+  return payload.expiresAt > now
+    && Number.isInteger(payload.organizationId)
+    && payload.organizationId > 0
+    && Boolean(payload.userId)
+    && Boolean(payload.organizationKey)
+    && ["sandbox", "live"].includes(payload.mode)
+    && ["/settings", "/onboarding?step=3"].includes(payload.returnTo);
+}
+
 export function verifySquareOAuthState(
   state: string,
   now = Date.now(),
@@ -57,12 +67,7 @@ export function verifySquareOAuthState(
     const payload = JSON.parse(
       Buffer.from(encoded, "base64url").toString("utf8"),
     ) as SquareOAuthStatePayload;
-    if (
-      payload.expiresAt <= now || !Number.isInteger(payload.organizationId) ||
-      payload.organizationId <= 0 || !payload.userId || !payload.organizationKey ||
-      !["sandbox", "live"].includes(payload.mode) ||
-      !["/settings", "/onboarding?step=3"].includes(payload.returnTo)
-    ) return null;
+    if (!isValidSquareOAuthPayload(payload, now)) return null;
     return payload;
   } catch {
     return null;

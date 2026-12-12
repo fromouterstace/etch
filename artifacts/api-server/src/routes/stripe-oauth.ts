@@ -51,6 +51,17 @@ export function signStripeOAuthState(
   return `${encoded}.${signature}`;
 }
 
+function isValidStripeOAuthPayload(payload: StripeOAuthState, now: number): boolean {
+  return payload.expiresAt > now
+    && Number.isInteger(payload.organizationId)
+    && payload.organizationId > 0
+    && Boolean(payload.userId)
+    && Boolean(payload.organizationKey)
+    && Boolean(payload.nonce)
+    && ["sandbox", "live"].includes(payload.mode)
+    && ["/settings", "/onboarding?step=3"].includes(payload.returnTo);
+}
+
 export function verifyStripeOAuthState(
   state: string,
   now = Date.now(),
@@ -65,12 +76,7 @@ export function verifyStripeOAuthState(
     const actual = Buffer.from(signature, "base64url");
     if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
     const payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as StripeOAuthState;
-    if (
-      payload.expiresAt <= now || !Number.isInteger(payload.organizationId) ||
-      payload.organizationId <= 0 || !payload.userId || !payload.organizationKey || !payload.nonce ||
-      !["sandbox", "live"].includes(payload.mode) ||
-      !["/settings", "/onboarding?step=3"].includes(payload.returnTo)
-    ) return null;
+    if (!isValidStripeOAuthPayload(payload, now)) return null;
     return payload;
   } catch {
     return null;

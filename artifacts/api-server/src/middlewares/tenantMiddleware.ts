@@ -5,7 +5,6 @@ import {
   organizationMembershipsTable,
   organizationsTable,
   systemUsersTable,
-  usersTable,
   withTenantTransaction,
   type OrganizationRole,
 } from "@workspace/db";
@@ -33,16 +32,6 @@ declare global {
     }
   }
 }
-
-const ROLE_DEFAULTS: Record<OrganizationRole, { team: string; seatRole: string }> = {
-  owner: { team: "EXEC", seatRole: "OWN" },
-  admin: { team: "FIN", seatRole: "ADM" },
-  sales_director: { team: "SALES", seatRole: "DIR" },
-  sales_rep: { team: "SALES", seatRole: "REP" },
-  warehouse_lead: { team: "WH", seatRole: "LEAD" },
-  operations: { team: "OPS", seatRole: "MGR" },
-  member: { team: "OPS", seatRole: "MEM" },
-};
 
 export const ACTIVE_ORG_COOKIE = "etch_active_org";
 

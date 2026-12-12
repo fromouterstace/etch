@@ -87,7 +87,7 @@ type BuilderDetail = {
 };
 
 export default function SalesQuoteBuilder() {
-  const { code, salesRepCode, salesRepUser } = useOperator();
+  const { salesRepCode, salesRepUser } = useOperator();
   const { toast } = useToast();
   const inv = useInvalidateAll();
 

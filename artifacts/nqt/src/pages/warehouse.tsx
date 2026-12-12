@@ -682,8 +682,8 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
     const isQuoteDen = whId === 2 && suffix === "0.4";
     const isInvoiceDen = whId === 2 && (suffix === "0.5" || suffix === "0.6");
 
-    let n = 0;
-    let unit = whId === 1 ? "bundles" : "slabs";
+    let n: number;
+    let unit: string;
     if (isDen102) {
       n = den102Bundles.length;
       unit = n === 1 ? "bundle" : "bundles";
