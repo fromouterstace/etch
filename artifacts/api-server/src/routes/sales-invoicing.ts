@@ -7,7 +7,7 @@ import {
   RecordInvoicePaymentParams,
   RecordInvoicePaymentResponse,
 } from "@workspace/api-zod";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import {
   db,
   birthstonesTable,
@@ -482,6 +482,69 @@ router.post("/invoices/:invoiceId/payments", async (req, res, next): Promise<voi
           eq(salesInvoicesTable.organizationId, organizationId),
         ),
       );
+    if (invoiceStatus === "paid") {
+      const fullyPaidAt = paidAt ?? invoice.paidAt ?? new Date();
+      await db
+        .update(salesQuotesTable)
+        .set({ stage: 4, paidAt: fullyPaidAt })
+        .where(
+          and(
+            eq(salesQuotesTable.id, invoice.sourceQuoteId),
+            eq(salesQuotesTable.organizationId, organizationId),
+          ),
+        );
+      const inventoryItems = await db
+        .select({ slabId: salesInvoiceItemsTable.slabId })
+        .from(salesInvoiceItemsTable)
+        .where(
+          and(
+            eq(salesInvoiceItemsTable.organizationId, organizationId),
+            eq(salesInvoiceItemsTable.invoiceId, invoice.id),
+            eq(salesInvoiceItemsTable.lineType, "inventory"),
+            isNotNull(salesInvoiceItemsTable.slabId),
+          ),
+        );
+      const slabIds = [...new Set(inventoryItems.flatMap((item) => item.slabId == null ? [] : [item.slabId]))];
+      if (slabIds.length > 0) {
+        const slabsToSell = await db
+          .select()
+          .from(slabsTable)
+          .where(
+            and(
+              eq(slabsTable.organizationId, organizationId),
+              inArray(slabsTable.id, slabIds),
+              eq(slabsTable.status, 1),
+              eq(slabsTable.whId, 2),
+              eq(slabsTable.denCode, `2.0.5.${invoice.invoiceCode}`),
+              eq(slabsTable.movementStage, 17),
+            ),
+          );
+        for (const slab of slabsToSell) {
+          await db
+            .update(slabsTable)
+            .set({ whId: 3, whLocationId: 0, whSlot: 0, denCode: "3.0.0", movementStage: 19 })
+            .where(
+              and(
+                eq(slabsTable.id, slab.id),
+                eq(slabsTable.organizationId, organizationId),
+                eq(slabsTable.denCode, `2.0.5.${invoice.invoiceCode}`),
+              ),
+            );
+          await recordSlabMemo({
+            organizationId,
+            slabId: slab.id,
+            slabRef: slab.qbrSlabId,
+            fromDen: slab.denCode,
+            toDen: "3.0.0",
+            fromStage: slab.movementStage,
+            toStage: 19,
+            eventLabel: `SOLD: Sales invoice ${invoice.invoiceCode} paid in full`,
+            performedBy: recordedBy,
+            notes: `Invoice ${invoice.invoiceCode} reached its full paid amount.`,
+          });
+        }
+      }
+    }
     res.status(201).json(
       RecordInvoicePaymentResponse.parse({
         payment,
@@ -866,6 +929,8 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
       clientId,
       invoiceCode,
       pricing,
+      refundWindowHours: settings.refundWindowHours,
+      refundWindowConfigured: settings.refundWindowConfigured,
       lines: invoiceLines,
     });
 

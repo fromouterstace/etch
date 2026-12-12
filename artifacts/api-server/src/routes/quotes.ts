@@ -32,7 +32,7 @@ import {
   resolveDenForStage,
 } from "../lib/nqt-standards";
 import { mapMemoRow } from "./dashboard";
-import { loadDecryptedPaymentProvider } from "./settings";
+import { getOrCreateAppSettings, loadDecryptedPaymentProvider } from "./settings";
 import { PAYMENT_PROVIDER_REGISTRY } from "../lib/payment-providers";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 import { getFacilityZoneCounts } from "../lib/facilities";
@@ -776,6 +776,7 @@ router.post("/quotes/:id/transition", async (req, res, next) => {
         res.status(400).json({ error: "Select a saved client before finalizing this invoice." });
         return;
       }
+      const appSettings = await getOrCreateAppSettings(quote.organizationId);
       const invoiceLines: FrozenInvoiceLine[] = quoteItems.map((item) => ({
         sourceQuoteLineItemId: item.id,
         lineNumber: item.lineNumber,
@@ -789,6 +790,8 @@ router.post("/quotes/:id/transition", async (req, res, next) => {
         clientId,
         invoiceCode,
         pricingSnapshotVersion: taxLines.length || processingLines.length ? 1 : 0,
+        refundWindowHours: appSettings.refundWindowHours,
+        refundWindowConfigured: appSettings.refundWindowConfigured,
         pricing: {
           subtotal: quote.subtotal,
           discountAmount: quote.discountTotal,
@@ -1020,7 +1023,7 @@ router.post("/quotes/:id/transition", async (req, res, next) => {
           toDen: "3.0.1",
           fromStage: s.movementStage,
           toStage: 20,
-          eventLabel: `CLOSED: Sale finalized after 2-day window (AR / Finance)`,
+          eventLabel: "CLOSED: Sale manually moved to Final Den (AR / Finance)",
           performedBy,
           notes,
         });

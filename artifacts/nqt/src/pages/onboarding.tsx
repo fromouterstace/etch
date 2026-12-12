@@ -1164,7 +1164,11 @@ export default function OnboardingPage() {
                           </Field>
                         </div>
                         <div className="mt-4 border-t border-[#e5e1d9] pt-4">
-                          <Field label="Refund window closes (hours after purchase)" htmlFor="onb-refund-window" hint="Enter a whole number of hours during which a refund may be requested.">
+                          <Field
+                            label="Refund window closes (hours after full payment)"
+                            htmlFor="onb-refund-window"
+                            hint="After this many hours, paid invoice slabs move automatically from Sold Den 3.0.0 to Final Den 3.0.1."
+                          >
                             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                               <div className="relative max-w-[220px] flex-1">
                               <Input id="onb-refund-window" type="number" min={0} max={8760} step={1} disabled={noRefundWindow} value={refundWindowHours} onChange={(event) => setRefundWindowHours(event.target.value)} placeholder="e.g. 48" className="h-11 rounded-xl border-[#d9d6cf] bg-white pr-16 tabular-nums disabled:opacity-50" data-testid="input-onboarding-refund-window-hours" />
@@ -1172,7 +1176,7 @@ export default function OnboardingPage() {
                               </div>
                               <label htmlFor="onb-no-refund-window" className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl border border-[#dedbd4] bg-white px-3 text-xs font-medium text-[#45433f]" data-testid="label-onboarding-no-refund-window">
                                 <input id="onb-no-refund-window" type="checkbox" checked={noRefundWindow} onChange={(event) => { setNoRefundWindow(event.target.checked); if (event.target.checked) setRefundWindowHours(""); }} className="h-4 w-4 accent-[#e84635]" data-testid="checkbox-onboarding-no-refund-window" />
-                                No refund window
+                                No refund window; keep in Sold for manual move
                               </label>
                             </div>
                           </Field>

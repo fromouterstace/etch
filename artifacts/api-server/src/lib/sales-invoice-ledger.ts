@@ -69,6 +69,8 @@ export async function createSalesInvoiceSnapshot(input: {
   clientId: number;
   invoiceCode: string;
   pricing: FrozenInvoicePricing;
+  refundWindowHours: number | null;
+  refundWindowConfigured: boolean;
   issuedAt?: Date;
   pricingSnapshotVersion?: number;
   lines: FrozenInvoiceLine[];
@@ -121,6 +123,8 @@ export async function createSalesInvoiceSnapshot(input: {
         salesTaxAmount: input.pricing.salesTaxAmount,
         processingFeeRatePercent: input.pricing.paymentProcessingFeePercent,
         processingFeeAmount: input.pricing.processingFeeAmount,
+        refundWindowHours: input.refundWindowHours,
+        refundWindowConfigured: input.refundWindowConfigured,
         cashTotal: input.pricing.cashTotal,
         totalAmount: input.pricing.totalAmount,
         pricingSnapshotVersion: input.pricingSnapshotVersion ?? 1,

@@ -5,6 +5,7 @@ import { logger } from "./lib/logger";
 import { seedDatabaseIfEmpty } from "./lib/seed";
 import { backfillSupplierContactOrganizations } from "./lib/tenant-bootstrap";
 import { getStripeSync } from "./lib/stripeClient";
+import { startInvoiceRefundWindowScheduler } from "./lib/refund-window-transitions";
 
 const rawPort = process.env["PORT"];
 
@@ -64,6 +65,7 @@ async function start(): Promise<void> {
       process.exit(1);
     }
 
+    startInvoiceRefundWindowScheduler();
     logger.info({ port }, "Server listening");
   });
 }

@@ -188,7 +188,7 @@ export default function SettingsPage() {
 
               <div className="space-y-2 sm:col-span-2">
                 <Label htmlFor="input-refund-window" className="text-xs font-medium">
-                  Refund window closes (hours after purchase)
+                  Refund window closes (hours after full payment)
                 </Label>
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                   <Input
@@ -213,11 +213,12 @@ export default function SettingsPage() {
                       onChange={(e) => setNoRefundWindow(e.target.checked)}
                       className="h-4 w-4 accent-primary"
                     />
-                    My business does not offer refunds
+                    No refunds; keep in Sold for manual move
                   </label>
                 </div>
                 <p className="text-[11px] text-muted-foreground">
-                  Choose a whole number from 0 to 8,760 hours, or check the box for no refund window.
+                  After full payment, eligible invoice slabs move automatically from Sold Den 3.0.0 to Final Den 3.0.1.
+                  Choose a whole number from 0 to 8,760 hours, or keep invoices in Sold for manual movement.
                 </p>
               </div>
             </div>

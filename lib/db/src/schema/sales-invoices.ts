@@ -1,4 +1,5 @@
 import {
+  boolean,
   check,
   doublePrecision,
   integer,
@@ -41,6 +42,8 @@ export const salesInvoicesTable = salesSchema.table(
     salesTaxAmount: doublePrecision("sales_tax_amount").notNull().default(0),
     processingFeeRatePercent: doublePrecision("processing_fee_rate_percent").notNull().default(0),
     processingFeeAmount: doublePrecision("processing_fee_amount").notNull().default(0),
+    refundWindowHours: integer("refund_window_hours"),
+    refundWindowConfigured: boolean("refund_window_configured").notNull().default(false),
     cashTotal: doublePrecision("cash_total").notNull().default(0),
     totalAmount: doublePrecision("total_amount").notNull().default(0),
     pricingSnapshotVersion: integer("pricing_snapshot_version").notNull().default(1),
