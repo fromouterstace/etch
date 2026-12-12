@@ -43,11 +43,15 @@ const PROTECTED_API_ROUTES = [
   "/api/oauth/square/status",
   "/api/oauth/square/start",
   "/api/oauth/square/callback",
+  "/api/oauth/stripe/status",
+  "/api/oauth/stripe/start",
+  "/api/oauth/stripe/callback",
   "/api/shipment-documents",
 ];
 
 const PROTECTED_POST_ROUTES = [
   "/api/oauth/square/disconnect",
+  "/api/oauth/stripe/disconnect",
   "/api/onboarding/audit-public-inventory",
   "/api/onboarding/seed-inventory",
 ];

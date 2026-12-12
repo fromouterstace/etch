@@ -120,16 +120,22 @@ export default function OnboardingPage() {
   const [seeding, setSeeding] = useState(false);
   const [seedResult, setSeedResult] = useState<{ seededSlabs: number; seededBundles: number; denCode: string } | null>(null);
 
-  const [paymentProvider, setPaymentProvider] = useState<"stripe" | "square" | "manual_cash">(
-    new URLSearchParams(window.location.search).has("square_oauth") ? "square" : "stripe",
+  const [paymentProvider, setPaymentProvider] = useState<"stripe_connect" | "square" | "manual_cash">(
+    (() => {
+      const params = new URLSearchParams(window.location.search);
+      return params.has("square_oauth") ? "square" : "stripe_connect";
+    })(),
   );
-  const [paymentMode, setPaymentMode] = useState<"sandbox" | "live">("sandbox");
+  const [paymentMode, setPaymentMode] = useState<"sandbox" | "live">(
+    new URLSearchParams(window.location.search).get("stripe_mode") === "live" ? "live" : "sandbox",
+  );
   const [stripeSecretKey, setStripeSecretKey] = useState("");
   const [stripeWebhookSecret, setStripeWebhookSecret] = useState("");
   const [squareAccessToken, setSquareAccessToken] = useState("");
   const [squareLocationId, setSquareLocationId] = useState("");
   const [savingPayment, setSavingPayment] = useState(false);
   const [paymentConnected, setPaymentConnected] = useState<string | null>(null);
+  const [manualStripeEntry, setManualStripeEntry] = useState(false);
   const { data: squareOAuth, isError: squareStatusError } = useQuery<{
     configured: boolean; canManage: boolean; callbackUrl: string;
   }>({
@@ -141,8 +147,21 @@ export default function OnboardingPage() {
     },
     enabled: hasTenantAccess && step === 3,
   });
+  const { data: stripeOAuth, isError: stripeStatusError } = useQuery<{
+    configured: boolean; canManage: boolean; callbackUrl: string;
+  }>({
+    queryKey: ["stripe-oauth-status", existingOrganization?.id, paymentMode],
+    queryFn: async () => {
+      const res = await fetch(apiUrl(`/api/oauth/stripe/status?mode=${paymentMode}`), { credentials: "include" });
+      if (!res.ok) throw new Error("Could not check Stripe connection setup.");
+      return res.json();
+    },
+    enabled: hasTenantAccess && step === 3,
+  });
   const squareResult = new URLSearchParams(window.location.search).get("square_oauth");
+  const stripeResult = new URLSearchParams(window.location.search).get("stripe_oauth");
   const squareConnected = squareResult === "connected";
+  const stripeConnected = stripeResult === "connected";
   const resumed = useRef<string | null>(null);
   const [savingWebsite, setSavingWebsite] = useState(false);
   const [copied, setCopied] = useState<"url" | "embed" | null>(null);
@@ -387,7 +406,7 @@ export default function OnboardingPage() {
     setSavingPayment(true);
     try {
       const credentials: Record<string, string> = {};
-      if (paymentProvider === "stripe") {
+      if (paymentProvider === "stripe_connect") {
         if (!stripeSecretKey.trim()) throw new Error("Add your Stripe Secret Key, or skip this for now.");
         credentials.secretKey = stripeSecretKey.trim();
         if (stripeWebhookSecret.trim()) credentials.webhookSecret = stripeWebhookSecret.trim();
@@ -1025,7 +1044,7 @@ export default function OnboardingPage() {
                   <p className="mb-5 max-w-xl text-sm leading-6 text-[#6d7c74]">Connect an existing account to take online payments from quotes and invoices. Credentials are sent securely and never shown again.</p>
                   <div className="grid gap-2 sm:grid-cols-3">
                     {([
-                      ["stripe", "Stripe", "Flexible online payments"],
+                      ["stripe_connect", "Stripe", "Connect securely with one click"],
                       ["square", "Square", "Connect securely with one click"],
                       ["manual_cash", "Manual", "Cash, check, or your own process"],
                     ] as const).map(([provider, label, description]) => (
@@ -1034,7 +1053,7 @@ export default function OnboardingPage() {
                         type="button"
                         onClick={() => {
                           setPaymentProvider(provider);
-                          if (provider === "square") setPaymentMode("live");
+                          if (provider === "square" || provider === "stripe_connect") setPaymentMode("live");
                         }}
                         className={cn("rounded-xl border px-3 py-3 text-left transition duration-200", paymentProvider === provider ? "border-[#779683] bg-[#eef3e7] ring-1 ring-[#9eb6a2]/50" : "border-[#e0e3da] bg-white hover:border-[#bdcabd]")}
                         data-testid={`button-payment-provider-${provider}`}
@@ -1052,6 +1071,15 @@ export default function OnboardingPage() {
                         : squareResult === "denied"
                           ? "Square authorization was cancelled. No connection was changed. You can try again."
                           : "Square could not be connected. No connection was changed. Please try again."}
+                    </p>
+                  )}
+                  {stripeResult && (
+                    <p role="status" data-testid="stripe-oauth-result" className="mt-4 rounded-xl border p-3 text-sm">
+                      {stripeConnected
+                        ? "Stripe connected securely to this organization. You can continue."
+                        : stripeResult === "denied"
+                          ? "Stripe authorization was cancelled. No connection was changed. You can try again."
+                          : "Stripe could not be connected. No connection was changed. Please try again."}
                     </p>
                   )}
                   {paymentProvider === "square" && (
@@ -1085,18 +1113,41 @@ export default function OnboardingPage() {
                       </p>
                     </div>
                   )}
-                  {paymentProvider === "stripe" && (
+                  {paymentProvider === "stripe_connect" && (
                     <div className="mt-5 space-y-4 rounded-2xl border border-[#e2e4da] bg-white p-4 sm:p-5">
                       <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex items-center gap-2 text-sm font-semibold text-[#354c44]"><CreditCard className="h-4 w-4 text-[#648073]" />{paymentProvider === "stripe" ? "Stripe credentials" : "Square credentials"}</div>
+                        <div className="flex items-center gap-2 text-sm font-semibold text-[#354c44]"><CreditCard className="h-4 w-4 text-[#648073]" />Stripe Connect</div>
                         <div className="flex rounded-lg bg-[#f0f2eb] p-1">
                           {(["sandbox", "live"] as const).map((mode) => (
                             <button type="button" key={mode} onClick={() => setPaymentMode(mode)} className={cn("rounded-md px-3 py-1.5 text-[11px] font-semibold capitalize transition", paymentMode === mode ? "bg-white text-[#375047] shadow-sm" : "text-[#7b8981]")} data-testid={`button-payment-mode-${mode}`}>{mode}</button>
                           ))}
                         </div>
                       </div>
-                      {paymentProvider === "stripe" ? (
-                        <>
+                      <p className="text-xs leading-5 text-[#77867e]">
+                        Authorize your Stripe account with etch. This links only the selected organization; you do not share API keys.
+                      </p>
+                      <Button type="button" data-testid="button-connect-stripe-onboarding"
+                        disabled={!stripeOAuth?.configured || !stripeOAuth.canManage}
+                        onClick={() => {
+                          const url = apiUrl(`/api/oauth/stripe/start?mode=${paymentMode}&returnTo=onboarding`);
+                          if (window.self !== window.top) window.open(url, "_blank", "noopener,noreferrer");
+                          else window.location.assign(url);
+                        }}>
+                        <ExternalLink className="mr-2 h-4 w-4" />
+                        {stripeConnected ? "Connected with Stripe" : "Connect with Stripe"}
+                      </Button>
+                      <p className="text-xs text-[#77867e]">
+                        {stripeStatusError ? "Could not load Stripe setup. Reload to try again."
+                          : !stripeOAuth ? "Checking Stripe setup…"
+                            : !stripeOAuth.canManage ? "Only your organization's owner or admin can connect Stripe."
+                              : !stripeOAuth.configured ? `Stripe ${paymentMode === "live" ? "live" : "test"} Connect is not configured by etch yet. You can skip this step and return later.`
+                                : "Stripe opens securely outside the preview. Return to this wizard after authorizing."}
+                      </p>
+                      <details onToggle={(event) => setManualStripeEntry(event.currentTarget.open)} className="rounded-xl border border-[#e8e8df] bg-[#fafbf7] p-4">
+                        <summary className="cursor-pointer text-sm font-semibold text-[#52695e]" data-testid="summary-stripe-manual-fallback">
+                          Use manual Stripe API credentials instead
+                        </summary>
+                        <div className="mt-4 space-y-4">
                           <p className="text-xs leading-5 text-[#77867e]">In your Stripe Dashboard, open Developers → API keys. Use a test secret key for sandbox, or a live secret key for production.</p>
                           <a href="https://dashboard.stripe.com/apikeys" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-[#55766a] underline decoration-[#b3c3b6] underline-offset-4 hover:text-[#315447]">Open Stripe API keys <ExternalLink className="h-3 w-3" /></a>
                           <Field label="Secret key" htmlFor="stripe-secret">
@@ -1130,22 +1181,31 @@ export default function OnboardingPage() {
                               Open Stripe webhooks <ExternalLink className="h-3 w-3" />
                             </a>
                           </div>
-                        </>
-                      ) : (
-                        <>
-                          <p className="text-xs leading-5 text-[#77867e]">In Square Developer Dashboard, open your application and find its Access Token. Find your Location ID under Locations in the Square Dashboard.</p>
+                        </div>
+                      </details>
+                    </div>
+                  )}
+                  {paymentProvider === "square" && (
+                    <div className="mt-5 space-y-4 rounded-2xl border border-[#e2e4da] bg-white p-4 sm:p-5">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 text-sm font-semibold text-[#354c44]"><CreditCard className="h-4 w-4 text-[#648073]" />Square credentials</div>
+                        <div className="flex rounded-lg bg-[#f0f2eb] p-1">
+                          {(["sandbox", "live"] as const).map((mode) => (
+                            <button type="button" key={mode} onClick={() => setPaymentMode(mode)} className={cn("rounded-md px-3 py-1.5 text-[11px] font-semibold capitalize transition", paymentMode === mode ? "bg-white text-[#375047] shadow-sm" : "text-[#7b8981]")} data-testid={`button-payment-mode-${mode}`}>{mode}</button>
+                          ))}
+                        </div>
+                      </div>
+                      <p className="text-xs leading-5 text-[#77867e]">In Square Developer Dashboard, open your application and find its Access Token. Find your Location ID under Locations in the Square Dashboard.</p>
                       <div className="flex flex-wrap gap-x-4 gap-y-1">
-                            <a href="https://developer.squareup.com/apps" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-[#55766a] underline decoration-[#b3c3b6] underline-offset-4 hover:text-[#315447]">Square applications <ExternalLink className="h-3 w-3" /></a>
-                            <a href="https://squareup.com/dashboard/locations" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-[#55766a] underline decoration-[#b3c3b6] underline-offset-4 hover:text-[#315447]">Square locations <ExternalLink className="h-3 w-3" /></a>
-                          </div>
-                          <Field label="Access token" htmlFor="square-token">
-                            <Input id="square-token" type="password" autoComplete="new-password" value={squareAccessToken} onChange={(event) => setSquareAccessToken(event.target.value)} placeholder="Square access token" className="h-11 rounded-xl border-[#d9ddd4] bg-white font-mono text-xs" data-testid="input-square-token" />
-                          </Field>
-                          <Field label="Location ID" htmlFor="square-location">
-                            <Input id="square-location" type="password" autoComplete="new-password" value={squareLocationId} onChange={(event) => setSquareLocationId(event.target.value)} placeholder="Square location ID" className="h-11 rounded-xl border-[#d9ddd4] bg-white font-mono text-xs" data-testid="input-square-location" />
-                          </Field>
-                        </>
-                      )}
+                        <a href="https://developer.squareup.com/apps" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-[#55766a] underline decoration-[#b3c3b6] underline-offset-4 hover:text-[#315447]">Square applications <ExternalLink className="h-3 w-3" /></a>
+                        <a href="https://squareup.com/dashboard/locations" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-[#55766a] underline decoration-[#b3c3b6] underline-offset-4 hover:text-[#315447]">Square locations <ExternalLink className="h-3 w-3" /></a>
+                      </div>
+                      <Field label="Access token" htmlFor="square-token">
+                        <Input id="square-token" type="password" autoComplete="new-password" value={squareAccessToken} onChange={(event) => setSquareAccessToken(event.target.value)} placeholder="Square access token" className="h-11 rounded-xl border-[#d9ddd4] bg-white font-mono text-xs" data-testid="input-square-token" />
+                      </Field>
+                      <Field label="Location ID" htmlFor="square-location">
+                        <Input id="square-location" type="password" autoComplete="new-password" value={squareLocationId} onChange={(event) => setSquareLocationId(event.target.value)} placeholder="Square location ID" className="h-11 rounded-xl border-[#d9ddd4] bg-white font-mono text-xs" data-testid="input-square-location" />
+                      </Field>
                       <div className="flex items-start gap-2 rounded-lg bg-[#f4f5ef] p-3 text-[11px] leading-5 text-[#718078]">
                         <LockKeyhole className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#668171]" />
                         <span>Keys stay in password fields and are sent only to save your connection. They are never logged or included in your onboarding draft.</span>
@@ -1161,9 +1221,9 @@ export default function OnboardingPage() {
                   {paymentConnected && <p className="mt-4 text-xs text-[#5f7864]">Previously connected: {paymentConnected}</p>}
                   <div className="mt-auto flex flex-col-reverse gap-3 border-t border-[#e8e8df] pt-5 sm:flex-row sm:items-center sm:justify-between">
                     <Button type="button" variant="ghost" className="h-10 rounded-xl text-[#75847c]" onClick={() => goToStep(4)} data-testid="button-skip-payment"><SkipForward className="mr-2 h-4 w-4" />Do this later</Button>
-                    <Button type="button" onClick={() => squareConnected ? goToStep(4) : void savePayment()} disabled={savingPayment || (paymentProvider === "square" && !squareConnected)} className="h-11 rounded-xl bg-[#d5e36c] px-5 font-semibold text-[#193c35] hover:bg-[#c9d95b]" data-testid="button-save-payment">
+                    <Button type="button" onClick={() => (squareConnected || stripeConnected) ? goToStep(4) : void savePayment()} disabled={savingPayment || (paymentProvider === "square" && !squareConnected) || (paymentProvider === "stripe_connect" && !stripeConnected && !manualStripeEntry)} className="h-11 rounded-xl bg-[#d5e36c] px-5 font-semibold text-[#193c35] hover:bg-[#c9d95b]" data-testid="button-save-payment">
                       {savingPayment ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <ArrowRight className="mr-2 h-4 w-4" />}
-                      {savingPayment ? "Saving securely…" : squareConnected ? "Continue" : "Save and continue"}
+                      {savingPayment ? "Saving securely…" : (squareConnected || stripeConnected) ? "Continue" : "Save and continue"}
                     </Button>
                   </div>
                 </div>

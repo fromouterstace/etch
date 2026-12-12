@@ -1,0 +1,247 @@
+import { Router, type IRouter, type Request } from "express";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { and, eq } from "drizzle-orm";
+import { db, paymentProviderConfigsTable } from "@workspace/db";
+import { encryptCredentials, maskSecret, type ProviderMode } from "../lib/payment-providers";
+import {
+  buildStripeAuthorizeUrl,
+  deauthorizeStripeAccount,
+  exchangeStripeOAuthCode,
+  getStripeOAuthConfig,
+} from "../lib/stripeOAuth";
+import { getOrCreatePaymentProviderConfig } from "./settings";
+
+const router: IRouter = Router();
+
+type StripeOAuthState = {
+  organizationKey: string;
+  organizationId: number;
+  userId: string;
+  returnTo: "/settings" | "/onboarding?step=3";
+  mode: ProviderMode;
+  nonce: string;
+  expiresAt: number;
+};
+
+export function signStripeOAuthState(
+  input: {
+    organizationKey: string;
+    organizationId: number;
+    userId: string;
+    returnTo: StripeOAuthState["returnTo"];
+    mode: ProviderMode;
+    now?: number;
+    nonce?: string;
+  },
+  secret?: string,
+): string {
+  const key = secret ?? process.env.SESSION_SECRET;
+  if (!key) throw new Error("SESSION_SECRET is required to sign Stripe OAuth state.");
+  const payload: StripeOAuthState = {
+    organizationKey: input.organizationKey,
+    organizationId: input.organizationId,
+    userId: input.userId,
+    returnTo: input.returnTo,
+    mode: input.mode,
+    nonce: input.nonce ?? randomBytes(12).toString("base64url"),
+    expiresAt: (input.now ?? Date.now()) + 15 * 60_000,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const signature = createHmac("sha256", key).update(encoded).digest("base64url");
+  return `${encoded}.${signature}`;
+}
+
+export function verifyStripeOAuthState(
+  state: string,
+  now = Date.now(),
+  secret?: string,
+): StripeOAuthState | null {
+  try {
+    const key = secret ?? process.env.SESSION_SECRET;
+    if (!key) return null;
+    const [encoded, signature, extra] = state.split(".");
+    if (!encoded || !signature || extra) return null;
+    const expected = createHmac("sha256", key).update(encoded).digest();
+    const actual = Buffer.from(signature, "base64url");
+    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
+    const payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as StripeOAuthState;
+    if (
+      payload.expiresAt <= now || !Number.isInteger(payload.organizationId) ||
+      payload.organizationId <= 0 || !payload.userId || !payload.organizationKey || !payload.nonce ||
+      !["sandbox", "live"].includes(payload.mode) ||
+      !["/settings", "/onboarding?step=3"].includes(payload.returnTo)
+    ) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+export function resolveStripeCallbackUrl(req: Request): string {
+  const proto = (req.headers["x-forwarded-proto"] as string | undefined)?.split(",")[0]?.trim() || req.protocol || "https";
+  const host = (req.headers["x-forwarded-host"] as string | undefined)?.split(",")[0]?.trim() || req.get("host") || "";
+  return `${proto}://${host}/api/oauth/stripe/callback`;
+}
+
+router.get("/oauth/stripe/status", (req, res) => {
+  const mode: ProviderMode = req.query.mode === "live" ? "live" : "sandbox";
+  const config = getStripeOAuthConfig(mode);
+  res.json({
+    configured: config.configured,
+    canManage: ["owner", "admin"].includes(req.tenant!.role),
+    callbackUrl: resolveStripeCallbackUrl(req),
+    mode,
+  });
+});
+
+router.get("/oauth/stripe/start", (req, res) => {
+  if (!["owner", "admin"].includes(req.tenant!.role)) {
+    res.status(403).json({ error: "Only organization owners and admins can connect Stripe." });
+    return;
+  }
+  if (req.query.mode !== "live" && req.query.mode !== "sandbox") {
+    res.status(400).json({ error: "Choose live or sandbox mode." });
+    return;
+  }
+  const mode: ProviderMode = req.query.mode;
+  const config = getStripeOAuthConfig(mode);
+  if (!config.configured) {
+    res.status(503).json({ error: `Stripe ${mode} Connect is not configured.` });
+    return;
+  }
+  const state = signStripeOAuthState({
+    organizationKey: req.tenant!.organizationSlug,
+    organizationId: req.tenant!.organizationId,
+    userId: req.user!.id,
+    returnTo: req.query.returnTo === "onboarding" ? "/onboarding?step=3" : "/settings",
+    mode,
+  });
+  res.cookie("etch_stripe_state", state, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/api/oauth/stripe",
+    secure: req.secure || req.headers["x-forwarded-proto"] === "https",
+    maxAge: 15 * 60_000,
+  });
+  res.redirect(302, buildStripeAuthorizeUrl({
+    clientId: config.clientId,
+    redirectUri: resolveStripeCallbackUrl(req),
+    state,
+  }));
+});
+
+router.get("/oauth/stripe/callback", async (req, res): Promise<void> => {
+  const state = typeof req.query.state === "string" ? req.query.state : "";
+  const verified = verifyStripeOAuthState(state);
+  const cookieState = req.cookies?.etch_stripe_state;
+  res.clearCookie("etch_stripe_state", { path: "/api/oauth/stripe" });
+  const resultUrl = (result: string) => {
+    const returnTo = verified?.returnTo ?? "/onboarding?step=3";
+    return `${returnTo}${returnTo.includes("?") ? "&" : "?"}stripe_oauth=${result}&stripe_mode=${verified?.mode ?? "live"}`;
+  };
+  if (
+    !verified || cookieState !== state ||
+    verified.userId !== req.user!.id ||
+    verified.organizationId !== req.tenant!.organizationId ||
+    verified.organizationKey !== req.tenant!.organizationSlug ||
+    !["owner", "admin"].includes(req.tenant!.role)
+  ) {
+    res.redirect(302, "/onboarding?step=3&stripe_oauth=error");
+    return;
+  }
+  if (typeof req.query.error === "string") {
+    res.redirect(302, resultUrl("denied"));
+    return;
+  }
+  const code = typeof req.query.code === "string" ? req.query.code.trim() : "";
+  if (!code) {
+    res.redirect(302, resultUrl("error"));
+    return;
+  }
+  const config = getStripeOAuthConfig(verified.mode);
+  if (!config.configured) {
+    res.redirect(302, resultUrl("error"));
+    return;
+  }
+  try {
+    const account = await exchangeStripeOAuthCode({ config, code });
+    if (!/^acct_[A-Za-z0-9]+$/.test(account.stripeAccountId) || account.livemode !== (verified.mode === "live")) {
+      throw new Error(`Stripe account mode did not match the OAuth request (reported live=${account.livemode}; requested=${verified.mode}).`);
+    }
+    await getOrCreatePaymentProviderConfig(verified.organizationKey, verified.organizationId);
+    await db.update(paymentProviderConfigsTable).set({
+      provider: "stripe_connect",
+      mode: verified.mode,
+      displayName: "Stripe (Connected account)",
+      accountId: account.stripeAccountId,
+      encryptedCredentials: encryptCredentials({
+        connectedVia: "oauth",
+        stripeScope: account.scope,
+        livemode: String(account.livemode),
+        connectedAt: new Date().toISOString(),
+      }),
+      credentialHint: maskSecret(account.stripeAccountId),
+      enabled: true,
+      updatedBy: "STRIPE_OAUTH",
+      updatedAt: new Date(),
+    }).where(and(
+      eq(paymentProviderConfigsTable.organizationKey, verified.organizationKey),
+      eq(paymentProviderConfigsTable.organizationId, verified.organizationId),
+    ));
+    req.log.info({ organizationId: verified.organizationId }, "Stripe OAuth connection saved");
+    res.redirect(302, resultUrl("connected"));
+  } catch (error) {
+    req.log.warn({
+      organizationId: verified.organizationId,
+      error: error instanceof Error ? error.message : "Unknown Stripe OAuth error",
+    }, "Stripe OAuth connection failed");
+    res.redirect(302, resultUrl("error"));
+  }
+});
+
+router.post("/oauth/stripe/disconnect", async (req, res, next) => {
+  try {
+    if (!["owner", "admin"].includes(req.tenant!.role)) {
+      res.status(403).json({ error: "Only organization owners and admins can disconnect Stripe." });
+      return;
+    }
+    const organizationKey = req.tenant!.organizationSlug;
+    const organizationId = req.tenant!.organizationId;
+    await getOrCreatePaymentProviderConfig(organizationKey, organizationId);
+    const [row] = await db.select().from(paymentProviderConfigsTable).where(and(
+      eq(paymentProviderConfigsTable.organizationKey, organizationKey),
+      eq(paymentProviderConfigsTable.organizationId, organizationId),
+    )).limit(1);
+    let deauthorized = false;
+    if (row?.provider === "stripe_connect" && row.mode) {
+      const mode: ProviderMode = row.mode === "live" ? "live" : "sandbox";
+      const config = getStripeOAuthConfig(mode);
+      if (config.configured && row.accountId) {
+        try {
+          deauthorized = await deauthorizeStripeAccount({ config, stripeAccountId: row.accountId });
+        } catch {
+          req.log.warn({ organizationId }, "Stripe OAuth revocation could not be confirmed");
+        }
+      }
+    }
+    await db.update(paymentProviderConfigsTable).set({
+      provider: "manual_cash",
+      mode: "sandbox",
+      displayName: "Cash / Check / Wire",
+      accountId: null,
+      encryptedCredentials: null,
+      credentialHint: null,
+      enabled: true,
+      updatedBy: req.tenant!.userCode,
+      updatedAt: new Date(),
+    }).where(and(
+      eq(paymentProviderConfigsTable.organizationKey, organizationKey),
+      eq(paymentProviderConfigsTable.organizationId, organizationId),
+    ));
+    res.json({ disconnected: true, deauthorized });
+  } catch (error) {
+    next(error);
+  }
+});
+
+export default router;

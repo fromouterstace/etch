@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { and, eq } from "drizzle-orm";
 import { findDuplicateOrganizationIdentity } from "../lib/organization-identity";
 import { refreshSquareCredentials } from "../lib/squareOAuth";
+import { getStripePlatformSecretKey } from "../lib/stripeOAuth";
 import {
   db,
   appSettingsTable,
@@ -470,6 +471,12 @@ router.put("/settings/payment-provider", async (req, res, next) => {
           mergedCreds[k] = v.trim();
         }
       }
+    }
+    if (providerRaw === "stripe_connect" && mergedCreds.secretKey) {
+      delete mergedCreds.connectedVia;
+      delete mergedCreds.stripeScope;
+      delete mergedCreds.livemode;
+      delete mergedCreds.connectedAt;
     }
 
     const hasAnyCreds = Object.keys(mergedCreds).length > 0;

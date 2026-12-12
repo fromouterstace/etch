@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
+import { getStripePlatformSecretKey } from "./stripeOAuth";
 
 export type PaymentProviderId =
   | "manual_cash"
@@ -276,7 +277,7 @@ const squareAdapter: PaymentProviderAdapter = {
 const stripeConnectAdapter: PaymentProviderAdapter = {
   id: "stripe_connect",
   name: "Stripe / Stripe Connect",
-  tagline: "Plug in your Stripe account or Stripe Connect merchant ID for hosted checkout links.",
+  tagline: "Connect a Stripe account with OAuth or use manual API credentials.",
   supportsHostedLinks: true,
   credentialFields: [
     {
@@ -285,7 +286,7 @@ const stripeConnectAdapter: PaymentProviderAdapter = {
       placeholder: "sk_test_... or sk_live_...",
       secret: true,
       required: true,
-      helpText: "Stored encrypted at rest (AES-256-GCM). For Stripe Connect, also enter your acct_... ID above.",
+      helpText: "Stored encrypted at rest (AES-256-GCM). OAuth connections use etch's platform key and your connected account ID.",
     },
     {
       key: "webhookSecret",
@@ -297,9 +298,17 @@ const stripeConnectAdapter: PaymentProviderAdapter = {
     },
   ],
   async testConnection(config) {
-    const key = config.credentials.secretKey?.trim();
+    const oauthConnected = config.credentials.connectedVia === "oauth";
+    const key = oauthConnected
+      ? getStripePlatformSecretKey(config.mode)
+      : config.credentials.secretKey?.trim();
     if (!key) {
-      return { ok: false, message: "Enter your Stripe Secret Key before testing the connection." };
+      return { ok: false, message: oauthConnected
+        ? "The platform Stripe API key is not configured for this environment."
+        : "Enter your Stripe Secret Key before testing the connection." };
+    }
+    if (oauthConnected && !config.accountId?.trim()) {
+      return { ok: false, message: "Reconnect Stripe; the connected account ID is missing." };
     }
     try {
       const headers: Record<string, string> = { Authorization: `Bearer ${key}` };
@@ -322,7 +331,10 @@ const stripeConnectAdapter: PaymentProviderAdapter = {
     }
   },
   async createInvoicePaymentLink(config, req) {
-    const key = config.credentials.secretKey?.trim();
+    const oauthConnected = config.credentials.connectedVia === "oauth";
+    const key = oauthConnected
+      ? getStripePlatformSecretKey(config.mode)
+      : config.credentials.secretKey?.trim();
     if (!key) {
       return {
         provider: "stripe_connect",
@@ -330,7 +342,19 @@ const stripeConnectAdapter: PaymentProviderAdapter = {
         status: "not_configured",
         paymentUrl: null,
         externalInvoiceId: null,
-        message: "Stripe Secret Key is required in /settings to generate payment links.",
+        message: oauthConnected
+          ? "The platform Stripe API key is not configured for this environment."
+          : "Stripe Secret Key is required in /settings to generate payment links.",
+      };
+    }
+    if (oauthConnected && !config.accountId?.trim()) {
+      return {
+        provider: "stripe_connect",
+        providerName: "Stripe",
+        status: "not_configured",
+        paymentUrl: null,
+        externalInvoiceId: null,
+        message: "Reconnect Stripe; the connected account ID is missing.",
       };
     }
     try {
