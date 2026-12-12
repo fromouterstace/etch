@@ -24,6 +24,17 @@ const objectStorage = new ObjectStorageService();
 const MAX_PHOTO_BYTES = 20 * 1024 * 1024;
 const PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
+function isValidBundlePhotoUpload(
+  organizationId: number,
+  photo: { objectPath: string; contentType: string; size: number },
+): boolean {
+  const orgUploadPrefix = new RegExp(`^/objects/orgs/${organizationId}/uploads/[a-f0-9-]{36}$`, "i");
+  return photo.size <= MAX_PHOTO_BYTES
+    && PHOTO_TYPES.has(photo.contentType)
+    && orgUploadPrefix.test(photo.objectPath)
+    && isObjectPathAllowedForOrg(photo.objectPath, organizationId);
+}
+
 function photoUrl(photoId: number): string {
   return `/api/storage/bundle-photos/${photoId}`;
 }
@@ -116,13 +127,7 @@ router.post("/bundles/:bundleId/photos", async (req, res): Promise<void> => {
   const organizationId = getTenantOrgId(req);
   const bundleId = params.data.bundleId;
   const { objectPath, fileName, contentType, size } = body.data;
-  const orgUploadPrefix = new RegExp(`^/objects/orgs/${organizationId}/uploads/[a-f0-9-]{36}$`, "i");
-  if (
-    size > MAX_PHOTO_BYTES ||
-    !PHOTO_TYPES.has(contentType) ||
-    !orgUploadPrefix.test(objectPath) ||
-    !isObjectPathAllowedForOrg(objectPath, organizationId)
-  ) {
+  if (!isValidBundlePhotoUpload(organizationId, { objectPath, contentType, size })) {
     res.status(400).json({ error: "Upload a JPEG, PNG, or WEBP bundle photo of 20 MB or less." });
     return;
   }

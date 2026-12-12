@@ -602,8 +602,7 @@ router.post("/containers/:id/advance", async (req, res, next) => {
           .from(slabsTable)
           .where(and(eq(slabsTable.containerId, material.id), eq(slabsTable.status, 1)));
         if (material.id === container.id) selectedSlabCount = nestedSlabs.length;
-        for (const slab of nestedSlabs) {
-          if (slab.activeQuoteId != null) continue;
+        for (const slab of nestedSlabs.filter((entry) => entry.activeQuoteId == null)) {
           const slabDen = resolveDenForStage(nextStage, {
             whLocationId: body.data.whLocationId ?? slab.whLocationId ?? 1,
             whSlot: body.data.whSlot ?? (slab.slabSeq - 1) % 10,

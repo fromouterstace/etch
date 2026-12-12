@@ -144,6 +144,75 @@ const manualCashAdapter: PaymentProviderAdapter = {
   },
 };
 
+function squareBaseUrl(mode: ProviderMode): string {
+  return mode === "live" ? "https://connect.squareup.com" : "https://connect.squareupsandbox.com";
+}
+
+function squarePaymentLinkResult(
+  data: { payment_link?: { id?: string; url?: string; long_url?: string } },
+  invoiceCode: string,
+): PaymentLinkResult {
+  const url = data.payment_link?.url ?? data.payment_link?.long_url ?? null;
+  return {
+    provider: "square",
+    providerName: "Square",
+    status: url ? "created" : "error",
+    paymentUrl: url,
+    externalInvoiceId: data.payment_link?.id ?? null,
+    message: url ? `Square payment link created for ${invoiceCode}.` : "Square did not return a payment URL.",
+  };
+}
+
+function stripeAuth(config: DecryptedProviderConfig, forPaymentLink = false): {
+  key: string | null;
+  accountId: string | null;
+  error: string | null;
+} {
+  const oauthConnected = config.credentials.connectedVia === "oauth";
+  const key = oauthConnected
+    ? getStripePlatformSecretKey(config.mode)
+    : config.credentials.secretKey?.trim() || null;
+  const accountId = config.accountId?.trim() || null;
+  if (!key) {
+    return {
+      key: null,
+      accountId,
+      error: oauthConnected
+        ? "The platform Stripe API key is not configured for this environment."
+        : forPaymentLink
+          ? "Stripe Secret Key is required in /settings to generate payment links."
+          : "Enter your Stripe Secret Key before testing the connection.",
+    };
+  }
+  if (oauthConnected && !accountId) {
+    return { key: null, accountId, error: "Reconnect Stripe; the connected account ID is missing." };
+  }
+  return { key, accountId, error: null };
+}
+
+function stripeHeaders(key: string, accountId: string | null): Record<string, string> {
+  return {
+    Authorization: `Bearer ${key}`,
+    ...(accountId ? { "Stripe-Account": accountId } : {}),
+  };
+}
+
+function stripePaymentLinkParams(req: PaymentLinkRequest): URLSearchParams {
+  const params = new URLSearchParams();
+  params.set("mode", "payment");
+  params.set("client_reference_id", req.invoiceCode);
+  params.set("line_items[0][quantity]", "1");
+  params.set("line_items[0][price_data][currency]", "usd");
+  params.set("line_items[0][price_data][unit_amount]", String(Math.round(req.totalAmountUsd * 100)));
+  params.set("line_items[0][price_data][product_data][name]", `Sales Invoice ${req.invoiceCode}`);
+  params.set("line_items[0][price_data][product_data][description]", req.description);
+  if (req.clientEmail) params.set("customer_email", req.clientEmail);
+  const returnUrl = process.env.COMPANY_WEBSITE_URL?.trim() || "https://texascounterfitters.com";
+  params.set("success_url", `${returnUrl}/?invoice=${encodeURIComponent(req.invoiceCode)}&paid=1`);
+  params.set("cancel_url", `${returnUrl}/?invoice=${encodeURIComponent(req.invoiceCode)}`);
+  return params;
+}
+
 const squareAdapter: PaymentProviderAdapter = {
   id: "square",
   name: "Square",
@@ -172,10 +241,7 @@ const squareAdapter: PaymentProviderAdapter = {
     if (!token) {
       return { ok: false, message: "Enter your Square Access Token before testing the connection." };
     }
-    const baseUrl =
-      config.mode === "live"
-        ? "https://connect.squareup.com"
-        : "https://connect.squareupsandbox.com";
+    const baseUrl = squareBaseUrl(config.mode);
     try {
       const res = await fetch(`${baseUrl}/v2/locations`, {
         headers: {
@@ -213,10 +279,7 @@ const squareAdapter: PaymentProviderAdapter = {
         message: "Square Access Token and Location ID are required in /settings to generate payment links.",
       };
     }
-    const baseUrl =
-      config.mode === "live"
-        ? "https://connect.squareup.com"
-        : "https://connect.squareupsandbox.com";
+    const baseUrl = squareBaseUrl(config.mode);
     try {
       const res = await fetch(`${baseUrl}/v2/online-checkout/payment-links`, {
         method: "POST",
@@ -249,18 +312,8 @@ const squareAdapter: PaymentProviderAdapter = {
           message: `Square payment link failed (HTTP ${res.status}): ${text.slice(0, 180)}`,
         };
       }
-      const data = (await res.json()) as {
-        payment_link?: { id?: string; url?: string; long_url?: string };
-      };
-      const url = data.payment_link?.url ?? data.payment_link?.long_url ?? null;
-      return {
-        provider: "square",
-        providerName: "Square",
-        status: url ? "created" : "error",
-        paymentUrl: url,
-        externalInvoiceId: data.payment_link?.id ?? null,
-        message: url ? `Square payment link created for ${req.invoiceCode}.` : "Square did not return a payment URL.",
-      };
+      const data = (await res.json()) as { payment_link?: { id?: string; url?: string; long_url?: string } };
+      return squarePaymentLinkResult(data, req.invoiceCode);
     } catch (err) {
       return {
         provider: "square",
@@ -298,24 +351,12 @@ const stripeConnectAdapter: PaymentProviderAdapter = {
     },
   ],
   async testConnection(config) {
-    const oauthConnected = config.credentials.connectedVia === "oauth";
-    const key = oauthConnected
-      ? getStripePlatformSecretKey(config.mode)
-      : config.credentials.secretKey?.trim();
-    if (!key) {
-      return { ok: false, message: oauthConnected
-        ? "The platform Stripe API key is not configured for this environment."
-        : "Enter your Stripe Secret Key before testing the connection." };
-    }
-    if (oauthConnected && !config.accountId?.trim()) {
-      return { ok: false, message: "Reconnect Stripe; the connected account ID is missing." };
-    }
+    const auth = stripeAuth(config);
+    if (!auth.key) return { ok: false, message: auth.error ?? "Stripe credentials are not configured." };
     try {
-      const headers: Record<string, string> = { Authorization: `Bearer ${key}` };
-      if (config.accountId?.trim()) {
-        headers["Stripe-Account"] = config.accountId.trim();
-      }
-      const res = await fetch("https://api.stripe.com/v1/account", { headers });
+      const res = await fetch("https://api.stripe.com/v1/account", {
+        headers: stripeHeaders(auth.key, auth.accountId),
+      });
       if (!res.ok) {
         const text = await res.text().catch(() => `HTTP ${res.status}`);
         return { ok: false, message: `Stripe rejected credentials (HTTP ${res.status}): ${text.slice(0, 160)}` };
@@ -331,54 +372,23 @@ const stripeConnectAdapter: PaymentProviderAdapter = {
     }
   },
   async createInvoicePaymentLink(config, req) {
-    const oauthConnected = config.credentials.connectedVia === "oauth";
-    const key = oauthConnected
-      ? getStripePlatformSecretKey(config.mode)
-      : config.credentials.secretKey?.trim();
-    if (!key) {
+    const auth = stripeAuth(config, true);
+    if (!auth.key) {
       return {
         provider: "stripe_connect",
         providerName: "Stripe",
         status: "not_configured",
         paymentUrl: null,
         externalInvoiceId: null,
-        message: oauthConnected
-          ? "The platform Stripe API key is not configured for this environment."
-          : "Stripe Secret Key is required in /settings to generate payment links.",
-      };
-    }
-    if (oauthConnected && !config.accountId?.trim()) {
-      return {
-        provider: "stripe_connect",
-        providerName: "Stripe",
-        status: "not_configured",
-        paymentUrl: null,
-        externalInvoiceId: null,
-        message: "Reconnect Stripe; the connected account ID is missing.",
+        message: auth.error ?? "Stripe credentials are not configured.",
       };
     }
     try {
-      const params = new URLSearchParams();
-      params.set("mode", "payment");
-      params.set("client_reference_id", req.invoiceCode);
-      params.set("line_items[0][quantity]", "1");
-      params.set("line_items[0][price_data][currency]", "usd");
-      params.set("line_items[0][price_data][unit_amount]", String(Math.round(req.totalAmountUsd * 100)));
-      params.set("line_items[0][price_data][product_data][name]", `Sales Invoice ${req.invoiceCode}`);
-      params.set("line_items[0][price_data][product_data][description]", req.description);
-      if (req.clientEmail) params.set("customer_email", req.clientEmail);
-      const returnUrl = process.env.COMPANY_WEBSITE_URL?.trim() || "https://texascounterfitters.com";
-      params.set("success_url", `${returnUrl}/?invoice=${encodeURIComponent(req.invoiceCode)}&paid=1`);
-      params.set("cancel_url", `${returnUrl}/?invoice=${encodeURIComponent(req.invoiceCode)}`);
-
-      const headers: Record<string, string> = {
-        Authorization: `Bearer ${key}`,
+      const params = stripePaymentLinkParams(req);
+      const headers = {
+        ...stripeHeaders(auth.key, auth.accountId),
         "Content-Type": "application/x-www-form-urlencoded",
       };
-      if (config.accountId?.trim()) {
-        headers["Stripe-Account"] = config.accountId.trim();
-      }
-
       const res = await fetch("https://api.stripe.com/v1/checkout/sessions", {
         method: "POST",
         headers,

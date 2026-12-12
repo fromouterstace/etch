@@ -409,6 +409,37 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
     return null;
   };
 
+  const saveStagedBundlePhoto = async (entry: { bundleId: number; file: File }): Promise<void> => {
+    const contentType = inferPhotoContentType(entry.file);
+    if (!contentType) {
+      throw new Error(`${entry.file.name} is not a JPEG, PNG, or WEBP image.`);
+    }
+    const upload = await uploadUrlMutation.mutateAsync({
+      data: {
+        name: entry.file.name,
+        size: entry.file.size,
+        contentType,
+      },
+    });
+    const response = await fetch(upload.uploadURL, {
+      method: "PUT",
+      headers: { "Content-Type": contentType },
+      body: entry.file,
+    });
+    if (!response.ok) {
+      throw new Error(`Could not upload ${entry.file.name} to private storage.`);
+    }
+    await addBundlePhotoMutation.mutateAsync({
+      bundleId: entry.bundleId,
+      data: {
+        objectPath: upload.objectPath,
+        fileName: entry.file.name.slice(0, 255),
+        contentType,
+        size: entry.file.size,
+      },
+    });
+  };
+
   const handleCommit = async () => {
     if (!canCommit || isUploadingDocument || isSavingStagedPhotos || commitMutation.isPending) return;
     if ((selectedFile || stagedPhotoCount > 0) && !auth.isAuthenticated) {
@@ -474,34 +505,7 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
         for (const [index, entry] of stagedUploads.entries()) {
           setStagedPhotoProgress(`Uploading bundle photo ${index + 1} of ${stagedUploads.length}...`);
           try {
-            const contentType = inferPhotoContentType(entry.file);
-            if (!contentType) {
-              throw new Error(`${entry.file.name} is not a JPEG, PNG, or WEBP image.`);
-            }
-            const upload = await uploadUrlMutation.mutateAsync({
-              data: {
-                name: entry.file.name,
-                size: entry.file.size,
-                contentType,
-              },
-            });
-            const putResponse = await fetch(upload.uploadURL, {
-              method: "PUT",
-              headers: { "Content-Type": contentType },
-              body: entry.file,
-            });
-            if (!putResponse.ok) {
-              throw new Error(`Could not upload ${entry.file.name} to private storage.`);
-            }
-            await addBundlePhotoMutation.mutateAsync({
-              bundleId: entry.bundleId,
-              data: {
-                objectPath: upload.objectPath,
-                fileName: entry.file.name.slice(0, 255),
-                contentType,
-                size: entry.file.size,
-              },
-            });
+            await saveStagedBundlePhoto(entry);
           } catch (photoErr) {
             failedPhotos += 1;
             lastPhotoError = errMsg(photoErr);

@@ -96,6 +96,35 @@ async function check(name: string, fn: () => Promise<string>) {
   }
 }
 
+function findDatabaseInvariantProblems(values: number[], expectedRlsTables: number): string[] {
+  const [
+    orphanBundles,
+    slabDenDrift,
+    bundleDenDrift,
+    invalidSlabStatus,
+    invalidBundleStatus,
+    orphanSupplierContacts,
+    ghostMemberships,
+    seatConstraintCount,
+    superAdminTcfMemberships,
+    enforcedRlsTables,
+  ] = values;
+  const problems: string[] = [];
+  if (orphanBundles !== 0) problems.push(`${orphanBundles} orphaned active bundle(s)`);
+  if (slabDenDrift !== 0) problems.push(`${slabDenDrift} slab wh_id/Den mismatch(es)`);
+  if (bundleDenDrift !== 0) problems.push(`${bundleDenDrift} bundle wh_id/Den mismatch(es)`);
+  if (invalidSlabStatus !== 0) problems.push(`${invalidSlabStatus} slab(s) with non-canonical status`);
+  if (invalidBundleStatus !== 0) problems.push(`${invalidBundleStatus} bundle(s) with non-canonical status`);
+  if (orphanSupplierContacts !== 0) problems.push(`${orphanSupplierContacts} supplier contact(s) missing organization_id`);
+  if (ghostMemberships !== 0) problems.push(`${ghostMemberships} ghost active membership(s) without an active system_users seat`);
+  if (seatConstraintCount !== 1) problems.push("missing DB CHECK constraint organization_memberships_active_requires_seat");
+  if (superAdminTcfMemberships !== 0) problems.push(`etch.rocks@gmail.com must not hold membership in TCF (found ${superAdminTcfMemberships})`);
+  if (enforcedRlsTables !== expectedRlsTables) {
+    problems.push(`forced RLS policies on ${enforcedRlsTables}/${expectedRlsTables} tenant tables`);
+  }
+  return problems;
+}
+
 async function fetchJson<T>(url: string): Promise<{ status: number; data: T }> {
   const res = await fetch(url);
   if (!res.ok) {
@@ -266,19 +295,21 @@ async function main() {
       enforcedRlsTables,
     ] = raw.split("|").map(Number);
 
-    const problems: string[] = [];
-    if (orphanBundles !== 0) problems.push(`${orphanBundles} orphaned active bundle(s)`);
-    if (slabDenDrift !== 0) problems.push(`${slabDenDrift} slab wh_id/Den mismatch(es)`);
-    if (bundleDenDrift !== 0) problems.push(`${bundleDenDrift} bundle wh_id/Den mismatch(es)`);
-    if (invalidSlabStatus !== 0) problems.push(`${invalidSlabStatus} slab(s) with non-canonical status`);
-    if (invalidBundleStatus !== 0) problems.push(`${invalidBundleStatus} bundle(s) with non-canonical status`);
-    if (orphanSupplierContacts !== 0) problems.push(`${orphanSupplierContacts} supplier contact(s) missing organization_id`);
-    if (ghostMemberships !== 0) problems.push(`${ghostMemberships} ghost active membership(s) without an active system_users seat`);
-    if (seatConstraintCount !== 1) problems.push("missing DB CHECK constraint organization_memberships_active_requires_seat");
-    if (superAdminTcfMemberships !== 0) problems.push(`etch.rocks@gmail.com must not hold membership in TCF (found ${superAdminTcfMemberships})`);
-    if (enforcedRlsTables !== rlsTables.length) {
-      problems.push(`forced RLS policies on ${enforcedRlsTables}/${rlsTables.length} tenant tables`);
-    }
+    const problems = findDatabaseInvariantProblems(
+      [
+        orphanBundles,
+        slabDenDrift,
+        bundleDenDrift,
+        invalidSlabStatus,
+        invalidBundleStatus,
+        orphanSupplierContacts,
+        ghostMemberships,
+        seatConstraintCount,
+        superAdminTcfMemberships,
+        enforcedRlsTables,
+      ],
+      rlsTables.length,
+    );
     if (problems.length > 0) {
       throw new Error(problems.join("; "));
     }

@@ -53,6 +53,262 @@ import {
 
 const router: IRouter = Router();
 
+type FacilityInput = {
+  name?: unknown;
+  code?: unknown;
+  zoneCount?: unknown;
+  baysPerZone?: unknown;
+  type?: unknown;
+};
+type CombinedFacilityInput = FacilityInput & { type: "warehouse" | "storefront" };
+type OrganizationOnboardingBody = {
+  companyName?: unknown;
+  slug?: unknown;
+  websiteUrl?: unknown;
+  employeeCount?: unknown;
+  companyAddress?: unknown;
+  phoneNumber?: unknown;
+  warehouseName?: unknown;
+  warehouseCode?: unknown;
+  warehouseZones?: unknown;
+  showroomName?: unknown;
+  showroomCode?: unknown;
+  showroomZones?: unknown;
+  warehouses?: FacilityInput[];
+  storefronts?: FacilityInput[];
+  facilities?: unknown;
+};
+type ValidatedOnboardingFacility =
+  Extract<ReturnType<typeof validateFacilityInput>, { ok: true }>["value"] & {
+    sortOrder: number;
+  };
+type OrganizationProfile = {
+  companyName: string;
+  employeeCount: number | null;
+  companyAddress: string | null;
+  phoneNumber: string | null;
+  slugBase: string;
+  websiteUrl: string | null;
+};
+type ParseResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; error: string; status?: 400 | 409 | 413 };
+
+function nonEmptyString(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
+function parseOptionalText(value: unknown, label: string, maxLength: number): ParseResult<string | null> {
+  if (value == null) return { ok: true, value: null };
+  if (typeof value !== "string") {
+    return { ok: false, error: `${label} must be ${maxLength} characters or fewer.` };
+  }
+  const normalized = value.trim() || null;
+  if (normalized && normalized.length > maxLength) {
+    return { ok: false, error: `${label} must be ${maxLength} characters or fewer.` };
+  }
+  return { ok: true, value: normalized };
+}
+
+function parseWebsiteUrl(value: unknown): ParseResult<string | null> {
+  const error = "Website URL must be a valid http(s) URL.";
+  if (value == null) return { ok: true, value: null };
+  if (typeof value !== "string") return { ok: false, error };
+  if (!value.trim()) return { ok: true, value: null };
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "http:" && url.protocol !== "https:") return { ok: false, error };
+    return { ok: true, value: url.toString() };
+  } catch {
+    return { ok: false, error };
+  }
+}
+
+function parseOrganizationProfile(body: OrganizationOnboardingBody): ParseResult<OrganizationProfile> {
+  const companyName = typeof body.companyName === "string" ? body.companyName.trim() : "";
+  if (!companyName || companyName.length > 160) {
+    return { ok: false, error: "Company name must be between 1 and 160 characters." };
+  }
+
+  const employeeCount = body.employeeCount == null || body.employeeCount === ""
+    ? null
+    : Number(body.employeeCount);
+  if (
+    employeeCount != null
+    && (!Number.isInteger(employeeCount) || employeeCount < 1 || employeeCount > 1_000_000)
+  ) {
+    return { ok: false, error: "Employee count must be a whole number between 1 and 1,000,000." };
+  }
+
+  const companyAddress = parseOptionalText(body.companyAddress, "Company address", 500);
+  if (!companyAddress.ok) return companyAddress;
+  const phoneNumber = parseOptionalText(body.phoneNumber, "Phone number", 60);
+  if (!phoneNumber.ok) return phoneNumber;
+  const websiteUrl = parseWebsiteUrl(body.websiteUrl);
+  if (!websiteUrl.ok) return websiteUrl;
+
+  return {
+    ok: true,
+    value: {
+      companyName,
+      employeeCount,
+      companyAddress: companyAddress.value,
+      phoneNumber: phoneNumber.value,
+      slugBase: nonEmptyString(body.slug)
+        ? slugifyOrganizationName(String(body.slug))
+        : slugifyOrganizationName(companyName),
+      websiteUrl: websiteUrl.value,
+    },
+  };
+}
+
+async function resolveOrganizationProfile(
+  body: OrganizationOnboardingBody,
+  email: string | null | undefined,
+): Promise<ParseResult<OrganizationProfile & { ownerEmailDomain: string | null }>> {
+  const parsed = parseOrganizationProfile(body);
+  if (!parsed.ok) return parsed;
+  const ownerEmailDomain = extractEmailDomain(email);
+  const duplicate = await findDuplicateOrganizationIdentity({
+    name: parsed.value.companyName,
+    websiteUrl: parsed.value.websiteUrl,
+    emailDomain: ownerEmailDomain,
+  });
+  if (duplicate) {
+    return {
+      ok: false,
+      status: 409,
+      error: "A company with this name already uses the same website or owner email domain.",
+    };
+  }
+  return { ok: true, value: { ...parsed.value, ownerEmailDomain } };
+}
+
+async function resolveUniqueOrganizationSlug(slugBase: string): Promise<string> {
+  const existing = await db
+    .select({ slug: organizationsTable.slug })
+    .from(organizationsTable)
+    .where(like(organizationsTable.slug, `${slugBase}%`));
+  const usedSlugs = new Set(existing.map((row) => row.slug));
+  let desiredSlug = slugBase;
+  let suffix = 2;
+  while (usedSlugs.has(desiredSlug)) {
+    desiredSlug = `${slugBase}-${suffix}`;
+    suffix += 1;
+  }
+  return desiredSlug;
+}
+
+function isCombinedFacility(value: unknown): value is CombinedFacilityInput {
+  if (!value || typeof value !== "object") return false;
+  const type = (value as FacilityInput).type;
+  return type === "warehouse" || type === "storefront";
+}
+
+function selectFacilityInputs(
+  explicit: FacilityInput[] | undefined,
+  combined: CombinedFacilityInput[] | undefined,
+  type: CombinedFacilityInput["type"],
+  fallback: FacilityInput[],
+): FacilityInput[] {
+  if (Array.isArray(explicit) && explicit.length > 0) return explicit;
+  const matching = combined?.filter((facility) => facility.type === type);
+  return matching?.length ? matching : fallback;
+}
+
+function parseFacilityInputs(
+  body: OrganizationOnboardingBody,
+  companyName: string,
+):
+  | { ok: true; warehouses: FacilityInput[]; storefronts: FacilityInput[] }
+  | { ok: false; error: string } {
+  if (body.facilities !== undefined && !Array.isArray(body.facilities)) {
+    return { ok: false, error: "Facilities must be a list of warehouse and storefront locations." };
+  }
+  const combined = Array.isArray(body.facilities) ? body.facilities : undefined;
+  if (combined && !combined.every(isCombinedFacility)) {
+    return { ok: false, error: "Each facility must be a warehouse or storefront." };
+  }
+  return {
+    ok: true,
+    warehouses: selectFacilityInputs(
+      body.warehouses,
+      combined,
+      "warehouse",
+      [{
+        code: nonEmptyString(body.warehouseCode) ?? "WH1",
+        name: nonEmptyString(body.warehouseName) ?? `${companyName} Warehouse`,
+        zoneCount: body.warehouseZones != null ? Number(body.warehouseZones) : 10,
+        baysPerZone: 10,
+      }],
+    ),
+    storefronts: selectFacilityInputs(
+      body.storefronts,
+      combined,
+      "storefront",
+      [{
+        code: nonEmptyString(body.showroomCode) ?? "SHW",
+        name: nonEmptyString(body.showroomName) ?? `${companyName} Retail Storefront`,
+        zoneCount: body.showroomZones != null ? Number(body.showroomZones) : 10,
+        baysPerZone: 10,
+      }],
+    ),
+  };
+}
+
+function buildFacilityValidationInput(
+  facility: FacilityInput,
+  whId: 1 | 2,
+  siteKey: string,
+  companyName: string,
+  index: number,
+) {
+  const label = whId === 1 ? "Warehouse" : "Retail Storefront";
+  const defaultCode = whId === 1
+    ? (index === 0 ? "WH1" : `WH${String.fromCharCode(65 + index)}`)
+    : (index === 0 ? "SHW" : `ST${String.fromCharCode(65 + index)}`);
+  return {
+    whId,
+    siteKey,
+    code: nonEmptyString(facility.code) ?? defaultCode,
+    name: nonEmptyString(facility.name) ?? `${companyName} ${label} ${siteKey}`,
+    zoneCount: facility.zoneCount != null ? Number(facility.zoneCount) : 10,
+    baysPerZone: facility.baysPerZone != null ? Number(facility.baysPerZone) : 10,
+    isShowroom: whId === 2,
+  };
+}
+
+function validateFacilityGroup(
+  facilities: FacilityInput[],
+  whId: 1 | 2,
+  companyName: string,
+): { ok: true; value: ValidatedOnboardingFacility[] } | { ok: false; error: string } {
+  const siteKeys = computeSiteKeysForGroup(whId, facilities.length);
+  const validated: ValidatedOnboardingFacility[] = [];
+  for (let index = 0; index < facilities.length; index++) {
+    const facility = facilities[index]!;
+    const result = validateFacilityInput(
+      buildFacilityValidationInput(facility, whId, siteKeys[index]!, companyName, index),
+    );
+    if (!result.ok) return { ok: false, error: result.error };
+    validated.push({ ...result.value, sortOrder: index });
+  }
+  return { ok: true, value: validated };
+}
+
+function validateOnboardingFacilities(
+  body: OrganizationOnboardingBody,
+  companyName: string,
+): ParseResult<ValidatedOnboardingFacility[]> {
+  const inputs = parseFacilityInputs(body, companyName);
+  if (!inputs.ok) return inputs;
+  const warehouses = validateFacilityGroup(inputs.warehouses, 1, companyName);
+  if (!warehouses.ok) return warehouses;
+  const storefronts = validateFacilityGroup(inputs.storefronts, 2, companyName);
+  if (!storefronts.ok) return storefronts;
+  return { ok: true, value: [...warehouses.value, ...storefronts.value] };
+}
+
 function setActiveOrgCookie(res: Response, organizationId: number): void {
   const isHttps =
     res.req?.secure ||
@@ -65,6 +321,20 @@ function setActiveOrgCookie(res: Response, organizationId: number): void {
     path: "/",
     maxAge: 30 * 24 * 60 * 60 * 1000,
   });
+}
+
+function ownerIdentity(
+  firstName: string | null | undefined,
+  lastName: string | null | undefined,
+  email: string | null | undefined,
+): { fullName: string; initials: string } {
+  const fullName = [firstName, lastName].filter(Boolean).join(" ").trim() || email || "Owner";
+  const initials = fullName
+    .split(/\s+/)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("")
+    .slice(0, 3) || "OWN";
+  return { fullName, initials };
 }
 
 async function findExistingActiveOrgForUser(
@@ -102,6 +372,90 @@ async function findExistingActiveOrgForUser(
     organizationId: match.organizationId,
     organizationName: match.organizationName,
   };
+}
+
+type InvitationRecord = typeof organizationInvitationsTable.$inferSelect;
+type InvitationUser = {
+  id: string;
+  firstName?: string | null;
+  lastName?: string | null;
+  email?: string | null;
+};
+
+function invitationAcceptanceError(
+  invite: InvitationRecord,
+  signedInEmail: string | null | undefined,
+): { status: number; error: string } | null {
+  if (invite.status !== "pending") {
+    return { status: 409, error: `This invitation has already been ${invite.status}.` };
+  }
+  if (invite.expiresAt.getTime() < Date.now()) {
+    return { status: 410, error: "This invitation has expired." };
+  }
+  const invitedEmail = invite.email?.trim().toLowerCase() ?? "";
+  const normalizedEmail = signedInEmail?.trim().toLowerCase() ?? "";
+  if (!invitedEmail || !normalizedEmail || invitedEmail !== normalizedEmail) {
+    return {
+      status: 403,
+      error: `This invitation was issued to ${invite.email}. Sign in with that invited email address to accept it.`,
+    };
+  }
+  return null;
+}
+
+function invitedMemberRole(invite: InvitationRecord): "admin" | "warehouse_lead" | "sales_director" | "member" {
+  if (invite.role === "admin") return "admin";
+  if (invite.role !== "manager") return "member";
+  return invite.team === "WAREHOUSE" ? "warehouse_lead" : "sales_director";
+}
+
+async function ensureInvitationMembership(
+  invite: InvitationRecord,
+  user: InvitationUser,
+): Promise<void> {
+  const [existing] = await db
+    .select()
+    .from(organizationMembershipsTable)
+    .where(and(
+      eq(organizationMembershipsTable.organizationId, invite.organizationId),
+      eq(organizationMembershipsTable.userId, user.id),
+    ))
+    .limit(1);
+  const role = invitedMemberRole(invite);
+  if (existing?.isActive) return;
+  if (existing) {
+    await db
+      .update(organizationMembershipsTable)
+      .set({ isActive: true, role })
+      .where(eq(organizationMembershipsTable.id, existing.id));
+    return;
+  }
+
+  const { fullName, initials } = ownerIdentity(user.firstName, user.lastName, user.email ?? invite.email);
+  const [seat] = await db
+    .insert(systemUsersTable)
+    .values({
+      organizationId: invite.organizationId,
+      userCode: `${invite.team}_${initials}${String(Date.now()).slice(-3)}_${invite.seatRole}`,
+      fullName,
+      firstName: user.firstName ?? null,
+      lastName: user.lastName ?? null,
+      email: user.email ?? invite.email,
+      team: invite.team,
+      initials,
+      role: invite.seatRole,
+      canApproveDeletionKey: invite.role === "admin" ? "finance_admin" : "none",
+      isActive: true,
+    })
+    .returning();
+
+  await db.insert(organizationMembershipsTable).values({
+    organizationId: invite.organizationId,
+    userId: user.id,
+    systemUserId: seat!.id,
+    role,
+    isActive: true,
+  });
 }
 
 router.get(
@@ -303,218 +657,23 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
       return;
     }
 
-    const body = req.body as {
-      companyName?: unknown;
-      slug?: unknown;
-      websiteUrl?: unknown;
-      employeeCount?: unknown;
-      companyAddress?: unknown;
-      phoneNumber?: unknown;
-      warehouseName?: unknown;
-      warehouseCode?: unknown;
-      warehouseZones?: unknown;
-      showroomName?: unknown;
-      showroomCode?: unknown;
-      showroomZones?: unknown;
-      warehouses?: Array<{ name?: unknown; code?: unknown; zoneCount?: unknown; baysPerZone?: unknown }>;
-      storefronts?: Array<{ name?: unknown; code?: unknown; zoneCount?: unknown; baysPerZone?: unknown }>;
-      facilities?: Array<{
-        name?: unknown;
-        code?: unknown;
-        zoneCount?: unknown;
-        baysPerZone?: unknown;
-        type?: unknown;
-      }>;
-    };
-
-    const companyName = typeof body.companyName === "string" ? body.companyName.trim() : "";
-    if (!companyName || companyName.length > 160) {
-      res.status(400).json({ error: "Company name must be between 1 and 160 characters." });
+    const body = req.body as OrganizationOnboardingBody;
+    const profileResult = await resolveOrganizationProfile(body, user.email);
+    if (!profileResult.ok) {
+      res.status(profileResult.status ?? 400).json({ error: profileResult.error });
       return;
     }
+    const { companyName, employeeCount, companyAddress, phoneNumber, slugBase, websiteUrl, ownerEmailDomain } =
+      profileResult.value;
 
-    const employeeCount =
-      body.employeeCount == null || body.employeeCount === ""
-        ? null
-        : Number(body.employeeCount);
-    if (
-      employeeCount != null &&
-      (!Number.isInteger(employeeCount) || employeeCount < 1 || employeeCount > 1_000_000)
-    ) {
-      res.status(400).json({ error: "Employee count must be a whole number between 1 and 1,000,000." });
+    const desiredSlug = await resolveUniqueOrganizationSlug(slugBase);
+
+    const facilitiesResult = validateOnboardingFacilities(body, companyName);
+    if (!facilitiesResult.ok) {
+      res.status(400).json({ error: facilitiesResult.error });
       return;
     }
-
-    if (body.companyAddress != null && typeof body.companyAddress !== "string") {
-      res.status(400).json({ error: "Company address must be 500 characters or fewer." });
-      return;
-    }
-    const companyAddress =
-      typeof body.companyAddress === "string" ? body.companyAddress.trim() || null : null;
-    if (companyAddress && companyAddress.length > 500) {
-      res.status(400).json({ error: "Company address must be 500 characters or fewer." });
-      return;
-    }
-
-    if (body.phoneNumber != null && typeof body.phoneNumber !== "string") {
-      res.status(400).json({ error: "Phone number must be 60 characters or fewer." });
-      return;
-    }
-    const phoneNumber =
-      typeof body.phoneNumber === "string" ? body.phoneNumber.trim() || null : null;
-    if (phoneNumber && phoneNumber.length > 60) {
-      res.status(400).json({ error: "Phone number must be 60 characters or fewer." });
-      return;
-    }
-
-    const slugBase =
-      typeof body.slug === "string" && body.slug.trim()
-        ? slugifyOrganizationName(body.slug)
-        : slugifyOrganizationName(companyName);
-
-    if (body.websiteUrl != null && typeof body.websiteUrl !== "string") {
-      res.status(400).json({ error: "Website URL must be a valid http(s) URL." });
-      return;
-    }
-
-    let websiteUrl: string | null = null;
-    if (typeof body.websiteUrl === "string" && body.websiteUrl.trim()) {
-      try {
-        const u = new URL(body.websiteUrl.trim());
-        if (u.protocol !== "http:" && u.protocol !== "https:") {
-          res.status(400).json({ error: "Website URL must be a valid http(s) URL." });
-          return;
-        }
-        websiteUrl = u.toString();
-      } catch {
-        res.status(400).json({ error: "Website URL must be a valid http(s) URL." });
-        return;
-      }
-    }
-    const ownerEmailDomain = extractEmailDomain(user.email);
-    if (
-      await findDuplicateOrganizationIdentity({
-        name: companyName,
-        websiteUrl,
-        emailDomain: ownerEmailDomain,
-      })
-    ) {
-      res.status(409).json({
-        error: "A company with this name already uses the same website or owner email domain.",
-      });
-      return;
-    }
-
-    const existingSlugs = await db
-      .select({ slug: organizationsTable.slug })
-      .from(organizationsTable)
-      .where(like(organizationsTable.slug, `${slugBase}%`));
-    const usedSlugs = new Set(existingSlugs.map((row) => row.slug));
-    let desiredSlug = slugBase;
-    let suffix = 2;
-    while (usedSlugs.has(desiredSlug)) {
-      desiredSlug = `${slugBase}-${suffix}`;
-      suffix += 1;
-    }
-
-    if (body.facilities !== undefined && !Array.isArray(body.facilities)) {
-      res.status(400).json({ error: "Facilities must be a list of warehouse and storefront locations." });
-      return;
-    }
-    const combinedFacilities = body.facilities;
-    if (
-      combinedFacilities?.some(
-        (facility) =>
-          !facility ||
-          typeof facility !== "object" ||
-          (facility.type !== "warehouse" && facility.type !== "storefront"),
-      )
-    ) {
-      res.status(400).json({ error: "Each facility must be a warehouse or storefront." });
-      return;
-    }
-
-    const rawWarehouses =
-      Array.isArray(body.warehouses) && body.warehouses.length > 0
-        ? body.warehouses
-        : combinedFacilities?.some((facility) => facility.type === "warehouse")
-          ? combinedFacilities.filter((facility) => facility.type === "warehouse")
-        : [
-            {
-              code: typeof body.warehouseCode === "string" && body.warehouseCode.trim() ? body.warehouseCode : "WH1",
-              name:
-                typeof body.warehouseName === "string" && body.warehouseName.trim()
-                  ? body.warehouseName
-                  : `${companyName} Warehouse`,
-              zoneCount: body.warehouseZones != null ? Number(body.warehouseZones) : 10,
-              baysPerZone: 10,
-            },
-          ];
-
-    const rawStorefronts =
-      Array.isArray(body.storefronts) && body.storefronts.length > 0
-        ? body.storefronts
-        : combinedFacilities?.some((facility) => facility.type === "storefront")
-          ? combinedFacilities.filter((facility) => facility.type === "storefront")
-        : [
-            {
-              code: typeof body.showroomCode === "string" && body.showroomCode.trim() ? body.showroomCode : "SHW",
-              name:
-                typeof body.showroomName === "string" && body.showroomName.trim()
-                  ? body.showroomName
-                  : `${companyName} Retail Storefront`,
-              zoneCount: body.showroomZones != null ? Number(body.showroomZones) : 10,
-              baysPerZone: 10,
-            },
-          ];
-
-    const whKeys = computeSiteKeysForGroup(1, rawWarehouses.length);
-    const stKeys = computeSiteKeysForGroup(2, rawStorefronts.length);
-    const validatedFacilities: Array<
-      ReturnType<typeof validateFacilityInput> extends infer R
-        ? R extends { ok: true; value: infer V }
-          ? V & { sortOrder: number }
-          : never
-        : never
-    > = [];
-
-    for (let i = 0; i < rawWarehouses.length; i++) {
-      const w = rawWarehouses[i]!;
-      const siteKey = whKeys[i]!;
-      const check = validateFacilityInput({
-        whId: 1,
-        siteKey,
-        code: typeof w.code === "string" && w.code.trim() ? w.code : i === 0 ? "WH1" : `WH${String.fromCharCode(65 + i)}`,
-        name: typeof w.name === "string" && w.name.trim() ? w.name : `${companyName} Warehouse ${siteKey}`,
-        zoneCount: w.zoneCount != null ? Number(w.zoneCount) : 10,
-        baysPerZone: w.baysPerZone != null ? Number(w.baysPerZone) : 10,
-        isShowroom: false,
-      });
-      if (!check.ok) {
-        res.status(400).json({ error: check.error });
-        return;
-      }
-      validatedFacilities.push({ ...check.value, sortOrder: i });
-    }
-
-    for (let i = 0; i < rawStorefronts.length; i++) {
-      const s = rawStorefronts[i]!;
-      const siteKey = stKeys[i]!;
-      const check = validateFacilityInput({
-        whId: 2,
-        siteKey,
-        code: typeof s.code === "string" && s.code.trim() ? s.code : i === 0 ? "SHW" : `ST${String.fromCharCode(65 + i)}`,
-        name: typeof s.name === "string" && s.name.trim() ? s.name : `${companyName} Retail Storefront ${siteKey}`,
-        zoneCount: s.zoneCount != null ? Number(s.zoneCount) : 10,
-        baysPerZone: s.baysPerZone != null ? Number(s.baysPerZone) : 10,
-        isShowroom: true,
-      });
-      if (!check.ok) {
-        res.status(400).json({ error: check.error });
-        return;
-      }
-      validatedFacilities.push({ ...check.value, sortOrder: i });
-    }
+    const validatedFacilities = facilitiesResult.value;
 
     const trialEndsAt = new Date(Date.now() + DEFAULT_TRIAL_DAYS * 24 * 60 * 60 * 1000);
     const [org] = await db
@@ -541,13 +700,7 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
       })),
     );
 
-    const fullName = [user.firstName, user.lastName].filter(Boolean).join(" ").trim() || user.email || "Owner";
-    const initials =
-      fullName
-        .split(/\s+/)
-        .map((p) => p[0]?.toUpperCase() ?? "")
-        .join("")
-        .slice(0, 3) || "OWN";
+    const { fullName, initials } = ownerIdentity(user.firstName, user.lastName, user.email);
 
     const [seat] = await db
       .insert(systemUsersTable)
@@ -666,22 +819,9 @@ router.post("/onboarding/invitations/:token/accept", requireAuth, async (req, re
       res.status(404).json({ error: "Invitation not found." });
       return;
     }
-    if (invite.status !== "pending") {
-      res.status(409).json({ error: `This invitation has already been ${invite.status}.` });
-      return;
-    }
-    if (invite.expiresAt.getTime() < Date.now()) {
-      res.status(410).json({ error: "This invitation has expired." });
-      return;
-    }
-
-    // Enforce invited-email match: only the email invited by the tenant admin may accept
-    const invitedEmail = invite.email?.trim().toLowerCase() ?? "";
-    const signedInEmail = user.email?.trim().toLowerCase() ?? "";
-    if (!invitedEmail || !signedInEmail || invitedEmail !== signedInEmail) {
-      res.status(403).json({
-        error: `This invitation was issued to ${invite.email}. Sign in with that invited email address to accept it.`,
-      });
+    const acceptanceError = invitationAcceptanceError(invite, user.email);
+    if (acceptanceError) {
+      res.status(acceptanceError.status).json({ error: acceptanceError.error });
       return;
     }
 
@@ -696,70 +836,7 @@ router.post("/onboarding/invitations/:token/accept", requireAuth, async (req, re
       return;
     }
 
-    const [existingMembership] = await db
-      .select()
-      .from(organizationMembershipsTable)
-      .where(
-        and(
-          eq(organizationMembershipsTable.organizationId, invite.organizationId),
-          eq(organizationMembershipsTable.userId, user.id),
-        ),
-      )
-      .limit(1);
-
-    const memberRole = (
-      invite.role === "admin"
-        ? "admin"
-        : invite.role === "manager"
-          ? invite.team === "WAREHOUSE"
-            ? "warehouse_lead"
-            : "sales_director"
-          : "member"
-    ) as "admin" | "warehouse_lead" | "sales_director" | "member";
-
-    if (!existingMembership) {
-      const fullName =
-        [user.firstName, user.lastName].filter(Boolean).join(" ").trim() ||
-        user.email ||
-        invite.email;
-      const initials =
-        fullName
-          .split(/\s+/)
-          .map((p) => p[0]?.toUpperCase() ?? "")
-          .join("")
-          .slice(0, 3) || "MBR";
-      const suffix = String(Date.now()).slice(-3);
-
-      const [seat] = await db
-        .insert(systemUsersTable)
-        .values({
-          organizationId: invite.organizationId,
-          userCode: `${invite.team}_${initials}${suffix}_${invite.seatRole}`,
-          fullName,
-          firstName: user.firstName ?? null,
-          lastName: user.lastName ?? null,
-          email: user.email ?? invite.email,
-          team: invite.team,
-          initials,
-          role: invite.seatRole,
-          canApproveDeletionKey: invite.role === "admin" ? "finance_admin" : "none",
-          isActive: true,
-        })
-        .returning();
-
-      await db.insert(organizationMembershipsTable).values({
-        organizationId: invite.organizationId,
-        userId: user.id,
-        systemUserId: seat!.id,
-        role: memberRole,
-        isActive: true,
-      });
-    } else if (!existingMembership.isActive) {
-      await db
-        .update(organizationMembershipsTable)
-        .set({ isActive: true, role: memberRole })
-        .where(eq(organizationMembershipsTable.id, existingMembership.id));
-    }
+    await ensureInvitationMembership(invite, user);
 
     await db
       .update(organizationInvitationsTable)
@@ -838,6 +915,74 @@ function makeCodeSegment(input: string, length: number, fallback: string): strin
   return (cleaned || fallback).slice(0, length).padEnd(Math.min(length, 3), "X");
 }
 
+type InventoryAuditInput = {
+  normalizedUrl: string;
+  suppliedContent: string;
+  sourceName: string;
+};
+
+function parseInventoryAuditInput(body: {
+  url?: unknown;
+  content?: unknown;
+  sourceName?: unknown;
+}): ParseResult<InventoryAuditInput> {
+  const rawUrl = typeof body.url === "string" ? body.url.trim() : "";
+  const suppliedContent = typeof body.content === "string" ? body.content.trim() : "";
+  const sourceName = typeof body.sourceName === "string" ? body.sourceName.trim().slice(0, 120) : "";
+  if (!rawUrl && !suppliedContent) {
+    return { ok: false, status: 400, error: "Enter a public inventory URL or upload/paste an inventory export." };
+  }
+  if (Buffer.byteLength(suppliedContent, "utf8") > MAX_ONBOARDING_IMPORT_BYTES) {
+    return { ok: false, status: 413, error: "Inventory imports can be up to 100 MB." };
+  }
+  if (!rawUrl) return { ok: true, value: { normalizedUrl: "", suppliedContent, sourceName } };
+  const urlCheck = validatePublicInventoryUrl(rawUrl);
+  if (!urlCheck.ok) return { ok: false, status: 400, error: urlCheck.error };
+  return { ok: true, value: { normalizedUrl: urlCheck.url, suppliedContent, sourceName } };
+}
+
+type InventoryFetchResult =
+  | { ok: true; html: string }
+  | { ok: false; error: string; code: string };
+
+async function fetchInventoryHtml(
+  normalizedUrl: string,
+  suppliedContent: string,
+): Promise<InventoryFetchResult> {
+  if (suppliedContent) return { ok: true, html: suppliedContent };
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 60_000);
+  try {
+    const response = await fetch(normalizedUrl, {
+      signal: controller.signal,
+      redirect: "follow",
+      headers: {
+        "User-Agent": "etch-inventory-auditor/1.0 (+https://etch.rocks)",
+        Accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
+      },
+    });
+    if (!response.ok) {
+      const blocked = response.status === 401 || response.status === 403;
+      return {
+        ok: false,
+        error: blocked
+          ? `The inventory site blocked automated access (HTTP ${response.status}). Download its CSV inventory export and upload it here, or paste the inventory text below.`
+          : `Could not fetch ${normalizedUrl} (HTTP ${response.status}). Verify the page is publicly accessible, or upload its CSV export below.`,
+        code: blocked ? "INVENTORY_SITE_BLOCKED" : "INVENTORY_FETCH_FAILED",
+      };
+    }
+    return { ok: true, html: await response.text() };
+  } catch (error) {
+    return {
+      ok: false,
+      error: `Could not reach ${normalizedUrl}: ${error instanceof Error ? error.message : "network timeout"}. Upload a CSV inventory export or paste the inventory text below instead.`,
+      code: "INVENTORY_FETCH_FAILED",
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 // Claude audits a new tenant's public inventory URL and returns an editable review table
 router.post(
   "/onboarding/audit-public-inventory",
@@ -849,28 +994,12 @@ router.post(
     try {
       const orgId = getTenantOrgId(req);
       const body = req.body as { url?: unknown; content?: unknown; sourceName?: unknown };
-      const rawUrl = typeof body.url === "string" ? body.url.trim() : "";
-      const suppliedContent = typeof body.content === "string" ? body.content.trim() : "";
-      const sourceName =
-        typeof body.sourceName === "string" ? body.sourceName.trim().slice(0, 120) : "";
-      if (!rawUrl && !suppliedContent) {
-        res.status(400).json({ error: "Enter a public inventory URL or upload/paste an inventory export." });
+      const inputResult = parseInventoryAuditInput(body);
+      if (!inputResult.ok) {
+        res.status(inputResult.status ?? 400).json({ error: inputResult.error });
         return;
       }
-      if (Buffer.byteLength(suppliedContent, "utf8") > MAX_ONBOARDING_IMPORT_BYTES) {
-        res.status(413).json({ error: "Inventory imports can be up to 100 MB." });
-        return;
-      }
-
-      let normalizedUrl = "";
-      if (rawUrl) {
-        const urlCheck = validatePublicInventoryUrl(rawUrl);
-        if (!urlCheck.ok) {
-          res.status(400).json({ error: urlCheck.error });
-          return;
-        }
-        normalizedUrl = urlCheck.url;
-      }
+      const { normalizedUrl, suppliedContent, sourceName } = inputResult.value;
 
       const quota = await checkAiIngestQuota(orgId, 1);
       if (!quota.allowed) {
@@ -878,40 +1007,12 @@ router.post(
         return;
       }
 
-      let html = suppliedContent;
-      if (!html) {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 60_000);
-        try {
-          const pageRes = await fetch(normalizedUrl, {
-            signal: controller.signal,
-            redirect: "follow",
-            headers: {
-              "User-Agent": "etch-inventory-auditor/1.0 (+https://etch.rocks)",
-              Accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
-            },
-          });
-          if (!pageRes.ok) {
-            const blocked = pageRes.status === 401 || pageRes.status === 403;
-            res.status(422).json({
-              error: blocked
-                ? `The inventory site blocked automated access (HTTP ${pageRes.status}). Download its CSV inventory export and upload it here, or paste the inventory text below.`
-                : `Could not fetch ${normalizedUrl} (HTTP ${pageRes.status}). Verify the page is publicly accessible, or upload its CSV export below.`,
-              code: blocked ? "INVENTORY_SITE_BLOCKED" : "INVENTORY_FETCH_FAILED",
-            });
-            return;
-          }
-          html = await pageRes.text();
-        } catch (fetchErr) {
-          res.status(422).json({
-            error: `Could not reach ${normalizedUrl}: ${fetchErr instanceof Error ? fetchErr.message : "network timeout"}. Upload a CSV inventory export or paste the inventory text below instead.`,
-            code: "INVENTORY_FETCH_FAILED",
-          });
-          return;
-        } finally {
-          clearTimeout(timeout);
-        }
+      const fetched = await fetchInventoryHtml(normalizedUrl, suppliedContent);
+      if (!fetched.ok) {
+        res.status(422).json({ error: fetched.error, code: fetched.code });
+        return;
       }
+      const html = fetched.html;
 
       if (isEmptyDynamicInventoryShell(html)) {
         res.status(422).json({
@@ -1093,8 +1194,7 @@ router.post(
         let seededBundles = 0;
         let seededSlabs = 0;
 
-        for (let idx = 0; idx < items.length; idx++) {
-          const item = items[idx]!;
+        const seedItem = async (item: (typeof items)[number], idx: number) => {
           const classId = makeCodeSegment(item.stoneClassName, 3, "NAT");
           const speciesId = makeCodeSegment(item.speciesName, 4, "STON");
           const finishId = makeCodeSegment(item.finishName, 3, "POL");
@@ -1236,7 +1336,8 @@ router.post(
                 : "Seeded into Den 2.0.2 during trial onboarding",
             });
           }
-        }
+        };
+        for (let idx = 0; idx < items.length; idx++) await seedItem(items[idx]!, idx);
 
         return {
           seededBirthstones,

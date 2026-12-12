@@ -12,6 +12,11 @@ import { checkSeatQuota } from "../lib/usageQuotas";
 
 const router: IRouter = Router();
 
+function seatRoleForInvitation(role: string): "DIR" | "LDR" | "REP" {
+  if (role === "admin") return "DIR";
+  return role === "manager" ? "LDR" : "REP";
+}
+
 const ALLOWED_INVITE_ROLES = new Set(["admin", "manager", "member"]);
 const ALLOWED_TEAMS = new Set(["SALES", "WAREHOUSE", "FINANCE", "EXEC"]);
 
@@ -87,7 +92,7 @@ router.post("/invitations", async (req, res, next) => {
 
     const team = typeof body.team === "string" ? body.team.trim().toUpperCase() : "SALES";
     const resolvedTeam = ALLOWED_TEAMS.has(team) ? team : "SALES";
-    const seatRole = role === "admin" ? "DIR" : role === "manager" ? "LDR" : "REP";
+    const seatRole = seatRoleForInvitation(role);
 
     const seatQuota = await checkSeatQuota(tenant.organizationId, 1);
     if (!seatQuota.allowed) {

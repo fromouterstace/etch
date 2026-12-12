@@ -322,6 +322,27 @@ async function parseSuccessBody(
   }
 }
 
+async function prepareRequestHeaders(
+  input: RequestInfo | URL,
+  method: string,
+  body: BodyInit | null | undefined,
+  responseType: CustomFetchOptions["responseType"],
+  headersInit: HeadersInit | undefined,
+): Promise<Headers> {
+  const headers = mergeHeaders(isRequest(input) ? input.headers : undefined, headersInit);
+  if (typeof body === "string" && !headers.has("content-type") && looksLikeJson(body)) {
+    headers.set("content-type", "application/json");
+  }
+  if (responseType === "json" && !headers.has("accept")) {
+    headers.set("accept", DEFAULT_JSON_ACCEPT);
+  }
+  if (_authTokenGetter && !headers.has("authorization")) {
+    const token = await _authTokenGetter();
+    if (token) headers.set("authorization", `Bearer ${token}`);
+  }
+  return headers;
+}
+
 export async function customFetch<T = unknown>(
   input: RequestInfo | URL,
   options: CustomFetchOptions = {},
@@ -335,28 +356,13 @@ export async function customFetch<T = unknown>(
     throw new TypeError(`customFetch: ${method} requests cannot have a body.`);
   }
 
-  const headers = mergeHeaders(isRequest(input) ? input.headers : undefined, headersInit);
-
-  if (
-    typeof init.body === "string" &&
-    !headers.has("content-type") &&
-    looksLikeJson(init.body)
-  ) {
-    headers.set("content-type", "application/json");
-  }
-
-  if (responseType === "json" && !headers.has("accept")) {
-    headers.set("accept", DEFAULT_JSON_ACCEPT);
-  }
-
-  // Attach bearer token when an auth getter is configured and no
-  // Authorization header has been explicitly provided.
-  if (_authTokenGetter && !headers.has("authorization")) {
-    const token = await _authTokenGetter();
-    if (token) {
-      headers.set("authorization", `Bearer ${token}`);
-    }
-  }
+  const headers = await prepareRequestHeaders(
+    input,
+    method,
+    init.body,
+    responseType,
+    headersInit,
+  );
 
   const requestInfo = { method, url: resolveUrl(input) };
 

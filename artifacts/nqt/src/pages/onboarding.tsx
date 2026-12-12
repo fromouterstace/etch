@@ -42,6 +42,39 @@ const MAX_IMPORT_BYTES = 100 * 1024 * 1024;
 const DRAFT_KEY = "etch_onboarding_draft_v1";
 
 type FacilityDraft = { name: string; code: string; zoneCount: string };
+type OnboardingDraft = {
+  companyName?: string;
+  employeeCount?: string;
+  companyAddress?: string;
+  phoneNumber?: string;
+  websiteUrl?: string;
+  warehouses?: FacilityDraft[];
+  storefronts?: FacilityDraft[];
+};
+
+function readOnboardingDraft(): OnboardingDraft | null {
+  try {
+    const saved = sessionStorage.getItem(DRAFT_KEY);
+    return saved ? (JSON.parse(saved) as OnboardingDraft) : null;
+  } catch {
+    return null;
+  }
+}
+
+function stripeSetupMessage(
+  statusError: boolean,
+  status: { configured: boolean; canManage: boolean } | undefined,
+  mode: "sandbox" | "live",
+): string {
+  if (statusError) return "Could not load Stripe setup. Reload to try again.";
+  if (!status) return "Checking Stripe setup…";
+  if (!status.canManage) return "A workspace admin can connect Stripe.";
+  if (!status.configured) {
+    return `Stripe ${mode === "live" ? "live" : "test"} Connect is not configured by etch yet. You can skip this step and return later.`;
+  }
+  return "Stripe opens securely outside the preview. Return to this wizard after authorizing.";
+}
+
 type AuditedItem = {
   stoneClassName: string;
   speciesName: string;
@@ -187,6 +220,16 @@ export default function OnboardingPage() {
   const [savingWebsite, setSavingWebsite] = useState(false);
   const [copied, setCopied] = useState<"url" | "embed" | null>(null);
 
+  const restoreOnboardingDraft = (draft: OnboardingDraft | null) => {
+    if (draft?.companyName) setCompanyName(draft.companyName);
+    if (draft?.employeeCount) setEmployeeCount(draft.employeeCount);
+    if (draft?.companyAddress) setCompanyAddress(draft.companyAddress);
+    if (draft?.phoneNumber) setPhoneNumber(draft.phoneNumber);
+    if (draft?.websiteUrl) setWebsiteUrl(draft.websiteUrl);
+    if (draft?.warehouses?.length) setWarehouses(draft.warehouses);
+    if (draft?.storefronts?.length) setStorefronts(draft.storefronts);
+  };
+
   useEffect(() => {
     if (!onboardingSettings) return;
     setSalesTaxRatePercent(String(onboardingSettings.salesTaxRatePercent));
@@ -196,29 +239,7 @@ export default function OnboardingPage() {
   }, [onboardingSettings]);
 
   useEffect(() => {
-    try {
-      const saved = sessionStorage.getItem(DRAFT_KEY);
-      if (saved) {
-        const draft = JSON.parse(saved) as {
-          companyName?: string;
-          employeeCount?: string;
-          companyAddress?: string;
-          phoneNumber?: string;
-          websiteUrl?: string;
-          warehouses?: FacilityDraft[];
-          storefronts?: FacilityDraft[];
-        };
-        if (draft.companyName) setCompanyName(draft.companyName);
-        if (draft.employeeCount) setEmployeeCount(draft.employeeCount);
-        if (draft.companyAddress) setCompanyAddress(draft.companyAddress);
-        if (draft.phoneNumber) setPhoneNumber(draft.phoneNumber);
-        if (draft.websiteUrl) setWebsiteUrl(draft.websiteUrl);
-        if (Array.isArray(draft.warehouses) && draft.warehouses.length) setWarehouses(draft.warehouses);
-        if (Array.isArray(draft.storefronts) && draft.storefronts.length) setStorefronts(draft.storefronts);
-      }
-    } catch {
-      // A stale or blocked browser draft should never stop sign-in.
-    }
+    restoreOnboardingDraft(readOnboardingDraft());
     fetch(apiUrl("/api/auth/providers"), { credentials: "include" })
       .then((response) => (response.ok ? response.json() : null))
       .then((result: { google?: boolean; microsoft?: boolean } | null) => {
@@ -614,6 +635,16 @@ export default function OnboardingPage() {
   };
 
   const goToStep = (target: Step) => setStep(target);
+  const paymentSaveDisabled = () =>
+    savingPayment
+    || loadingOnboardingSettings
+    || onboardingSettingsError
+    || (paymentProvider === "square" && !squareConnected)
+    || (paymentProvider === "stripe_connect" && !stripeConnected && !manualStripeEntry);
+  const paymentSaveLabel = () => {
+    if (savingPayment) return "Saving securely…";
+    return squareConnected || stripeConnected ? "Continue" : "Save and continue";
+  };
 
   if (auth.isLoading && step === 0) {
     return (
@@ -718,7 +749,7 @@ export default function OnboardingPage() {
           </div>
 
           <div className="relative z-10 my-8 max-w-md lg:my-0">
-            {step === 0 ? (
+            {(() => { return step === 0 ? (
               <>
                   <div className="mb-5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.2em] text-[#f06454]">
                   <span className="h-px w-7 bg-[#e84635]" />
@@ -769,7 +800,7 @@ export default function OnboardingPage() {
                   {step === 5 && "Your workspace is set. Take a look around, then make it yours."}
                 </p>
               </>
-            )}
+            ); })()}
           </div>
 
           <div className="relative z-10 hidden items-center justify-between border-t border-white/15 pt-5 text-[11px] text-[#b9cdc0] lg:flex">
@@ -779,7 +810,7 @@ export default function OnboardingPage() {
         </aside>
 
         <section className="flex min-w-0 flex-col px-5 py-7 sm:px-9 sm:py-9 lg:px-12 lg:py-12">
-          {step === 0 ? (
+          {(() => { return step === 0 ? (
             <div className="rise flex flex-1 flex-col justify-center py-2">
               <div className="mb-3 inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.18em] text-[#7a8980]">
                 <span className="h-2 w-2 rounded-full bg-[#d5e36c]" />
@@ -875,7 +906,9 @@ export default function OnboardingPage() {
                 </div>
               </div>
 
-              {step === 1 && (
+              {(() => {
+                if (step !== 1) return null;
+                return (
                 <form onSubmit={(event) => void createOrganization(event)} className="rise flex flex-1 flex-col">
                   <div className="grid gap-x-5 gap-y-5 sm:grid-cols-2">
                     <Field label="Company name" htmlFor="onb-company">
@@ -1011,9 +1044,12 @@ export default function OnboardingPage() {
                     </Button>
                   </div>
                 </form>
-              )}
+                );
+              })()}
 
-              {step === 2 && (
+              {(() => {
+                if (step !== 2) return null;
+                return (
                 <div className="rise flex flex-1 flex-col">
                   <div className="rounded-2xl border border-[#e2e4da] bg-white p-4 sm:p-5">
                     <div className="flex items-start gap-3">
@@ -1122,9 +1158,12 @@ export default function OnboardingPage() {
                     </div>
                   </div>
                 </div>
-              )}
+                );
+              })()}
 
-              {step === 3 && (
+              {(() => {
+                if (step !== 3) return null;
+                return (
                 <div className="rise flex flex-1 flex-col">
                   <p className="mb-5 max-w-xl text-sm leading-6 text-[#6d7c74]">Connect an existing account to take online payments from quotes and invoices. Credentials are sent securely and never shown again.</p>
                   <div className="mb-5 rounded-2xl border border-[#e2e0d9] bg-[#f5f3ee] p-4 sm:p-5" data-testid="panel-onboarding-payment-policy">
@@ -1135,20 +1174,27 @@ export default function OnboardingPage() {
                         <p className="mt-1 text-xs leading-5 text-[#77756f]">These defaults appear in your sales quotes. You can change them later in settings.</p>
                       </div>
                     </div>
-                    {loadingOnboardingSettings ? (
-                      <div className="grid gap-3 sm:grid-cols-2" aria-label="Loading saved payment policy">
-                        <div className="h-16 animate-pulse rounded-xl bg-[#e7e4dd]" />
-                        <div className="h-16 animate-pulse rounded-xl bg-[#e7e4dd]" />
-                      </div>
-                    ) : onboardingSettingsError ? (
-                      <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-[#e7b9b1] bg-[#fff4f1] p-3 sm:flex-row sm:items-center" role="alert" data-testid="text-payment-policy-load-error">
-                        <p className="text-xs leading-5 text-[#8e3429]">Saved policy couldn't be loaded. Retry before continuing.</p>
-                        <Button type="button" variant="outline" className="h-9 rounded-lg border-[#d88b7f] text-[#8e3429]" onClick={() => void refetchOnboardingSettings()} data-testid="button-retry-payment-policy">
-                          Retry settings
-                        </Button>
-                      </div>
-                    ) : (
-                      <>
+                    {(() => {
+                      if (loadingOnboardingSettings) {
+                        return (
+                          <div className="grid gap-3 sm:grid-cols-2" aria-label="Loading saved payment policy">
+                            <div className="h-16 animate-pulse rounded-xl bg-[#e7e4dd]" />
+                            <div className="h-16 animate-pulse rounded-xl bg-[#e7e4dd]" />
+                          </div>
+                        );
+                      }
+                      if (onboardingSettingsError) {
+                        return (
+                          <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-[#e7b9b1] bg-[#fff4f1] p-3 sm:flex-row sm:items-center" role="alert" data-testid="text-payment-policy-load-error">
+                            <p className="text-xs leading-5 text-[#8e3429]">Saved policy couldn't be loaded. Retry before continuing.</p>
+                            <Button type="button" variant="outline" className="h-9 rounded-lg border-[#d88b7f] text-[#8e3429]" onClick={() => void refetchOnboardingSettings()} data-testid="button-retry-payment-policy">
+                              Retry settings
+                            </Button>
+                          </div>
+                        );
+                      }
+                      return (
+                        <>
                         <div className="grid gap-3 sm:grid-cols-2">
                           <Field label="Local sales tax rate (%)" htmlFor="onb-sales-tax" hint="Applied to taxable quote subtotal.">
                             <div className="relative">
@@ -1181,8 +1227,9 @@ export default function OnboardingPage() {
                             </div>
                           </Field>
                         </div>
-                      </>
-                    )}
+                        </>
+                      );
+                    })()}
                     {settingsError && <p className="mt-3 rounded-lg bg-[#fff1ed] px-3 py-2 text-xs text-[#a63e31]" role="alert" data-testid="text-payment-policy-save-error">{settingsError}</p>}
                   </div>
                   <div className="grid gap-2 sm:grid-cols-3">
@@ -1225,7 +1272,9 @@ export default function OnboardingPage() {
                           : "Stripe could not be connected. No connection was changed. Please try again."}
                     </p>
                   )}
-                  {paymentProvider === "square" && (
+                  {(() => {
+                    if (paymentProvider !== "square") return null;
+                    return (
                     <div className="mt-5 space-y-3 rounded-2xl border border-[#e2e4da] bg-white p-5">
                       <h3 className="font-semibold text-[#354c44]">Connect with Square</h3>
                       <p className="text-xs leading-5 text-[#77867e]">
@@ -1255,8 +1304,11 @@ export default function OnboardingPage() {
                                 : "Square opens securely outside the preview. Return to this wizard after authorizing."}
                       </p>
                     </div>
-                  )}
-                  {paymentProvider === "stripe_connect" && (
+                    );
+                  })()}
+                  {(() => {
+                    if (paymentProvider !== "stripe_connect") return null;
+                    return (
                     <div className="mt-5 space-y-4 rounded-2xl border border-[#e2e4da] bg-white p-4 sm:p-5">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex items-center gap-2 text-sm font-semibold text-[#354c44]"><CreditCard className="h-4 w-4 text-[#648073]" />Stripe Connect</div>
@@ -1280,11 +1332,7 @@ export default function OnboardingPage() {
                         {stripeConnected ? "Connected with Stripe" : "Connect with Stripe"}
                       </Button>
                       <p className="text-xs text-[#77867e]">
-                        {stripeStatusError ? "Could not load Stripe setup. Reload to try again."
-                          : !stripeOAuth ? "Checking Stripe setup…"
-                            : !stripeOAuth.canManage ? "A workspace admin can connect Stripe."
-                              : !stripeOAuth.configured ? `Stripe ${paymentMode === "live" ? "live" : "test"} Connect is not configured by etch yet. You can skip this step and return later.`
-                                : "Stripe opens securely outside the preview. Return to this wizard after authorizing."}
+                        {stripeSetupMessage(stripeStatusError, stripeOAuth, paymentMode)}
                       </p>
                       <details onToggle={(event) => setManualStripeEntry(event.currentTarget.open)} className="rounded-xl border border-[#e8e8df] bg-[#fafbf7] p-4">
                         <summary className="cursor-pointer text-sm font-semibold text-[#52695e]" data-testid="summary-stripe-manual-fallback">
@@ -1329,8 +1377,11 @@ export default function OnboardingPage() {
                         </div>
                       </details>
                     </div>
-                  )}
-                  {paymentProvider === "square" && (
+                    );
+                  })()}
+                  {(() => {
+                    if (paymentProvider !== "square") return null;
+                    return (
                     <div className="mt-5 space-y-4 rounded-2xl border border-[#e2e4da] bg-white p-4 sm:p-5">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex items-center gap-2 text-sm font-semibold text-[#354c44]"><CreditCard className="h-4 w-4 text-[#648073]" />Square credentials</div>
@@ -1356,7 +1407,8 @@ export default function OnboardingPage() {
                         <span>Keys stay in password fields and are sent only to save your connection. They are never logged or included in your onboarding draft.</span>
                       </div>
                     </div>
-                  )}
+                    );
+                  })()}
                   {paymentProvider === "manual_cash" && (
                     <div className="mt-5 flex items-start gap-3 rounded-2xl border border-[#e2e4da] bg-white p-5 text-sm leading-6 text-[#6d7c74]">
                       <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#f0f4df] text-[#668171]"><CreditCard className="h-4 w-4" /></span>
@@ -1366,15 +1418,18 @@ export default function OnboardingPage() {
                   {paymentConnected && <p className="mt-4 text-xs text-[#5f7864]">Previously connected: {paymentConnected}</p>}
                   <div className="mt-auto flex flex-col-reverse gap-3 border-t border-[#e8e8df] pt-5 sm:flex-row sm:items-center sm:justify-between">
                     <Button type="button" variant="ghost" className="h-10 rounded-xl text-[#75847c]" disabled={savingPayment || loadingOnboardingSettings || onboardingSettingsError} onClick={() => void skipPaymentProcessor()} data-testid="button-skip-payment"><SkipForward className="mr-2 h-4 w-4" />Do this later</Button>
-                    <Button type="button" onClick={() => void savePayment()} disabled={savingPayment || loadingOnboardingSettings || onboardingSettingsError || (paymentProvider === "square" && !squareConnected) || (paymentProvider === "stripe_connect" && !stripeConnected && !manualStripeEntry)} className="h-11 rounded-xl bg-[#d5e36c] px-5 font-semibold text-[#193c35] hover:bg-[#c9d95b]" data-testid="button-save-payment">
+                    <Button type="button" onClick={() => void savePayment()} disabled={paymentSaveDisabled()} className="h-11 rounded-xl bg-[#d5e36c] px-5 font-semibold text-[#193c35] hover:bg-[#c9d95b]" data-testid="button-save-payment">
                       {savingPayment ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <ArrowRight className="mr-2 h-4 w-4" />}
-                      {savingPayment ? "Saving securely…" : (squareConnected || stripeConnected) ? "Continue" : "Save and continue"}
+                      {paymentSaveLabel()}
                     </Button>
                   </div>
                 </div>
-              )}
+                );
+              })()}
 
-              {step === 4 && (
+              {(() => {
+                if (step !== 4) return null;
+                return (
                 <div className="rise flex flex-1 flex-col">
                   <p className="mb-6 max-w-xl text-sm leading-6 text-[#6d7c74]">Add your business website to finish your public showroom setup. We&apos;ll save it to your organization, then give you a link and embed code.</p>
                   <Field label="Business website" htmlFor="onb-website" hint="Optional. Paste your homepage URL, including https://.">
@@ -1471,9 +1526,12 @@ export default function OnboardingPage() {
                     </Button>
                   </div>
                 </div>
-              )}
+                );
+              })()}
 
-              {step === 5 && (
+              {(() => {
+                if (step !== 5) return null;
+                return (
                 <div className="rise flex flex-1 flex-col">
                   <div className="mb-5 flex items-center gap-3 rounded-2xl border border-[#d8e2cb] bg-[#f0f5e7] p-4">
                     <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#d5e36c] text-[#345445]"><Check className="h-5 w-5" /></span>
@@ -1525,9 +1583,10 @@ export default function OnboardingPage() {
                     </Button>
                   </div>
                 </div>
-              )}
+                );
+              })()}
             </>
-          )}
+          ); })()}
         </section>
       </div>
     </main>

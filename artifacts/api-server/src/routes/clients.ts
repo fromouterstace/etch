@@ -16,6 +16,11 @@ import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 const router: IRouter = Router();
 const VALID_TAG_SET = new Set<string>(CLIENT_TAGS);
 
+function parsePositiveClientId(value: unknown): number | null {
+  const parsed = UpdateClientParams.safeParse({ id: Number(value) });
+  return parsed.success && parsed.data.id > 0 ? parsed.data.id : null;
+}
+
 export function normalizeClientName(name: string): string {
   return name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 }
@@ -152,8 +157,8 @@ router.post("/clients", async (req, res, next) => {
 router.patch("/clients/:id", async (req, res, next) => {
   try {
     const organizationId = getTenantOrgId(req);
-    const params = UpdateClientParams.safeParse({ id: Number(req.params.id) });
-    if (!params.success || params.data.id <= 0) {
+    const clientId = parsePositiveClientId(req.params.id);
+    if (clientId === null) {
       res.status(400).json({ error: "Invalid client ID." });
       return;
     }
@@ -169,7 +174,7 @@ router.patch("/clients/:id", async (req, res, next) => {
       .from(clientsTable)
       .where(
         and(
-          eq(clientsTable.id, params.data.id),
+          eq(clientsTable.id, clientId),
           eq(clientsTable.organizationId, organizationId),
         ),
       )

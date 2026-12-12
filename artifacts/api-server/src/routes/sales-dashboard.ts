@@ -19,6 +19,16 @@ import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 
 const router: IRouter = Router();
 
+function quoteStageLabel(quote: {
+  stage: number;
+  cancelledAt: Date | null;
+  status: number;
+}): string {
+  if (quote.stage === 0 && (quote.cancelledAt || quote.status === 1)) return "Closed Lost";
+  if (quote.stage === 0 && quote.status === -1) return "Closed Draft";
+  return QUOTE_STAGE_LABELS[quote.stage] ?? `Stage ${quote.stage}`;
+}
+
 function getStringParam(value: string | string[] | undefined): string {
   return Array.isArray(value) ? value[0] ?? "" : value ?? "";
 }
@@ -100,12 +110,7 @@ router.get("/sales/:username/dashboard", async (req, res, next): Promise<void> =
         invoiceCode: quote.invoiceCode ?? null,
         clientName: quote.clientName,
         stage: quote.stage,
-        stageLabel:
-          quote.stage === 0 && (quote.cancelledAt || quote.status === 1)
-            ? "Closed Lost"
-            : quote.stage === 0 && quote.status === -1
-              ? "Closed Draft"
-              : QUOTE_STAGE_LABELS[quote.stage] ?? `Stage ${quote.stage}`,
+        stageLabel: quoteStageLabel(quote),
         subtotal: quote.subtotal,
         discountTotal: quote.discountTotal,
         totalAmount: quote.totalAmount,

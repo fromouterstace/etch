@@ -1,4 +1,4 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Response } from "express";
 import { and, eq } from "drizzle-orm";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 import { checkAiIngestQuota, checkSlabQuota, recordUsageEvent } from "../lib/usageQuotas";
@@ -81,21 +81,206 @@ function inferMimeType(fileName?: string, rawMime?: string): string {
   return normalized || "application/octet-stream";
 }
 
+function normalizeInvoiceLineItem(
+  item: Record<string, unknown>,
+  supplierCode: string,
+  existingBirthstones: Array<{ id: number; birthstoneCode: string }>,
+) {
+  const stoneClassId = String(item["stoneClassId"] ?? "QTE").toUpperCase().slice(0, 6);
+  const stoneSpeciesId = String(item["stoneSpeciesId"] ?? "STN").toUpperCase().slice(0, 6);
+  const stoneFinishId = String(item["stoneFinishId"] ?? "POL").toUpperCase().slice(0, 6);
+  const code = buildBirthstoneCode(supplierCode, stoneClassId, stoneSpeciesId, stoneFinishId);
+  const matchedBirthstone = existingBirthstones.find((birthstone) => birthstone.birthstoneCode === code);
+  const numericValue = (key: string, fallback: number) => Number(item[key]) || fallback;
+  const optionalCode = (key: string) => item[key] ? String(item[key]) : null;
+  return {
+    rawDescription: String(item["rawDescription"] ?? "Stone material"),
+    stoneClassId,
+    stoneClassName: String(item["stoneClassName"] ?? "Quartzite"),
+    stoneSpeciesId,
+    stoneSpeciesName: String(item["stoneSpeciesName"] ?? "Natural Stone"),
+    stoneFinishId,
+    stoneFinishName: String(item["stoneFinishName"] ?? "Polished"),
+    existingBirthstoneId: matchedBirthstone?.id
+      ?? (typeof item["existingBirthstoneId"] === "number" ? item["existingBirthstoneId"] : null),
+    bundleCount: Math.max(1, Math.round(numericValue("bundleCount", 1))),
+    totalSlabCount: Math.max(
+      1,
+      Math.round(Number(item["totalSlabCount"] ?? item["totalSlabs"] ?? item["slabsPerBundle"]) || 5),
+    ),
+    sqFtPerSlab: Math.max(1, numericValue("sqFtPerSlab", 61.67)),
+    pricePerSqFt: Math.max(0, numericValue("pricePerSqFt", 95)),
+    supplierBundleCode: optionalCode("supplierBundleCode"),
+    supplierBlockCode: optionalCode("supplierBlockCode"),
+    confidence: Math.min(1, Math.max(0, numericValue("confidence", 0.85))),
+    warnings: Array.isArray(item["warnings"])
+      ? item["warnings"].map((warning) => String(warning))
+      : [],
+  };
+}
+
+type InvoiceSupplierRecord = {
+  supplierCode: string;
+  name: string;
+  country: string | null;
+  contactName: string | null;
+  contactEmail: string | null;
+  contactPhone: string | null;
+};
+
+function supplierMatchStatus(
+  exactSupplier: InvoiceSupplierRecord | undefined,
+  rawMatchStatus: unknown,
+): "exact" | "fuzzy" | "new" {
+  if (!exactSupplier) return "new";
+  return rawMatchStatus === "fuzzy" ? "fuzzy" : "exact";
+}
+
+function proposedSupplierDetails(
+  proposed: Record<string, unknown>,
+  exactSupplier: InvoiceSupplierRecord | undefined,
+  supplierCode: string,
+) {
+  const stringField = (key: string, fallback: string) =>
+    String(proposed[key] ?? fallback);
+  return {
+    supplierCode: exactSupplier?.supplierCode ?? supplierCode,
+    name: stringField("name", exactSupplier?.name ?? "Unknown Supplier"),
+    country: stringField("country", exactSupplier?.country ?? ""),
+    contactName: stringField("contactName", exactSupplier?.contactName ?? ""),
+    contactEmail: stringField("contactEmail", exactSupplier?.contactEmail ?? ""),
+    contactPhone: stringField("contactPhone", exactSupplier?.contactPhone ?? ""),
+    notes: stringField("notes", ""),
+  };
+}
+
+function normalizeInvoicePrompts(
+  prompts: Record<string, unknown>[],
+  matchStatus: "exact" | "fuzzy" | "new",
+  proposedSupplier: Record<string, unknown>,
+  supplierCode: string,
+  organizationName: string,
+) {
+  const normalized = prompts.map((prompt, index) => ({
+    id: String(prompt["id"] ?? `prompt-${index + 1}`),
+    severity: prompt["severity"] === "critical" || prompt["severity"] === "warning"
+      ? prompt["severity"] as "critical" | "warning"
+      : "info" as const,
+    field: String(prompt["field"] ?? "general"),
+    question: String(prompt["question"] ?? "Please verify extracted invoice data."),
+    recommendation: String(prompt["recommendation"] ?? "Confirm against the source document."),
+  }));
+  const supplierPromptExists = normalized.some((prompt) => prompt.field === "supplier");
+  if (matchStatus === "new" && !supplierPromptExists) {
+    normalized.unshift({
+      id: "prompt-new-supplier",
+      severity: "critical",
+      field: "supplier",
+      question: `Supplier "${String(proposedSupplier["name"] ?? supplierCode)}" does not exist in ${organizationName} yet. Confirm creating new supplier with code ${supplierCode}?`,
+      recommendation:
+        "Verify the 2–6 character supplier code will not collide with an existing vendor before committing.",
+    });
+  }
+  return normalized;
+}
+
+function normalizeInvoiceMeta(meta: Record<string, unknown>, organizationSlug: string) {
+  return {
+    vendorInvoiceNumber: String(meta["vendorInvoiceNumber"] ?? "INV-PENDING"),
+    containerNumber: String(meta["containerNumber"] ?? `${organizationSlug}26-${Math.floor(100 + Math.random() * 899)}`),
+    invoiceDate: meta["invoiceDate"] ? String(meta["invoiceDate"]) : null,
+    etaDate: meta["etaDate"] ? String(meta["etaDate"]) : null,
+    currency: String(meta["currency"] ?? "USD"),
+    totalAmount: typeof meta["totalAmount"] === "number" ? meta["totalAmount"] : null,
+  };
+}
+
+function normalizeSupplierMatch(
+  rawSupplier: Record<string, unknown>,
+  proposed: Record<string, unknown>,
+  exactSupplier: InvoiceSupplierRecord | undefined,
+  supplierCode: string,
+) {
+  return {
+    matchStatus: supplierMatchStatus(exactSupplier, rawSupplier["matchStatus"]),
+    matchedSupplierCode: exactSupplier?.supplierCode ?? null,
+    matchedSupplierName: exactSupplier?.name ?? null,
+    confidence: Math.min(1, Math.max(0, Number(rawSupplier["confidence"]) || 0.9)),
+    matchReasoning: String(
+      rawSupplier["matchReasoning"] ??
+        (exactSupplier
+          ? `Matched existing supplier ${exactSupplier.supplierCode} (${exactSupplier.name}).`
+          : "No existing supplier matched; proposing a new supplier record."),
+    ),
+    proposedSupplier: proposedSupplierDetails(proposed, exactSupplier, supplierCode),
+  };
+}
+
+function normalizeInvoiceExtraction(
+  extracted: Record<string, unknown>,
+  existingSuppliers: InvoiceSupplierRecord[],
+  existingBirthstones: Array<{ id: number; birthstoneCode: string }>,
+  organizationName: string,
+  organizationSlug: string,
+) {
+  const rawSupplier = (extracted["supplierMatch"] ?? {}) as Record<string, unknown>;
+  const proposedSupplier = (rawSupplier["proposedSupplier"] ?? {}) as Record<string, unknown>;
+  const rawMeta = (extracted["invoiceMeta"] ?? {}) as Record<string, unknown>;
+  const rawItems = Array.isArray(extracted["lineItems"])
+    ? extracted["lineItems"] as Record<string, unknown>[]
+    : [];
+  const rawPrompts = Array.isArray(extracted["integrityPrompts"])
+    ? extracted["integrityPrompts"] as Record<string, unknown>[]
+    : [];
+  const supplierCode = String(proposedSupplier["supplierCode"] ?? "NEW")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(0, 6) || "NEW";
+  const matchedCode = String(rawSupplier["matchedSupplierCode"] ?? "").toUpperCase();
+  const exactSupplier = existingSuppliers.find(
+    (supplier) => supplier.supplierCode === supplierCode || supplier.supplierCode === matchedCode,
+  );
+  const matchStatus = exactSupplier
+    ? rawSupplier["matchStatus"] === "fuzzy" ? "fuzzy" : "exact"
+    : "new";
+  return {
+    summary: String(extracted["summary"] ?? "Invoice parsed by Claude. Review and verify all fields below."),
+    supplierMatch: normalizeSupplierMatch(rawSupplier, proposedSupplier, exactSupplier, supplierCode),
+    invoiceMeta: normalizeInvoiceMeta(rawMeta, organizationSlug),
+    lineItems: rawItems.map((item) =>
+      normalizeInvoiceLineItem(item, exactSupplier?.supplierCode ?? supplierCode, existingBirthstones),
+    ),
+    integrityPrompts: normalizeInvoicePrompts(
+      rawPrompts,
+      matchStatus,
+      proposedSupplier,
+      supplierCode,
+      organizationName,
+    ),
+  };
+}
+
+function validateInvoiceIngestRequest(body: unknown, res: Response) {
+  const parsed = IngestSupplierInvoiceBody.safeParse(body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return null;
+  }
+  const { fileBase64, invoiceText } = parsed.data;
+  if (!fileBase64 && (!invoiceText || !invoiceText.trim())) {
+    res.status(400).json({
+      error: "Please upload an invoice file (PDF, image, or text) or paste invoice text.",
+    });
+    return null;
+  }
+  return parsed.data;
+}
+
 router.post("/suppliers/ingest-invoice", async (req, res, next) => {
   try {
-    const parsed = IngestSupplierInvoiceBody.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: parsed.error.message });
-      return;
-    }
-
-    const { fileName, mimeType, fileBase64, invoiceText } = parsed.data;
-    if (!fileBase64 && (!invoiceText || !invoiceText.trim())) {
-      res.status(400).json({
-        error: "Please upload an invoice file (PDF, image, or text) or paste invoice text.",
-      });
-      return;
-    }
+    const parsed = validateInvoiceIngestRequest(req.body, res);
+    if (!parsed) return;
+    const { fileName, mimeType, fileBase64, invoiceText } = parsed;
 
     const orgId = getTenantOrgId(req);
     const aiQuota = await checkAiIngestQuota(orgId, 1);
@@ -218,249 +403,108 @@ Always include at least 1 helpful integrityPrompt (especially if a new supplier 
 
     type CreateMsgParams = Parameters<typeof anthropic.messages.create>[0];
     type ContentBlockParam = Exclude<CreateMsgParams["messages"][number]["content"], string>[number];
-    const contentBlocks: ContentBlockParam[] = [];
-
-    if (fileBase64) {
-      const resolvedMime = inferMimeType(fileName, mimeType);
-      const cleanBase64 = fileBase64.includes(",")
-        ? fileBase64.split(",")[1]!
-        : fileBase64;
-
-      if (resolvedMime === "application/pdf") {
-        contentBlocks.push({
-          type: "document",
-          source: {
-            type: "base64",
-            media_type: "application/pdf",
-            data: cleanBase64,
-          },
-        });
-      } else if (
-        resolvedMime === "image/png" ||
-        resolvedMime === "image/jpeg" ||
-        resolvedMime === "image/webp" ||
-        resolvedMime === "image/gif"
-      ) {
-        contentBlocks.push({
-          type: "image",
-          source: {
-            type: "base64",
-            media_type: resolvedMime,
-            data: cleanBase64,
-          },
-        });
-      } else if (resolvedMime.startsWith("text/") || resolvedMime === "application/json") {
-        const decoded = Buffer.from(cleanBase64, "base64").toString("utf-8").slice(0, 100_000);
-        contentBlocks.push({
-          type: "text",
-          text: `Uploaded file (${fileName ?? "invoice.txt"}):\n\n${decoded}`,
-        });
-      } else {
-        res.status(400).json({
-          error: `Unsupported file type "${fileName ?? resolvedMime}". Please upload a PDF, PNG, JPG, WEBP, CSV, or TXT file, or paste the invoice text directly.`,
-        });
-        return;
+    const buildContentBlocks = (): { contentBlocks: ContentBlockParam[]; error?: string } => {
+      const contentBlocks: ContentBlockParam[] = [];
+      if (fileBase64) {
+        const resolvedMime = inferMimeType(fileName, mimeType);
+        const cleanBase64 = fileBase64.includes(",")
+          ? fileBase64.split(",")[1]!
+          : fileBase64;
+        if (resolvedMime === "application/pdf") {
+          contentBlocks.push({
+            type: "document",
+            source: { type: "base64", media_type: "application/pdf", data: cleanBase64 },
+          });
+        } else if (["image/png", "image/jpeg", "image/webp", "image/gif"].includes(resolvedMime)) {
+          contentBlocks.push({
+            type: "image",
+            source: { type: "base64", media_type: resolvedMime as "image/png" | "image/jpeg" | "image/webp" | "image/gif", data: cleanBase64 },
+          });
+        } else if (resolvedMime.startsWith("text/") || resolvedMime === "application/json") {
+          const decoded = Buffer.from(cleanBase64, "base64").toString("utf-8").slice(0, 100_000);
+          contentBlocks.push({ type: "text", text: `Uploaded file (${fileName ?? "invoice.txt"}):\n\n${decoded}` });
+        } else {
+          return {
+            contentBlocks,
+            error: `Unsupported file type "${fileName ?? resolvedMime}". Please upload a PDF, PNG, JPG, WEBP, CSV, or TXT file, or paste the invoice text directly.`,
+          };
+        }
       }
-    }
-
-    if (invoiceText && invoiceText.trim()) {
+      if (invoiceText && invoiceText.trim()) {
+        contentBlocks.push({ type: "text", text: `Invoice content:\n\n${invoiceText.trim()}` });
+      }
       contentBlocks.push({
         type: "text",
-        text: `Invoice content:\n\n${invoiceText.trim()}`,
+        text: "Analyze this supplier invoice thoroughly and return the structured JSON object with supplier matching, Birthstone line items, and data integrity prompts.",
       });
+      return { contentBlocks };
+    };
+    const builtContent = buildContentBlocks();
+    if (builtContent.error) {
+      res.status(400).json({ error: builtContent.error });
+      return;
     }
-
-    contentBlocks.push({
-      type: "text",
-      text: "Analyze this supplier invoice thoroughly and return the structured JSON object with supplier matching, Birthstone line items, and data integrity prompts.",
-    });
+    const { contentBlocks } = builtContent;
 
     req.log.info(
       { fileName, mimeType, hasFile: Boolean(fileBase64), textLen: invoiceText?.length ?? 0 },
       "Calling Claude Sonnet 5.5 for supplier invoice ingest",
     );
 
-    let extracted: Record<string, unknown>;
-    try {
-      const response = await anthropic.messages.create({
-        model: "claude-sonnet-5-5",
-        max_tokens: 8192,
-        system: systemPrompt,
-        messages: [
-          {
-            role: "user",
-            content: contentBlocks,
-          },
-        ],
-      });
-
-      const textOutput = response.content
-        .filter((block): block is Extract<typeof block, { type: "text" }> => block.type === "text")
-        .map((block) => block.text)
-        .join("\n");
-
+    const requestExtraction = async (): Promise<Record<string, unknown> | null> => {
       try {
-        extracted = extractJsonObject(textOutput);
-      } catch (parseErr) {
-        req.log.warn(
-          { err: parseErr, stopReason: response.stop_reason },
-          "Claude returned malformed invoice JSON; requesting one repair",
-        );
-        const repairResponse = await anthropic.messages.create({
+        const response = await anthropic.messages.create({
           model: "claude-sonnet-5-5",
           max_tokens: 8192,
-          system:
-            "Repair the supplied content into exactly one valid JSON object. Preserve its intended values and structure. Do not add markdown fences or prose. If a value is absent, use null, an empty string, or an empty array as appropriate. Return JSON only.",
-          messages: [
-            {
-              role: "user",
-              content: `The following response was intended to be a JSON object but could not be parsed. Repair its JSON syntax without changing the intended data:\n\n${textOutput}`,
-            },
-          ],
+          system: systemPrompt,
+          messages: [{ role: "user", content: contentBlocks }],
         });
-        const repairedText = repairResponse.content
-          .filter(
-            (block): block is Extract<typeof block, { type: "text" }> =>
-              block.type === "text",
-          )
+        const textOutput = response.content
+          .filter((block): block is Extract<typeof block, { type: "text" }> => block.type === "text")
           .map((block) => block.text)
           .join("\n");
-        extracted = extractJsonObject(repairedText);
+        try {
+          return extractJsonObject(textOutput);
+        } catch (parseErr) {
+          req.log.warn(
+            { err: parseErr, stopReason: response.stop_reason },
+            "Claude returned malformed invoice JSON; requesting one repair",
+          );
+          const repairResponse = await anthropic.messages.create({
+            model: "claude-sonnet-5-5",
+            max_tokens: 8192,
+            system:
+              "Repair the supplied content into exactly one valid JSON object. Preserve its intended values and structure. Do not add markdown fences or prose. If a value is absent, use null, an empty string, or an empty array as appropriate. Return JSON only.",
+            messages: [{
+              role: "user",
+              content: `The following response was intended to be a JSON object but could not be parsed. Repair its JSON syntax without changing the intended data:\n\n${textOutput}`,
+            }],
+          });
+          const repairedText = repairResponse.content
+            .filter((block): block is Extract<typeof block, { type: "text" }> => block.type === "text")
+            .map((block) => block.text)
+            .join("\n");
+          return extractJsonObject(repairedText);
+        }
+      } catch (aiErr) {
+        const msg = aiErr instanceof Error ? aiErr.message : String(aiErr);
+        req.log.error({ err: aiErr }, "Claude invoice ingest failed");
+        res.status(502).json({ error: `Claude could not process this invoice: ${msg}` });
+        return null;
       }
-    } catch (aiErr) {
-      const msg = aiErr instanceof Error ? aiErr.message : String(aiErr);
-      req.log.error({ err: aiErr }, "Claude invoice ingest failed");
-      res.status(502).json({
-        error: `Claude could not process this invoice: ${msg}`,
-      });
-      return;
-    }
+    };
+    const extracted = await requestExtraction();
+    if (!extracted) return;
 
-    // Normalize & guarantee required shape so frontend never crashes
-    const rawSup = (extracted["supplierMatch"] ?? {}) as Record<string, unknown>;
-    const rawProp = (rawSup["proposedSupplier"] ?? {}) as Record<string, unknown>;
-    const rawMeta = (extracted["invoiceMeta"] ?? {}) as Record<string, unknown>;
-    const rawItems = Array.isArray(extracted["lineItems"])
-      ? (extracted["lineItems"] as Record<string, unknown>[])
-      : [];
-    const rawPrompts = Array.isArray(extracted["integrityPrompts"])
-      ? (extracted["integrityPrompts"] as Record<string, unknown>[])
-      : [];
-
-    const supCode = String(rawProp["supplierCode"] ?? "NEW")
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/g, "")
-      .slice(0, 6) || "NEW";
-
-    const exactDbSupplier = existingSuppliers.find(
-      (s) =>
-        s.supplierCode === supCode ||
-        s.supplierCode === String(rawSup["matchedSupplierCode"] ?? "").toUpperCase(),
+    const normalized = normalizeInvoiceExtraction(
+      extracted,
+      existingSuppliers,
+      existingBirthstones,
+      orgName,
+      orgSlug,
     );
-
-    const matchStatus = exactDbSupplier
-      ? rawSup["matchStatus"] === "fuzzy"
-        ? "fuzzy"
-        : "exact"
-      : "new";
-
-    const normalizedLineItems = rawItems.map((item) => {
-      const stoneClassId = String(item["stoneClassId"] ?? "QTE").toUpperCase().slice(0, 6);
-      const stoneSpeciesId = String(item["stoneSpeciesId"] ?? "STN").toUpperCase().slice(0, 6);
-      const stoneFinishId = String(item["stoneFinishId"] ?? "POL").toUpperCase().slice(0, 6);
-      const code = buildBirthstoneCode(
-        exactDbSupplier?.supplierCode ?? supCode,
-        stoneClassId,
-        stoneSpeciesId,
-        stoneFinishId,
-      );
-      const matchedBs = existingBirthstones.find((b) => b.birthstoneCode === code);
-
-      return {
-        rawDescription: String(item["rawDescription"] ?? "Stone material"),
-        stoneClassId,
-        stoneClassName: String(item["stoneClassName"] ?? "Quartzite"),
-        stoneSpeciesId,
-        stoneSpeciesName: String(item["stoneSpeciesName"] ?? "Natural Stone"),
-        stoneFinishId,
-        stoneFinishName: String(item["stoneFinishName"] ?? "Polished"),
-        existingBirthstoneId: matchedBs?.id ?? (typeof item["existingBirthstoneId"] === "number" ? item["existingBirthstoneId"] : null),
-        bundleCount: Math.max(1, Math.round(Number(item["bundleCount"]) || 1)),
-        totalSlabCount: Math.max(
-          1,
-          Math.round(Number(item["totalSlabCount"] ?? item["totalSlabs"] ?? item["slabsPerBundle"]) || 5),
-        ),
-        sqFtPerSlab: Math.max(1, Number(item["sqFtPerSlab"]) || 61.67),
-        pricePerSqFt: Math.max(0, Number(item["pricePerSqFt"]) || 95),
-        supplierBundleCode: item["supplierBundleCode"] ? String(item["supplierBundleCode"]) : null,
-        supplierBlockCode: item["supplierBlockCode"] ? String(item["supplierBlockCode"]) : null,
-        confidence: Math.min(1, Math.max(0, Number(item["confidence"]) || 0.85)),
-        warnings: Array.isArray(item["warnings"])
-          ? item["warnings"].map((w) => String(w))
-          : [],
-      };
-    });
-
-    const normalizedPrompts = rawPrompts.map((p, idx) => ({
-      id: String(p["id"] ?? `prompt-${idx + 1}`),
-      severity:
-        p["severity"] === "critical" || p["severity"] === "warning"
-          ? (p["severity"] as "critical" | "warning")
-          : ("info" as const),
-      field: String(p["field"] ?? "general"),
-      question: String(p["question"] ?? "Please verify extracted invoice data."),
-      recommendation: String(p["recommendation"] ?? "Confirm against the source document."),
-    }));
-
-    if (matchStatus === "new" && !normalizedPrompts.some((p) => p.field === "supplier")) {
-      normalizedPrompts.unshift({
-        id: "prompt-new-supplier",
-        severity: "critical",
-        field: "supplier",
-        question: `Supplier "${String(rawProp["name"] ?? supCode)}" does not exist in ${orgName} yet. Confirm creating new supplier with code ${supCode}?`,
-        recommendation:
-          "Verify the 2–6 character supplier code will not collide with an existing vendor before committing.",
-      });
-    }
-
     await recordUsageEvent(orgId, "ai_invoice_ingest", 1, fileName ?? "pasted-invoice");
-    res.json({
-      summary: String(
-        extracted["summary"] ?? "Invoice parsed by Claude. Review and verify all fields below.",
-      ),
-      supplierMatch: {
-        matchStatus,
-        matchedSupplierCode: exactDbSupplier?.supplierCode ?? null,
-        matchedSupplierName: exactDbSupplier?.name ?? null,
-        confidence: Math.min(1, Math.max(0, Number(rawSup["confidence"]) || 0.9)),
-        matchReasoning: String(
-          rawSup["matchReasoning"] ??
-            (exactDbSupplier
-              ? `Matched existing supplier ${exactDbSupplier.supplierCode} (${exactDbSupplier.name}).`
-              : "No existing supplier matched; proposing a new supplier record."),
-        ),
-        proposedSupplier: {
-          supplierCode: exactDbSupplier?.supplierCode ?? supCode,
-          name: String(rawProp["name"] ?? exactDbSupplier?.name ?? "Unknown Supplier"),
-          country: String(rawProp["country"] ?? exactDbSupplier?.country ?? ""),
-          contactName: String(rawProp["contactName"] ?? exactDbSupplier?.contactName ?? ""),
-          contactEmail: String(rawProp["contactEmail"] ?? exactDbSupplier?.contactEmail ?? ""),
-          contactPhone: String(rawProp["contactPhone"] ?? exactDbSupplier?.contactPhone ?? ""),
-          notes: String(rawProp["notes"] ?? ""),
-        },
-      },
-      invoiceMeta: {
-        vendorInvoiceNumber: String(rawMeta["vendorInvoiceNumber"] ?? "INV-PENDING"),
-        containerNumber: String(rawMeta["containerNumber"] ?? `${orgSlug}26-${Math.floor(100 + Math.random() * 899)}`),
-        invoiceDate: rawMeta["invoiceDate"] ? String(rawMeta["invoiceDate"]) : null,
-        etaDate: rawMeta["etaDate"] ? String(rawMeta["etaDate"]) : null,
-        currency: String(rawMeta["currency"] ?? "USD"),
-        totalAmount:
-          typeof rawMeta["totalAmount"] === "number" ? rawMeta["totalAmount"] : null,
-      },
-      lineItems: normalizedLineItems,
-      integrityPrompts: normalizedPrompts,
-    });
+    res.json(normalized);
   } catch (err) {
     next(err);
   }
@@ -483,10 +527,11 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
       document,
     } = parsed.data;
 
-    if (document) {
+    const verifyDocument = async (): Promise<boolean> => {
+      if (!document) return true;
       if (!req.isAuthenticated()) {
         res.status(401).json({ error: "Login is required to attach invoice documents." });
-        return;
+        return false;
       }
       if (
         !/^\/objects\/uploads\/[a-f0-9-]{36}$/i.test(document.objectPath) ||
@@ -494,15 +539,17 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         document.size > 20 * 1024 * 1024
       ) {
         res.status(400).json({ error: "Invalid invoice document metadata." });
-        return;
+        return false;
       }
       try {
         await objectStorageService.getObjectEntityFile(document.objectPath);
       } catch {
         res.status(400).json({ error: "The uploaded invoice document could not be found." });
-        return;
+        return false;
       }
-    }
+      return true;
+    };
+    if (!(await verifyDocument())) return;
 
     const orgId = getTenantOrgId(req);
 
@@ -520,56 +567,90 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
 
     const supplierCode = supplier.supplierCode.trim().toUpperCase();
     const supplierName = supplier.name.trim();
+    const supplierFields = (() => ({
+      country: supplier.country?.trim() || null,
+      contactName: supplier.contactName?.trim() || null,
+      contactEmail: supplier.contactEmail?.trim() || null,
+      contactPhone: supplier.contactPhone?.trim() || null,
+      notes: supplier.notes?.trim() || null,
+    }))();
 
     // 1. Resolve or create supplier
     let supplierCreated = false;
-    const existingSup = await db
-      .select()
-      .from(suppliersTable)
-      .where(and(eq(suppliersTable.organizationId, orgId), eq(suppliersTable.supplierCode, supplierCode)));
-
-    if (existingSup.length === 0) {
-      const [newSupplier] = await db.insert(suppliersTable).values({
+    const createSupplierIfMissing = async () => {
+      const existingSup = await db
+        .select()
+        .from(suppliersTable)
+        .where(and(eq(suppliersTable.organizationId, orgId), eq(suppliersTable.supplierCode, supplierCode)));
+      if (existingSup.length === 0) {
+        const [newSupplier] = await db.insert(suppliersTable).values({
           organizationId: orgId,
           supplierCode,
           name: supplierName,
-          country: supplier.country?.trim() || null,
-          contactName: supplier.contactName?.trim() || null,
-          contactEmail: supplier.contactEmail?.trim() || null,
-          contactPhone: supplier.contactPhone?.trim() || null,
-          notes: supplier.notes?.trim() || null,
+          ...supplierFields,
         }).returning();
-      if (supplier.contactName?.trim()) {
-        await db.insert(supplierContactsTable).values({
-          organizationId: orgId,
-          supplierId: newSupplier!.id,
-          name: supplier.contactName.trim(),
-          email: supplier.contactEmail?.trim() || null,
-          phone: supplier.contactPhone?.trim() || null,
-          isPrimary: true,
-        });
+        if (supplierFields.contactName) {
+          await db.insert(supplierContactsTable).values({
+            organizationId: orgId,
+            supplierId: newSupplier!.id,
+            name: supplierFields.contactName,
+            email: supplierFields.contactEmail,
+            phone: supplierFields.contactPhone,
+            isPrimary: true,
+          });
+        }
+        supplierCreated = true;
+      } else if (createNewSupplier) {
+        // Already exists — keep existing record without duplicating
+        supplierCreated = false;
       }
-      supplierCreated = true;
-    } else if (createNewSupplier) {
-      // Already exists — keep existing record without duplicating
-      supplierCreated = false;
-    }
+    };
+    await createSupplierIfMissing();
 
     // 2. Create one supplier order parent and keep material lines beneath it.
-    const [previousInvoices, previousPlans] = await Promise.all([
+    const resolveOrderCode = async () => {
+      const [previousInvoices, previousPlans] = await Promise.all([
+        db
+          .select({ orderCode: supplierInvoicesTable.orderCode })
+          .from(supplierInvoicesTable)
+          .where(eq(supplierInvoicesTable.organizationId, orgId)),
+        db
+          .select({ orderOrdinal: procurementPlansTable.orderOrdinal })
+          .from(procurementPlansTable)
+          .where(eq(procurementPlansTable.organizationId, orgId)),
+      ]);
+      return nextOrderOrdinalForYear([
+        ...previousInvoices.map((row) => row.orderCode),
+        ...previousPlans.map((row) => row.orderOrdinal),
+      ]);
+    };
+    const createSupplierInvoice = async (orderId: number, supplierId: number | null, orderCode: string) =>
       db
-        .select({ orderCode: supplierInvoicesTable.orderCode })
-        .from(supplierInvoicesTable)
-        .where(eq(supplierInvoicesTable.organizationId, orgId)),
-      db
-        .select({ orderOrdinal: procurementPlansTable.orderOrdinal })
-        .from(procurementPlansTable)
-        .where(eq(procurementPlansTable.organizationId, orgId)),
-    ]);
-    const nextOrderOrdinal = nextOrderOrdinalForYear([
-      ...previousInvoices.map((row) => row.orderCode),
-      ...previousPlans.map((row) => row.orderOrdinal),
-    ]);
+        .insert(supplierInvoicesTable)
+        .values({
+          organizationId: orgId,
+          orderId,
+          supplierId,
+          orderCode,
+          supplierCode,
+          supplierName,
+          vendorInvoiceNumber: invoiceMeta.vendorInvoiceNumber.trim(),
+          containerNumber: invoiceMeta.containerNumber.trim().toUpperCase(),
+          denCode: "0.0.1",
+          movementStage: -1,
+          invoiceDate: invoiceMeta.invoiceDate ?? null,
+          etaDate: invoiceMeta.etaDate ?? null,
+          currency: invoiceMeta.currency || "USD",
+          totalAmount: invoiceMeta.totalAmount ?? null,
+          ingestedBy: performedBy,
+          documentObjectPath: document?.objectPath ?? null,
+          documentFileName: document?.fileName ?? null,
+          documentMimeType: document?.contentType ?? null,
+          documentSize: document?.size ?? null,
+        })
+        .returning();
+    const createSupplierOrder = async () => {
+    const nextOrderOrdinal = await resolveOrderCode();
     const totalCrates = lineItems.reduce((sum, item) => sum + item.bundleCount, 0);
     const orderCode = `${nextOrderOrdinal}.${totalCrates}.${supplierCode}`;
     const normalizedContainerNumber = invoiceMeta.containerNumber
@@ -596,30 +677,14 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         status: 1,
       })
       .returning();
-    const [invoiceRow] = await db
-      .insert(supplierInvoicesTable)
-      .values({
-        organizationId: orgId,
-        orderId: orderRow!.id,
-        supplierId: supplierRow?.id ?? null,
-        orderCode,
-        supplierCode,
-        supplierName,
-        vendorInvoiceNumber: invoiceMeta.vendorInvoiceNumber.trim(),
-        containerNumber: invoiceMeta.containerNumber.trim().toUpperCase(),
-        denCode: "0.0.1",
-        movementStage: -1,
-        invoiceDate: invoiceMeta.invoiceDate ?? null,
-        etaDate: invoiceMeta.etaDate ?? null,
-        currency: invoiceMeta.currency || "USD",
-        totalAmount: invoiceMeta.totalAmount ?? null,
-        ingestedBy: performedBy,
-        documentObjectPath: document?.objectPath ?? null,
-        documentFileName: document?.fileName ?? null,
-        documentMimeType: document?.contentType ?? null,
-        documentSize: document?.size ?? null,
-      })
-      .returning();
+    const [invoiceRow] = await createSupplierInvoice(
+      orderRow!.id,
+      supplierRow?.id ?? null,
+      orderCode,
+    );
+    return { orderCode, orderRow, invoiceRow, nextOrderOrdinal };
+    };
+    const { orderCode, orderRow, invoiceRow, nextOrderOrdinal } = await createSupplierOrder();
 
     const birthstonesCreated: string[] = [];
     const containersCreated: string[] = [];
@@ -633,8 +698,7 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
     let slabsCreated = 0;
 
     // 3. Create one material-order container per line under the parent supplier order.
-    for (let idx = 0; idx < lineItems.length; idx++) {
-      const item = lineItems[idx]!;
+    const processMaterialLine = async (idx: number, item: (typeof lineItems)[number]) => {
       const bsCode = buildBirthstoneCode(
         supplierCode,
         item.stoneClassId,
@@ -807,6 +871,9 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         qaConfirmed: true,
         notes: `Order ${orderCode} · material ${materialOrderCode} · ${item.bundleCount} crate(s) / ${item.totalSlabCount} total slabs`,
       });
+    };
+    for (let idx = 0; idx < lineItems.length; idx++) {
+      await processMaterialLine(idx, lineItems[idx]!);
     }
 
     res.status(201).json({

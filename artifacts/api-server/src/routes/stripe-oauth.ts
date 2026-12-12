@@ -145,13 +145,17 @@ router.get("/oauth/stripe/callback", async (req, res): Promise<void> => {
     const returnTo = verified?.returnTo ?? "/onboarding?step=3";
     return `${returnTo}${returnTo.includes("?") ? "&" : "?"}stripe_oauth=${result}&stripe_mode=${verified?.mode ?? "live"}`;
   };
-  if (
-    !verified || cookieState !== state ||
-    verified.userId !== req.user!.id ||
-    verified.organizationId !== req.tenant!.organizationId ||
-    verified.organizationKey !== req.tenant!.organizationSlug ||
-    !["owner", "admin"].includes(req.tenant!.role)
-  ) {
+  if (!verified) {
+    res.redirect(302, "/onboarding?step=3&stripe_oauth=error");
+    return;
+  }
+  const callbackStateMatches = () =>
+    cookieState === state
+    && verified.userId === req.user!.id
+    && verified.organizationId === req.tenant!.organizationId
+    && verified.organizationKey === req.tenant!.organizationSlug
+    && ["owner", "admin"].includes(req.tenant!.role);
+  if (!callbackStateMatches()) {
     res.redirect(302, "/onboarding?step=3&stripe_oauth=error");
     return;
   }

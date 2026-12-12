@@ -429,7 +429,6 @@ export function buildBusinessReport(
   const periodCancelledQuotes = periodQuotes.filter(isCancelled);
   return {
     supplierFilter,
-    facilityFilter,
     filteredSlabs,
     activeContainers,
     filteredInvoices,
@@ -450,7 +449,6 @@ export function buildBusinessReport(
   })();
   const {
     supplierFilter,
-    facilityFilter,
     filteredSlabs,
     activeContainers,
     filteredInvoices,
@@ -596,7 +594,6 @@ export function buildBusinessReport(
   );
   return {
     onHandSlabs,
-    soldSlabs,
     onHandRollup,
     soldRollup,
     filteredInventoryRollup,
@@ -612,7 +609,6 @@ export function buildBusinessReport(
   })();
   const {
     onHandSlabs,
-    soldSlabs,
     onHandRollup,
     soldRollup,
     filteredInventoryRollup,
@@ -1131,11 +1127,11 @@ export function buildBusinessReport(
     return row;
   };
 
-  for (const sup of dataset.suppliers) {
-    if (supplierFilter && sup.supplierCode.toUpperCase() !== supplierFilter) continue;
+  const addSupplier = (sup: ReportingSupplier) => {
+    if (supplierFilter && sup.supplierCode.toUpperCase() !== supplierFilter) return;
     ensureSup(sup.supplierCode, sup.name, sup.country);
-  }
-  for (const inv of filteredInvoices) {
+  };
+  const addInvoice = (inv: ReportingSupplierInvoice) => {
     const row = ensureSup(inv.supplierCode, inv.supplierName);
     row.invoiceCount += 1;
     row.landedSpend = round2(row.landedSpend + (inv.totalAmount ?? 0));
@@ -1144,27 +1140,31 @@ export function buildBusinessReport(
       row.physicalContainers.add(norm);
       if (inv.movementStage <= 4) row.otwContainers.add(norm);
     }
-  }
-  for (const c of activeContainers) {
+  };
+  const addContainer = (c: ReportingContainer) => {
     const bs = bsMap.get(c.birthstoneId);
-    if (!bs) continue;
+    if (!bs) return;
     const row = ensureSup(bs.supplierId, bs.supplierName);
     const norm = getPhysicalContainerNumber(c.containerNumber);
     if (norm) {
       row.physicalContainers.add(norm);
       if (c.whId === 0) row.otwContainers.add(norm);
     }
-  }
-  for (const s of filteredSlabs) {
+  };
+  const addSlab = (s: ReportingSlab) => {
     const bs = bsMap.get(s.birthstoneId);
-    if (!bs) continue;
+    if (!bs) return;
     const row = ensureSup(bs.supplierId, bs.supplierName);
     row.totalSlabs += 1;
     row.totalSqFt = round2(row.totalSqFt + s.sqFt);
     row.estimatedRetailValue = round2(row.estimatedRetailValue + effectiveSlabValue(s, bs));
     if (s.whId === 3) row.soldSlabs += 1;
     else row.onHandSlabs += 1;
-  }
+  };
+  dataset.suppliers.forEach(addSupplier);
+  filteredInvoices.forEach(addInvoice);
+  activeContainers.forEach(addContainer);
+  filteredSlabs.forEach(addSlab);
 
   return Array.from(supplierAgg.values())
     .map((r) => ({

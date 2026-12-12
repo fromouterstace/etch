@@ -91,23 +91,47 @@ export function extractInvoiceReconciliationTarget(
   event: Record<string, unknown>,
 ): ReconciliationTarget {
   const eventType = String(event.type ?? "");
+  return provider === "square"
+    ? extractSquareReconciliationTarget(eventType, event)
+    : extractStripeReconciliationTarget(eventType, event);
+}
 
-  if (provider === "square") {
-    const data = (event.data as { object?: { payment?: Record<string, unknown> } } | undefined)?.object;
-    const payment = data?.payment;
-    const status = String(payment?.status ?? "").toUpperCase();
-    const note = typeof payment?.note === "string" ? payment.note : null;
-    const refId = typeof payment?.reference_id === "string" ? payment.reference_id : null;
-    const invoiceCode = extractInvoiceCodeFromText(refId) ?? extractInvoiceCodeFromText(note) ?? refId;
-    return {
-      eventType,
-      isPaid: (eventType === "payment.updated" || eventType === "payment.created") && status === "COMPLETED",
-      externalPaymentId: payment?.id ? String(payment.id) : null,
-      invoiceCode,
-      quoteCode: null,
-    };
-  }
+function extractSquareReconciliationTarget(
+  eventType: string,
+  event: Record<string, unknown>,
+): ReconciliationTarget {
+  const data = (event.data as { object?: { payment?: Record<string, unknown> } } | undefined)?.object;
+  const payment = data?.payment;
+  const status = String(payment?.status ?? "").toUpperCase();
+  const note = typeof payment?.note === "string" ? payment.note : null;
+  const refId = typeof payment?.reference_id === "string" ? payment.reference_id : null;
+  const invoiceCode = extractInvoiceCodeFromText(refId) ?? extractInvoiceCodeFromText(note) ?? refId;
+  return {
+    eventType,
+    isPaid: (eventType === "payment.updated" || eventType === "payment.created") && status === "COMPLETED",
+    externalPaymentId: payment?.id ? String(payment.id) : null,
+    invoiceCode,
+    quoteCode: null,
+  };
+}
 
+function stripeExternalPaymentId(object: Record<string, unknown> | undefined): string | null {
+  if (object?.payment_intent) return String(object.payment_intent);
+  return object?.id ? String(object.id) : null;
+}
+
+function stripeInvoiceCode(
+  metadata: Record<string, unknown>,
+  object: Record<string, unknown> | undefined,
+): string | null {
+  if (typeof metadata.invoice_code === "string") return metadata.invoice_code;
+  return typeof object?.client_reference_id === "string" ? object.client_reference_id : null;
+}
+
+function extractStripeReconciliationTarget(
+  eventType: string,
+  event: Record<string, unknown>,
+): ReconciliationTarget {
   const obj = (event.data as { object?: Record<string, unknown> } | undefined)?.object;
   const metadata = (obj?.metadata as Record<string, unknown> | undefined) ?? {};
   const paymentStatus = String(obj?.payment_status ?? "").toLowerCase();
@@ -118,17 +142,8 @@ export function extractInvoiceReconciliationTarget(
   return {
     eventType,
     isPaid,
-    externalPaymentId: obj?.payment_intent
-      ? String(obj.payment_intent)
-      : obj?.id
-        ? String(obj.id)
-        : null,
-    invoiceCode:
-      typeof metadata.invoice_code === "string"
-        ? metadata.invoice_code
-        : typeof obj?.client_reference_id === "string"
-          ? obj.client_reference_id
-          : null,
+    externalPaymentId: stripeExternalPaymentId(obj),
+    invoiceCode: stripeInvoiceCode(metadata, obj),
     quoteCode: typeof metadata.quote_code === "string" ? metadata.quote_code : null,
   };
 }

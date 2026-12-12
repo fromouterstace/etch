@@ -21,6 +21,19 @@ import { hashJson } from "./packing-list-ingest";
 
 const router: IRouter = Router();
 
+function parseSlabPriceOverrides(value: unknown): Map<number, number> {
+  const overrides = new Map<number, number>();
+  if (!Array.isArray(value)) return overrides;
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object") continue;
+    const slabId = Number((entry as Record<string, unknown>)["slabId"]);
+    const price = Number((entry as Record<string, unknown>)["salesQuotePrice"]);
+    if (!Number.isInteger(slabId) || !Number.isFinite(price) || price < 0) continue;
+    overrides.set(slabId, Math.round(price * 100) / 100);
+  }
+  return overrides;
+}
+
 export type BundleVerificationInput = {
   bundle: {
     id: number;
@@ -621,18 +634,7 @@ router.post("/bundles/:id/confirm-unpack", async (req, res, next) => {
       return;
     }
 
-    const priceOverrideBySlabId = new Map<number, number>();
-    if (Array.isArray(body.slabPrices)) {
-      for (const entry of body.slabPrices) {
-        if (entry && typeof entry === "object") {
-          const slabId = Number((entry as Record<string, unknown>)["slabId"]);
-          const price = Number((entry as Record<string, unknown>)["salesQuotePrice"]);
-          if (Number.isInteger(slabId) && Number.isFinite(price) && price >= 0) {
-            priceOverrideBySlabId.set(slabId, Math.round(price * 100) / 100);
-          }
-        }
-      }
-    }
+    const priceOverrideBySlabId = parseSlabPriceOverrides(body.slabPrices);
 
     const nextStage = 14;
     const nextDef = getStageDef(nextStage);

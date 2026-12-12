@@ -24,13 +24,64 @@ export type TestSessionHandle = {
   cleanup: () => Promise<void>;
 };
 
-export async function createTestSession(options?: {
+type TestSessionOptions = {
   organizationId?: number;
   role?: OrganizationRole;
   systemUserId?: number | null;
   email?: string;
   skipMembership?: boolean;
-}): Promise<TestSessionHandle> {
+};
+
+function seatValues(role: OrganizationRole) {
+  return {
+    team: role === "owner" || role === "admin" ? "EXEC" : "OPS",
+    role: role === "owner" ? "OWN" : role === "admin" ? "ADM" : "USR",
+    canApproveDeletionKey: role === "owner" ? "owner" : undefined,
+  };
+}
+
+async function createTestMembership(input: {
+  organizationId: number;
+  userId: string;
+  email: string;
+  role: OrganizationRole;
+  suffix: string;
+  systemUserId?: number | null;
+}): Promise<{ membershipId: number; createdSeatId: number | null }> {
+  let systemUserId = input.systemUserId ?? null;
+  let createdSeatId: number | null = null;
+  if (systemUserId == null) {
+    const [seat] = await db
+      .insert(systemUsersTable)
+      .values({
+        organizationId: input.organizationId,
+        userCode: `TEST_${input.suffix.slice(0, 6).toUpperCase()}`,
+        fullName: "Test Operator",
+        firstName: "Test",
+        lastName: "Operator",
+        email: input.email,
+        ...seatValues(input.role),
+        initials: "TO",
+        isActive: true,
+      })
+      .returning({ id: systemUsersTable.id });
+    systemUserId = seat!.id;
+    createdSeatId = seat!.id;
+  }
+  const [membership] = await db
+    .insert(organizationMembershipsTable)
+    .values({
+      organizationId: input.organizationId,
+      userId: input.userId,
+      systemUserId,
+      role: input.role,
+      isActive: true,
+    })
+    .returning();
+  return { membershipId: membership!.id, createdSeatId };
+}
+
+export async function createTestSession(options?: TestSessionOptions): Promise<TestSessionHandle> {
   const suffix = randomBytes(6).toString("hex");
   const userId = `test-user-${suffix}`;
   const sid = `test-sid-${suffix}`;
@@ -46,41 +97,19 @@ export async function createTestSession(options?: {
     profileImageUrl: null,
   });
 
-  let membership: { id: number } | undefined;
+  let membershipId: number | undefined;
   let createdSeatId: number | null = null;
   if (!options?.skipMembership) {
-    let resolvedSeatId = options?.systemUserId ?? null;
-    if (resolvedSeatId == null) {
-      const [seat] = await db
-        .insert(systemUsersTable)
-        .values({
-          organizationId,
-          userCode: `TEST_${suffix.slice(0, 6).toUpperCase()}`,
-          fullName: "Test Operator",
-          firstName: "Test",
-          lastName: "Operator",
-          email,
-          team: role === "owner" || role === "admin" ? "EXEC" : "OPS",
-          initials: "TO",
-          role: role === "owner" ? "OWN" : role === "admin" ? "ADM" : "USR",
-          canApproveDeletionKey: role === "owner" ? "owner" : undefined,
-          isActive: true,
-        })
-        .returning({ id: systemUsersTable.id });
-      resolvedSeatId = seat!.id;
-      createdSeatId = seat!.id;
-    }
-    const [inserted] = await db
-      .insert(organizationMembershipsTable)
-      .values({
-        organizationId,
-        userId,
-        systemUserId: resolvedSeatId,
-        role,
-        isActive: true,
-      })
-      .returning();
-    membership = inserted;
+    const result = await createTestMembership({
+      organizationId,
+      userId,
+      email,
+      role,
+      suffix,
+      systemUserId: options?.systemUserId,
+    });
+    membershipId = result.membershipId;
+    createdSeatId = result.createdSeatId;
   }
 
   const expire = new Date(Date.now() + SESSION_TTL);
@@ -109,10 +138,10 @@ export async function createTestSession(options?: {
     headers: { Cookie: cookieHeader },
     cleanup: async () => {
       await db.delete(sessionsTable).where(eq(sessionsTable.sid, sid));
-      if (membership) {
+      if (membershipId != null) {
         await db
           .delete(organizationMembershipsTable)
-          .where(eq(organizationMembershipsTable.id, membership.id));
+          .where(eq(organizationMembershipsTable.id, membershipId));
       }
       if (createdSeatId != null) {
         await db.delete(systemUsersTable).where(eq(systemUsersTable.id, createdSeatId));

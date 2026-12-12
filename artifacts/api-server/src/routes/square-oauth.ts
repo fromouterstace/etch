@@ -148,13 +148,18 @@ router.get("/oauth/square/callback", async (req, res) => {
   const verified = verifySquareOAuthState(stateRaw);
   const cookieState = req.cookies?.etch_square_state;
   res.clearCookie("etch_square_state", { path: "/api/oauth/square" });
-  if (
-    !verified || typeof cookieState !== "string" || cookieState !== stateRaw ||
-    verified.userId !== req.user!.id ||
-    verified.organizationId !== req.tenant!.organizationId ||
-    verified.organizationKey !== req.tenant!.organizationSlug ||
-    !["owner", "admin"].includes(req.tenant!.role)
-  ) {
+  if (!verified) {
+    res.redirect(302, "/onboarding?step=3&square_oauth=error&reason=invalid_state");
+    return;
+  }
+  const callbackStateMatches = () =>
+    typeof cookieState === "string"
+    && cookieState === stateRaw
+    && verified.userId === req.user!.id
+    && verified.organizationId === req.tenant!.organizationId
+    && verified.organizationKey === req.tenant!.organizationSlug
+    && ["owner", "admin"].includes(req.tenant!.role);
+  if (!callbackStateMatches()) {
     res.redirect(302, "/onboarding?step=3&square_oauth=error&reason=invalid_state");
     return;
   }

@@ -124,91 +124,124 @@ export function splitInventoryAuditText(text: string, maxChars = 30000): string[
   return chunks;
 }
 
+type MergeCandidate = {
+  raw: Record<string, unknown>;
+  stoneClassName: string;
+  speciesName: string;
+  finishName: string;
+  key: string;
+};
+
+function readMergeCandidate(raw: unknown): MergeCandidate | null {
+  if (!raw || typeof raw !== "object") return null;
+  const item = raw as Record<string, unknown>;
+  const speciesName = String(item.speciesName ?? item.species ?? item.name ?? "").trim();
+  if (!speciesName) return null;
+  const stoneClassName = String(item.stoneClassName ?? item.stoneClass ?? item.material ?? "Natural Stone").trim();
+  const finishName = String(item.finishName ?? item.finish ?? "Polished").trim();
+  return {
+    raw: item,
+    stoneClassName,
+    speciesName,
+    finishName,
+    key: `${stoneClassName}|${speciesName}|${finishName}`.toLocaleLowerCase(),
+  };
+}
+
+function positiveCount(value: unknown): number {
+  const parsed = Number(value ?? 1);
+  return Number.isFinite(parsed) ? parsed : 1;
+}
+
+function mergeInventoryCandidate(existing: Record<string, unknown>, candidate: MergeCandidate): void {
+  const previousCount = positiveCount(existing.slabCount ?? existing.quantity ?? existing.qty);
+  const nextCount = positiveCount(candidate.raw.slabCount ?? candidate.raw.quantity ?? candidate.raw.qty);
+  existing.slabCount = previousCount + nextCount;
+
+  const previousPrice = Number(existing.salesQuotePrice ?? existing.price ?? 0);
+  const nextPrice = Number(candidate.raw.salesQuotePrice ?? candidate.raw.price ?? 0);
+  if (!(previousPrice > 0) && nextPrice > 0) existing.salesQuotePrice = nextPrice;
+
+  const notes = [String(existing.notes ?? "").trim(), String(candidate.raw.notes ?? "").trim()]
+    .filter(Boolean);
+  existing.notes = [...new Set(notes)].join(" · ").slice(0, 200);
+}
+
 export function mergeAuditedInventoryItems(rawItems: unknown[]): unknown[] {
   const merged = new Map<string, Record<string, unknown>>();
   for (const raw of rawItems) {
-    if (!raw || typeof raw !== "object") continue;
-    const item = raw as Record<string, unknown>;
-    const speciesName = String(item.speciesName ?? item.species ?? item.name ?? "").trim();
-    if (!speciesName) continue;
-    const stoneClassName = String(item.stoneClassName ?? item.stoneClass ?? item.material ?? "Natural Stone").trim();
-    const finishName = String(item.finishName ?? item.finish ?? "Polished").trim();
-    const key = `${stoneClassName}|${speciesName}|${finishName}`.toLocaleLowerCase();
-    const existing = merged.get(key);
+    const candidate = readMergeCandidate(raw);
+    if (!candidate) continue;
+    const existing = merged.get(candidate.key);
     if (!existing) {
-      merged.set(key, { ...item, stoneClassName, speciesName, finishName });
+      merged.set(candidate.key, {
+        ...candidate.raw,
+        stoneClassName: candidate.stoneClassName,
+        speciesName: candidate.speciesName,
+        finishName: candidate.finishName,
+      });
       continue;
     }
-
-    const previousCount = Number(existing.slabCount ?? existing.quantity ?? existing.qty ?? 1);
-    const nextCount = Number(item.slabCount ?? item.quantity ?? item.qty ?? 1);
-    existing.slabCount =
-      (Number.isFinite(previousCount) ? previousCount : 1) +
-      (Number.isFinite(nextCount) ? nextCount : 1);
-    const previousPrice = Number(existing.salesQuotePrice ?? existing.price ?? 0);
-    const nextPrice = Number(item.salesQuotePrice ?? item.price ?? 0);
-    if (!(previousPrice > 0) && nextPrice > 0) {
-      existing.salesQuotePrice = nextPrice;
-    }
-    const notes = [String(existing.notes ?? "").trim(), String(item.notes ?? "").trim()]
-      .filter(Boolean);
-    existing.notes = [...new Set(notes)].join(" · ").slice(0, 200);
+    mergeInventoryCandidate(existing, candidate);
   }
   return [...merged.values()];
+}
+
+function normalizedText(value: unknown, fallback: string, maxLength: number): string {
+  return String(value ?? fallback).trim().slice(0, maxLength) || fallback;
+}
+
+function firstDefined(...values: unknown[]): unknown {
+  return values.find((value) => value !== null && value !== undefined);
+}
+
+function normalizedDimension(value: unknown, fallback: number, max: number): number {
+  const parsed = Number(value ?? fallback);
+  return Number.isFinite(parsed) && parsed >= 12 && parsed <= max
+    ? Math.round(parsed * 10) / 10
+    : fallback;
+}
+
+function normalizedSlabCount(value: unknown): number {
+  const parsed = Number(value ?? 1);
+  return Number.isFinite(parsed) ? Math.max(1, Math.min(50, Math.round(parsed))) : 1;
+}
+
+function normalizedSalesPrice(value: unknown): number | null {
+  if (value === null || value === "" || value === undefined) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 && parsed < 1_000_000
+    ? Math.round(parsed * 100) / 100
+    : null;
+}
+
+function normalizeAuditedInventoryItem(raw: unknown): AuditedInventoryItem | null {
+  if (!raw || typeof raw !== "object") return null;
+  const item = raw as Record<string, unknown>;
+  const speciesName = String(firstDefined(item.speciesName, item.species, item.name, "")).trim().slice(0, 100);
+  if (!speciesName) return null;
+  return {
+    stoneClassName: normalizedText(
+      firstDefined(item.stoneClassName, item.stoneClass, item.material),
+      "Natural Stone",
+      60,
+    ),
+    speciesName,
+    finishName: normalizedText(firstDefined(item.finishName, item.finish), "Polished", 40),
+    slabCount: normalizedSlabCount(firstDefined(item.slabCount, item.quantity, item.qty)),
+    lengthIn: normalizedDimension(firstDefined(item.lengthIn, item.length), 120, 240),
+    widthIn: normalizedDimension(firstDefined(item.widthIn, item.width), 72, 160),
+    salesQuotePrice: normalizedSalesPrice(firstDefined(item.salesQuotePrice, item.price)),
+    supplierName: normalizedText(firstDefined(item.supplierName, item.supplier), "Onboarding Seed", 80),
+    notes: String(item.notes ?? "").trim().slice(0, 200),
+  };
 }
 
 export function normalizeAuditedInventoryItems(rawItems: unknown[]): AuditedInventoryItem[] {
   const result: AuditedInventoryItem[] = [];
   for (const raw of rawItems) {
-    if (!raw || typeof raw !== "object") continue;
-    const r = raw as Record<string, unknown>;
-    const speciesName = String(r.speciesName ?? r.species ?? r.name ?? "").trim().slice(0, 100);
-    if (!speciesName) continue;
-
-    const stoneClassName =
-      String(r.stoneClassName ?? r.stoneClass ?? r.material ?? "Natural Stone").trim().slice(0, 60) ||
-      "Natural Stone";
-    const finishName =
-      String(r.finishName ?? r.finish ?? "Polished").trim().slice(0, 40) || "Polished";
-
-    const rawCount = Number(r.slabCount ?? r.quantity ?? r.qty ?? 1);
-    const slabCount = Number.isFinite(rawCount)
-      ? Math.max(1, Math.min(50, Math.round(rawCount)))
-      : 1;
-
-    const rawLength = Number(r.lengthIn ?? r.length ?? 120);
-    const lengthIn = Number.isFinite(rawLength) && rawLength >= 12 && rawLength <= 240
-      ? Math.round(rawLength * 10) / 10
-      : 120;
-
-    const rawWidth = Number(r.widthIn ?? r.width ?? 72);
-    const widthIn = Number.isFinite(rawWidth) && rawWidth >= 12 && rawWidth <= 160
-      ? Math.round(rawWidth * 10) / 10
-      : 72;
-
-    const rawPrice = r.salesQuotePrice ?? r.price;
-    const parsedPrice = rawPrice === null || rawPrice === "" || rawPrice === undefined ? null : Number(rawPrice);
-    const salesQuotePrice =
-      parsedPrice !== null && Number.isFinite(parsedPrice) && parsedPrice > 0 && parsedPrice < 1_000_000
-        ? Math.round(parsedPrice * 100) / 100
-        : null;
-
-    const supplierName =
-      String(r.supplierName ?? r.supplier ?? "Onboarding Seed").trim().slice(0, 80) ||
-      "Onboarding Seed";
-    const notes = String(r.notes ?? "").trim().slice(0, 200);
-
-    result.push({
-      stoneClassName,
-      speciesName,
-      finishName,
-      slabCount,
-      lengthIn,
-      widthIn,
-      salesQuotePrice,
-      supplierName,
-      notes,
-    });
+    const item = normalizeAuditedInventoryItem(raw);
+    if (item) result.push(item);
   }
   return result;
 }

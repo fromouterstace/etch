@@ -51,10 +51,8 @@ function escapeHtml(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
-export function buildQuoteEmailRaw(input: QuoteEmailPayload): string {
-  const companyName = input.companyName?.trim() || "Texas Counter Fitters";
-  const subject = `${companyName} — Sales Quote ${input.quoteCode}`;
-  const rowsHtml = input.lineItems
+function lineItemsHtml(input: QuoteEmailPayload): string {
+  return input.lineItems
     .filter((item) => item.lineType === "inventory")
     .map((item) => {
       const label = item.qbrSlabId
@@ -66,49 +64,67 @@ export function buildQuoteEmailRaw(input: QuoteEmailPayload): string {
       </tr>`;
     })
     .join("");
+}
 
-  const discountRow =
-    input.discountTotal > 0
-      ? `<tr>
-          <td style="padding:6px 12px;color:#666057;">Discount</td>
-          <td style="padding:6px 12px;text-align:right;font-family:monospace;color:#b91c1c;">-${fmtUsd(input.discountTotal)}</td>
-        </tr>`
-      : "";
+function discountRow(input: QuoteEmailPayload): string {
+  return input.discountTotal > 0
+    ? `<tr>
+        <td style="padding:6px 12px;color:#666057;">Discount</td>
+        <td style="padding:6px 12px;text-align:right;font-family:monospace;color:#b91c1c;">-${fmtUsd(input.discountTotal)}</td>
+      </tr>`
+    : "";
+}
 
-  const salesTaxRow =
-    (input.salesTaxAmount ?? 0) > 0
-      ? `<tr>
-          <td style="padding:6px 12px;color:#666057;">Sales Tax (${input.salesTaxRatePercent ?? 0}%)</td>
-          <td style="padding:6px 12px;text-align:right;font-family:monospace;">${fmtUsd(input.salesTaxAmount ?? 0)}</td>
-        </tr>`
-      : "";
+function salesTaxRow(input: QuoteEmailPayload): string {
+  return (input.salesTaxAmount ?? 0) > 0
+    ? `<tr>
+        <td style="padding:6px 12px;color:#666057;">Sales Tax (${input.salesTaxRatePercent ?? 0}%)</td>
+        <td style="padding:6px 12px;text-align:right;font-family:monospace;">${fmtUsd(input.salesTaxAmount ?? 0)}</td>
+      </tr>`
+    : "";
+}
 
-  const processingFeeRow =
-    (input.processingFeeAmount ?? 0) > 0
-      ? `<tr>
-          <td style="padding:6px 12px;color:#666057;">Payment Processing Fee (${input.paymentProcessingFeePercent ?? 0}%)</td>
-          <td style="padding:6px 12px;text-align:right;font-family:monospace;">${fmtUsd(input.processingFeeAmount ?? 0)}</td>
-        </tr>`
-      : "";
+function processingFeeRow(input: QuoteEmailPayload): string {
+  return (input.processingFeeAmount ?? 0) > 0
+    ? `<tr>
+        <td style="padding:6px 12px;color:#666057;">Payment Processing Fee (${input.paymentProcessingFeePercent ?? 0}%)</td>
+        <td style="padding:6px 12px;text-align:right;font-family:monospace;">${fmtUsd(input.processingFeeAmount ?? 0)}</td>
+      </tr>`
+    : "";
+}
 
-  const cashTotal =
-    input.cashTotal ?? Math.round((input.totalAmount - (input.processingFeeAmount ?? 0)) * 100) / 100;
+function cashTotal(input: QuoteEmailPayload): number {
+  return input.cashTotal ?? Math.round((input.totalAmount - (input.processingFeeAmount ?? 0)) * 100) / 100;
+}
 
-  const cashHighlightRow =
-    (input.processingFeeAmount ?? 0) > 0
-      ? `<tr style="background:#f0fdf4;border-top:1px solid #bbf7d0;">
-          <td style="padding:10px 12px;font-weight:700;color:#166534;">Cash Price (No Processing Fee)</td>
-          <td style="padding:10px 12px;text-align:right;font-family:monospace;font-weight:700;font-size:15px;color:#166534;">${fmtUsd(cashTotal)}</td>
-        </tr>`
-      : "";
+function cashHighlightRow(input: QuoteEmailPayload): string {
+  return (input.processingFeeAmount ?? 0) > 0
+    ? `<tr style="background:#f0fdf4;border-top:1px solid #bbf7d0;">
+        <td style="padding:10px 12px;font-weight:700;color:#166534;">Cash Price (No Processing Fee)</td>
+        <td style="padding:10px 12px;text-align:right;font-family:monospace;font-weight:700;font-size:15px;color:#166534;">${fmtUsd(cashTotal(input))}</td>
+      </tr>`
+    : "";
+}
 
-  const paymentButtonHtml = input.paymentUrl
+function paymentButtonHtml(input: QuoteEmailPayload, documentType: "Quote" | "Invoice"): string {
+  return input.paymentUrl
     ? `<div style="margin:20px 0 0;text-align:center;">
         <a href="${escapeHtml(input.paymentUrl)}" style="display:inline-block;background:#171614;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;font-size:14px;font-weight:600;">
-          Pay Quote Online${input.paymentProviderName ? ` via ${escapeHtml(input.paymentProviderName)}` : ""}
+          Pay ${documentType} Online${input.paymentProviderName ? ` via ${escapeHtml(input.paymentProviderName)}` : ""}
         </a>
       </div>`
     : "";
+}
+
+export function buildQuoteEmailRaw(input: QuoteEmailPayload): string {
+  const companyName = input.companyName?.trim() || "Texas Counter Fitters";
+  const subject = `${companyName} — Sales Quote ${input.quoteCode}`;
+  const rowsHtml = lineItemsHtml(input);
+  const discount = discountRow(input);
+  const tax = salesTaxRow(input);
+  const processingFee = processingFeeRow(input);
+  const cashHighlight = cashHighlightRow(input);
+  const paymentButton = paymentButtonHtml(input, "Quote");
 
   const html = `<!doctype html>
 <html>
@@ -140,16 +156,16 @@ export function buildQuoteEmailRaw(input: QuoteEmailPayload): string {
             <td style="padding:6px 12px;color:#666057;">Subtotal</td>
             <td style="padding:6px 12px;text-align:right;font-family:monospace;">${fmtUsd(input.subtotal)}</td>
           </tr>
-          ${discountRow}
-          ${salesTaxRow}
-          ${processingFeeRow}
+          ${discount}
+          ${tax}
+          ${processingFee}
           <tr style="border-top:2px solid #171614;">
             <td style="padding:10px 12px;font-weight:700;">Total Quote (Card / Payment Processor)</td>
             <td style="padding:10px 12px;text-align:right;font-family:monospace;font-weight:700;font-size:16px;">${fmtUsd(input.totalAmount)}</td>
           </tr>
-          ${cashHighlightRow}
+          ${cashHighlight}
         </table>
-        ${paymentButtonHtml}
+        ${paymentButton}
         <p style="margin:20px 0 0;font-size:13px;color:#666057;">
           Prepared by <strong>${escapeHtml(input.salesRepName)}</strong> (${escapeHtml(input.salesRepInitials)}) · ${escapeHtml(companyName)}
         </p>
@@ -181,61 +197,12 @@ export type InvoiceEmailPayload = Omit<QuoteEmailPayload, "quoteCode"> & {
 export function buildInvoiceEmailRaw(input: InvoiceEmailPayload): string {
   const companyName = input.companyName?.trim() || "Texas Counter Fitters";
   const subject = `${companyName} — Sales Invoice ${input.invoiceCode}`;
-  const rowsHtml = input.lineItems
-    .filter((item) => item.lineType === "inventory")
-    .map((item) => {
-      const label = item.qbrSlabId
-        ? `<div style="font-family:monospace;font-size:12px;color:#555;">${escapeHtml(item.qbrSlabId)}</div><div>${escapeHtml(item.description)}</div>`
-        : `<div>${escapeHtml(item.description)}</div>`;
-      return `<tr>
-        <td style="padding:10px 12px;border-bottom:1px solid #e7e5e0;">${label}</td>
-        <td style="padding:10px 12px;border-bottom:1px solid #e7e5e0;text-align:right;font-family:monospace;white-space:nowrap;">${fmtUsd(item.amount)}</td>
-      </tr>`;
-    })
-    .join("");
-
-  const discountRow =
-    input.discountTotal > 0
-      ? `<tr>
-          <td style="padding:6px 12px;color:#666057;">Discount</td>
-          <td style="padding:6px 12px;text-align:right;font-family:monospace;color:#b91c1c;">-${fmtUsd(input.discountTotal)}</td>
-        </tr>`
-      : "";
-
-  const salesTaxRow =
-    (input.salesTaxAmount ?? 0) > 0
-      ? `<tr>
-          <td style="padding:6px 12px;color:#666057;">Sales Tax (${input.salesTaxRatePercent ?? 0}%)</td>
-          <td style="padding:6px 12px;text-align:right;font-family:monospace;">${fmtUsd(input.salesTaxAmount ?? 0)}</td>
-        </tr>`
-      : "";
-
-  const processingFeeRow =
-    (input.processingFeeAmount ?? 0) > 0
-      ? `<tr>
-          <td style="padding:6px 12px;color:#666057;">Payment Processing Fee (${input.paymentProcessingFeePercent ?? 0}%)</td>
-          <td style="padding:6px 12px;text-align:right;font-family:monospace;">${fmtUsd(input.processingFeeAmount ?? 0)}</td>
-        </tr>`
-      : "";
-
-  const cashTotal =
-    input.cashTotal ?? Math.round((input.totalAmount - (input.processingFeeAmount ?? 0)) * 100) / 100;
-
-  const cashHighlightRow =
-    (input.processingFeeAmount ?? 0) > 0
-      ? `<tr style="background:#f0fdf4;border-top:1px solid #bbf7d0;">
-          <td style="padding:10px 12px;font-weight:700;color:#166534;">Cash Price (No Processing Fee)</td>
-          <td style="padding:10px 12px;text-align:right;font-family:monospace;font-weight:700;font-size:15px;color:#166534;">${fmtUsd(cashTotal)}</td>
-        </tr>`
-      : "";
-
-  const paymentButtonHtml = input.paymentUrl
-    ? `<div style="margin:20px 0 0;text-align:center;">
-        <a href="${escapeHtml(input.paymentUrl)}" style="display:inline-block;background:#171614;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;font-size:14px;font-weight:600;">
-          Pay Invoice Online${input.paymentProviderName ? ` via ${escapeHtml(input.paymentProviderName)}` : ""}
-        </a>
-      </div>`
-    : "";
+  const rowsHtml = lineItemsHtml(input);
+  const discount = discountRow(input);
+  const tax = salesTaxRow(input);
+  const processingFee = processingFeeRow(input);
+  const cashHighlight = cashHighlightRow(input);
+  const paymentButton = paymentButtonHtml(input, "Invoice");
 
   const html = `<!doctype html>
 <html>
@@ -268,16 +235,16 @@ export function buildInvoiceEmailRaw(input: InvoiceEmailPayload): string {
             <td style="padding:6px 12px;color:#666057;">Subtotal</td>
             <td style="padding:6px 12px;text-align:right;font-family:monospace;">${fmtUsd(input.subtotal)}</td>
           </tr>
-          ${discountRow}
-          ${salesTaxRow}
-          ${processingFeeRow}
+          ${discount}
+          ${tax}
+          ${processingFee}
           <tr style="border-top:2px solid #171614;">
             <td style="padding:10px 12px;font-weight:700;">Final Invoice Total (Card / Payment Processor)</td>
             <td style="padding:10px 12px;text-align:right;font-family:monospace;font-weight:700;font-size:16px;">${fmtUsd(input.totalAmount)}</td>
           </tr>
-          ${cashHighlightRow}
+          ${cashHighlight}
         </table>
-        ${paymentButtonHtml}
+        ${paymentButton}
         <p style="margin:20px 0 0;font-size:13px;color:#666057;">
           Prepared by <strong>${escapeHtml(input.salesRepName)}</strong> (${escapeHtml(input.salesRepInitials)}) · ${escapeHtml(companyName)}
         </p>
@@ -349,131 +316,133 @@ function decodeRawEmailParts(rawBase64Url: string): { subject: string; html: str
   return { subject: subjectMatch?.[1]?.trim() ?? "Sales Document", html };
 }
 
+type TenantEmailConfig = typeof emailProviderConfigsTable.$inferSelect;
+type EmailCredentials = Record<string, string>;
+
+function emailFailure(toEmail: string, fromEmail: string | null, error: string): QuoteEmailResult {
+  return { sent: false, messageId: null, fromEmail, toEmail, error };
+}
+
+function emailSuccess(
+  toEmail: string,
+  fromEmail: string | null,
+  messageId: string | null,
+): QuoteEmailResult {
+  return { sent: true, messageId, fromEmail, toEmail, error: null };
+}
+
+async function sendViaResend(
+  config: TenantEmailConfig,
+  credentials: EmailCredentials,
+  fromHeader: string,
+  toEmail: string,
+  subject: string,
+  html: string,
+): Promise<QuoteEmailResult> {
+  const apiKey = credentials.apiKey?.trim();
+  if (!apiKey) return emailFailure(toEmail, config.fromEmail, "Resend API key is not configured in /settings.");
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      from: fromHeader,
+      to: [toEmail],
+      reply_to: config.replyToEmail || undefined,
+      subject,
+      html,
+    }),
+  });
+  if (!response.ok) {
+    const text = await response.text().catch(() => `HTTP ${response.status}`);
+    return emailFailure(toEmail, config.fromEmail, `Resend send failed (HTTP ${response.status}): ${text.slice(0, 220)}`);
+  }
+  const data = (await response.json()) as { id?: string };
+  return emailSuccess(toEmail, config.fromEmail, data.id ?? null);
+}
+
+async function sendViaPostmark(
+  config: TenantEmailConfig,
+  credentials: EmailCredentials,
+  fromHeader: string,
+  toEmail: string,
+  subject: string,
+  html: string,
+): Promise<QuoteEmailResult> {
+  const serverToken = credentials.serverToken?.trim();
+  if (!serverToken) {
+    return emailFailure(toEmail, config.fromEmail, "Postmark Server Token is not configured in /settings.");
+  }
+  const response = await fetch("https://api.postmarkapp.com/email", {
+    method: "POST",
+    headers: {
+      "X-Postmark-Server-Token": serverToken,
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      From: fromHeader,
+      To: toEmail,
+      ReplyTo: config.replyToEmail || undefined,
+      Subject: subject,
+      HtmlBody: html,
+    }),
+  });
+  if (!response.ok) {
+    const text = await response.text().catch(() => `HTTP ${response.status}`);
+    return emailFailure(toEmail, config.fromEmail, `Postmark send failed (HTTP ${response.status}): ${text.slice(0, 220)}`);
+  }
+  const data = (await response.json()) as { MessageID?: string };
+  return emailSuccess(toEmail, config.fromEmail, data.MessageID ?? null);
+}
+
+async function sendWithTenantProvider(
+  organizationId: number | undefined,
+  toEmail: string,
+  rawBase64Url: string,
+): Promise<QuoteEmailResult | null> {
+  if (organizationId == null) return null;
+  const [config] = await db
+    .select()
+    .from(emailProviderConfigsTable)
+    .where(eq(emailProviderConfigsTable.organizationId, organizationId))
+    .limit(1);
+  if (!config || !config.enabled || config.provider === "workspace_gmail") return null;
+
+  const credentials = config.encryptedCredentials
+    ? decryptCredentials(config.encryptedCredentials)
+    : {};
+  const { subject, html } = decodeRawEmailParts(rawBase64Url);
+  const fromHeader = config.fromEmail
+    ? config.fromName ? `${config.fromName} <${config.fromEmail}>` : config.fromEmail
+    : null;
+  if (!fromHeader) {
+    return emailFailure(
+      toEmail,
+      null,
+      `Configured email provider (${config.provider}) is missing a From Email address in /settings.`,
+    );
+  }
+  if (config.provider === "resend") {
+    return sendViaResend(config, credentials, fromHeader, toEmail, subject, html);
+  }
+  if (config.provider === "postmark") {
+    return sendViaPostmark(config, credentials, fromHeader, toEmail, subject, html);
+  }
+  return null;
+}
+
 export async function deliverTenantEmail(params: {
   organizationId?: number;
   toEmail: string;
   rawBase64Url: string;
 }): Promise<QuoteEmailResult> {
   try {
-    if (params.organizationId != null) {
-      const [cfg] = await db
-        .select()
-        .from(emailProviderConfigsTable)
-        .where(eq(emailProviderConfigsTable.organizationId, params.organizationId))
-        .limit(1);
-
-      if (cfg && cfg.enabled && cfg.provider !== "workspace_gmail") {
-        const creds = cfg.encryptedCredentials ? decryptCredentials(cfg.encryptedCredentials) : {};
-        const { subject, html } = decodeRawEmailParts(params.rawBase64Url);
-        const fromHeader = cfg.fromEmail
-          ? cfg.fromName
-            ? `${cfg.fromName} <${cfg.fromEmail}>`
-            : cfg.fromEmail
-          : null;
-
-        if (!fromHeader) {
-          return {
-            sent: false,
-            messageId: null,
-            fromEmail: null,
-            toEmail: params.toEmail,
-            error: `Configured email provider (${cfg.provider}) is missing a From Email address in /settings.`,
-          };
-        }
-
-        if (cfg.provider === "resend") {
-          const apiKey = creds.apiKey?.trim();
-          if (!apiKey) {
-            return {
-              sent: false,
-              messageId: null,
-              fromEmail: cfg.fromEmail,
-              toEmail: params.toEmail,
-              error: "Resend API key is not configured in /settings.",
-            };
-          }
-          const res = await fetch("https://api.resend.com/emails", {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${apiKey}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              from: fromHeader,
-              to: [params.toEmail],
-              reply_to: cfg.replyToEmail || undefined,
-              subject,
-              html,
-            }),
-          });
-          if (!res.ok) {
-            const text = await res.text().catch(() => `HTTP ${res.status}`);
-            return {
-              sent: false,
-              messageId: null,
-              fromEmail: cfg.fromEmail,
-              toEmail: params.toEmail,
-              error: `Resend send failed (HTTP ${res.status}): ${text.slice(0, 220)}`,
-            };
-          }
-          const data = (await res.json()) as { id?: string };
-          return {
-            sent: true,
-            messageId: data.id ?? null,
-            fromEmail: cfg.fromEmail,
-            toEmail: params.toEmail,
-            error: null,
-          };
-        }
-
-        if (cfg.provider === "postmark") {
-          const serverToken = creds.serverToken?.trim();
-          if (!serverToken) {
-            return {
-              sent: false,
-              messageId: null,
-              fromEmail: cfg.fromEmail,
-              toEmail: params.toEmail,
-              error: "Postmark Server Token is not configured in /settings.",
-            };
-          }
-          const res = await fetch("https://api.postmarkapp.com/email", {
-            method: "POST",
-            headers: {
-              "X-Postmark-Server-Token": serverToken,
-              Accept: "application/json",
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              From: fromHeader,
-              To: params.toEmail,
-              ReplyTo: cfg.replyToEmail || undefined,
-              Subject: subject,
-              HtmlBody: html,
-            }),
-          });
-          if (!res.ok) {
-            const text = await res.text().catch(() => `HTTP ${res.status}`);
-            return {
-              sent: false,
-              messageId: null,
-              fromEmail: cfg.fromEmail,
-              toEmail: params.toEmail,
-              error: `Postmark send failed (HTTP ${res.status}): ${text.slice(0, 220)}`,
-            };
-          }
-          const data = (await res.json()) as { MessageID?: string };
-          return {
-            sent: true,
-            messageId: data.MessageID ?? null,
-            fromEmail: cfg.fromEmail,
-            toEmail: params.toEmail,
-            error: null,
-          };
-        }
-      }
-    }
-
+    const tenantResult = await sendWithTenantProvider(
+      params.organizationId,
+      params.toEmail,
+      params.rawBase64Url,
+    );
+    if (tenantResult) return tenantResult;
     return await sendViaWorkspaceGmail(params.rawBase64Url, params.toEmail);
   } catch (err) {
     return {

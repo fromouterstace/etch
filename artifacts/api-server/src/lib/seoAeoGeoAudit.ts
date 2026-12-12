@@ -57,6 +57,52 @@ export function analyzeHtmlForSeoAeoGeo(
   html: string,
   probes: SiteProbes,
 ): Omit<SeoAeoGeoAnalysis, "claudeSummary"> {
+  const checks = collectSeoChecks(html, probes);
+  return {
+    seoScore: scoreSeo(checks),
+    aeoScore: scoreAeo(checks),
+    geoScore: scoreGeo(checks),
+    checks,
+    recommendations: buildRecommendations(checks),
+  };
+}
+
+function collectSeoChecks(html: string, probes: SiteProbes): SeoAeoGeoChecks {
+  const metadata = readHtmlMetadata(html);
+  const jsonLdTypes = readJsonLdTypes(html);
+  const imgTags = html.match(/<img\b[^>]*>/gi) ?? [];
+  const visibleText = stripTags(html);
+  const hasOpenGraph =
+    /<meta[^>]+property=["']og:title["']/i.test(html) &&
+    /<meta[^>]+property=["']og:description["']/i.test(html);
+  const hasJsonLd = /<script[^>]+type=["']application\/ld\+json["'][^>]*>/i.test(html);
+  const hasSemanticLandmarks = /<(main|article|section|header|footer)\b/i.test(html);
+  const hasFaqOrQaStructure =
+    jsonLdTypes.some((type) => /faq|qa/i.test(type)) ||
+    /<(h2|h3|summary)[^>]*>[^<]*\?[^<]*<\/(h2|h3|summary)>/i.test(html);
+  return {
+    ...metadata,
+    h1Count: (html.match(/<h1\b[^>]*>/gi) ?? []).length,
+    hasCanonical: /<link[^>]+rel=["']canonical["']/i.test(html),
+    hasOpenGraph,
+    hasJsonLd,
+    jsonLdTypes,
+    hasSemanticLandmarks,
+    hasFaqOrQaStructure,
+    hasRobotsTxt: probes.hasRobotsTxt,
+    hasSitemapXml: probes.hasSitemapXml,
+    hasLlmsTxt: probes.hasLlmsTxt,
+    imageCount: imgTags.length,
+    imagesWithAlt: imgTags.filter((tag) => /\balt=["'][^"']+["']/i.test(tag)).length,
+    wordCount: visibleText ? visibleText.split(/\s+/).length : 0,
+    httpStatus: probes.httpStatus,
+  };
+}
+
+function readHtmlMetadata(html: string): Pick<
+  SeoAeoGeoChecks,
+  "title" | "titleLength" | "metaDescription" | "metaDescriptionLength"
+> {
   const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const title = titleMatch ? titleMatch[1]!.replace(/\s+/g, " ").trim() : null;
   const titleLength = title?.length ?? 0;
@@ -66,13 +112,10 @@ export function analyzeHtmlForSeoAeoGeo(
     html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+name=["']description["']/i);
   const metaDescription = metaDescMatch ? metaDescMatch[1]!.trim() : null;
   const metaDescriptionLength = metaDescription?.length ?? 0;
+  return { title, titleLength, metaDescription, metaDescriptionLength };
+}
 
-  const h1Count = (html.match(/<h1\b[^>]*>/gi) ?? []).length;
-  const hasCanonical = /<link[^>]+rel=["']canonical["']/i.test(html);
-  const hasOpenGraph =
-    /<meta[^>]+property=["']og:title["']/i.test(html) &&
-    /<meta[^>]+property=["']og:description["']/i.test(html);
-
+function readJsonLdTypes(html: string): string[] {
   const jsonLdMatches = Array.from(
     html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi),
   );
@@ -87,51 +130,48 @@ export function analyzeHtmlForSeoAeoGeo(
       // ignore malformed JSON-LD blocks
     }
   }
-  const hasJsonLd = jsonLdMatches.length > 0;
-  const hasSemanticLandmarks = /<(main|article|section|header|footer)\b/i.test(html);
-  const hasFaqOrQaStructure =
-    jsonLdTypes.some((t) => /faq|qa/i.test(t)) ||
-    /<(h2|h3|summary)[^>]*>[^<]*\?[^<]*<\/(h2|h3|summary)>/i.test(html);
+  return jsonLdTypes;
+}
 
-  const imgTags = html.match(/<img\b[^>]*>/gi) ?? [];
-  const imageCount = imgTags.length;
-  const imagesWithAlt = imgTags.filter((tag) => /\balt=["'][^"']+["']/i.test(tag)).length;
+function scoreSeo(checks: SeoAeoGeoChecks): number {
+  let score = 0;
+  if (checks.title && checks.titleLength >= 20 && checks.titleLength <= 70) score += 20;
+  else if (checks.title) score += 10;
+  if (checks.metaDescription && checks.metaDescriptionLength >= 60 && checks.metaDescriptionLength <= 170) score += 20;
+  else if (checks.metaDescription) score += 10;
+  if (checks.h1Count === 1) score += 15;
+  else if (checks.h1Count > 1) score += 8;
+  if (checks.hasCanonical) score += 10;
+  if (checks.hasOpenGraph) score += 15;
+  if (checks.hasRobotsTxt) score += 10;
+  if (checks.hasSitemapXml) score += 10;
+  return Math.min(100, score);
+}
 
-  const visibleText = stripTags(html);
-  const wordCount = visibleText ? visibleText.split(/\s+/).length : 0;
+function scoreAeo(checks: SeoAeoGeoChecks): number {
+  let score = 0;
+  if (checks.hasJsonLd) score += 35;
+  if (checks.jsonLdTypes.some((type) => /organization|localbusiness|product|store/i.test(type))) score += 20;
+  if (checks.hasFaqOrQaStructure) score += 20;
+  if (checks.hasSemanticLandmarks) score += 15;
+  if (checks.metaDescription && checks.metaDescriptionLength >= 60) score += 10;
+  return Math.min(100, score);
+}
 
-  // Compute SEO score (0-100)
-  let seoScore = 0;
-  if (title && titleLength >= 20 && titleLength <= 70) seoScore += 20;
-  else if (title) seoScore += 10;
-  if (metaDescription && metaDescriptionLength >= 60 && metaDescriptionLength <= 170) seoScore += 20;
-  else if (metaDescription) seoScore += 10;
-  if (h1Count === 1) seoScore += 15;
-  else if (h1Count > 1) seoScore += 8;
-  if (hasCanonical) seoScore += 10;
-  if (hasOpenGraph) seoScore += 15;
-  if (probes.hasRobotsTxt) seoScore += 10;
-  if (probes.hasSitemapXml) seoScore += 10;
+function scoreGeo(checks: SeoAeoGeoChecks): number {
+  let score = 0;
+  if (checks.hasLlmsTxt) score += 35;
+  if (checks.hasJsonLd) score += 20;
+  if (checks.wordCount >= 120) score += 20;
+  else if (checks.wordCount >= 40) score += 10;
+  if (checks.hasCanonical && checks.hasOpenGraph) score += 15;
+  if (checks.imageCount === 0 || checks.imagesWithAlt / checks.imageCount >= 0.8) score += 10;
+  return Math.min(100, score);
+}
 
-  // Compute AEO score (Answer Engine Optimization, 0-100)
-  let aeoScore = 0;
-  if (hasJsonLd) aeoScore += 35;
-  if (jsonLdTypes.some((t) => /organization|localbusiness|product|store/i.test(t))) aeoScore += 20;
-  if (hasFaqOrQaStructure) aeoScore += 20;
-  if (hasSemanticLandmarks) aeoScore += 15;
-  if (metaDescription && metaDescriptionLength >= 60) aeoScore += 10;
-
-  // Compute GEO score (Generative Engine Optimization, 0-100)
-  let geoScore = 0;
-  if (probes.hasLlmsTxt) geoScore += 35;
-  if (hasJsonLd) geoScore += 20;
-  if (wordCount >= 120) geoScore += 20;
-  else if (wordCount >= 40) geoScore += 10;
-  if (hasCanonical && hasOpenGraph) geoScore += 15;
-  if (imageCount === 0 || imagesWithAlt / imageCount >= 0.8) geoScore += 10;
-
+function buildRecommendations(checks: SeoAeoGeoChecks): SeoAeoGeoRecommendation[] {
   const recommendations: SeoAeoGeoRecommendation[] = [];
-  if (!title || titleLength < 20) {
+  if (!checks.title || checks.titleLength < 20) {
     recommendations.push({
       category: "SEO",
       priority: "high",
@@ -139,7 +179,7 @@ export function analyzeHtmlForSeoAeoGeo(
       action: "Set a 30–60 character title naming the stone distributor, city/region, and showroom inventory.",
     });
   }
-  if (!metaDescription || metaDescriptionLength < 60) {
+  if (!checks.metaDescription || checks.metaDescriptionLength < 60) {
     recommendations.push({
       category: "SEO",
       priority: "high",
@@ -147,7 +187,7 @@ export function analyzeHtmlForSeoAeoGeo(
       action: "Provide a 120–160 character summary of available natural stone slabs (quartzite, marble, granite).",
     });
   }
-  if (!hasOpenGraph) {
+  if (!checks.hasOpenGraph) {
     recommendations.push({
       category: "SEO",
       priority: "medium",
@@ -155,7 +195,7 @@ export function analyzeHtmlForSeoAeoGeo(
       action: "Include og:title, og:description, and og:image so shared showroom links render rich previews.",
     });
   }
-  if (!hasJsonLd) {
+  if (!checks.hasJsonLd) {
     recommendations.push({
       category: "AEO",
       priority: "high",
@@ -163,7 +203,7 @@ export function analyzeHtmlForSeoAeoGeo(
       action: "Embed application/ld+json structured data describing the showroom address, stone species, and availability.",
     });
   }
-  if (!hasFaqOrQaStructure) {
+  if (!checks.hasFaqOrQaStructure) {
     recommendations.push({
       category: "AEO",
       priority: "medium",
@@ -171,7 +211,7 @@ export function analyzeHtmlForSeoAeoGeo(
       action: "Answer common buyer questions (slab holds, viewing hours, material finishes) so answer engines cite your showroom directly.",
     });
   }
-  if (!probes.hasLlmsTxt) {
+  if (!checks.hasLlmsTxt) {
     recommendations.push({
       category: "GEO",
       priority: "high",
@@ -179,7 +219,7 @@ export function analyzeHtmlForSeoAeoGeo(
       action: "Add a concise /llms.txt index listing your public showroom URL, stone catalog categories, and brand facts for LLM retrieval.",
     });
   }
-  if (!probes.hasSitemapXml) {
+  if (!checks.hasSitemapXml) {
     recommendations.push({
       category: "SEO",
       priority: "medium",
@@ -188,32 +228,7 @@ export function analyzeHtmlForSeoAeoGeo(
     });
   }
 
-  return {
-    seoScore: Math.min(100, seoScore),
-    aeoScore: Math.min(100, aeoScore),
-    geoScore: Math.min(100, geoScore),
-    checks: {
-      title,
-      titleLength,
-      metaDescription,
-      metaDescriptionLength,
-      h1Count,
-      hasCanonical,
-      hasOpenGraph,
-      hasJsonLd,
-      jsonLdTypes,
-      hasSemanticLandmarks,
-      hasFaqOrQaStructure,
-      hasRobotsTxt: probes.hasRobotsTxt,
-      hasSitemapXml: probes.hasSitemapXml,
-      hasLlmsTxt: probes.hasLlmsTxt,
-      imageCount,
-      imagesWithAlt,
-      wordCount,
-      httpStatus: probes.httpStatus,
-    },
-    recommendations,
-  };
+  return recommendations;
 }
 
 async function probeEndpoint(url: string): Promise<boolean> {
@@ -241,23 +256,7 @@ export async function runSeoAeoGeoAudit(input: {
 }): Promise<SeoAeoGeoAnalysis> {
   const parsed = new URL(input.targetUrl);
   const origin = parsed.origin;
-
-  let html: string;
-  let httpStatus: number;
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6000);
-    try {
-      const res = await fetch(input.targetUrl, { signal: controller.signal });
-      httpStatus = res.status;
-      html = await res.text();
-    } finally {
-      clearTimeout(timer);
-    }
-  } catch {
-    httpStatus = 0;
-    html = "";
-  }
+  const { html, httpStatus } = await fetchAuditTarget(input.targetUrl);
 
   const [hasRobotsTxt, hasSitemapXml, hasLlmsTxt] = await Promise.all([
     probeEndpoint(`${origin}/robots.txt`),
@@ -272,65 +271,90 @@ export async function runSeoAeoGeoAudit(input: {
     httpStatus,
   });
 
-  let claudeSummary: string | null = null;
-  let recommendations = base.recommendations;
-
-  if (input.useClaude !== false && process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY) {
-    try {
-      const msg = await anthropic.messages.create({
-        model: "claude-sonnet-5-5",
-        max_tokens: 768,
-        messages: [
-          {
-            role: "user",
-            content: [
-              `You are an SEO, AEO (Answer Engine Optimization), and GEO (Generative Engine Optimization) auditor for a natural stone distributor platform (${input.orgName ?? "etch"}).`,
-              `Target URL: ${input.targetUrl}`,
-              `Deterministic audit metrics: ${JSON.stringify({ seoScore: base.seoScore, aeoScore: base.aeoScore, geoScore: base.geoScore, checks: base.checks })}`,
-              `Return ONLY valid JSON with keys:`,
-              `- "summary": 2-sentence verdict on search discoverability and AI citation readiness (ChatGPT, Perplexity, Google AI Overviews, Claude).`,
-              `- "recommendations": up to 5 objects { "category": "SEO"|"AEO"|"GEO", "priority": "high"|"medium"|"low", "title": string, "action": string }.`,
-            ].join("\n"),
-          },
-        ],
-      });
-      const textBlock = msg.content.find((b) => b.type === "text");
-      const raw = textBlock && textBlock.type === "text" ? textBlock.text.trim() : "";
-      const match = raw.match(/\{[\s\S]*\}/);
-      if (match) {
-        const parsedJson = JSON.parse(match[0]) as {
-          summary?: unknown;
-          recommendations?: unknown;
-        };
-        if (typeof parsedJson.summary === "string" && parsedJson.summary.trim()) {
-          claudeSummary = parsedJson.summary.trim();
-        }
-        if (Array.isArray(parsedJson.recommendations) && parsedJson.recommendations.length > 0) {
-          recommendations = parsedJson.recommendations
-            .slice(0, 6)
-            .map((r) => {
-              const obj = r as Record<string, unknown>;
-              const cat = obj.category === "AEO" || obj.category === "GEO" ? obj.category : "SEO";
-              const prio =
-                obj.priority === "high" || obj.priority === "low" ? obj.priority : "medium";
-              return {
-                category: cat,
-                priority: prio,
-                title: String(obj.title ?? "Improve metadata"),
-                action: String(obj.action ?? ""),
-              };
-            });
-        }
-      }
-    } catch {
-      claudeSummary =
-        "Deterministic SEO/AEO/GEO checks completed. Configure AI summary retry if needed.";
-    }
-  }
+  const aiResult = input.useClaude !== false && process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY
+    ? await getClaudeEnhancement(input, base)
+    : { claudeSummary: null, recommendations: base.recommendations };
 
   return {
     ...base,
-    recommendations,
-    claudeSummary,
+    recommendations: aiResult.recommendations,
+    claudeSummary: aiResult.claudeSummary,
   };
+}
+
+async function fetchAuditTarget(url: string): Promise<{ html: string; httpStatus: number }> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    try {
+      const response = await fetch(url, { signal: controller.signal });
+      return { httpStatus: response.status, html: await response.text() };
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return { httpStatus: 0, html: "" };
+  }
+}
+
+function normalizeClaudeRecommendations(value: unknown): SeoAeoGeoRecommendation[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 6).map((entry) => {
+    const item = entry as Record<string, unknown>;
+    return {
+      category: item.category === "AEO" || item.category === "GEO" ? item.category : "SEO",
+      priority: item.priority === "high" || item.priority === "low" ? item.priority : "medium",
+      title: String(item.title ?? "Improve metadata"),
+      action: String(item.action ?? ""),
+    };
+  });
+}
+
+function parseClaudeEnhancement(raw: string): {
+  claudeSummary: string | null;
+  recommendations: SeoAeoGeoRecommendation[];
+} | null {
+  const match = raw.match(/\{[\s\S]*\}/);
+  if (!match) return null;
+  const parsed = JSON.parse(match[0]) as { summary?: unknown; recommendations?: unknown };
+  const claudeSummary =
+    typeof parsed.summary === "string" && parsed.summary.trim() ? parsed.summary.trim() : null;
+  const recommendations = normalizeClaudeRecommendations(parsed.recommendations);
+  return { claudeSummary, recommendations: recommendations.length ? recommendations : [] };
+}
+
+async function getClaudeEnhancement(
+  input: { targetUrl: string; orgName?: string | null },
+  base: Omit<SeoAeoGeoAnalysis, "claudeSummary">,
+): Promise<{ claudeSummary: string | null; recommendations: SeoAeoGeoRecommendation[] }> {
+  try {
+    const response = await anthropic.messages.create({
+      model: "claude-sonnet-5-5",
+      max_tokens: 768,
+      messages: [{
+        role: "user",
+        content: [
+          `You are an SEO, AEO (Answer Engine Optimization), and GEO (Generative Engine Optimization) auditor for a natural stone distributor platform (${input.orgName ?? "etch"}).`,
+          `Target URL: ${input.targetUrl}`,
+          `Deterministic audit metrics: ${JSON.stringify({ seoScore: base.seoScore, aeoScore: base.aeoScore, geoScore: base.geoScore, checks: base.checks })}`,
+          `Return ONLY valid JSON with keys:`,
+          `- "summary": 2-sentence verdict on search discoverability and AI citation readiness (ChatGPT, Perplexity, Google AI Overviews, Claude).`,
+          `- "recommendations": up to 5 objects { "category": "SEO"|"AEO"|"GEO", "priority": "high"|"medium"|"low", "title": string, "action": string }.`,
+        ].join("\n"),
+      }],
+    });
+    const textBlock = response.content.find((block) => block.type === "text");
+    const parsed = parseClaudeEnhancement(textBlock?.type === "text" ? textBlock.text.trim() : "");
+    return parsed
+      ? {
+          claudeSummary: parsed.claudeSummary,
+          recommendations: parsed.recommendations.length ? parsed.recommendations : base.recommendations,
+        }
+      : { claudeSummary: null, recommendations: base.recommendations };
+  } catch {
+    return {
+      claudeSummary: "Deterministic SEO/AEO/GEO checks completed. Configure AI summary retry if needed.",
+      recommendations: base.recommendations,
+    };
+  }
 }
