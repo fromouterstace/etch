@@ -62,6 +62,7 @@ export async function listUserOrganizations(userId: string) {
       logoUrl: organizationsTable.logoUrl,
       status: organizationsTable.status,
       role: organizationMembershipsTable.role,
+      systemUserId: organizationMembershipsTable.systemUserId,
     })
     .from(organizationMembershipsTable)
     .innerJoin(
@@ -75,15 +76,32 @@ export async function listUserOrganizations(userId: string) {
       ),
     );
 
-  return rows
-    .filter((r) => r.status === "active")
-    .map((r) => ({
+  // Every associated email must have a linked, active system_users seat in that org
+  const visible: Array<{ id: number; slug: string; name: string; logoUrl: string | null; role: string }> = [];
+  for (const r of rows) {
+    if (r.status !== "active" || r.systemUserId == null) continue;
+    const [seat] = await withTenantTransaction(r.id, async () =>
+      db
+        .select({ id: systemUsersTable.id, isActive: systemUsersTable.isActive })
+        .from(systemUsersTable)
+        .where(
+          and(
+            eq(systemUsersTable.id, r.systemUserId!),
+            eq(systemUsersTable.organizationId, r.id),
+          ),
+        )
+        .limit(1),
+    );
+    if (!seat?.isActive) continue;
+    visible.push({
       id: r.id,
       slug: r.slug,
       name: r.name,
       logoUrl: r.logoUrl ?? null,
       role: r.role,
-    }));
+    });
+  }
+  return visible;
 }
 
 export async function resolveTenantContextForUser(
@@ -114,66 +132,34 @@ export async function resolveTenantContextForUser(
       ),
     );
 
-  const activeRows = rows.filter((r) => r.organizationStatus === "active");
+  const activeRows = rows.filter(
+    (r) => r.organizationStatus === "active" && r.systemUserId != null,
+  );
   const match =
     (preferredOrgId != null
       ? activeRows.find((r) => r.organizationId === preferredOrgId)
       : undefined) ?? activeRows[0];
-  if (!match) {
+  if (!match || match.systemUserId == null) {
     return null;
   }
 
-  let seat: typeof systemUsersTable.$inferSelect | undefined;
-  if (match.systemUserId != null) {
-    const [seatRow] = await withTenantTransaction(match.organizationId, async () =>
-      db
-        .select()
-        .from(systemUsersTable)
-        .where(
-          and(
-            eq(systemUsersTable.id, match.systemUserId!),
-            eq(systemUsersTable.organizationId, match.organizationId),
-          ),
-        )
-        .limit(1),
-    );
-    seat = seatRow;
+  const [seat] = await withTenantTransaction(match.organizationId, async () =>
+    db
+      .select()
+      .from(systemUsersTable)
+      .where(
+        and(
+          eq(systemUsersTable.id, match.systemUserId!),
+          eq(systemUsersTable.organizationId, match.organizationId),
+        ),
+      )
+      .limit(1),
+  );
+
+  // Strict seat enforcement: no ghost memberships without an active visible system_users seat
+  if (!seat || !seat.isActive) {
+    return null;
   }
-
-  if (seat) {
-    return {
-      organizationId: match.organizationId,
-      organizationSlug: match.organizationSlug,
-      organizationName: match.organizationName,
-      organizationLogoUrl: match.organizationLogoUrl ?? null,
-      organizationWebsiteUrl: match.organizationWebsiteUrl ?? null,
-      membershipId: match.membershipId,
-      role: match.role,
-      systemUserId: seat.id,
-      userCode: seat.userCode,
-      fullName: seat.fullName,
-      team: seat.team,
-      seatRole: seat.role,
-    };
-  }
-
-  const [authUser] = await db
-    .select()
-    .from(usersTable)
-    .where(eq(usersTable.id, userId))
-    .limit(1);
-
-  const fullName =
-    [authUser?.firstName, authUser?.lastName].filter(Boolean).join(" ").trim() ||
-    authUser?.email ||
-    "Organization Member";
-  const initials =
-    fullName
-      .split(/\s+/)
-      .map((part) => part[0]?.toUpperCase() ?? "")
-      .join("")
-      .slice(0, 3) || "USR";
-  const defaults = ROLE_DEFAULTS[match.role] ?? ROLE_DEFAULTS.member;
 
   return {
     organizationId: match.organizationId,
@@ -183,11 +169,11 @@ export async function resolveTenantContextForUser(
     organizationWebsiteUrl: match.organizationWebsiteUrl ?? null,
     membershipId: match.membershipId,
     role: match.role,
-    systemUserId: null,
-    userCode: `${defaults.team}_${initials}_${defaults.seatRole}`,
-    fullName,
-    team: defaults.team,
-    seatRole: defaults.seatRole,
+    systemUserId: seat.id,
+    userCode: seat.userCode,
+    fullName: seat.fullName,
+    team: seat.team,
+    seatRole: seat.role,
   };
 }
 

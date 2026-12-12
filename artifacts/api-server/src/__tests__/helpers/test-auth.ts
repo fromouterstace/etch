@@ -9,6 +9,7 @@ import {
   organizationsTable,
   paymentProviderConfigsTable,
   sessionsTable,
+  systemUsersTable,
   usersTable,
   type OrganizationRole,
 } from "@workspace/db";
@@ -46,13 +47,35 @@ export async function createTestSession(options?: {
   });
 
   let membership: { id: number } | undefined;
+  let createdSeatId: number | null = null;
   if (!options?.skipMembership) {
+    let resolvedSeatId = options?.systemUserId ?? null;
+    if (resolvedSeatId == null) {
+      const [seat] = await db
+        .insert(systemUsersTable)
+        .values({
+          organizationId,
+          userCode: `TEST_${suffix.slice(0, 6).toUpperCase()}`,
+          fullName: "Test Operator",
+          firstName: "Test",
+          lastName: "Operator",
+          email,
+          team: role === "owner" || role === "admin" ? "EXEC" : "OPS",
+          initials: "TO",
+          role: role === "owner" ? "OWN" : role === "admin" ? "ADM" : "USR",
+          canApproveDeletionKey: role === "owner" ? "owner" : undefined,
+          isActive: true,
+        })
+        .returning({ id: systemUsersTable.id });
+      resolvedSeatId = seat!.id;
+      createdSeatId = seat!.id;
+    }
     const [inserted] = await db
       .insert(organizationMembershipsTable)
       .values({
         organizationId,
         userId,
-        systemUserId: options?.systemUserId ?? null,
+        systemUserId: resolvedSeatId,
         role,
         isActive: true,
       })
@@ -90,6 +113,9 @@ export async function createTestSession(options?: {
         await db
           .delete(organizationMembershipsTable)
           .where(eq(organizationMembershipsTable.id, membership.id));
+      }
+      if (createdSeatId != null) {
+        await db.delete(systemUsersTable).where(eq(systemUsersTable.id, createdSeatId));
       }
       await db.delete(usersTable).where(eq(usersTable.id, userId));
     },

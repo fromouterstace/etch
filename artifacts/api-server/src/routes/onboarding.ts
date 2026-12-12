@@ -663,6 +663,16 @@ router.post("/onboarding/invitations/:token/accept", requireAuth, async (req, re
       return;
     }
 
+    // Enforce invited-email match: only the email invited by the tenant admin may accept
+    const invitedEmail = invite.email?.trim().toLowerCase() ?? "";
+    const signedInEmail = user.email?.trim().toLowerCase() ?? "";
+    if (!invitedEmail || !signedInEmail || invitedEmail !== signedInEmail) {
+      res.status(403).json({
+        error: `This invitation was issued to ${invite.email}. Sign in with that invited email address to accept it.`,
+      });
+      return;
+    }
+
     // Enforce 1 email = 1 org/tenant: block joining a second, different organization
     const existingOrg = await findExistingActiveOrgForUser(user.id, user.email);
     if (existingOrg && existingOrg.organizationId !== invite.organizationId) {

@@ -152,7 +152,18 @@ describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff In
 
   it("allows an authenticated user without an org to self-serve create an organization, invite staff, and accept the invite", async () => {
     const ownerSession = await createTestSession({ organizationId: 1, role: "owner", skipMembership: true });
-    const staffSession = await createTestSession({ organizationId: 1, role: "member", skipMembership: true });
+    const staffSession = await createTestSession({
+      organizationId: 1,
+      role: "member",
+      email: "newrep@phoenixmarble.example",
+      skipMembership: true,
+    });
+    const wrongEmailSession = await createTestSession({
+      organizationId: 1,
+      role: "member",
+      email: "uninvited@other.example",
+      skipMembership: true,
+    });
     let createdOrgId: number | null = null;
 
     try {
@@ -238,6 +249,13 @@ describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff In
       assert.equal(preview.organizationName, "Phoenix Marble House");
       assert.equal(preview.status, "pending");
 
+      // An uninvited email must be rejected with 403
+      const wrongEmailAcceptRes = await fetch(`${baseUrl}/api/onboarding/invitations/${token}/accept`, {
+        method: "POST",
+        headers: wrongEmailSession.headers,
+      });
+      assert.equal(wrongEmailAcceptRes.status, 403);
+
       const acceptRes = await fetch(`${baseUrl}/api/onboarding/invitations/${token}/accept`, {
         method: "POST",
         headers: staffSession.headers,
@@ -267,8 +285,10 @@ describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff In
       }
       await db.delete(sessionsTable).where(eq(sessionsTable.sid, ownerSession.sid));
       await db.delete(sessionsTable).where(eq(sessionsTable.sid, staffSession.sid));
+      await db.delete(sessionsTable).where(eq(sessionsTable.sid, wrongEmailSession.sid));
       await db.delete(usersTable).where(eq(usersTable.id, ownerSession.userId));
       await db.delete(usersTable).where(eq(usersTable.id, staffSession.userId));
+      await db.delete(usersTable).where(eq(usersTable.id, wrongEmailSession.userId));
     }
   });
 

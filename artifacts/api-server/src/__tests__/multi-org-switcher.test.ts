@@ -7,6 +7,7 @@ import {
   clientsTable,
   db,
   organizationMembershipsTable,
+  systemUsersTable,
 } from "@workspace/db";
 import app from "../app.js";
 import {
@@ -38,12 +39,26 @@ describe("Multi-Org Switcher & Shared Client Independence Across Tenants", () =>
     const { org: orgC, cleanup: cleanupC } = await createTestOrganization("Gamma Stone");
     const session = await createTestSession({ organizationId: orgA.id, role: "owner" });
 
-    // Grant the same user membership in Org B as well (NOT Org C)
+    // Grant the same user a visible seat + membership in Org B as well (NOT Org C)
+    const [seatB] = await db
+      .insert(systemUsersTable)
+      .values({
+        organizationId: orgB.id,
+        userCode: `EXEC_TB_${orgB.id}`,
+        fullName: "Test Beta Admin",
+        team: "EXEC",
+        initials: "TB",
+        role: "ADM",
+        canApproveDeletionKey: "finance_admin",
+        isActive: true,
+      })
+      .returning();
     const [memB] = await db
       .insert(organizationMembershipsTable)
       .values({
         organizationId: orgB.id,
         userId: session.userId,
+        systemUserId: seatB!.id,
         role: "admin",
         isActive: true,
       })
@@ -107,6 +122,9 @@ describe("Multi-Org Switcher & Shared Client Independence Across Tenants", () =>
       await db.delete(clientsTable).where(eq(clientsTable.organizationId, orgB.id));
       if (memB) {
         await db.delete(organizationMembershipsTable).where(eq(organizationMembershipsTable.id, memB.id));
+      }
+      if (seatB) {
+        await db.delete(systemUsersTable).where(eq(systemUsersTable.id, seatB.id));
       }
       await session.cleanup();
       await cleanupA();
