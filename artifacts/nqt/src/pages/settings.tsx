@@ -968,6 +968,7 @@ type OrgBrandingPayload = {
   name: string;
   logoUrl: string | null;
   websiteUrl: string | null;
+  googleTagId: string | null;
   updatedAt: string;
 };
 
@@ -987,6 +988,7 @@ function OrganizationBrandingSection() {
   const [name, setName] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("");
   const [logoUrl, setLogoUrl] = useState("");
+  const [googleTagId, setGoogleTagId] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -994,6 +996,7 @@ function OrganizationBrandingSection() {
       setName(data.name ?? "");
       setWebsiteUrl(data.websiteUrl ?? "");
       setLogoUrl(data.logoUrl ?? "");
+      setGoogleTagId(data.googleTagId ?? "");
     }
   }, [data]);
 
@@ -1008,11 +1011,13 @@ function OrganizationBrandingSection() {
           name: name.trim(),
           websiteUrl: websiteUrl.trim() || null,
           logoUrl: logoUrl.trim() || null,
+          googleTagId: googleTagId.trim() || null,
         }),
       });
       const json = (await res.json()) as OrgBrandingPayload & { error?: string };
       if (!res.ok) throw new Error(json.error || `Failed to save organization (HTTP ${res.status})`);
       qc.setQueryData(["org-branding"], json);
+      setGoogleTagId(json.googleTagId ?? "");
       await qc.invalidateQueries();
       toast({
         title: "Organization profile saved",
@@ -1049,7 +1054,7 @@ function OrganizationBrandingSection() {
         </Link>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="space-y-1.5">
           <Label htmlFor="input-org-name" className="text-xs font-medium flex items-center gap-1.5">
             <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
@@ -1093,6 +1098,27 @@ function OrganizationBrandingSection() {
             placeholder="https://yourcompany.com/logo.png"
             className="rounded-sm font-mono text-xs"
           />
+        </div>
+
+        <div className="space-y-1.5 md:col-span-2">
+          <Label htmlFor="input-org-google-tag" className="text-xs font-medium flex items-center gap-1.5">
+            <Globe className="h-3.5 w-3.5 text-muted-foreground" />
+            Your Google Tag / Pixel ID
+          </Label>
+          <Input
+            id="input-org-google-tag"
+            data-testid="input-org-google-tag"
+            value={googleTagId}
+            onChange={(e) => setGoogleTagId(e.target.value)}
+            placeholder="GTM-XXXXXXX, G-XXXXXXXXXX, or AW-XXXXXXXXXX"
+            autoCapitalize="characters"
+            className="rounded-sm font-mono text-xs uppercase"
+          />
+          <p className="text-[11px] leading-relaxed text-muted-foreground">
+            Optional. Your ID runs only on your public showroom pages. Leave blank and save to remove it.
+            Use your Google Tag Manager, Google Analytics, or Google Ads ID. etch&apos;s own pixel is
+            never loaded on your showroom.
+          </p>
         </div>
       </div>
 
