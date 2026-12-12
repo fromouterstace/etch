@@ -29,7 +29,7 @@ export default function Quotes() {
         <button data-testid="filter-stage-all" onClick={() => setStage(undefined)} className={cn("px-3 py-1.5 text-xs rounded-sm border", stage === undefined ? "bg-foreground text-background border-foreground" : "bg-card border-foreground/20 hover:border-foreground/50")}>All <span className="font-mono opacity-60">{allQ.length}</span></button>
         {stages.map(([n, l]) => <button key={n} data-testid={"filter-stage-" + n} onClick={() => setStage(n)} className={cn("px-3 py-1.5 text-xs rounded-sm border", stage === n ? "bg-foreground text-background border-foreground" : "bg-card border-foreground/20 hover:border-foreground/50")}><span className="font-mono mr-1 opacity-60">{n}</span>{l}</button>)}
       </div>
-      {isError ? <ErrorState onRetry={() => refetch()} msg={errMsg(error)} /> : isLoading ? <TableSkeleton /> : !data?.length ? <Empty title="No quotes in this stage" hint="Open the Quote Builder and pick slabs from the TCF showroom to draft one."><Button className="rounded-sm" onClick={() => setOpen(true)}>Open builder</Button></Empty> : (
+      {isError ? <ErrorState onRetry={() => refetch()} msg={errMsg(error)} /> : isLoading ? <TableSkeleton /> : !data?.length ? <Empty title="No quotes in this stage" hint="Open the Quote Builder and pick slabs from the retail showroom to draft one."><Button className="rounded-sm" onClick={() => setOpen(true)}>Open builder</Button></Empty> : (
         <div className="bg-card border border-card-border rounded-sm overflow-x-auto"><table className="w-full text-sm">
           <thead><tr><th className={th}>Quote</th><th className={th}>Invoice</th><th className={th}>Client</th><th className={th}>Rep</th><th className={th}>Stage</th><th className={th + " text-right"}>Slabs</th><th className={th + " text-right"}>Discount</th><th className={th + " text-right"}>Total</th><th className={th}>Created</th></tr></thead>
           <tbody>{data.map((q) => (
@@ -82,7 +82,7 @@ function Builder({ open, setOpen }: { open: boolean; setOpen: (b: boolean) => vo
           </div>
           <div>
             <div className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground mb-2">Showroom slabs · {slabs.length} available</div>
-            {isLoading ? <TableSkeleton rows={5} /> : slabs.length === 0 ? <Empty title="Showroom is empty" hint="Advance slabs into TCF Den slots with a quote price to make them available." /> : (
+            {isLoading ? <TableSkeleton rows={5} /> : slabs.length === 0 ? <Empty title="Showroom is empty" hint="Advance slabs into Showroom Den slots with a quote price to make them available." /> : (
               <div className="grid sm:grid-cols-2 gap-2">{slabs.map((s) => { const on = sel.includes(s.id); return (
                 <button key={s.id} data-testid={"pick-slab-" + s.id} onClick={() => toggle(s.id)} className={cn("text-left p-3 border rounded-sm transition-all", on ? "border-primary bg-primary/[0.07] ring-1 ring-primary" : "border-card-border bg-card hover:border-foreground/40")}>
                   <div className="flex items-start justify-between gap-2"><Qbr value={s.qbrSlabId} /><span className={cn("w-4 h-4 border rounded-sm grid place-items-center shrink-0", on ? "bg-primary border-primary text-primary-foreground" : "border-foreground/30")}>{on && <Check className="w-3 h-3" />}</span></div>

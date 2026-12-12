@@ -5,3 +5,4 @@
 - [Development schema push drift](development-schema-push-drift.md) — If Drizzle push tries to drop the supplier composite key, do not force it; inspect the dependent foreign key and apply only the intended additive change.
 - [Canonical supplier test documents](canonical-supplier-test-documents.md) — Use the attached TH-0236/25 supplier invoice and packing list as the canonical ingest test pair.
 - [Dev Postgres role bypasses RLS](rls-dev-role.md) — Local DB role has BYPASSRLS; verify pg_class/pg_policy flags and GUC context isolation rather than trusting local query denials.
+- [One email per organization](one-email-one-org.md) — Standing rule: 1 email = 1 active org/tenant; block creating or joining a second org with an email that already has one.

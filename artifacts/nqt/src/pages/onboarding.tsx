@@ -33,6 +33,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { errMsg } from "@/lib/fmt";
+import { useOperator } from "@/lib/operator";
 import { cn } from "@/lib/utils";
 
 const apiUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
@@ -86,6 +87,7 @@ function Field({
 
 export default function OnboardingPage() {
   const auth = useAuth();
+  const { organization: existingOrganization, hasTenantAccess } = useOperator();
   const qc = useQueryClient();
   const { toast } = useToast();
   const [step, setStep] = useState<Step>(0);
@@ -484,6 +486,55 @@ export default function OnboardingPage() {
             <div className="mt-8 h-10 w-3/4 animate-pulse rounded bg-[#e4e5dd]" />
             <div className="mt-3 h-4 w-full animate-pulse rounded bg-[#e4e5dd]" />
             <div className="mt-12 h-14 animate-pulse rounded-xl bg-[#e4e5dd]" />
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  if (auth.isAuthenticated && hasTenantAccess && existingOrganization && !createdOrg && step <= 1) {
+    return (
+      <main className="min-h-[100dvh] bg-[#f3f0e8] px-4 py-10 flex items-center justify-center">
+        <div
+          data-testid="card-already-has-org"
+          className="max-w-lg w-full rounded-[24px] border border-[#d8d7cb] bg-[#fbfaf6] p-8 shadow-[0_24px_70px_rgba(31,55,49,.12)] space-y-5"
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#d5e36c] text-[#173f39]">
+              <span className="h-3.5 w-3.5 rotate-45 border-2 border-current" />
+            </span>
+            <span className="text-[20px] font-bold tracking-[-.05em] text-[#173f39]">etch</span>
+          </div>
+          <div className="space-y-2">
+            <h1 className="font-display text-2xl font-semibold text-[#173f39]">
+              This email is already linked to {existingOrganization.name}
+            </h1>
+            <p className="text-sm text-[#4e5f59] leading-relaxed">
+              Each email address can belong to only one organization. Continue to{" "}
+              <span className="font-medium text-[#173f39]">{existingOrganization.name}</span>, or sign
+              out and authenticate with a different email to create a new organization.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3 pt-2">
+            <Button
+              type="button"
+              onClick={() => (window.location.href = apiUrl("/warehouse"))}
+              className="bg-[#173f39] hover:bg-[#1e4f47] text-white rounded-xl"
+              data-testid="button-open-existing-org"
+            >
+              Open {existingOrganization.name}
+              <ArrowRight className="ml-2 h-4 w-4" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => (window.location.href = apiUrl("/api/logout"))}
+              className="rounded-xl"
+              data-testid="button-signout-for-new-org"
+            >
+              <LogOut className="mr-2 h-4 w-4" />
+              Sign out &amp; use another email
+            </Button>
           </div>
         </div>
       </main>

@@ -1,5 +1,5 @@
 import { Router, type IRouter, type Response } from "express";
-import { and, eq, like } from "drizzle-orm";
+import { and, eq, like, or, sql } from "drizzle-orm";
 import { anthropic } from "@workspace/integrations-anthropic-ai";
 import { batchProcess } from "@workspace/integrations-anthropic-ai/batch";
 import {
@@ -18,6 +18,7 @@ import {
   slabsTable,
   suppliersTable,
   systemUsersTable,
+  usersTable,
 } from "@workspace/db";
 import {
   ACTIVE_ORG_COOKIE,
@@ -53,13 +54,54 @@ import {
 const router: IRouter = Router();
 
 function setActiveOrgCookie(res: Response, organizationId: number): void {
+  const isHttps =
+    res.req?.secure ||
+    res.req?.headers["x-forwarded-proto"] === "https" ||
+    process.env.NODE_ENV === "production";
   res.cookie(ACTIVE_ORG_COOKIE, String(organizationId), {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: isHttps,
     sameSite: "lax",
     path: "/",
     maxAge: 30 * 24 * 60 * 60 * 1000,
   });
+}
+
+async function findExistingActiveOrgForUser(
+  userId: string,
+  email: string | null | undefined,
+): Promise<{ organizationId: number; organizationName: string } | null> {
+  const normalizedEmail = email?.trim().toLowerCase() || null;
+  const rows = await db
+    .select({
+      organizationId: organizationsTable.id,
+      organizationName: organizationsTable.name,
+      organizationStatus: organizationsTable.status,
+      membershipActive: organizationMembershipsTable.isActive,
+      memberUserId: organizationMembershipsTable.userId,
+      memberEmail: usersTable.email,
+    })
+    .from(organizationMembershipsTable)
+    .innerJoin(
+      organizationsTable,
+      eq(organizationMembershipsTable.organizationId, organizationsTable.id),
+    )
+    .leftJoin(usersTable, eq(organizationMembershipsTable.userId, usersTable.id))
+    .where(
+      normalizedEmail
+        ? or(
+            eq(organizationMembershipsTable.userId, userId),
+            sql`lower(${usersTable.email}) = ${normalizedEmail}`,
+          )
+        : eq(organizationMembershipsTable.userId, userId),
+    );
+
+  const match = rows.find((r) => r.membershipActive && r.organizationStatus === "active");
+  if (!match) return null;
+  return {
+    organizationId: match.organizationId,
+    organizationName: match.organizationName,
+  };
 }
 
 router.get(
@@ -237,6 +279,18 @@ router.get("/onboarding/invitations/:token", async (req, res, next) => {
 router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
   try {
     const user = req.user!;
+
+    // Enforce 1 email = 1 org/tenant
+    const existingOrg = await findExistingActiveOrgForUser(user.id, user.email);
+    if (existingOrg) {
+      res.status(409).json({
+        error: `This email is already associated with ${existingOrg.organizationName}. Each email address can belong to only one organization.`,
+        existingOrganizationId: existingOrg.organizationId,
+        existingOrganizationName: existingOrg.organizationName,
+      });
+      return;
+    }
+
     const body = req.body as {
       companyName?: unknown;
       slug?: unknown;
@@ -606,6 +660,17 @@ router.post("/onboarding/invitations/:token/accept", requireAuth, async (req, re
     }
     if (invite.expiresAt.getTime() < Date.now()) {
       res.status(410).json({ error: "This invitation has expired." });
+      return;
+    }
+
+    // Enforce 1 email = 1 org/tenant: block joining a second, different organization
+    const existingOrg = await findExistingActiveOrgForUser(user.id, user.email);
+    if (existingOrg && existingOrg.organizationId !== invite.organizationId) {
+      res.status(409).json({
+        error: `This email is already associated with ${existingOrg.organizationName}. Each email address can belong to only one organization.`,
+        existingOrganizationId: existingOrg.organizationId,
+        existingOrganizationName: existingOrg.organizationName,
+      });
       return;
     }
 

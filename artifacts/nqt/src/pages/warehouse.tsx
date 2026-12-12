@@ -83,7 +83,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
   const wh1 = useMemo(() => {
     const custom = (facilitiesRes?.facilities ?? []).find((f) => f.whId === 1);
     return {
-      code: custom?.code ?? "HOU",
+      code: custom?.code ?? "WH1",
       name: custom?.name ?? "Warehouse",
       zoneCount: custom?.zoneCount ?? 10,
       baysPerZone: custom?.baysPerZone ?? 10,
@@ -92,7 +92,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
   const wh2 = useMemo(() => {
     const custom = (facilitiesRes?.facilities ?? []).find((f) => f.whId === 2);
     return {
-      code: custom?.code ?? "TCF",
+      code: custom?.code ?? "SHW",
       name: custom?.name ?? "Retail Storefront",
       zoneCount: custom?.zoneCount ?? 10,
       baysPerZone: custom?.baysPerZone ?? 10,

@@ -523,7 +523,7 @@ function CreateSalesInvoiceSheet({
       setSelectedDetail(json);
       inv();
       void refetchSlabs();
-      toast({ title: "Slab removed", description: "Returned to its TCF Showroom Den." });
+      toast({ title: "Slab removed", description: "Returned to its Showroom Den." });
     } catch (e) {
       toast({ title: "Could not remove slab", description: errMsg(e), variant: "destructive" });
     } finally {

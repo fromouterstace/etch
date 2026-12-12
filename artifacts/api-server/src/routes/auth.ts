@@ -215,9 +215,13 @@ router.post('/auth/switch-organization', async (req: Request, res: Response, nex
       return;
     }
 
+    const isHttps =
+      req.secure ||
+      req.headers['x-forwarded-proto'] === 'https' ||
+      process.env.NODE_ENV === 'production';
     res.cookie(ACTIVE_ORG_COOKIE, String(targetOrgId), {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: isHttps,
       sameSite: 'lax',
       path: '/',
       maxAge: 30 * 24 * 60 * 60 * 1000,

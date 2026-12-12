@@ -725,7 +725,7 @@ function OrganizationBrandingSection() {
     }
   };
 
-  const showroomPath = data?.slug ? `/showroom/${data.slug}` : "/showroom/tcf";
+  const showroomPath = data?.slug ? `/showroom/${data.slug}` : "/showroom/your-company";
 
   return (
     <div className="rounded-lg border border-card-border bg-card p-6 space-y-5">
@@ -760,7 +760,7 @@ function OrganizationBrandingSection() {
             data-testid="input-org-name"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="Texas Counter Fitters"
+            placeholder="Your Stone Company"
             className="rounded-sm"
           />
         </div>
@@ -1167,7 +1167,7 @@ function EmailProviderSection() {
               id="input-email-from-name"
               value={fromName}
               onChange={(e) => setFromName(e.target.value)}
-              placeholder="Texas Counter Fitters Sales"
+              placeholder="Your Company Sales"
               className="rounded-sm"
             />
           </div>

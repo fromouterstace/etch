@@ -11,8 +11,8 @@ import Inventory from "@/pages/inventory";
 
 const SITES = [
   { wh: 0, name: "Site OTW", pill: "OTW", cls: "bg-blue-500 text-white" },
-  { wh: 1, name: "Site HOU", pill: "HOU", cls: "bg-emerald-100 text-emerald-700" },
-  { wh: 2, name: "Site TCF", pill: "TCF", cls: "bg-[#111827] text-white" },
+  { wh: 1, name: "Site 1 Warehouse", pill: "WH1", cls: "bg-emerald-100 text-emerald-700" },
+  { wh: 2, name: "Site 2 Showroom", pill: "SHW", cls: "bg-[#111827] text-white" },
 ];
 
 export default function StoneInventory() {
@@ -49,7 +49,7 @@ export default function StoneInventory() {
   const sites = SITES.map((s) => ({ ...s, ...site(s.wh) }));
   const kpis = [
     { label: "Total Sites", value: 3, sub: "Active warehouse sites", icon: Building2 },
-    { label: "Total Dens", value: totalDens, sub: "OTW + HOU + TCF + post-sale", icon: Grid3x3 },
+    { label: "Total Dens", value: totalDens, sub: "OTW + Site 1 + Site 2 + post-sale", icon: Grid3x3 },
     { label: "Orders/Containers", value: rollups?.totalOrders ?? 0, sub: sites.map((s) => rollups?.byWarehouse.find((row) => row.whId === s.wh)?.physicalOrderCount ?? 0).join(" + ") + " = " + (rollups?.totalOrders ?? 0), icon: Ship },
     { label: "Material Orders", value: materials, sub: "distinct Birthstones", icon: Layers },
     { label: "Bundles", value: rollups?.totalBundles ?? 0, sub: sites.map((s) => s.bundles).join(" + ") + " = " + (rollups?.totalBundles ?? 0), icon: Package },
@@ -57,7 +57,7 @@ export default function StoneInventory() {
   ];
   return (
     <div>
-      <PageHeader icon={Mountain} title="Natural Stone Inventory" kicker="Canonical HOU/TCF inventory data surface">
+      <PageHeader icon={Mountain} title="Natural Stone Inventory" kicker="Canonical multi-site inventory data surface">
         <Select value={supplier} onValueChange={setSupplier}>
           <SelectTrigger data-testid="select-supplier" className="w-[180px] bg-card rounded-lg"><div className="flex items-center gap-2"><Filter className="w-3.5 h-3.5" /><SelectValue /></div></SelectTrigger>
           <SelectContent><SelectItem value="all">All Suppliers</SelectItem>{suppliers.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>

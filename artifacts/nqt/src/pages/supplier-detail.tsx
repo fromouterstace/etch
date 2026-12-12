@@ -315,14 +315,14 @@ export default function SupplierDetail() {
       count: metrics.inTransitSlabs,
     },
     {
-      label: "Site HOU (Houston)",
-      badge: "HOU",
+      label: "Site 1 (Warehouse)",
+      badge: "WH1",
       badgeCls: "bg-emerald-200 text-emerald-900",
       count: metrics.houstonSlabs,
     },
     {
-      label: "Site TCF (TCF Facility)",
-      badge: "TCF",
+      label: "Site 2 (Showroom)",
+      badge: "SHW",
       badgeCls: "bg-foreground text-background",
       count: tcfSlabs,
       sub: `${tcfIntakeSlabs > 0 ? `${tcfIntakeSlabs} intake · ` : ""}${metrics.availableShowroomSlabs} available · ${metrics.lockedInQuotesSlabs} quoted`,

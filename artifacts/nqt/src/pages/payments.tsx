@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { format, startOfMonth, endOfMonth, subMonths, startOfYear, endOfYear, differenceInDays } from "date-fns";
 import { errMsg } from "@/lib/fmt";
+import { useOperator } from "@/lib/operator";
 
 type Period = "this_month" | "last_month" | "this_year" | "all";
 const PERIODS: Record<Period, string> = { this_month: "This Month", last_month: "Last Month", this_year: "This Year", all: "All Time" };
@@ -16,7 +17,15 @@ const range = (p: Period): [Date, Date] => { const n = new Date(); if (p === "th
 const money = (n: number) => "$" + n.toFixed(2);
 type Goal = { id: string; name: string; type: "Count" | "Revenue"; target: number };
 type Goals = { count: number; revenue: number; custom: Goal[] };
-const loadGoals = (): Goals => { try { return JSON.parse(localStorage.getItem("nqt-goals") ?? "") as Goals; } catch { return { count: 10, revenue: 25000, custom: [] }; } };
+const DEFAULT_GOALS: Goals = { count: 10, revenue: 25000, custom: [] };
+const loadGoals = (orgId: number | null): Goals => {
+  if (!orgId) return DEFAULT_GOALS;
+  try {
+    return JSON.parse(localStorage.getItem(`nqt-goals:${orgId}`) ?? "") as Goals;
+  } catch {
+    return DEFAULT_GOALS;
+  }
+};
 
 function totals(list: SalesQuote[]) {
   const gross = list.reduce((a, q) => a + q.subtotal, 0);
@@ -28,11 +37,14 @@ function totals(list: SalesQuote[]) {
 const isCancelled = (q: SalesQuote) => /cancel/i.test(q.stageLabel);
 
 export default function Payments() {
+  const { organization } = useOperator();
+  const orgId = organization?.id ?? null;
   const { data = [], isLoading, isError, error, refetch } = useListQuotes();
   const [period, setPeriod] = useState<Period>("this_month");
   const [gPeriod, setGPeriod] = useState<Period>("this_month");
-  const [goals, setGoals] = useState<Goals>(loadGoals);
-  useEffect(() => { localStorage.setItem("nqt-goals", JSON.stringify(goals)); }, [goals]);
+  const [goals, setGoals] = useState<Goals>(() => loadGoals(orgId));
+  useEffect(() => { setGoals(loadGoals(orgId)); }, [orgId]);
+  useEffect(() => { if (orgId) localStorage.setItem(`nqt-goals:${orgId}`, JSON.stringify(goals)); }, [orgId, goals]);
   const [setOpen, setSetOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [draft, setDraft] = useState({ count: "", revenue: "" });

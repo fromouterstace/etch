@@ -401,6 +401,17 @@ describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff In
       assert.ok(missingKeys.includes("inventory"));
       assert.ok(missingKeys.includes("payments"));
       assert.ok(missingKeys.includes("team"));
+
+      // Enforce 1 email = 1 org/tenant: creating a second org with the same email must return 409
+      const secondOrgRes = await fetch(`${baseUrl}/api/onboarding/organization`, {
+        method: "POST",
+        headers: { ...msSession.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          companyName: `Second Stone Co ${nonce}`,
+          websiteUrl: `https://second-stone-${nonce}.example`,
+        }),
+      });
+      assert.equal(secondOrgRes.status, 409);
     } finally {
       if (createdOrgId) {
         await db.delete(organizationMembershipsTable).where(eq(organizationMembershipsTable.organizationId, createdOrgId));

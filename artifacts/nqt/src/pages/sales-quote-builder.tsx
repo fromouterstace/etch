@@ -908,7 +908,7 @@ function LiveQuoteBuilderSheet({
                 ) : filteredSlabs.length === 0 ? (
                   <Empty
                     title="No available showroom slabs match"
-                    hint="Slabs must be unpacked and placed in TCF Showroom Dens 2.(1-10).(0-9) to be quoted."
+                    hint="Slabs must be unpacked and placed in Showroom Dens 2.(1-10).(0-9) to be quoted."
                   />
                 ) : (
                   <div className="grid sm:grid-cols-2 gap-2">

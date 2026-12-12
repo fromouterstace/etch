@@ -808,7 +808,7 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
 
               {!createNewSupplier ? (
                 <div className="space-y-2">
-                  <Label className="text-xs text-muted-foreground">Select Existing TCF Supplier</Label>
+                  <Label className="text-xs text-muted-foreground">Select Existing Supplier</Label>
                   <div className="flex flex-wrap gap-2">
                     {existingSuppliers.map((s) => (
                       <button
