@@ -46,6 +46,7 @@ Every contract test, regression test, and smoke run must protect these codified 
 12. **Tenant Reporting Accuracy & Isolation:** `/api/reporting/overview` and `/api/reporting/export` aggregate only active records for the authenticated organization with dynamic facility labels; open quotes drive pipeline, invoice snapshots drive finalized-sale values, and paid payment-ledger rows drive collected revenue.
 13. **Physical Order Parentage:** Every newly-created material order links to a same-tenant `procurement.orders` parent; child bundles inherit that parent order ID.
 14. **Supplier Contact Ownership:** Every supplier contact carries the same `organization_id` as its parent supplier, including legacy rows backfilled before RLS policies are forced.
+15. **Paid Invoice Refund Window:** Only fully paid invoice inventory in Den `3.0.0` with an elapsed, non-null snapshotted refund window moves automatically to `3.0.1`; the transition closes the invoice and quote and writes Movement Memos, while a no-refund window remains manual.
 
 ## Commands & Validation Gates
 

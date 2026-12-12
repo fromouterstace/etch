@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import {
   birthstonesTable,
   bundlesTable,
@@ -26,6 +26,7 @@ import {
   createTestOrganization,
   createTestSession,
 } from "./helpers/test-auth.js";
+import { createInvoiceBundle } from "./helpers/bundle-photo-fixture.js";
 
 let server: Server;
 let baseUrl = "";
@@ -256,6 +257,12 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
   it("serves invoice snapshots and records a payment through the API contract", async () => {
     const { org, cleanup } = await createTestOrganization("Invoice Snapshot Tenant");
     const session = await createTestSession({ organizationId: org.id, role: "owner" });
+    const inventory = await createInvoiceBundle(org.id);
+    const [slab] = await db
+      .select({ id: slabsTable.id, qbrSlabId: slabsTable.qbrSlabId })
+      .from(slabsTable)
+      .where(eq(slabsTable.bundleId, inventory.bundleId))
+      .limit(1);
     const [quote] = await db
       .insert(salesQuotesTable)
       .values({
@@ -290,6 +297,8 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
         cashTotal: 100,
         totalAmount: 100,
         pricingSnapshotVersion: 1,
+        refundWindowHours: 24,
+        refundWindowConfigured: true,
       })
       .returning();
 
@@ -298,28 +307,62 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
         organizationId: org.id,
         invoiceId: invoice!.id,
         lineNumber: 1,
-        lineType: "sales_metadata",
-        description: "Snapshot line",
+        lineType: "inventory",
+        slabId: slab!.id,
+        slabQbrId: slab!.qbrSlabId,
+        description: "Test slab",
         amount: 100,
       });
+      await db.update(slabsTable)
+        .set({ whId: 2, whLocationId: 0, whSlot: null, denCode: `2.0.5.${invoice!.invoiceCode}`, movementStage: 17 })
+        .where(eq(slabsTable.id, slab!.id));
       const list = await fetch(`${baseUrl}/api/invoices`, { headers: session.headers });
-      assert.equal((await list.json() as { invoices: Array<{ id: number }> }).invoices[0]?.id, invoice!.id);
+      const listBody = await list.json() as { invoices: Array<{ id: number }> };
       const detail = await fetch(`${baseUrl}/api/invoices/${invoice!.id}`, { headers: session.headers });
-      assert.equal((await detail.json() as { items: unknown[] }).items.length, 1);
+      const detailBody = await detail.json() as { items: unknown[] };
       const payment = await fetch(`${baseUrl}/api/invoices/${invoice!.id}/payments`, {
         method: "POST",
         headers: { ...session.headers, "Content-Type": "application/json" },
         body: JSON.stringify({ amount: 100, provider: "manual", paymentMethod: "cash" }),
       });
-      assert.equal(payment.status, 201);
-      assert.equal((await payment.json() as { invoiceStatus: string }).invoiceStatus, "paid");
+      const paymentBody = await payment.json() as { invoiceStatus: string };
+      const [movedSlab] = await db.select({
+        denCode: slabsTable.denCode,
+        movementStage: slabsTable.movementStage,
+      }).from(slabsTable).where(eq(slabsTable.id, slab!.id));
+      const memos = await db.select({ id: movementMemosTable.id }).from(movementMemosTable).where(and(
+        eq(movementMemosTable.organizationId, org.id),
+        eq(movementMemosTable.entityRef, slab!.qbrSlabId),
+      ));
+      assert.deepEqual(
+        {
+          listedInvoiceId: listBody.invoices[0]?.id,
+          detailItemCount: detailBody.items.length,
+          paymentStatus: payment.status,
+          invoiceStatus: paymentBody.invoiceStatus,
+          denCode: movedSlab?.denCode,
+          movementStage: movedSlab?.movementStage,
+          memoCount: memos.length,
+        },
+        {
+          listedInvoiceId: invoice!.id,
+          detailItemCount: 1,
+          paymentStatus: 201,
+          invoiceStatus: "paid",
+          denCode: "3.0.0",
+          movementStage: 19,
+          memoCount: 1,
+        },
+      );
     } finally {
       await session.cleanup();
       await db.delete(paymentTransactionsTable).where(eq(paymentTransactionsTable.organizationId, org.id));
+      await db.delete(movementMemosTable).where(eq(movementMemosTable.organizationId, org.id));
       await db.delete(salesInvoiceItemsTable).where(eq(salesInvoiceItemsTable.organizationId, org.id));
       await db.delete(salesInvoicesTable).where(eq(salesInvoicesTable.organizationId, org.id));
       await db.delete(quoteLineItemsTable).where(eq(quoteLineItemsTable.organizationId, org.id));
       await db.delete(salesQuotesTable).where(eq(salesQuotesTable.organizationId, org.id));
+      await inventory.cleanup();
       await cleanup();
     }
   });
