@@ -1,11 +1,11 @@
-# etch / NQT Testing Canon
+# etch Testing Canon
 
 Distilled standards for writing meaningful, fast, deterministic tests across the etch workspace.
 
 ## Core Principles
 
 1. **Test intent -> business truth** — Name each test after the business rule it proves (one sentence). Prefer user-visible outcomes and domain invariants over implementation details.
-2. **Arrange-Act-Assert with invariants** — Use minimal, canonical NQT fixtures (valid QBR strings like `126.3.THRQTETAJPOL.2.1`, realistic container/invoice IDs like `FCIU 638409-5` / `TH-0236/25`). Assert both the outcome and the invariants (SSOT preserved, deterministic IDs, no orphan rows, Den/warehouse parity).
+2. **Arrange-Act-Assert with invariants** — Use minimal, canonical etch fixtures (valid QBR strings like `126.3.THRQTETAJPOL.2.1`, realistic container/invoice IDs like `FCIU 638409-5` / `TH-0236/25`). Assert both the outcome and the invariants (SSOT preserved, deterministic IDs, no orphan rows, Den/warehouse parity).
 3. **FAST & reliable** — Fast, Autonomous, Stable/Deterministic, Traceable. Zero network calls in unit tests; always pass seeded dates/clocks instead of relying on wall-clock time.
 4. **Risk-weighted pyramid** — Many pure unit tests -> fewer integration/contract tests -> focused smoke checks. Test the high-risk paths first.
 5. **Regression harness** — Every production bug gets a failing regression test first and stays in the suite permanently.
@@ -28,7 +28,7 @@ Distilled standards for writing meaningful, fast, deterministic tests across the
 - [ ] Deterministic IDs round-trip where applicable
 - [ ] Failure messages state which business rule broke and why
 
-## Mandatory NQT / etch Invariants Under Test
+## Mandatory etch Invariants Under Test
 
 Every contract test, regression test, and smoke run must protect these codified invariants (see `docs/domain-canon.md`):
 

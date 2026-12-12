@@ -14,7 +14,7 @@ import {
 
 const SEEDED_DATE = new Date("2026-04-01T15:30:45.000Z");
 
-describe("NQT Standards — Birthstones & QBR IDs", () => {
+describe("etch Standards — Birthstones & QBR IDs", () => {
   it("formats a deterministic uppercase 12-char Birthstone code from canonical segments", () => {
     const code = buildBirthstoneCode("thr", "qte", "taj", "pol");
 
@@ -37,7 +37,7 @@ describe("NQT Standards — Birthstones & QBR IDs", () => {
   });
 });
 
-describe("NQT Standards — 21-Stage Lifecycle & Den Resolution", () => {
+describe("etch Standards — 21-Stage Lifecycle & Den Resolution", () => {
   it("covers every stage from -2 through 20 contiguously without gaps", () => {
     const stages = LIFECYCLE_STAGES.map((s) => s.stage);
 
@@ -84,7 +84,7 @@ describe("NQT Standards — 21-Stage Lifecycle & Den Resolution", () => {
   });
 });
 
-describe("NQT Standards — Deterministic Sales Document IDs", () => {
+describe("etch Standards — Deterministic Sales Document IDs", () => {
   it("formats quote (ABCMMDDYYYYN), invoice (NMMDDYYYYABC), and transaction IDs from a seeded clock", () => {
     const quoteCode = buildQuoteCode("sbr", 1, SEEDED_DATE);
     const invoiceCode = buildInvoiceCode("sbr", 1, SEEDED_DATE);

@@ -21,7 +21,7 @@ export function calculateProcurementLineTotal(input: {
 }
 
 /**
- * Canonical NQT order ordinal: `<orderSeqInYear><YY>`
+ * Canonical etch order ordinal: `<orderSeqInYear><YY>`
  * Example: 1st order of 2026 => 126, 2nd order of 2026 => 226.
  */
 export function buildOrderOrdinal(seqInYear: number, date = new Date()): number {

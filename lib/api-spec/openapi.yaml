@@ -23,7 +23,7 @@ tags:
   - name: quotes
     description: Sales Quotes, Invoices, Packing Lists, and Reservation Locking
   - name: governance
-    description: System users, 2-key deletion approvals, and NQT standards reference
+    description: System users, 2-key deletion approvals, and etch standards reference
   - name: auth
     description: Browser authentication endpoints
   - name: storage
@@ -46,7 +46,7 @@ paths:
     get:
       operationId: getDashboardSummary
       tags: [dashboard]
-      summary: Get NQT operations & sales dashboard summary
+      summary: Get etch operations and sales dashboard summary
       responses:
         "200":
           description: Dashboard summary metrics, phase distribution, and recent activity

@@ -551,7 +551,7 @@ function InvoiceStepIndicator({ step }: { step: "upload" | "verify" | "done" }) 
       </span>
       <ArrowRight className="w-3.5 h-3.5 text-muted-foreground" />
       <span className={cn("px-2.5 py-1 rounded-full font-medium", step === "done" ? "bg-emerald-600 text-white" : "bg-secondary text-muted-foreground")}>
-        3. Committed to NQT
+        3. Committed to etch
       </span>
     </div>
   );
@@ -1069,7 +1069,7 @@ export function SupplierInvoiceIngestDialog({ open, onOpenChange, existingSuppli
           </DialogTitle>
           <p className="text-xs text-muted-foreground">
             Claude reads your invoice, maps it to an existing supplier (or proposes a new one), and
-            prompts you to verify every field for data integrity before writing to NQT.
+            prompts you to verify every field for data integrity before writing to etch.
           </p>
         </DialogHeader>
 

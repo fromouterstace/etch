@@ -29,7 +29,7 @@ Multi-tenant SaaS natural stone inventory, warehouse Den tracking, 23-stage Move
 
 ## Where things live
 
-- `docs/domain-canon.md` — authoritative NQT/etch ID formats, 23-stage Zone 0 Den taxonomy, SSOT invariants, and UI/API guardrails
+- `docs/domain-canon.md` — authoritative etch ID formats, 23-stage Zone 0 Den taxonomy, SSOT invariants, and UI/API guardrails
 - `docs/testing-canon.md` — testing standards, size limits, and invariant checklist
 - `lib/db/src/schema/` — Postgres schema (`inventory.ts`, `birthstones.ts`, `supplier-packing-lists.ts`, `sales.ts`, `auth.ts`)
 - `lib/api-spec/openapi.yaml` — OpenAPI source of truth (always run `codegen` after edits)
@@ -63,7 +63,7 @@ Multi-tenant SaaS natural stone inventory, warehouse Den tracking, 23-stage Move
 
 ## User preferences
 
-- Follow `docs/testing-canon.md` for all tests: single business rule per test, `<=50` lines and zero I/O for unit tests, seeded clocks, canonical NQT fixtures, and explicit SSOT invariant assertions.
+- Follow `docs/testing-canon.md` for all tests: single business rule per test, `<=50` lines and zero I/O for unit tests, seeded clocks, canonical etch fixtures, and explicit SSOT invariant assertions.
 - Never mention internal authentication provider names in user-facing UI copy.
 
 ## Gotchas

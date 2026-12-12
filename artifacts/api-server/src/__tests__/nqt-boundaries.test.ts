@@ -7,7 +7,7 @@ import {
   resolveDenForStage,
 } from "../lib/nqt-standards.js";
 
-describe("NQT Standards — Full Stage Boundary & Parity Canon", () => {
+describe("etch Standards — Full Stage Boundary & Parity Canon", () => {
   it("preserves whId === leading Den prefix across every lifecycle stage (-2..20)", () => {
     for (const def of LIFECYCLE_STAGES) {
       const resolved = resolveDenForStage(def.stage, {

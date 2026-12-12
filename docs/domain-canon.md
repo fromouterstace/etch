@@ -1,6 +1,11 @@
-# etch / NQT Domain Canon & Engineering Guardrails
+# etch Domain Canon & Engineering Guardrails
 
-Authoritative engineering reference translating the **NQT Foundational Standards** (`attached_assets/etch_Foundational_Standards_1796954323805.pdf`) and operational invariants into concrete API, database, and UI rules.
+Authoritative engineering reference translating the **etch Foundational Standards** (`attached_assets/etch_Foundational_Standards_1796954323805.pdf`) and operational invariants into concrete API, database, and UI rules.
+
+## Product Name Guardrail
+
+- Use **etch** as the product name in app copy, API summaries, project documentation, and examples.
+- Keep existing package names, paths, filenames, database identifiers, and storage keys stable during a branding update; migrate those separately if needed.
 
 ---
 

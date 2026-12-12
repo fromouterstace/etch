@@ -17,7 +17,7 @@ export const HealthCheckResponse = zod.object({
 
 
 /**
- * @summary Get NQT operations & sales dashboard summary
+ * @summary Get etch operations and sales dashboard summary
  */
 export const GetDashboardSummaryResponse = zod.object({
   "totalSlabs": zod.int(),
