@@ -247,11 +247,13 @@ router.post("/shipment-documents/analyze", async (req: Request, res: Response) =
     const fileName = toOptionalString(body.fileName) ?? undefined;
     const contentType = toOptionalString(body.contentType) ?? undefined;
 
-    if (!objectPath || !rawDocType || !isShipmentDocType(rawDocType)) {
-      res.status(400).json({ error: "Invalid shipment document analysis payload." });
+    if (!objectPath) {
+      res.status(400).json({ error: "objectPath is required for shipment document analysis." });
       return;
     }
-    const docType: ShipmentDocType = rawDocType;
+
+    const hintedDocType: ShipmentDocType | null =
+      rawDocType && rawDocType !== "auto" && isShipmentDocType(rawDocType) ? rawDocType : null;
 
     if (!isObjectPathAllowedForOrg(objectPath, organizationId)) {
       res.status(403).json({ error: "Document path does not belong to this organization." });
@@ -271,10 +273,25 @@ router.post("/shipment-documents/analyze", async (req: Request, res: Response) =
     const mime = contentType || (fileName?.toLowerCase().endsWith(".pdf") ? "application/pdf" : "application/pdf");
     const base64 = buffer.toString("base64");
 
+    const classificationInstruction = hintedDocType
+      ? `The user suggested docType "${hintedDocType}", but verify against the actual document and return the true docType from the allowed list below.`
+      : `Classify this document into the exact matching docType from the allowed list below.`;
+
     const prompt = `You are a U.S. natural stone import logistics & customs specialist.
-Extract key metadata and landed-cost numbers from this "${docType}" document.
+${classificationInstruction}
+
+Allowed docType values (choose EXACTLY ONE):
+- "inspection_report": Pre-shipment quarry/bundle inspection report (e.g. Giobini Stones Inspection Report with blocks, bundles, slab ranges, grades)
+- "proforma_invoice": Supplier Proforma Invoice / binding quote before shipment
+- "bill_of_lading": Ocean Bill of Lading (B/L) with vessel, container #, seal #, port of loading/discharge
+- "certificate_of_origin": Exporter's Declaration / Certificate of Origin declaring country of production
+- "fumigation_certificate": Heat Treatment / Fumigation Certificate (ISPM-15 / MAPA) for wooden crates/pallets
+- "cbp_form_7501": U.S. Customs and Border Protection (CBP) Form 7501 Entry Summary with HTSUS lines, duty, HMF, MPF
+- "freight_forwarder_invoice": Freight forwarder / customs broker invoice listing ocean freight, ISF, customs entry, drayage/delivery, wharfage, and optional CBP duty pass-through
+
 Return ONLY a JSON object with these exact keys (use null when not found):
 {
+  "docType": one of the 7 allowed docType strings above,
   "documentRef": "Primary document number (e.g. B/L No., CBP Entry No., Invoice No., Cert No.)",
   "documentDate": "YYYY-MM-DD date of issue or entry",
   "containerNumber": "Normalized container number if shown (e.g. FCIU6384095)",
@@ -325,9 +342,18 @@ Return ONLY a JSON object with these exact keys (use null when not found):
     const textBlock = response.content.find((c) => c.type === "text");
     const extracted = extractJsonObject(textBlock && textBlock.type === "text" ? textBlock.text : "{}");
 
-    await recordUsageEvent(organizationId, "ai_invoice_ingest", 1, fileName ?? docType);
+    const rawDetected = toOptionalString(extracted.docType);
+    const detectedDocType: ShipmentDocType =
+      rawDetected && isShipmentDocType(rawDetected)
+        ? rawDetected
+        : hintedDocType ?? "bill_of_lading";
+    const detectedDenStage = getDefaultDenStageForDocType(detectedDocType);
+
+    await recordUsageEvent(organizationId, "ai_invoice_ingest", 1, fileName ?? detectedDocType);
 
     res.json({
+      docType: detectedDocType,
+      denStage: detectedDenStage,
       documentRef: toOptionalString(extracted.documentRef),
       documentDate: toOptionalString(extracted.documentDate),
       containerNumber: normalizeContainerCode(toOptionalString(extracted.containerNumber)),
