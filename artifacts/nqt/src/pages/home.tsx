@@ -649,6 +649,46 @@ export default function Home() {
             <div className="rounded-2xl bg-[#F4F3EE] p-7 sm:p-10 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
               <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-center">
                 <div className="lg:col-span-6">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
+                    GRANULAR INVENTORY TRACKING
+                  </p>
+                  <h2
+                    className="mt-3 text-[32px] sm:text-[42px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
+                    style={DISPLAY_FONT}
+                  >See every slab, in every location, in real time.
+</h2>
+                  <p className="mt-4 text-[14.5px] leading-[1.6] text-[#45443F]">
+                    Scale naturally with repeatable processes that empower real-time insights across
+                    all of your warehouse and retail locations:
+                  </p>
+                  <ul className="mt-4 space-y-2.5 text-[#45443F] text-[15px]">
+                    <li className="flex gap-2.5">
+                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
+                      <span>Line item auditability of exact per-slab width, height, thickness, sq ft, sq m, net/gross kg, bundle code, block code, and cost basis straight from supplier packing lists</span>
+                    </li>
+                    <li className="flex gap-2.5">
+                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
+                      <span>
+                        Automated Claude verification at receiving and showroom intake — zero manual
+                        spreadsheet re-entry
+                      </span>
+                    </li>
+                    <li className="flex gap-2.5">
+                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
+                      <span>
+                        Guided transfers between nonpublic warehouses and public retail showrooms
+                      </span>
+                    </li>
+                    <li className="flex gap-2.5">
+                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
+                      <span>
+                        Full Movement Memo chain of custody on every slab detail page
+                      </span>
+                    </li>
+                  </ul>
+                </div>
+
+                <div className="lg:col-span-6">
                   <div className="rounded-2xl bg-[#161616] p-6 text-white">
                     <div className="flex items-center justify-between gap-3">
                       <span
@@ -694,46 +734,6 @@ export default function Home() {
                       </span>
                     </div>
                   </div>
-                </div>
-
-                <div className="lg:col-span-6">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
-                    GRANULAR INVENTORY TRACKING
-                  </p>
-                  <h2
-                    className="mt-3 text-[32px] sm:text-[42px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
-                    style={DISPLAY_FONT}
-                  >See every slab, in every location, in real time.
-</h2>
-                  <p className="mt-4 text-[14.5px] leading-[1.6] text-[#45443F]">
-                    Scale naturally with repeatable processes that empower real-time insights across
-                    all of your warehouse and retail locations:
-                  </p>
-                  <ul className="mt-4 space-y-2.5 text-[#45443F] text-[15px]">
-                    <li className="flex gap-2.5">
-                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
-                      <span>Line item auditability of exact per-slab width, height, thickness, sq ft, sq m, net/gross kg, bundle code, block code, and cost basis straight from supplier packing lists</span>
-                    </li>
-                    <li className="flex gap-2.5">
-                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
-                      <span>
-                        Automated Claude verification at receiving and showroom intake — zero manual
-                        spreadsheet re-entry
-                      </span>
-                    </li>
-                    <li className="flex gap-2.5">
-                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
-                      <span>
-                        Guided transfers between nonpublic warehouses and public retail showrooms
-                      </span>
-                    </li>
-                    <li className="flex gap-2.5">
-                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
-                      <span>
-                        Full Movement Memo chain of custody on every slab detail page
-                      </span>
-                    </li>
-                  </ul>
                 </div>
               </div>
             </div>
