@@ -1,0 +1,681 @@
+import { Readable } from "stream";
+import { Router, type IRouter, type Request, type Response } from "express";
+import { and, desc, eq, inArray } from "drizzle-orm";
+import { anthropic } from "@workspace/integrations-anthropic-ai";
+import {
+  bundlesTable,
+  containersTable,
+  db,
+  ordersTable,
+  procurementPlansTable,
+  shipmentDocumentsTable,
+  slabCostLedgerTable,
+  slabsTable,
+  supplierInvoiceItemsTable,
+  supplierInvoicesTable,
+  suppliersTable,
+} from "@workspace/db";
+import {
+  getDefaultDenStageForDocType,
+  isShipmentDocType,
+  reconcileLandedCost,
+  SHIPMENT_DOC_DEFINITIONS,
+  type ShipmentDocType,
+} from "../lib/shipment-documents-domain";
+import {
+  isObjectPathAllowedForOrg,
+  ObjectNotFoundError,
+  ObjectStorageService,
+} from "../lib/objectStorage";
+import { getTenantOrgId } from "../middlewares/tenantMiddleware";
+import { checkAiIngestQuota, recordUsageEvent } from "../lib/usageQuotas";
+
+const router: IRouter = Router();
+const objectStorageService = new ObjectStorageService();
+
+function toOptionalPositiveInt(val: unknown): number | null {
+  if (typeof val === "number" && Number.isInteger(val) && val > 0) return val;
+  if (typeof val === "string" && /^\d+$/.test(val.trim())) {
+    const n = Number(val.trim());
+    if (Number.isInteger(n) && n > 0) return n;
+  }
+  return null;
+}
+
+function normalizeContainerCode(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return cleaned || null;
+}
+
+function extractJsonObject(raw: string): Record<string, unknown> {
+  const trimmed = raw.trim();
+  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenceMatch ? fenceMatch[1]!.trim() : trimmed;
+  const firstBrace = candidate.indexOf("{");
+  const lastBrace = candidate.lastIndexOf("}");
+  if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
+    throw new Error("Claude did not return a valid JSON object.");
+  }
+  return JSON.parse(candidate.slice(firstBrace, lastBrace + 1)) as Record<string, unknown>;
+}
+
+function toOptionalNumber(val: unknown): number | null {
+  if (typeof val === "number" && Number.isFinite(val) && val >= 0) return Math.round(val * 100) / 100;
+  if (typeof val === "string") {
+    const cleaned = val.replace(/[$,\s]/g, "");
+    const parsed = Number(cleaned);
+    if (Number.isFinite(parsed) && parsed >= 0) return Math.round(parsed * 100) / 100;
+  }
+  return null;
+}
+
+function toOptionalString(val: unknown): string | null {
+  if (typeof val === "string" && val.trim()) return val.trim();
+  return null;
+}
+
+async function computeOrderFobAndArea(organizationId: number, orderId: number) {
+  const containers = await db
+    .select({
+      id: containersTable.id,
+      containerNumber: containersTable.containerNumber,
+      vendorInvoiceNumber: containersTable.vendorInvoiceNumber,
+      supplierInvoiceId: containersTable.supplierInvoiceId,
+    })
+    .from(containersTable)
+    .where(
+      and(
+        eq(containersTable.organizationId, organizationId),
+        eq(containersTable.orderId, orderId),
+        eq(containersTable.status, 1),
+      ),
+    );
+
+  const containerIds = containers.map((c) => c.id);
+  const bundles =
+    containerIds.length > 0
+      ? await db
+          .select({ id: bundlesTable.id, containerId: bundlesTable.containerId })
+          .from(bundlesTable)
+          .where(
+            and(
+              eq(bundlesTable.organizationId, organizationId),
+              inArray(bundlesTable.containerId, containerIds),
+              eq(bundlesTable.status, 1),
+            ),
+          )
+      : [];
+
+  const bundleIds = bundles.map((b) => b.id);
+  const slabs =
+    bundleIds.length > 0
+      ? await db
+          .select({
+            id: slabsTable.id,
+            bundleId: slabsTable.bundleId,
+            slabSqft: slabsTable.slabSqft,
+            slabCostBasis: slabsTable.slabCostBasis,
+          })
+          .from(slabsTable)
+          .where(
+            and(
+              eq(slabsTable.organizationId, organizationId),
+              inArray(slabsTable.bundleId, bundleIds),
+              eq(slabsTable.status, 1),
+            ),
+          )
+      : [];
+
+  const totalSqFt = slabs.reduce((acc, s) => acc + (Number(s.slabSqft) || 0), 0);
+
+  // Sum FOB total from supplier_invoices linked by orderId or vendorInvoiceNumber
+  const invoicesByOrder = await db
+    .select({ totalAmount: supplierInvoicesTable.totalAmount })
+    .from(supplierInvoicesTable)
+    .where(
+      and(
+        eq(supplierInvoicesTable.organizationId, organizationId),
+        eq(supplierInvoicesTable.orderId, orderId),
+      ),
+    );
+
+  let fobTotalUsd = invoicesByOrder.reduce((acc, inv) => acc + (Number(inv.totalAmount) || 0), 0);
+
+  if (fobTotalUsd <= 0) {
+    const invoiceNos = Array.from(
+      new Set(containers.map((c) => c.vendorInvoiceNumber).filter((v): v is string => Boolean(v))),
+    );
+    if (invoiceNos.length > 0) {
+      const invoices = await db
+        .select({ totalAmount: supplierInvoicesTable.totalAmount })
+        .from(supplierInvoicesTable)
+        .where(
+          and(
+            eq(supplierInvoicesTable.organizationId, organizationId),
+            inArray(supplierInvoicesTable.vendorInvoiceNumber, invoiceNos),
+          ),
+        );
+      fobTotalUsd = invoices.reduce((acc, inv) => acc + (Number(inv.totalAmount) || 0), 0);
+    }
+  }
+
+  return { containers, bundles, slabs, fobTotalUsd, totalSqFt };
+}
+
+router.get("/shipment-documents", async (req: Request, res: Response) => {
+  try {
+    const organizationId = getTenantOrgId(req);
+    const orderId = req.query.orderId ? Number(req.query.orderId) : null;
+    const procurementPlanId = req.query.procurementPlanId ? Number(req.query.procurementPlanId) : null;
+    const supplierId = req.query.supplierId ? Number(req.query.supplierId) : null;
+    const supplierCode = typeof req.query.supplierCode === "string" ? req.query.supplierCode.trim().toUpperCase() : null;
+    const containerNumber = normalizeContainerCode(
+      typeof req.query.containerNumber === "string" ? req.query.containerNumber : null,
+    );
+
+    const conditions = [
+      eq(shipmentDocumentsTable.organizationId, organizationId),
+      eq(shipmentDocumentsTable.status, 1),
+    ];
+
+    if (orderId && Number.isInteger(orderId) && orderId > 0) {
+      conditions.push(eq(shipmentDocumentsTable.orderId, orderId));
+    }
+    if (procurementPlanId && Number.isInteger(procurementPlanId) && procurementPlanId > 0) {
+      conditions.push(eq(shipmentDocumentsTable.procurementPlanId, procurementPlanId));
+    }
+    if (supplierId && Number.isInteger(supplierId) && supplierId > 0) {
+      conditions.push(eq(shipmentDocumentsTable.supplierId, supplierId));
+    }
+    if (supplierCode) {
+      conditions.push(eq(shipmentDocumentsTable.supplierCode, supplierCode));
+    }
+    if (containerNumber) {
+      conditions.push(eq(shipmentDocumentsTable.containerNumber, containerNumber));
+    }
+
+    const docs = await db
+      .select()
+      .from(shipmentDocumentsTable)
+      .where(and(...conditions))
+      .orderBy(desc(shipmentDocumentsTable.createdAt), desc(shipmentDocumentsTable.id));
+
+    let effectiveOrderId = orderId && Number.isInteger(orderId) && orderId > 0 ? orderId : null;
+    if (!effectiveOrderId && containerNumber) {
+      const [matchedOrder] = await db
+        .select({ id: ordersTable.id })
+        .from(ordersTable)
+        .where(
+          and(
+            eq(ordersTable.organizationId, organizationId),
+            eq(ordersTable.containerNumber, containerNumber),
+            eq(ordersTable.status, 1),
+          ),
+        )
+        .limit(1);
+      if (matchedOrder) effectiveOrderId = matchedOrder.id;
+    }
+
+    let landedCost = null;
+    if (effectiveOrderId) {
+      const { fobTotalUsd, totalSqFt } = await computeOrderFobAndArea(organizationId, effectiveOrderId);
+      landedCost = reconcileLandedCost(docs, fobTotalUsd, totalSqFt);
+    }
+
+    res.json({
+      definitions: SHIPMENT_DOC_DEFINITIONS,
+      resolvedOrderId: effectiveOrderId,
+      documents: docs.map((d) => ({
+        ...d,
+        documentUrl: `/api/storage/shipment-documents/${d.id}`,
+      })),
+      landedCost,
+    });
+  } catch (err) {
+    req.log.error({ err }, "Failed to list shipment documents");
+    res.status(500).json({ error: "Failed to load shipment documents." });
+  }
+});
+
+router.post("/shipment-documents/analyze", async (req: Request, res: Response) => {
+  try {
+    const organizationId = getTenantOrgId(req);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const objectPath = toOptionalString(body.objectPath);
+    const rawDocType = toOptionalString(body.docType);
+    const fileName = toOptionalString(body.fileName) ?? undefined;
+    const contentType = toOptionalString(body.contentType) ?? undefined;
+
+    if (!objectPath || !rawDocType || !isShipmentDocType(rawDocType)) {
+      res.status(400).json({ error: "Invalid shipment document analysis payload." });
+      return;
+    }
+    const docType: ShipmentDocType = rawDocType;
+
+    if (!isObjectPathAllowedForOrg(objectPath, organizationId)) {
+      res.status(403).json({ error: "Document path does not belong to this organization." });
+      return;
+    }
+
+    const quota = await checkAiIngestQuota(organizationId);
+    if (!quota.allowed) {
+      res.status(402).json({
+        error: "Monthly AI document analysis quota reached.",
+      });
+      return;
+    }
+
+    const objectFile = await objectStorageService.getObjectEntityFile(objectPath);
+    const [buffer] = await objectFile.download();
+    const mime = contentType || (fileName?.toLowerCase().endsWith(".pdf") ? "application/pdf" : "application/pdf");
+    const base64 = buffer.toString("base64");
+
+    const prompt = `You are a U.S. natural stone import logistics & customs specialist.
+Extract key metadata and landed-cost numbers from this "${docType}" document.
+Return ONLY a JSON object with these exact keys (use null when not found):
+{
+  "documentRef": "Primary document number (e.g. B/L No., CBP Entry No., Invoice No., Cert No.)",
+  "documentDate": "YYYY-MM-DD date of issue or entry",
+  "containerNumber": "Normalized container number if shown (e.g. FCIU6384095)",
+  "customsDutyUsd": number or null (For cbp_form_7501 ONLY: total CBP charges = Duty + HMF + MPF, e.g. Block 40 Total),
+  "freightLogisticsUsd": number or null (For freight_forwarder_invoice ONLY: non-duty logistics charges such as ocean freight + ISF + security manifest + customs entry + drayage/delivery + wharfage + broker fees, EXCLUDING CBP duty pass-through),
+  "dutyPassThroughUsd": number or null (For freight_forwarder_invoice ONLY: any CBP duty pass-through line such as 'DUTY PAID IN USA/CANADA'),
+  "totalAmountUsd": number or null (Grand total USD on the document if applicable),
+  "notes": "1-sentence operational summary (vessel, seal, origin, tariff rates, or payment terms)",
+  "metadataJson": {
+    "vessel": string or null,
+    "sealNumber": string or null,
+    "bookingRef": string or null,
+    "portOfLoading": string or null,
+    "portOfDischarge": string or null,
+    "countryOfOrigin": string or null,
+    "paymentTerms": string or null,
+    "grossWeightKg": number or null,
+    "cbm": number or null
+  }
+}`;
+
+    const contentBlock =
+      mime === "application/pdf"
+        ? ({
+            type: "document",
+            source: { type: "base64", media_type: "application/pdf", data: base64 },
+          } as const)
+        : ({
+            type: "image",
+            source: {
+              type: "base64",
+              media_type: mime as "image/jpeg" | "image/png" | "image/webp",
+              data: base64,
+            },
+          } as const);
+
+    const response = await anthropic.messages.create({
+      model: "claude-sonnet-4-6",
+      max_tokens: 1024,
+      messages: [
+        {
+          role: "user",
+          content: [contentBlock, { type: "text", text: prompt }],
+        },
+      ],
+    });
+
+    const textBlock = response.content.find((c) => c.type === "text");
+    const extracted = extractJsonObject(textBlock && textBlock.type === "text" ? textBlock.text : "{}");
+
+    await recordUsageEvent(organizationId, "ai_invoice_ingest", 1, fileName ?? docType);
+
+    res.json({
+      documentRef: toOptionalString(extracted.documentRef),
+      documentDate: toOptionalString(extracted.documentDate),
+      containerNumber: normalizeContainerCode(toOptionalString(extracted.containerNumber)),
+      customsDutyUsd: toOptionalNumber(extracted.customsDutyUsd),
+      freightLogisticsUsd: toOptionalNumber(extracted.freightLogisticsUsd),
+      dutyPassThroughUsd: toOptionalNumber(extracted.dutyPassThroughUsd),
+      totalAmountUsd: toOptionalNumber(extracted.totalAmountUsd),
+      notes: toOptionalString(extracted.notes),
+      metadataJson:
+        extracted.metadataJson && typeof extracted.metadataJson === "object"
+          ? (extracted.metadataJson as Record<string, unknown>)
+          : null,
+    });
+  } catch (err) {
+    req.log.error({ err }, "Failed to analyze shipment document");
+    res.status(500).json({ error: "Failed to analyze shipment document with Claude." });
+  }
+});
+
+router.post("/shipment-documents", async (req: Request, res: Response) => {
+  try {
+    const organizationId = getTenantOrgId(req);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const rawDocType = toOptionalString(body.docType);
+    const objectPath = toOptionalString(body.objectPath);
+    const fileName = toOptionalString(body.fileName);
+
+    if (!rawDocType || !isShipmentDocType(rawDocType) || !objectPath || !fileName) {
+      res.status(400).json({ error: "docType, objectPath, and fileName are required." });
+      return;
+    }
+
+    const docType: ShipmentDocType = rawDocType;
+    if (!isObjectPathAllowedForOrg(objectPath, organizationId)) {
+      res.status(403).json({ error: "Document path does not belong to this organization." });
+      return;
+    }
+
+    let orderId = toOptionalPositiveInt(body.orderId);
+    let procurementPlanId = toOptionalPositiveInt(body.procurementPlanId);
+    let supplierId = toOptionalPositiveInt(body.supplierId);
+    let supplierCode = toOptionalString(body.supplierCode)?.toUpperCase() ?? null;
+    let containerNumber = normalizeContainerCode(toOptionalString(body.containerNumber));
+
+    if (!orderId && containerNumber) {
+      const [matchedOrder] = await db
+        .select({ id: ordersTable.id })
+        .from(ordersTable)
+        .where(
+          and(
+            eq(ordersTable.organizationId, organizationId),
+            eq(ordersTable.containerNumber, containerNumber),
+            eq(ordersTable.status, 1),
+          ),
+        )
+        .limit(1);
+      if (matchedOrder) orderId = matchedOrder.id;
+    }
+
+    if (orderId) {
+      const [order] = await db
+        .select()
+        .from(ordersTable)
+        .where(and(eq(ordersTable.organizationId, organizationId), eq(ordersTable.id, orderId)))
+        .limit(1);
+      if (!order) {
+        res.status(404).json({ error: "Linked order not found." });
+        return;
+      }
+      supplierId = supplierId ?? order.supplierId ?? null;
+      supplierCode = supplierCode ?? order.supplierCode;
+      containerNumber = containerNumber ?? normalizeContainerCode(order.containerNumber);
+      procurementPlanId = procurementPlanId ?? order.procurementPlanId ?? null;
+    }
+
+    if (procurementPlanId) {
+      const [plan] = await db
+        .select()
+        .from(procurementPlansTable)
+        .where(
+          and(
+            eq(procurementPlansTable.organizationId, organizationId),
+            eq(procurementPlansTable.id, procurementPlanId),
+          ),
+        )
+        .limit(1);
+      if (!plan) {
+        res.status(404).json({ error: "Linked procurement plan not found." });
+        return;
+      }
+      supplierCode = supplierCode ?? plan.supplierCode;
+      containerNumber = containerNumber ?? normalizeContainerCode(plan.plannedContainerNumber);
+    }
+
+    if (!supplierId && supplierCode) {
+      const [sup] = await db
+        .select({ id: suppliersTable.id })
+        .from(suppliersTable)
+        .where(
+          and(
+            eq(suppliersTable.organizationId, organizationId),
+            eq(suppliersTable.supplierCode, supplierCode),
+          ),
+        )
+        .limit(1);
+      if (sup) supplierId = sup.id;
+    }
+
+    const denStage = toOptionalString(body.denStage) || getDefaultDenStageForDocType(docType);
+    const uploadedBy =
+      (req as Request & { user?: { email?: string; firstName?: string } }).user?.email ??
+      (req as Request & { user?: { firstName?: string } }).user?.firstName ??
+      "operator";
+
+    const [created] = await db
+      .insert(shipmentDocumentsTable)
+      .values({
+        organizationId,
+        orderId,
+        procurementPlanId,
+        supplierId,
+        supplierCode,
+        containerNumber,
+        docType,
+        denStage,
+        documentRef: toOptionalString(body.documentRef),
+        documentDate: toOptionalString(body.documentDate),
+        objectPath,
+        fileName,
+        contentType: toOptionalString(body.contentType) || "application/pdf",
+        fileSize: toOptionalPositiveInt(body.fileSize) ?? 0,
+        customsDutyUsd: toOptionalNumber(body.customsDutyUsd),
+        freightLogisticsUsd: toOptionalNumber(body.freightLogisticsUsd),
+        dutyPassThroughUsd: toOptionalNumber(body.dutyPassThroughUsd),
+        totalAmountUsd: toOptionalNumber(body.totalAmountUsd),
+        metadataJson:
+          body.metadataJson && typeof body.metadataJson === "object"
+            ? (body.metadataJson as Record<string, unknown>)
+            : null,
+        notes: toOptionalString(body.notes),
+        uploadedBy,
+        status: 1,
+      })
+      .returning();
+
+    res.status(201).json({
+      ...created,
+      documentUrl: `/api/storage/shipment-documents/${created!.id}`,
+    });
+  } catch (err) {
+    req.log.error({ err }, "Failed to save shipment document");
+    res.status(500).json({ error: "Failed to save shipment document." });
+  }
+});
+
+router.post("/shipment-documents/apply-landed-cost", async (req: Request, res: Response) => {
+  try {
+    const organizationId = getTenantOrgId(req);
+    const orderId = toOptionalPositiveInt((req.body as Record<string, unknown> | undefined)?.orderId);
+    if (!orderId) {
+      res.status(400).json({ error: "Valid orderId is required." });
+      return;
+    }
+    const docs = await db
+      .select()
+      .from(shipmentDocumentsTable)
+      .where(
+        and(
+          eq(shipmentDocumentsTable.organizationId, organizationId),
+          eq(shipmentDocumentsTable.orderId, orderId),
+          eq(shipmentDocumentsTable.status, 1),
+        ),
+      );
+
+    const { containers, bundles, slabs, fobTotalUsd, totalSqFt } = await computeOrderFobAndArea(
+      organizationId,
+      orderId,
+    );
+
+    const reconciliation = reconcileLandedCost(docs, fobTotalUsd, totalSqFt);
+    if (slabs.length === 0 || totalSqFt <= 0) {
+      res.json({ updatedSlabs: 0, landedCost: reconciliation });
+      return;
+    }
+
+    // Resolve each slab's base FOB $/sqft from its supplier_invoice_item
+    const bundleContainerMap = new Map(bundles.map((b) => [b.id, b.containerId]));
+    const containerIds = containers.map((c) => c.id);
+
+    const invoiceItems =
+      containerIds.length > 0
+        ? await db
+            .select({
+              id: supplierInvoiceItemsTable.id,
+              materialOrderId: supplierInvoiceItemsTable.materialOrderId,
+              unitPricePerSqft: supplierInvoiceItemsTable.unitPricePerSqft,
+            })
+            .from(supplierInvoiceItemsTable)
+            .where(
+              and(
+                eq(supplierInvoiceItemsTable.organizationId, organizationId),
+                inArray(supplierInvoiceItemsTable.materialOrderId, containerIds),
+              ),
+            )
+        : [];
+
+    const invItemByContainerId = new Map<number, { id: number; unitPricePerSqft: number }>();
+    for (const item of invoiceItems) {
+      if (item.materialOrderId != null) {
+        invItemByContainerId.set(item.materialOrderId, {
+          id: item.id,
+          unitPricePerSqft: Number(item.unitPricePerSqft) || 0,
+        });
+      }
+    }
+
+    const fallbackFobPerSqft = totalSqFt > 0 ? fobTotalUsd / totalSqFt : 0;
+    let updatedSlabs = 0;
+
+    for (const slab of slabs) {
+      const containerId = bundleContainerMap.get(slab.bundleId);
+      const invItem = containerId != null ? invItemByContainerId.get(containerId) : undefined;
+      const slabArea = Number(slab.slabSqft) || 0;
+      const baseFobPerSqft =
+        invItem && invItem.unitPricePerSqft > 0 ? invItem.unitPricePerSqft : fallbackFobPerSqft;
+
+      const landedPerSqft = Math.round((baseFobPerSqft + reconciliation.addedCostPerSqft) * 100) / 100;
+      const landedSlabCost = Math.round(landedPerSqft * slabArea * 100) / 100;
+
+      await db
+        .update(slabsTable)
+        .set({ slabCostBasis: landedSlabCost })
+        .where(and(eq(slabsTable.organizationId, organizationId), eq(slabsTable.id, slab.id)));
+
+      await db
+        .insert(slabCostLedgerTable)
+        .values({
+          organizationId,
+          slabId: slab.id,
+          supplierInvoiceItemId: invItem?.id ?? null,
+          unitCostPerSqft: landedPerSqft,
+          costBasis: landedSlabCost,
+        })
+        .onConflictDoUpdate({
+          target: slabCostLedgerTable.slabId,
+          set: {
+            unitCostPerSqft: landedPerSqft,
+            costBasis: landedSlabCost,
+            updatedAt: new Date(),
+          },
+        });
+
+      updatedSlabs += 1;
+    }
+
+    res.json({ updatedSlabs, landedCost: reconciliation });
+  } catch (err) {
+    req.log.error({ err }, "Failed to apply landed cost to slab cost ledger");
+    res.status(500).json({ error: "Failed to apply landed cost to slabs." });
+  }
+});
+
+router.delete("/shipment-documents/:id", async (req: Request, res: Response) => {
+  try {
+    const organizationId = getTenantOrgId(req);
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: "Invalid shipment document ID." });
+      return;
+    }
+
+    const [deleted] = await db
+      .update(shipmentDocumentsTable)
+      .set({ status: -1 })
+      .where(
+        and(
+          eq(shipmentDocumentsTable.organizationId, organizationId),
+          eq(shipmentDocumentsTable.id, id),
+          eq(shipmentDocumentsTable.status, 1),
+        ),
+      )
+      .returning();
+
+    if (!deleted) {
+      res.status(404).json({ error: "Shipment document not found." });
+      return;
+    }
+
+    res.json({ id: deleted.id, archived: true });
+  } catch (err) {
+    req.log.error({ err }, "Failed to archive shipment document");
+    res.status(500).json({ error: "Failed to archive shipment document." });
+  }
+});
+
+router.get("/storage/shipment-documents/:id", async (req: Request, res: Response) => {
+  try {
+    const organizationId = getTenantOrgId(req);
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: "Invalid shipment document ID." });
+      return;
+    }
+
+    const [doc] = await db
+      .select()
+      .from(shipmentDocumentsTable)
+      .where(
+        and(
+          eq(shipmentDocumentsTable.organizationId, organizationId),
+          eq(shipmentDocumentsTable.id, id),
+          eq(shipmentDocumentsTable.status, 1),
+        ),
+      )
+      .limit(1);
+
+    if (!doc) {
+      res.status(404).json({ error: "Shipment document not found." });
+      return;
+    }
+
+    if (!isObjectPathAllowedForOrg(doc.objectPath, organizationId)) {
+      res.status(403).json({ error: "Forbidden." });
+      return;
+    }
+
+    const objectFile = await objectStorageService.getObjectEntityFile(doc.objectPath);
+    const response = await objectStorageService.downloadObject(objectFile);
+    res.status(response.status);
+    res.setHeader("Content-Type", doc.contentType || "application/pdf");
+    res.setHeader("Content-Disposition", `inline; filename="${doc.fileName.replace(/"/g, "")}"`);
+    res.setHeader("Cache-Control", "private, max-age=300");
+
+    if (response.body) {
+      const nodeStream = Readable.fromWeb(response.body as ReadableStream<Uint8Array>);
+      nodeStream.pipe(res);
+    } else {
+      res.end();
+    }
+  } catch (err) {
+    if (err instanceof ObjectNotFoundError) {
+      res.status(404).json({ error: "Document file not found in storage." });
+      return;
+    }
+    req.log.error({ err }, "Failed to stream shipment document");
+    res.status(500).json({ error: "Failed to retrieve shipment document." });
+  }
+});
+
+export { isShipmentDocType };
+export default router;

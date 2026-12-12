@@ -6,6 +6,7 @@ import { useGetDenMap, getGetDenMapQueryKey, useListBirthstones, useGetDashboard
 import { PageHeader, Panel, Qbr, Den, Stage, Birth, ErrorState, TableSkeleton, Empty, th, td, rowCls } from "@/components/bits";
 import { SupplierPackingListIngestDialog } from "@/components/supplier-packing-list-ingest-dialog";
 import { TcfBundleConfirmDialog } from "@/components/tcf-bundle-confirm-dialog";
+import { ShipmentDocumentPacket } from "@/components/shipment-document-packet";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -1018,6 +1019,15 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                         </div>
                       ))}
                     </div>
+                    {order.containerNumber && (
+                      <ShipmentDocumentPacket
+                        mode="order"
+                        containerNumber={order.containerNumber}
+                        supplierCode={order.supplierCode}
+                        highlightDenStage={selected?.denCode ?? null}
+                        compact
+                      />
+                    )}
                   </div>
                 ))}
                 {!selected?.orders.length && !selected?.slabs.length ? <Empty title="Den is empty" hint="No orders, bundles, or slabs are assigned to this coordinate." /> : null}

@@ -22,4 +22,5 @@ export * from "./payments";
 export * from "./finance";
 export * from "./sales-goals";
 export * from "./procurement";
+export * from "./shipment-documents";
 export * from "./bundle-photos";

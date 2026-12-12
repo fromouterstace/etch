@@ -23,6 +23,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ShipmentDocumentPacket } from "@/components/shipment-document-packet";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { PageHeader } from "@/components/bits";
 import { useToast } from "@/hooks/use-toast";
@@ -348,6 +349,16 @@ export default function Procurement() {
                   </div>)}
                 </div>
                 {plan.notes && <p className="border-t border-border/70 px-3 py-2 text-xs text-muted-foreground">{plan.notes}</p>}
+                <div className="border-t border-border/70 p-3">
+                  <ShipmentDocumentPacket
+                    mode="plan"
+                    procurementPlanId={plan.id}
+                    supplierCode={plan.supplierCode}
+                    containerNumber={plan.plannedContainerNumber ?? null}
+                    highlightDenStage={plan.denCode}
+                    compact
+                  />
+                </div>
               </details>
             </article>)}
           </div>

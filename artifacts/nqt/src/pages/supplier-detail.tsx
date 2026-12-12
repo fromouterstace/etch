@@ -37,6 +37,7 @@ import {
   rowCls,
 } from "@/components/bits";
 import { SupplierInvoiceIngestDialog } from "@/components/supplier-invoice-ingest-dialog";
+import { ShipmentDocumentPacket } from "@/components/shipment-document-packet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -55,7 +56,7 @@ import { useInvalidateAll } from "@/lib/invalidate";
 import { usd, errMsg } from "@/lib/fmt";
 import { cn } from "@/lib/utils";
 
-type Tab = "birthstones" | "containers" | "invoices" | "packingLists" | "slabs";
+type Tab = "birthstones" | "containers" | "invoices" | "packingLists" | "shipmentDocs" | "slabs";
 const blankPoc: SupplierPocInput = { name: "", title: "", email: "", phone: "" };
 
 export default function SupplierDetail() {
@@ -543,6 +544,7 @@ export default function SupplierDetail() {
               ["containers", `Containers (${groupedContainers.length})`],
               ["invoices", `Invoices (${invoices.length})`],
               ["packingLists", `Packing Lists (${packingLists.length})`],
+              ["shipmentDocs", "Shipment Docs"],
               ["slabs", `Slabs (${slabs.length})`],
             ] as [Tab, string][]
           ).map(([key, label]) => (
@@ -795,6 +797,14 @@ export default function SupplierDetail() {
               </table>
             </div>
           )
+        )}
+
+        {tab === "shipmentDocs" && (
+          <ShipmentDocumentPacket
+            mode="supplier"
+            supplierId={supplier.id}
+            supplierCode={supplier.supplierCode}
+          />
         )}
 
         {tab === "slabs" && (
