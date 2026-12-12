@@ -1,7 +1,10 @@
 import { useState, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useRoute, useLocation } from "wouter";
 import {
   ArrowLeft,
+  ExternalLink,
+  FolderOpen,
   Globe,
   User,
   Mail,
@@ -37,10 +40,18 @@ import {
   rowCls,
 } from "@/components/bits";
 import { SupplierInvoiceIngestDialog } from "@/components/supplier-invoice-ingest-dialog";
-import { ShipmentDocumentPacket } from "@/components/shipment-document-packet";
+import { ShipmentDocumentPacket, type ShipmentDocumentRecord } from "@/components/shipment-document-packet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -56,8 +67,20 @@ import { useInvalidateAll } from "@/lib/invalidate";
 import { usd, errMsg } from "@/lib/fmt";
 import { cn } from "@/lib/utils";
 
-type Tab = "birthstones" | "containers" | "invoices" | "packingLists" | "shipmentDocs" | "slabs";
+type Tab = "birthstones" | "containers" | "orderDetails" | "slabs";
 const blankPoc: SupplierPocInput = { name: "", title: "", email: "", phone: "" };
+const apiUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
+
+function extractOrderNumber(supplierInvoiceRef?: string | null, fallbackContainer?: string | null): string {
+  if (supplierInvoiceRef) {
+    const idx = supplierInvoiceRef.indexOf("_");
+    if (idx > 0 && idx < supplierInvoiceRef.length - 1) {
+      return supplierInvoiceRef.slice(idx + 1);
+    }
+    return supplierInvoiceRef;
+  }
+  return fallbackContainer?.replace(/[\s-]/g, "") || "Order";
+}
 
 export default function SupplierDetail() {
   const [, params] = useRoute("/suppliers/:supplierName");
@@ -65,6 +88,7 @@ export default function SupplierDetail() {
   const supplierParam = params?.supplierName ? decodeURIComponent(params.supplierName) : "";
 
   const [tab, setTab] = useState<Tab>("birthstones");
+  const [selectedOrderNumber, setSelectedOrderNumber] = useState<string | null>(null);
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [pocFormOpen, setPocFormOpen] = useState(false);
   const [pocForm, setPocForm] = useState<SupplierPocInput>(blankPoc);
@@ -80,6 +104,18 @@ export default function SupplierDetail() {
       enabled: Boolean(supplierParam),
       queryKey: getGetSupplierPerformanceQueryKey(supplierParam),
     },
+  });
+  const supplierIdForDocs = data?.supplier?.id ?? null;
+  const { data: supplierDocsData } = useQuery<{ documents: ShipmentDocumentRecord[] }>({
+    queryKey: ["shipment-documents", `supplierId=${supplierIdForDocs}`],
+    queryFn: async () => {
+      const res = await fetch(apiUrl(`/api/shipment-documents?supplierId=${supplierIdForDocs}`), {
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return (await res.json()) as { documents: ShipmentDocumentRecord[] };
+    },
+    enabled: Boolean(supplierIdForDocs),
   });
   const setPocField = (field: keyof SupplierPocInput, value: string) =>
     setPocForm((form) => ({ ...form, [field]: value }));
@@ -176,6 +212,53 @@ export default function SupplierDetail() {
         ]
       : [],
   );
+  const supplierShipmentDocs = supplierDocsData?.documents ?? [];
+  const orderGroups = Array.from(
+    invoices
+      .reduce((acc, inv) => {
+        const normalizedContainer = inv.containerNumber.replace(/[\s-]/g, "").toUpperCase();
+        const orderNumber = extractOrderNumber(inv.supplierInvoiceRef, normalizedContainer);
+        const existing = acc.get(orderNumber);
+        if (existing) {
+          existing.invoices.push(inv);
+        } else {
+          acc.set(orderNumber, {
+            orderNumber,
+            containerNumber: normalizedContainer,
+            vendorInvoiceNumber: inv.vendorInvoiceNumber,
+            invoiceDate: inv.invoiceDate ?? null,
+            etaDate: inv.etaDate ?? null,
+            totalAmount: inv.totalAmount ?? null,
+            invoices: [inv],
+          });
+        }
+        return acc;
+      }, new Map<string, {
+        orderNumber: string;
+        containerNumber: string;
+        vendorInvoiceNumber: string;
+        invoiceDate: string | null;
+        etaDate: string | null;
+        totalAmount: number | null;
+        invoices: typeof invoices;
+      }>())
+      .values(),
+  ).map((grp) => {
+    const matchingDocs = supplierShipmentDocs.filter(
+      (d) =>
+        (d.containerNumber ?? "").replace(/[\s-]/g, "").toUpperCase() === grp.containerNumber,
+    );
+    const distinctDocTypes = new Set(matchingDocs.map((d) => d.docType)).size;
+    const hasPackingList = grp.invoices.some((i) => Boolean(i.packingList));
+    return {
+      ...grp,
+      shipmentDocs: matchingDocs,
+      distinctDocTypes,
+      hasPackingList,
+    };
+  });
+  const activeOrder = orderGroups.find((g) => g.orderNumber === selectedOrderNumber) ?? null;
+
   const invoiceContainerByVendorInv = new Map(
     invoices.map((inv) => [inv.vendorInvoiceNumber, inv.containerNumber.replace(/[\s-]/g, "")]),
   );
@@ -542,9 +625,7 @@ export default function SupplierDetail() {
             [
               ["birthstones", `Birthstones (${birthstones.length})`],
               ["containers", `Containers (${groupedContainers.length})`],
-              ["invoices", `Invoices (${invoices.length})`],
-              ["packingLists", `Packing Lists (${packingLists.length})`],
-              ["shipmentDocs", "Shipment Docs"],
+              ["orderDetails", `Order Details (${orderGroups.length})`],
               ["slabs", `Slabs (${slabs.length})`],
             ] as [Tab, string][]
           ).map(([key, label]) => (
@@ -640,156 +721,79 @@ export default function SupplierDetail() {
           )
         )}
 
-        {tab === "invoices" && (
-          invoices.length === 0 ? (
-            <Empty title="No invoices recorded yet" hint="Click Add Supplier Invoice to parse an invoice with Claude." />
-          ) : (
-            <div className="bg-card border border-card-border rounded-xl overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr>
-                    <th className={th}>Supplier Invoice ID / Document</th>
-                    <th className={th}>Supplier Packing List</th>
-                    <th className={th}>Vendor Invoice #</th>
-                    <th className={th}>Container</th>
-                    <th className={th}>Invoice Date</th>
-                    <th className={th}>ETA</th>
-                    <th className={th + " text-right"}>Total</th>
-                    <th className={th}>Ingested By</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {invoices.map((invRow) => (
-                    <tr key={invRow.id} className={rowCls}>
-                      <td className={td + " font-mono font-semibold whitespace-nowrap"}>
-                        {invRow.supplierInvoiceRef ? (
-                          invRow.documentUrl ? (
-                            <a
-                              href={invRow.documentUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              title={invRow.documentFileName ?? "Open invoice document"}
-                              className="text-primary underline-offset-4 hover:underline"
-                              data-testid={`link-invoice-document-${invRow.id}`}
-                            >
-                              {invRow.supplierInvoiceRef}
-                            </a>
-                          ) : (
-                            <span data-testid={`text-invoice-reference-${invRow.id}`}>
-                              {invRow.supplierInvoiceRef}
-                            </span>
-                          )
-                        ) : "—"}
-                      </td>
-                      <td className={td}>
-                        {invRow.packingList ? (
-                          <div className="space-y-1">
-                            <a
-                              href={invRow.packingList.documentUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              title={invRow.packingList.documentFileName}
-                              className="font-mono font-semibold text-primary underline-offset-4 hover:underline whitespace-nowrap"
-                              data-testid={`link-packing-list-document-${invRow.packingList.id}`}
-                            >
-                              {invRow.packingList.supplierPackingListRef ?? invRow.packingList.documentFileName}
-                            </a>
-                            <div className="whitespace-nowrap font-mono text-xs text-muted-foreground">
-                              {invRow.packingList.totalBundleCount} crates · {invRow.packingList.totalSlabCount} slabs
-                              {invRow.packingList.mappedSlabCount > 0
-                                ? ` · ${invRow.packingList.mappedBundleCount} bundles / ${invRow.packingList.mappedSlabCount} slabs mapped`
-                                : ""}
-                            </div>
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
-                      </td>
-                      <td className={td + " font-mono font-semibold"}>{invRow.vendorInvoiceNumber}</td>
-                      <td className={td + " font-mono text-xs"}>{invRow.containerNumber}</td>
-                      <td className={td + " font-mono text-xs"}>{invRow.invoiceDate ?? "—"}</td>
-                      <td className={td + " font-mono text-xs"}>{invRow.etaDate ?? "—"}</td>
-                      <td className={td + " text-right font-mono"}>
-                        {invRow.totalAmount != null ? usd(invRow.totalAmount) : "—"}
-                      </td>
-                      <td className={td + " font-mono text-xs text-muted-foreground"}>{invRow.ingestedBy}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )
-        )}
-
-        {tab === "packingLists" && (
-          packingLists.length === 0 ? (
+        {tab === "orderDetails" && (
+          orderGroups.length === 0 ? (
             <Empty
-              title="No supplier packing lists recorded yet"
-              hint="Ingest a supplier packing list with Claude from Warehouse Den 1.0.1 to track bundle and slab assignments."
+              title="No orders recorded yet"
+              hint="Click Add Supplier Invoice to parse an invoice with Claude and start an Order Details packet."
             />
           ) : (
             <div className="bg-card border border-card-border rounded-xl overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr>
-                    <th className={th}>Supplier Packing List ID / Document</th>
-                    <th className={th}>Linked Supplier Invoice</th>
-                    <th className={th}>Vendor Invoice #</th>
+                    <th className={th}>Order Number</th>
                     <th className={th}>Container</th>
-                    <th className={th}>Reported Crates / Slabs</th>
-                    <th className={th}>Mapped IDs</th>
-                    <th className={th}>Ingested Date</th>
-                    <th className={th}>Ingested By</th>
+                    <th className={th}>Vendor Invoice #</th>
+                    <th className={th}>Documentation</th>
+                    <th className={th}>Invoice Date</th>
+                    <th className={th + " text-right"}>FOB Total</th>
+                    <th className={th + " text-right"}>Action</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {packingLists.map((pl) => (
-                    <tr key={pl.id} className={rowCls}>
-                      <td className={td + " whitespace-nowrap"}>
-                        <a
-                          href={pl.documentUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          title={pl.documentFileName}
-                          className="font-mono font-semibold text-primary underline-offset-4 hover:underline"
-                          data-testid={`link-packing-list-tab-document-${pl.id}`}
-                        >
-                          {pl.supplierPackingListRef ?? pl.documentFileName}
-                        </a>
-                        <div className="font-mono text-xs text-muted-foreground">
-                          {pl.documentFileName}
-                          {pl.packingListNumber ? ` · Ref ${pl.packingListNumber}` : ""}
+                  {orderGroups.map((ord) => (
+                    <tr
+                      key={ord.orderNumber}
+                      onClick={() => setSelectedOrderNumber(ord.orderNumber)}
+                      data-testid={`row-order-details-${ord.orderNumber}`}
+                      className={rowCls + " cursor-pointer"}
+                    >
+                      <td className={td + " font-mono font-semibold text-primary whitespace-nowrap"}>
+                        {ord.orderNumber}
+                      </td>
+                      <td className={td + " font-mono text-xs whitespace-nowrap"}>
+                        {ord.containerNumber}
+                      </td>
+                      <td className={td + " font-mono text-xs whitespace-nowrap"}>
+                        {ord.vendorInvoiceNumber}
+                      </td>
+                      <td className={td}>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge variant="secondary" className="text-[10px]">
+                            Invoice ({ord.invoices.length})
+                          </Badge>
+                          <Badge
+                            variant={ord.hasPackingList ? "secondary" : "outline"}
+                            className="text-[10px]"
+                          >
+                            {ord.hasPackingList ? "Packing List ✓" : "Packing List pending"}
+                          </Badge>
+                          <Badge variant="outline" className="text-[10px] font-mono">
+                            {ord.distinctDocTypes}/7 Shipping Docs
+                          </Badge>
                         </div>
                       </td>
-                      <td className={td + " font-mono font-semibold whitespace-nowrap"}>
-                        {pl.supplierInvoiceRef ? (
-                          pl.invoiceDocumentUrl ? (
-                            <a
-                              href={pl.invoiceDocumentUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-primary underline-offset-4 hover:underline"
-                            >
-                              {pl.supplierInvoiceRef}
-                            </a>
-                          ) : (
-                            <span>{pl.supplierInvoiceRef}</span>
-                          )
-                        ) : "—"}
-                      </td>
-                      <td className={td + " font-mono font-semibold"}>{pl.vendorInvoiceNumber}</td>
-                      <td className={td + " font-mono text-xs"}>{pl.containerNumber}</td>
                       <td className={td + " font-mono text-xs whitespace-nowrap"}>
-                        {pl.totalBundleCount} crates · {pl.totalSlabCount} slabs
+                        {ord.invoiceDate ?? "—"}
                       </td>
-                      <td className={td + " font-mono text-xs whitespace-nowrap"}>
-                        {pl.mappedBundleCount} bundles / {pl.mappedSlabCount} slabs
+                      <td className={td + " text-right font-mono whitespace-nowrap"}>
+                        {ord.totalAmount != null ? usd(ord.totalAmount) : "—"}
                       </td>
-                      <td className={td + " font-mono text-xs text-muted-foreground"}>
-                        {pl.createdAt.slice(0, 10)}
-                      </td>
-                      <td className={td + " font-mono text-xs text-muted-foreground"}>
-                        {pl.ingestedBy}
+                      <td className={td + " text-right whitespace-nowrap"}>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs gap-1.5"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedOrderNumber(ord.orderNumber);
+                          }}
+                        >
+                          <FolderOpen className="h-3.5 w-3.5" />
+                          View Documents
+                        </Button>
                       </td>
                     </tr>
                   ))}
@@ -799,13 +803,153 @@ export default function SupplierDetail() {
           )
         )}
 
-        {tab === "shipmentDocs" && (
-          <ShipmentDocumentPacket
-            mode="supplier"
-            supplierId={supplier.id}
-            supplierCode={supplier.supplierCode}
-          />
-        )}
+        <Dialog
+          open={Boolean(activeOrder)}
+          onOpenChange={(open) => {
+            if (!open) setSelectedOrderNumber(null);
+          }}
+        >
+          <DialogContent className="sm:max-w-3xl max-h-[88vh] flex flex-col">
+            {activeOrder && (
+              <>
+                <DialogHeader>
+                  <DialogTitle className="flex flex-wrap items-center gap-2 font-mono">
+                    <span>Order {activeOrder.orderNumber}</span>
+                    <Badge variant="outline" className="text-xs font-mono">
+                      {activeOrder.containerNumber}
+                    </Badge>
+                  </DialogTitle>
+                  <DialogDescription>
+                    Unified order documentation packet for {supplier.name} · Vendor Invoice{" "}
+                    {activeOrder.vendorInvoiceNumber}
+                    {activeOrder.invoiceDate ? ` · ${activeOrder.invoiceDate}` : ""}
+                  </DialogDescription>
+                </DialogHeader>
+
+                <div className="space-y-4 overflow-y-auto pr-1 py-1">
+                  {/* 1. Supplier Invoice */}
+                  <div className="rounded-lg border border-border bg-card p-3.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-semibold">
+                        <FileText className="h-4 w-4 text-primary" />
+                        Supplier Invoice
+                      </div>
+                      <Badge variant="secondary" className="text-[10px] font-mono">
+                        Den 0.0.1 / 1.0.0
+                      </Badge>
+                    </div>
+                    <div className="divide-y divide-border/60">
+                      {activeOrder.invoices.map((invRow) => (
+                        <div
+                          key={invRow.id}
+                          className="py-2 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="space-y-0.5">
+                            <div className="font-mono font-semibold">
+                              {invRow.supplierInvoiceRef ?? invRow.vendorInvoiceNumber}
+                            </div>
+                            <div className="text-[11px] text-muted-foreground flex flex-wrap gap-2">
+                              <span>Vendor Inv: {invRow.vendorInvoiceNumber}</span>
+                              {invRow.invoiceDate && <span>Date: {invRow.invoiceDate}</span>}
+                              {invRow.etaDate && <span>ETA: {invRow.etaDate}</span>}
+                              {invRow.totalAmount != null && (
+                                <span className="font-mono font-medium text-foreground">
+                                  FOB: {usd(invRow.totalAmount)}
+                                </span>
+                              )}
+                              <span>By: {invRow.ingestedBy}</span>
+                            </div>
+                          </div>
+                          {invRow.documentUrl ? (
+                            <a
+                              href={invRow.documentUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              data-testid={`link-invoice-document-${invRow.id}`}
+                              className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-muted"
+                            >
+                              View Invoice PDF
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground">No PDF attached</span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 2. Supplier Packing List */}
+                  <div className="rounded-lg border border-border bg-card p-3.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-semibold">
+                        <Package className="h-4 w-4 text-primary" />
+                        Supplier Packing List
+                      </div>
+                      <Badge variant="secondary" className="text-[10px] font-mono">
+                        Den 1.0.1
+                      </Badge>
+                    </div>
+                    {activeOrder.invoices.some((i) => Boolean(i.packingList)) ? (
+                      <div className="divide-y divide-border/60">
+                        {activeOrder.invoices.map((invRow) =>
+                          invRow.packingList ? (
+                            <div
+                              key={invRow.packingList.id}
+                              className="py-2 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="space-y-0.5">
+                                <div className="font-mono font-semibold">
+                                  {invRow.packingList.supplierPackingListRef ??
+                                    invRow.packingList.documentFileName}
+                                </div>
+                                <div className="text-[11px] text-muted-foreground flex flex-wrap gap-2">
+                                  <span>
+                                    {invRow.packingList.totalBundleCount} crates ·{" "}
+                                    {invRow.packingList.totalSlabCount} slabs
+                                  </span>
+                                  {invRow.packingList.mappedSlabCount > 0 && (
+                                    <span>
+                                      Mapped: {invRow.packingList.mappedBundleCount} bundles /{" "}
+                                      {invRow.packingList.mappedSlabCount} slabs
+                                    </span>
+                                  )}
+                                  <span>By: {invRow.packingList.ingestedBy}</span>
+                                </div>
+                              </div>
+                              <a
+                                href={invRow.packingList.documentUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                data-testid={`link-packing-list-document-${invRow.packingList.id}`}
+                                className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-muted"
+                              >
+                                View Packing List PDF
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            </div>
+                          ) : null,
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        No packing list ingested for this order yet. Ingest with Claude at Warehouse Den 1.0.1.
+                      </p>
+                    )}
+                  </div>
+
+                  {/* 3. Subsequent Shipment, Customs & Freight Documentation */}
+                  <ShipmentDocumentPacket
+                    mode="order"
+                    containerNumber={activeOrder.containerNumber}
+                    supplierId={supplier.id}
+                    supplierCode={supplier.supplierCode}
+                  />
+                </div>
+              </>
+            )}
+          </DialogContent>
+        </Dialog>
 
         {tab === "slabs" && (
           slabs.length === 0 ? (
