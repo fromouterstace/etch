@@ -164,9 +164,28 @@ export default function OnboardingPage() {
       .finally(() => setProvidersLoaded(true));
   }, []);
 
+  const resumeStepParam =
+    typeof window !== "undefined"
+      ? Number(new URLSearchParams(window.location.search).get("step"))
+      : NaN;
+  const resumeStep: Step | null =
+    resumeStepParam === 2 || resumeStepParam === 3 || resumeStepParam === 4 || resumeStepParam === 5
+      ? resumeStepParam
+      : null;
+
   useEffect(() => {
-    if (!auth.isLoading && auth.isAuthenticated && step === 0) setStep(1);
-  }, [auth.isLoading, auth.isAuthenticated, step]);
+    if (!auth.isLoading && auth.isAuthenticated) {
+      if (hasTenantAccess && existingOrganization && resumeStep != null) {
+        setCreatedOrg({ name: existingOrganization.name, slug: existingOrganization.slug });
+        setCompanyName(existingOrganization.name);
+        setSlug(existingOrganization.slug);
+        if (existingOrganization.websiteUrl) setWebsiteUrl(existingOrganization.websiteUrl);
+        setStep(resumeStep);
+      } else if (step === 0) {
+        setStep(1);
+      }
+    }
+  }, [auth.isLoading, auth.isAuthenticated, hasTenantAccess, existingOrganization, resumeStep, step]);
 
   const persistDraft = () => {
     try {
@@ -492,7 +511,14 @@ export default function OnboardingPage() {
     );
   }
 
-  if (auth.isAuthenticated && hasTenantAccess && existingOrganization && !createdOrg && step <= 1) {
+  if (
+    auth.isAuthenticated &&
+    hasTenantAccess &&
+    existingOrganization &&
+    !createdOrg &&
+    resumeStep == null &&
+    step <= 1
+  ) {
     return (
       <main className="min-h-[100dvh] bg-[#f3f0e8] px-4 py-10 flex items-center justify-center">
         <div

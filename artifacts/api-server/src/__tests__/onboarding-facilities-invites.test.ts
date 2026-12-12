@@ -412,15 +412,24 @@ describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff In
       assert.equal(statusRes.status, 200);
       const statusBody = (await statusRes.json()) as {
         organizationId: number;
+        totalSteps: number;
+        completedCount: number;
         isComplete: boolean;
-        missingSteps: Array<{ key: string }>;
+        missingSteps: Array<{ key: string; href: string }>;
       };
       assert.equal(statusBody.organizationId, createdOrgId);
+      assert.equal(statusBody.totalSteps, 5);
+      assert.equal(statusBody.completedCount, 1);
       assert.equal(statusBody.isComplete, false);
       const missingKeys = statusBody.missingSteps.map((s) => s.key);
       assert.ok(missingKeys.includes("inventory"));
       assert.ok(missingKeys.includes("payments"));
+      assert.ok(missingKeys.includes("showroom"));
       assert.ok(missingKeys.includes("team"));
+      assert.ok(
+        statusBody.missingSteps.every((s) => s.href.startsWith("/onboarding?step=")),
+        "All onboarding banner links must route back into the onboarding wizard",
+      );
 
       // Enforce 1 email = 1 org/tenant: creating a second org with the same email must return 409
       const secondOrgRes = await fetch(`${baseUrl}/api/onboarding/organization`, {

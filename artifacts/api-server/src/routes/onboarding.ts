@@ -1,5 +1,5 @@
 import { Router, type IRouter, type Response } from "express";
-import { and, eq, like, or, sql } from "drizzle-orm";
+import { and, eq, inArray, like, or, sql } from "drizzle-orm";
 import { anthropic } from "@workspace/integrations-anthropic-ai";
 import { batchProcess } from "@workspace/integrations-anthropic-ai/batch";
 import {
@@ -132,11 +132,22 @@ router.get(
         return;
       }
 
-      const [activeSlabs, paymentConfigs, memberships, invitations] = await Promise.all([
+      const [activeSlabs, showroomSlabs, paymentConfigs, memberships, invitations] = await Promise.all([
         db
           .select({ id: slabsTable.id })
           .from(slabsTable)
           .where(and(eq(slabsTable.organizationId, organizationId), eq(slabsTable.status, 1)))
+          .limit(1),
+        db
+          .select({ id: slabsTable.id })
+          .from(slabsTable)
+          .where(
+            and(
+              eq(slabsTable.organizationId, organizationId),
+              eq(slabsTable.status, 1),
+              eq(slabsTable.whId, 2),
+            ),
+          )
           .limit(1),
         db
           .select({ id: paymentProviderConfigsTable.id })
@@ -145,6 +156,7 @@ router.get(
             and(
               eq(paymentProviderConfigsTable.organizationId, organizationId),
               eq(paymentProviderConfigsTable.enabled, true),
+              inArray(paymentProviderConfigsTable.provider, ["stripe", "square"]),
             ),
           )
           .limit(1),
@@ -170,32 +182,32 @@ router.get(
         missingSteps.push({
           key: "inventory",
           label: "Import Inventory",
-          href: "/procurement",
+          href: "/onboarding?step=2",
         });
       }
       if (paymentConfigs.length === 0) {
         missingSteps.push({
           key: "payments",
           label: "Connect Payment Processor",
-          href: "/payments",
+          href: "/onboarding?step=3",
         });
       }
-      if (!org.websiteUrl?.trim()) {
+      if (!org.websiteUrl?.trim() || showroomSlabs.length === 0) {
         missingSteps.push({
-          key: "branding",
-          label: "Add Website & Logo",
-          href: "/settings",
+          key: "showroom",
+          label: "Add Public Inventory to Site",
+          href: "/onboarding?step=4",
         });
       }
       if (memberships.length <= 1 && invitations.length === 0) {
         missingSteps.push({
           key: "team",
-          label: "Invite Team",
-          href: "/settings",
+          label: "Invite Colleagues",
+          href: "/onboarding?step=5",
         });
       }
 
-      const totalSteps = 4;
+      const totalSteps = 5;
       const completedCount = totalSteps - missingSteps.length;
       const hasActiveSubscription = Boolean(org.stripeSubscriptionId);
       const trialDaysRemaining =
