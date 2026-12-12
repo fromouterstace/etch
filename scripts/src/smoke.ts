@@ -40,10 +40,14 @@ const PROTECTED_API_ROUTES = [
   "/api/suppliers/invoices/1/bundle-photos",
   "/api/storage/bundle-photos/1",
   "/api/onboarding/status",
+  "/api/oauth/square/status",
+  "/api/oauth/square/start",
+  "/api/oauth/square/callback",
   "/api/shipment-documents",
 ];
 
 const PROTECTED_POST_ROUTES = [
+  "/api/oauth/square/disconnect",
   "/api/onboarding/audit-public-inventory",
   "/api/onboarding/seed-inventory",
 ];

@@ -1,39 +1,39 @@
 import { Router, type IRouter, type Request } from "express";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db, paymentProviderConfigsTable } from "@workspace/db";
 import { encryptCredentials, maskSecret, type ProviderMode } from "../lib/payment-providers";
 import { getOrCreatePaymentProviderConfig } from "./settings";
+import { getSquareOAuthConfig, exchangeSquareOAuthCode, fetchPrimarySquareLocationId, SQUARE_OAUTH_SCOPES } from "../lib/squareOAuth";
 
 const router: IRouter = Router();
 
-const SQUARE_OAUTH_SCOPES = [
-  "MERCHANT_PROFILE_READ",
-  "PAYMENTS_WRITE",
-  "PAYMENTS_READ",
-  "ORDERS_WRITE",
-  "ORDERS_READ",
-  "INVOICES_WRITE",
-  "INVOICES_READ",
-];
-
 type SquareOAuthStatePayload = {
   organizationKey: string;
+  organizationId: number;
+  userId: string;
+  returnTo: "/settings" | "/onboarding?step=3";
   mode: ProviderMode;
   nonce: string;
   expiresAt: number;
 };
 
 export function signSquareOAuthState(
-  input: { organizationKey: string; mode: ProviderMode; now?: number },
+  input: {
+    organizationKey: string; organizationId: number; userId: string;
+    returnTo: "/settings" | "/onboarding?step=3"; mode: ProviderMode; now?: number; nonce?: string;
+  },
   secret?: string,
 ): string {
   const key = secret ?? process.env.SESSION_SECRET;
   if (!key) throw new Error("SESSION_SECRET is required to sign Square OAuth state.");
   const payload: SquareOAuthStatePayload = {
     organizationKey: input.organizationKey,
+    organizationId: input.organizationId,
+    userId: input.userId,
+    returnTo: input.returnTo,
     mode: input.mode,
-    nonce: randomBytes(12).toString("base64url"),
+    nonce: input.nonce ?? randomBytes(12).toString("base64url"),
     expiresAt: (input.now ?? Date.now()) + 15 * 60 * 1000,
   };
   const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
@@ -57,7 +57,12 @@ export function verifySquareOAuthState(
     const payload = JSON.parse(
       Buffer.from(encoded, "base64url").toString("utf8"),
     ) as SquareOAuthStatePayload;
-    if (payload.expiresAt < now) return null;
+    if (
+      payload.expiresAt <= now || !Number.isInteger(payload.organizationId) ||
+      payload.organizationId <= 0 || !payload.userId || !payload.organizationKey ||
+      !["sandbox", "live"].includes(payload.mode) ||
+      !["/settings", "/onboarding?step=3"].includes(payload.returnTo)
+    ) return null;
     return payload;
   } catch {
     return null;
@@ -92,19 +97,23 @@ function resolveCallbackUrl(req: Request): string {
 }
 
 router.get("/oauth/square/status", (req, res) => {
-  const clientId = process.env.SQUARE_OAUTH_CLIENT_ID?.trim() || "";
-  const clientSecret = process.env.SQUARE_OAUTH_CLIENT_SECRET?.trim() || "";
+  const config = getSquareOAuthConfig(req.query.mode === "live" ? "live" : "sandbox");
   res.json({
-    configured: Boolean(clientId && clientSecret),
+    configured: config.configured,
+    canManage: ["owner", "admin"].includes(req.tenant!.role),
     callbackUrl: resolveCallbackUrl(req),
     scopes: SQUARE_OAUTH_SCOPES,
   });
 });
 
 router.get("/oauth/square/start", (req, res) => {
-  const clientId = process.env.SQUARE_OAUTH_CLIENT_ID?.trim() || "";
-  const clientSecret = process.env.SQUARE_OAUTH_CLIENT_SECRET?.trim() || "";
-  if (!clientId || !clientSecret) {
+  if (!["owner", "admin"].includes(req.tenant!.role)) {
+    res.status(403).json({ error: "Only organization owners and admins can connect Square." });
+    return;
+  }
+  const mode: ProviderMode = req.query.mode === "live" ? "live" : "sandbox";
+  const config = getSquareOAuthConfig(mode);
+  if (!config.configured) {
     res.status(503).json({
       error:
         "Square OAuth is not configured yet. Add SQUARE_OAUTH_CLIENT_ID and SQUARE_OAUTH_CLIENT_SECRET in Replit Secrets.",
@@ -112,105 +121,74 @@ router.get("/oauth/square/start", (req, res) => {
     return;
   }
 
-  const mode: ProviderMode = req.query.mode === "live" ? "live" : "sandbox";
   const state = signSquareOAuthState({
     organizationKey: req.tenant!.organizationSlug,
+    organizationId: req.tenant!.organizationId,
+    userId: req.user!.id,
+    returnTo: req.query.returnTo === "onboarding" ? "/onboarding?step=3" : "/settings",
     mode,
   });
+  res.cookie("etch_square_state", state, {
+    httpOnly: true, sameSite: "lax", path: "/api/oauth/square",
+    secure: req.secure || req.headers["x-forwarded-proto"] === "https",
+    maxAge: 15 * 60 * 1000,
+  });
   const redirectUri = resolveCallbackUrl(req);
-  const authorizeUrl = buildSquareAuthorizeUrl({ clientId, redirectUri, mode, state });
+  const authorizeUrl = buildSquareAuthorizeUrl({ clientId: config.clientId, redirectUri, mode, state });
   res.redirect(302, authorizeUrl);
 });
 
 router.get("/oauth/square/callback", async (req, res) => {
+  const stateRaw = typeof req.query.state === "string" ? req.query.state : "";
+  const verified = verifySquareOAuthState(stateRaw);
+  const cookieState = req.cookies?.etch_square_state;
+  res.clearCookie("etch_square_state", { path: "/api/oauth/square" });
+  if (
+    !verified || typeof cookieState !== "string" || cookieState !== stateRaw ||
+    verified.userId !== req.user!.id ||
+    verified.organizationId !== req.tenant!.organizationId ||
+    verified.organizationKey !== req.tenant!.organizationSlug ||
+    !["owner", "admin"].includes(req.tenant!.role)
+  ) {
+    res.redirect(302, "/onboarding?step=3&square_oauth=error&reason=invalid_state");
+    return;
+  }
+  const destination = verified.returnTo;
+  const resultUrl = (result: string) =>
+    `${destination}${destination.includes("?") ? "&" : "?"}square_oauth=${result}`;
   const errParam = typeof req.query.error === "string" ? req.query.error : "";
   if (errParam) {
-    res.redirect(302, `/settings?square_oauth=denied&reason=${encodeURIComponent(errParam)}`);
+    res.redirect(302, resultUrl("denied"));
     return;
   }
 
   const code = typeof req.query.code === "string" ? req.query.code.trim() : "";
-  const stateRaw = typeof req.query.state === "string" ? req.query.state.trim() : "";
-  const verified = verifySquareOAuthState(stateRaw);
-  if (!code || !verified) {
-    res.redirect(302, "/settings?square_oauth=error&reason=invalid_state");
+  if (!code) {
+    res.redirect(302, resultUrl("error"));
     return;
   }
 
-  const clientId = process.env.SQUARE_OAUTH_CLIENT_ID?.trim() || "";
-  const clientSecret = process.env.SQUARE_OAUTH_CLIENT_SECRET?.trim() || "";
-  if (!clientId || !clientSecret) {
-    res.redirect(302, "/settings?square_oauth=error&reason=oauth_not_configured");
+  const config = getSquareOAuthConfig(verified.mode);
+  if (!config.configured) {
+    res.redirect(302, resultUrl("error"));
     return;
   }
 
-  const baseUrl = squareBaseUrl(verified.mode);
   const redirectUri = resolveCallbackUrl(req);
 
   try {
-    const tokenRes = await fetch(`${baseUrl}/oauth2/token`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Square-Version": "2024-10-17",
-      },
-      body: JSON.stringify({
-        client_id: clientId,
-        client_secret: clientSecret,
-        code,
-        grant_type: "authorization_code",
-        redirect_uri: redirectUri,
-      }),
-    });
+    const tokens = await exchangeSquareOAuthCode({ config, code, redirectUri });
+    const { accessToken } = tokens;
+    const { locationId: primaryLocationId, locationName: primaryLocationName } =
+      await fetchPrimarySquareLocationId({ apiBaseUrl: config.apiBaseUrl, accessToken });
 
-    if (!tokenRes.ok) {
-      res.redirect(302, `/settings?square_oauth=error&reason=token_exchange_${tokenRes.status}`);
-      return;
-    }
-
-    const tokenJson = (await tokenRes.json()) as {
-      access_token?: string;
-      refresh_token?: string;
-      expires_at?: string;
-      merchant_id?: string;
-    };
-
-    const accessToken = tokenJson.access_token?.trim();
-    if (!accessToken) {
-      res.redirect(302, "/settings?square_oauth=error&reason=missing_access_token");
-      return;
-    }
-
-    // Automatically discover the merchant's primary active Square Location
-    let primaryLocationId: string | null = null;
-    let primaryLocationName: string | null = null;
-    try {
-      const locRes = await fetch(`${baseUrl}/v2/locations`, {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          "Square-Version": "2024-10-17",
-        },
-      });
-      if (locRes.ok) {
-        const locJson = (await locRes.json()) as {
-          locations?: Array<{ id?: string; name?: string; status?: string }>;
-        };
-        const activeLoc =
-          locJson.locations?.find((l) => l.status === "ACTIVE") ?? locJson.locations?.[0];
-        primaryLocationId = activeLoc?.id ?? null;
-        primaryLocationName = activeLoc?.name ?? null;
-      }
-    } catch {
-      // Location discovery is best-effort; user can still set Location ID in /settings if needed
-    }
-
-    await getOrCreatePaymentProviderConfig(verified.organizationKey);
+    await getOrCreatePaymentProviderConfig(verified.organizationKey, verified.organizationId);
 
     const encryptedCredentials = encryptCredentials({
       accessToken,
-      ...(tokenJson.refresh_token ? { refreshToken: tokenJson.refresh_token } : {}),
-      ...(tokenJson.expires_at ? { expiresAt: tokenJson.expires_at } : {}),
-      ...(tokenJson.merchant_id ? { merchantId: tokenJson.merchant_id } : {}),
+      ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
+      ...(tokens.expiresAt ? { expiresAt: tokens.expiresAt } : {}),
+      ...(tokens.merchantId ? { merchantId: tokens.merchantId } : {}),
       connectedVia: "oauth",
     });
 
@@ -227,19 +205,25 @@ router.get("/oauth/square/callback", async (req, res) => {
         updatedBy: "SQUARE_OAUTH",
         updatedAt: new Date(),
       })
-      .where(eq(paymentProviderConfigsTable.organizationKey, verified.organizationKey));
+      .where(and(
+        eq(paymentProviderConfigsTable.organizationKey, verified.organizationKey),
+        eq(paymentProviderConfigsTable.organizationId, verified.organizationId),
+      ));
 
-    const locParam = primaryLocationName
-      ? `&location=${encodeURIComponent(primaryLocationName)}`
-      : "";
-    res.redirect(302, `/settings?square_oauth=connected${locParam}`);
+    req.log.info({ organizationId: verified.organizationId }, "Square OAuth connection saved");
+    res.redirect(302, resultUrl("connected"));
   } catch {
-    res.redirect(302, "/settings?square_oauth=error&reason=network_error");
+    req.log.warn({ organizationId: verified.organizationId }, "Square OAuth connection failed");
+    res.redirect(302, resultUrl("error"));
   }
 });
 
 router.post("/oauth/square/disconnect", async (req, res, next) => {
   try {
+    if (!["owner", "admin"].includes(req.tenant!.role)) {
+      res.status(403).json({ error: "Only organization owners and admins can disconnect Square." });
+      return;
+    }
     const orgSlug = req.tenant!.organizationSlug;
     const orgId = req.tenant!.organizationId;
     await getOrCreatePaymentProviderConfig(orgSlug, orgId);
@@ -254,7 +238,10 @@ router.post("/oauth/square/disconnect", async (req, res, next) => {
         updatedBy: req.tenant!.userCode,
         updatedAt: new Date(),
       })
-      .where(eq(paymentProviderConfigsTable.organizationKey, orgSlug));
+      .where(and(
+        eq(paymentProviderConfigsTable.organizationKey, orgSlug),
+        eq(paymentProviderConfigsTable.organizationId, orgId),
+      ));
 
     res.json({ disconnected: true });
   } catch (err) {

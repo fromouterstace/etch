@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { and, eq } from "drizzle-orm";
 import { findDuplicateOrganizationIdentity } from "../lib/organization-identity";
+import { refreshSquareCredentials } from "../lib/squareOAuth";
 import {
   db,
   appSettingsTable,
@@ -374,6 +375,20 @@ export async function loadDecryptedPaymentProvider(
       credentials = decryptCredentials(row.encryptedCredentials);
     } catch {
       credentials = {};
+    }
+  }
+  if (provider === "square" && credentials.connectedVia === "oauth") {
+    const refreshed = await refreshSquareCredentials(mode, credentials);
+    if (refreshed !== credentials) {
+      await db.update(paymentProviderConfigsTable).set({
+        encryptedCredentials: encryptCredentials(refreshed),
+        credentialHint: maskSecret(refreshed.accessToken),
+        updatedAt: new Date(),
+      }).where(and(
+        eq(paymentProviderConfigsTable.id, row.id),
+        eq(paymentProviderConfigsTable.organizationId, organizationId),
+      ));
+      credentials = refreshed;
     }
   }
   return {

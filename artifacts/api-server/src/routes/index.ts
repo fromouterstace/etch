@@ -58,19 +58,6 @@ router.use(healthRouter);
 router.use(publicInventoryRouter);
 router.use(authRouter);
 router.use(onboardingRouter);
-router.use((req, res, next) => {
-  if (req.method === "GET" && req.path === "/oauth/square/callback") {
-    trustedRlsContextMiddleware(req, res, (error) => {
-      if (error) {
-        next(error);
-        return;
-      }
-      squareOAuthRouter(req, res, next);
-    });
-    return;
-  }
-  next();
-});
 
 // Super-admin support console requires authenticated super-admin user (independent of tenant suspension)
 router.use(superAdminRouter);

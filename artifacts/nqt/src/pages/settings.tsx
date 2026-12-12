@@ -274,21 +274,21 @@ function PaymentProviderSection() {
     },
   });
 
+  const [provider, setProvider] = useState("manual_cash");
+  const [mode, setMode] = useState<"sandbox" | "live">("sandbox");
   const { data: squareOAuth } = useQuery<{
     configured: boolean;
     callbackUrl: string;
     scopes: string[];
   }>({
-    queryKey: ["square-oauth-status"],
+    queryKey: ["square-oauth-status", mode],
     queryFn: async () => {
-      const res = await fetch(apiUrl("/api/oauth/square/status"), { credentials: "include" });
+      const res = await fetch(apiUrl(`/api/oauth/square/status?mode=${mode}`), { credentials: "include" });
       if (!res.ok) throw new Error("Failed to check Square OAuth status");
       return (await res.json()) as { configured: boolean; callbackUrl: string; scopes: string[] };
     },
   });
 
-  const [provider, setProvider] = useState("manual_cash");
-  const [mode, setMode] = useState<"sandbox" | "live">("sandbox");
   const [accountId, setAccountId] = useState("");
   const [creds, setCreds] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);

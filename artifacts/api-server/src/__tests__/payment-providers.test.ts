@@ -63,7 +63,10 @@ describe("Pluggable Payment Providers — Encryption, Masking & Adapter Registry
 
   it("signs and verifies Square OAuth CSRF state and rejects expired or tampered tokens", () => {
     const now = 1_775_000_000_000;
-    const state = signSquareOAuthState({ organizationKey: "default", mode: "sandbox", now }, TEST_SECRET);
+    const state = signSquareOAuthState({
+      organizationKey: "fixture-stone", organizationId: 701, userId: "fixture-owner",
+      returnTo: "/settings", mode: "sandbox", now, nonce: "fixed-fixture",
+    }, TEST_SECRET);
 
     const ok = verifySquareOAuthState(state, now + 60_000, TEST_SECRET);
     assert.equal(ok?.mode, "sandbox");

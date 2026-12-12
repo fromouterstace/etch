@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@workspace/replit-auth-web";
 import {
   ArrowRight,
@@ -120,7 +120,9 @@ export default function OnboardingPage() {
   const [seeding, setSeeding] = useState(false);
   const [seedResult, setSeedResult] = useState<{ seededSlabs: number; seededBundles: number; denCode: string } | null>(null);
 
-  const [paymentProvider, setPaymentProvider] = useState<"stripe" | "square" | "manual_cash">("stripe");
+  const [paymentProvider, setPaymentProvider] = useState<"stripe" | "square" | "manual_cash">(
+    new URLSearchParams(window.location.search).has("square_oauth") ? "square" : "stripe",
+  );
   const [paymentMode, setPaymentMode] = useState<"sandbox" | "live">("sandbox");
   const [stripeSecretKey, setStripeSecretKey] = useState("");
   const [stripeWebhookSecret, setStripeWebhookSecret] = useState("");
@@ -128,6 +130,20 @@ export default function OnboardingPage() {
   const [squareLocationId, setSquareLocationId] = useState("");
   const [savingPayment, setSavingPayment] = useState(false);
   const [paymentConnected, setPaymentConnected] = useState<string | null>(null);
+  const { data: squareOAuth, isError: squareStatusError } = useQuery<{
+    configured: boolean; canManage: boolean; callbackUrl: string;
+  }>({
+    queryKey: ["square-oauth-status", existingOrganization?.id, paymentMode],
+    queryFn: async () => {
+      const res = await fetch(apiUrl(`/api/oauth/square/status?mode=${paymentMode}`), { credentials: "include" });
+      if (!res.ok) throw new Error("Could not check Square connection setup.");
+      return res.json();
+    },
+    enabled: hasTenantAccess && step === 3,
+  });
+  const squareResult = new URLSearchParams(window.location.search).get("square_oauth");
+  const squareConnected = squareResult === "connected";
+  const resumed = useRef<string | null>(null);
   const [savingWebsite, setSavingWebsite] = useState(false);
   const [copied, setCopied] = useState<"url" | "embed" | null>(null);
 
@@ -176,6 +192,9 @@ export default function OnboardingPage() {
   useEffect(() => {
     if (!auth.isLoading && auth.isAuthenticated) {
       if (hasTenantAccess && existingOrganization && resumeStep != null) {
+        const resumeKey = `${existingOrganization.id}:${resumeStep}`;
+        if (resumed.current === resumeKey) return;
+        resumed.current = resumeKey;
         setCreatedOrg({ name: existingOrganization.name, slug: existingOrganization.slug });
         setCompanyName(existingOrganization.name);
         setSlug(existingOrganization.slug);
@@ -1007,13 +1026,16 @@ export default function OnboardingPage() {
                   <div className="grid gap-2 sm:grid-cols-3">
                     {([
                       ["stripe", "Stripe", "Flexible online payments"],
-                      ["square", "Square", "Payments with Square"],
+                      ["square", "Square", "Connect securely with one click"],
                       ["manual_cash", "Manual", "Cash, check, or your own process"],
                     ] as const).map(([provider, label, description]) => (
                       <button
                         key={provider}
                         type="button"
-                        onClick={() => setPaymentProvider(provider)}
+                        onClick={() => {
+                          setPaymentProvider(provider);
+                          if (provider === "square") setPaymentMode("live");
+                        }}
                         className={cn("rounded-xl border px-3 py-3 text-left transition duration-200", paymentProvider === provider ? "border-[#779683] bg-[#eef3e7] ring-1 ring-[#9eb6a2]/50" : "border-[#e0e3da] bg-white hover:border-[#bdcabd]")}
                         data-testid={`button-payment-provider-${provider}`}
                       >
@@ -1023,7 +1045,47 @@ export default function OnboardingPage() {
                     ))}
                   </div>
 
-                  {paymentProvider !== "manual_cash" && (
+                  {squareResult && (
+                    <p role="status" data-testid="square-oauth-result" className="mt-4 rounded-xl border p-3 text-sm">
+                      {squareConnected
+                        ? "Square connected securely to this organization. You can continue."
+                        : squareResult === "denied"
+                          ? "Square authorization was cancelled. No connection was changed. You can try again."
+                          : "Square could not be connected. No connection was changed. Please try again."}
+                    </p>
+                  )}
+                  {paymentProvider === "square" && (
+                    <div className="mt-5 space-y-3 rounded-2xl border border-[#e2e4da] bg-white p-5">
+                      <h3 className="font-semibold text-[#354c44]">Connect with Square</h3>
+                      <p className="text-xs leading-5 text-[#77867e]">
+                        Authorize etch in Square. Your merchant account and active location are linked only to this organization.
+                        You do not need to copy access tokens.
+                      </p>
+                      <div className="flex gap-2">
+                        {(["sandbox", "live"] as const).map((mode) => (
+                          <Button key={mode} type="button" variant={paymentMode === mode ? "default" : "outline"}
+                            onClick={() => setPaymentMode(mode)}>{mode === "live" ? "Live account" : "Sandbox test"}</Button>
+                        ))}
+                      </div>
+                      <Button type="button" data-testid="button-connect-square-onboarding"
+                        disabled={!squareOAuth?.configured || !squareOAuth.canManage}
+                        onClick={() => {
+                          const url = apiUrl(`/api/oauth/square/start?mode=${paymentMode}&returnTo=onboarding`);
+                          if (window.self !== window.top) window.open(url, "_blank", "noopener,noreferrer");
+                          else window.location.assign(url);
+                        }}>
+                        <ExternalLink className="mr-2 h-4 w-4" /> Connect with Square
+                      </Button>
+                      <p className="text-xs text-[#77867e]">
+                        {squareStatusError ? "Could not load Square setup. Reload to try again."
+                          : !squareOAuth ? "Checking Square setup…"
+                            : !squareOAuth.canManage ? "Only your organization's owner or admin can connect Square."
+                              : !squareOAuth.configured ? `Square ${paymentMode} connection is not configured by etch yet. You can skip this step and return later.`
+                                : "Square opens securely outside the preview. Return to this wizard after authorizing."}
+                      </p>
+                    </div>
+                  )}
+                  {paymentProvider === "stripe" && (
                     <div className="mt-5 space-y-4 rounded-2xl border border-[#e2e4da] bg-white p-4 sm:p-5">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex items-center gap-2 text-sm font-semibold text-[#354c44]"><CreditCard className="h-4 w-4 text-[#648073]" />{paymentProvider === "stripe" ? "Stripe credentials" : "Square credentials"}</div>
@@ -1099,9 +1161,9 @@ export default function OnboardingPage() {
                   {paymentConnected && <p className="mt-4 text-xs text-[#5f7864]">Previously connected: {paymentConnected}</p>}
                   <div className="mt-auto flex flex-col-reverse gap-3 border-t border-[#e8e8df] pt-5 sm:flex-row sm:items-center sm:justify-between">
                     <Button type="button" variant="ghost" className="h-10 rounded-xl text-[#75847c]" onClick={() => goToStep(4)} data-testid="button-skip-payment"><SkipForward className="mr-2 h-4 w-4" />Do this later</Button>
-                    <Button type="button" onClick={() => void savePayment()} disabled={savingPayment} className="h-11 rounded-xl bg-[#d5e36c] px-5 font-semibold text-[#193c35] hover:bg-[#c9d95b]" data-testid="button-save-payment">
+                    <Button type="button" onClick={() => squareConnected ? goToStep(4) : void savePayment()} disabled={savingPayment || (paymentProvider === "square" && !squareConnected)} className="h-11 rounded-xl bg-[#d5e36c] px-5 font-semibold text-[#193c35] hover:bg-[#c9d95b]" data-testid="button-save-payment">
                       {savingPayment ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <ArrowRight className="mr-2 h-4 w-4" />}
-                      {savingPayment ? "Saving securely…" : "Save and continue"}
+                      {savingPayment ? "Saving securely…" : squareConnected ? "Continue" : "Save and continue"}
                     </Button>
                   </div>
                 </div>
