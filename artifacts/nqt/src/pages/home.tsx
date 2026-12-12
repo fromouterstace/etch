@@ -531,7 +531,12 @@ export default function Home() {
               <p className="mt-5 text-[21px] sm:text-[26px] font-semibold tracking-[-0.015em] text-[#C83E2B]">
                 The first OS for the natural stone industry.
               </p>
-              <p className="mt-4 max-w-[580px] text-[14.5px] sm:text-[15.5px] leading-[1.62] text-[#353430]">Natural stone isn't just beautiful - it's misunderstood.  No moore.  etch. takes a 4.3 billion year product journey and gives companies some of that time back with a total crossfunctional solution empowering companies to understand their business like never before.</p>
+              <p className="mt-4 max-w-[580px] text-[14.5px] sm:text-[15.5px] leading-[1.62] text-[#353430]">
+                Natural stone isn&apos;t just beautiful - it&apos;s misunderstood. No more.
+              </p>
+              <p className="mt-3 max-w-[580px] text-[14.5px] sm:text-[15.5px] leading-[1.62] text-[#353430]">
+                etch. takes a 4.3 billion year product journey and gives companies some of that time back by eliminating manual data entry, and with a battery of features - etch. is a crossfunctional solution empowering natural stone companies to understand their business like never before.
+              </p>
               <div className="mt-7 flex flex-wrap items-center gap-3">
                 <Link
                   href="/login?mode=trial"
