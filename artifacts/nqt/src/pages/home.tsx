@@ -548,102 +548,8 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Why etch */}
-        <section id="platform" className="relative overflow-hidden bg-white py-16 sm:py-24">
-          <EtchPattern className="pointer-events-none absolute inset-0 h-full w-full" />
-          <div className="relative z-10 mx-auto max-w-[1060px] px-5 sm:px-8">
-            <div className="rounded-2xl bg-[#F4F3EE] p-7 sm:p-10 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
-                BUILT FOR STONE OPERATORS
-              </p>
-              <h2
-                className="mt-3 max-w-[700px] text-[32px] sm:text-[44px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
-                style={DISPLAY_FONT}
-              >
-                Granular inventory tracking, AI automation, and fraud-proof governance in one OS.
-              </h2>
-
-              <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {WHY_ETCH_CARDS.map((card) => (
-                  <div
-                    key={card.num}
-                    className="rounded-xl border border-[#161616] bg-white p-6"
-                  >
-                    <div
-                      className="text-[26px] font-bold leading-none text-[#E13D2A]"
-                      style={DISPLAY_FONT}
-                    >
-                      {card.num}
-                    </div>
-                    <h3 className="mt-4 text-[15px] font-bold text-[#161616]">
-                      {card.title}
-                    </h3>
-                    <p className="mt-2.5 text-[13px] leading-[1.58] text-[#4A4945]">
-                      {card.body}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* ACE Procurement & Multi-Site Lifecycle */}
-        <section id="procurement" className="bg-[#161616] py-20 sm:py-24 text-white">
-          <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#E13D2A]">
-              ACE PROCUREMENT &amp; MULTI-LOCATION SCALE
-            </p>
-            <h2
-              className="mt-3 max-w-[720px] text-[32px] sm:text-[44px] font-bold leading-[1.08] tracking-[-0.03em] text-white"
-              style={DISPLAY_FONT}
-            >
-              Actionable Containers for Export — organized before the ship ever sails.
-            </h2>
-            <p className="mt-4 max-w-[630px] text-[14.5px] leading-[1.62] text-white/75">Stay organized and plan multi-material export containers ahead of shipment with ACE Procurement, let Claude handle supplier invoice, packing-list, and customs data entry on arrival, and scale naturally with repeatable processes across every warehouse and retail location.</p>
-
-            <div className="mt-10 grid grid-cols-1 gap-4 md:grid-cols-3">
-              {LIFECYCLE_PILLARS.map((pillar) => (
-                <div
-                  key={pillar.code}
-                  className="rounded-xl border border-white/20 bg-[#161616] p-6"
-                >
-                  <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-[#E13D2A]">
-                    {pillar.kicker}
-                  </p>
-                  <h3
-                    className="mt-1.5 text-[28px] font-bold leading-none tracking-[-0.02em] text-white"
-                    style={DISPLAY_FONT}
-                  >
-                    {pillar.code}
-                  </h3>
-                  <p className="mt-3 text-[13px] leading-[1.58] text-white/75">
-                    {pillar.body}
-                  </p>
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-4 rounded-xl bg-[#E23D2A] p-6">
-              <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-black/65">
-                AUDITABLE QOS · MOVEMENT MEMOS
-              </p>
-              <h3
-                className="mt-1.5 text-[24px] sm:text-[28px] font-bold leading-tight tracking-[-0.02em] text-white"
-                style={DISPLAY_FONT}
-              >
-                Every move, every bay, every slab — permanently recorded.
-              </h3>
-              <p className="mt-2.5 text-[13.5px] leading-[1.55] text-white/95">
-                From pre-export container plans to warehouse slotting, showroom intake, quote
-                holds, and paid sales, every transition writes a timestamped Movement Memo.
-              </p>
-            </div>
-          </div>
-        </section>
-
         {/* Granular Inventory & Multi-Location Grid */}
-        <section id="warehouse" className="relative overflow-hidden bg-white py-16 sm:py-24">
+        <section id="platform" className="relative overflow-hidden bg-white py-16 sm:py-24">
           <EtchPattern className="pointer-events-none absolute inset-0 h-full w-full" />
           <div className="relative z-10 mx-auto max-w-[1060px] px-5 sm:px-8">
             <div className="rounded-2xl bg-[#F4F3EE] p-7 sm:p-10 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
@@ -735,6 +641,100 @@ export default function Home() {
                     </div>
                   </div>
                 </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ACE Procurement & Multi-Site Lifecycle */}
+        <section id="procurement" className="bg-[#161616] py-20 sm:py-24 text-white">
+          <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#E13D2A]">
+              ACE PROCUREMENT &amp; MULTI-LOCATION SCALE
+            </p>
+            <h2
+              className="mt-3 max-w-[720px] text-[32px] sm:text-[44px] font-bold leading-[1.08] tracking-[-0.03em] text-white"
+              style={DISPLAY_FONT}
+            >
+              Actionable Containers for Export — organized before the ship ever sails.
+            </h2>
+            <p className="mt-4 max-w-[630px] text-[14.5px] leading-[1.62] text-white/75">Stay organized and plan multi-material export containers ahead of shipment with ACE Procurement, let Claude handle supplier invoice, packing-list, and customs data entry on arrival, and scale naturally with repeatable processes across every warehouse and retail location.</p>
+
+            <div className="mt-10 grid grid-cols-1 gap-4 md:grid-cols-3">
+              {LIFECYCLE_PILLARS.map((pillar) => (
+                <div
+                  key={pillar.code}
+                  className="rounded-xl border border-white/20 bg-[#161616] p-6"
+                >
+                  <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-[#E13D2A]">
+                    {pillar.kicker}
+                  </p>
+                  <h3
+                    className="mt-1.5 text-[28px] font-bold leading-none tracking-[-0.02em] text-white"
+                    style={DISPLAY_FONT}
+                  >
+                    {pillar.code}
+                  </h3>
+                  <p className="mt-3 text-[13px] leading-[1.58] text-white/75">
+                    {pillar.body}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-4 rounded-xl bg-[#E23D2A] p-6">
+              <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-black/65">
+                AUDITABLE QOS · MOVEMENT MEMOS
+              </p>
+              <h3
+                className="mt-1.5 text-[24px] sm:text-[28px] font-bold leading-tight tracking-[-0.02em] text-white"
+                style={DISPLAY_FONT}
+              >
+                Every move, every bay, every slab — permanently recorded.
+              </h3>
+              <p className="mt-2.5 text-[13.5px] leading-[1.55] text-white/95">
+                From pre-export container plans to warehouse slotting, showroom intake, quote
+                holds, and paid sales, every transition writes a timestamped Movement Memo.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Why etch */}
+        <section id="warehouse" className="relative overflow-hidden bg-white py-16 sm:py-24">
+          <EtchPattern className="pointer-events-none absolute inset-0 h-full w-full" />
+          <div className="relative z-10 mx-auto max-w-[1060px] px-5 sm:px-8">
+            <div className="rounded-2xl bg-[#F4F3EE] p-7 sm:p-10 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
+                BUILT FOR STONE OPERATORS
+              </p>
+              <h2
+                className="mt-3 max-w-[700px] text-[32px] sm:text-[44px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
+                style={DISPLAY_FONT}
+              >
+                Granular inventory tracking, AI automation, and fraud-proof governance in one OS.
+              </h2>
+
+              <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {WHY_ETCH_CARDS.map((card) => (
+                  <div
+                    key={card.num}
+                    className="rounded-xl border border-[#161616] bg-white p-6"
+                  >
+                    <div
+                      className="text-[26px] font-bold leading-none text-[#E13D2A]"
+                      style={DISPLAY_FONT}
+                    >
+                      {card.num}
+                    </div>
+                    <h3 className="mt-4 text-[15px] font-bold text-[#161616]">
+                      {card.title}
+                    </h3>
+                    <p className="mt-2.5 text-[13px] leading-[1.58] text-[#4A4945]">
+                      {card.body}
+                    </p>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
