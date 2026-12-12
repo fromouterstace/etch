@@ -568,14 +568,11 @@ export default function Home() {
                     style={DISPLAY_FONT}
                   >See every slab, in every location, in real time.
 </h2>
-                  <p className="mt-4 text-[14.5px] leading-[1.6] text-[#45443F]">
-                    Scale naturally with repeatable processes that empower real-time insights across
-                    all of your warehouse and retail locations:
-                  </p>
+                  <p className="mt-4 text-[14.5px] leading-[1.6] text-[#45443F]">From quarry to query - regardless of the taxonomy used by your suppliers - etch. conforms the entire industry to one standard internally - giving every team in your business a shared identifiers, the repeatable processes, tools, and actionable insights that empower real-time location reporting across the entire product journey.</p>
                   <ul className="mt-4 space-y-2.5 text-[#45443F] text-[15px]">
                     <li className="flex gap-2.5">
                       <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
-                      <span>Line item auditability of exact per-slab width, height, thickness, sq ft, sq m, net/gross kg, bundle code, block code, and cost basis straight from supplier packing lists</span>
+                      <span>Line item reporting of cost basis and exact dimensions</span>
                     </li>
                     <li className="flex gap-2.5">
                       <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
@@ -586,15 +583,11 @@ export default function Home() {
                     </li>
                     <li className="flex gap-2.5">
                       <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
-                      <span>
-                        Guided transfers between nonpublic warehouses and public retail showrooms
-                      </span>
+                      <span>Fro transfers between nonpublic warehouses and public retail showrooms</span>
                     </li>
                     <li className="flex gap-2.5">
                       <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
-                      <span>
-                        Full Movement Memo chain of custody on every slab detail page
-                      </span>
+                      <span>Movement Memos establish the quality control measure and chain of custody that make Directors of Operations blush</span>
                     </li>
                   </ul>
                 </div>
