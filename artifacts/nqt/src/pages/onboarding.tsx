@@ -35,6 +35,7 @@ import { useToast } from "@/hooks/use-toast";
 import { errMsg } from "@/lib/fmt";
 import { useOperator } from "@/lib/operator";
 import { cn } from "@/lib/utils";
+import "./onboarding.css";
 
 const apiUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
 const MAX_IMPORT_BYTES = 100 * 1024 * 1024;
@@ -54,6 +55,12 @@ type AuditedItem = {
 };
 type Step = 0 | 1 | 2 | 3 | 4 | 5;
 type ProviderState = { google: boolean; microsoft: boolean };
+type OnboardingSettings = {
+  salesTaxRatePercent: number;
+  paymentProcessingFeePercent: number;
+  refundWindowHours: number | null;
+  refundWindowConfigured: boolean;
+};
 
 const steps = [
   "Company",
@@ -136,6 +143,20 @@ export default function OnboardingPage() {
   const [savingPayment, setSavingPayment] = useState(false);
   const [paymentConnected, setPaymentConnected] = useState<string | null>(null);
   const [manualStripeEntry, setManualStripeEntry] = useState(false);
+  const [salesTaxRatePercent, setSalesTaxRatePercent] = useState("8.25");
+  const [paymentProcessingFeePercent, setPaymentProcessingFeePercent] = useState("3");
+  const [refundWindowHours, setRefundWindowHours] = useState("");
+  const [noRefundWindow, setNoRefundWindow] = useState(false);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const { data: onboardingSettings, isLoading: loadingOnboardingSettings, isError: onboardingSettingsError, refetch: refetchOnboardingSettings } = useQuery<OnboardingSettings>({
+    queryKey: ["app-settings"],
+    queryFn: async () => {
+      const res = await fetch(apiUrl("/api/settings"), { credentials: "include" });
+      if (!res.ok) throw new Error(`Could not load payment policy (HTTP ${res.status})`);
+      return (await res.json()) as OnboardingSettings;
+    },
+    enabled: hasTenantAccess && step === 3,
+  });
   const { data: squareOAuth, isError: squareStatusError } = useQuery<{
     configured: boolean; canManage: boolean; callbackUrl: string;
   }>({
@@ -165,6 +186,14 @@ export default function OnboardingPage() {
   const resumed = useRef<string | null>(null);
   const [savingWebsite, setSavingWebsite] = useState(false);
   const [copied, setCopied] = useState<"url" | "embed" | null>(null);
+
+  useEffect(() => {
+    if (!onboardingSettings) return;
+    setSalesTaxRatePercent(String(onboardingSettings.salesTaxRatePercent));
+    setPaymentProcessingFeePercent(String(onboardingSettings.paymentProcessingFeePercent));
+    setNoRefundWindow(onboardingSettings.refundWindowConfigured && onboardingSettings.refundWindowHours === null);
+    setRefundWindowHours(onboardingSettings.refundWindowHours == null ? "" : String(onboardingSettings.refundWindowHours));
+  }, [onboardingSettings]);
 
   useEffect(() => {
     try {
@@ -402,9 +431,47 @@ export default function OnboardingPage() {
     }
   };
 
+  const saveOnboardingPolicy = async () => {
+    const taxRate = Number(salesTaxRatePercent);
+    const feeRate = Number(paymentProcessingFeePercent);
+    const parsedRefundHours = Number(refundWindowHours);
+    if (!salesTaxRatePercent.trim() || !Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) {
+      throw new Error("Local sales tax must be a percentage between 0 and 100.");
+    }
+    if (!paymentProcessingFeePercent.trim() || !Number.isFinite(feeRate) || feeRate < 0 || feeRate > 100) {
+      throw new Error("Payment processing fee must be a percentage between 0 and 100.");
+    }
+    if (
+      !noRefundWindow &&
+      (!refundWindowHours.trim() || !Number.isInteger(parsedRefundHours) || parsedRefundHours < 0 || parsedRefundHours > 8760)
+    ) {
+      throw new Error("Enter a whole number from 0 to 8,760 hours, or choose no refund window.");
+    }
+    const response = await fetch(apiUrl("/api/settings"), {
+      method: "PATCH",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        salesTaxRatePercent: taxRate,
+        paymentProcessingFeePercent: feeRate,
+        refundWindowHours: noRefundWindow ? null : parsedRefundHours,
+      }),
+    });
+    const result = (await response.json()) as OnboardingSettings & { error?: string };
+    if (!response.ok) throw new Error(result.error || `Could not save payment policy (HTTP ${response.status})`);
+    qc.setQueryData(["app-settings"], result);
+  };
+
   const savePayment = async () => {
     setSavingPayment(true);
+    setSettingsError(null);
     try {
+      await saveOnboardingPolicy();
+      if (squareConnected || stripeConnected) {
+        toast({ title: "Payment policy saved", description: "Your quote, fee, and refund settings are ready." });
+        setStep(4);
+        return;
+      }
       const credentials: Record<string, string> = {};
       if (paymentProvider === "stripe_connect") {
         if (!stripeSecretKey.trim()) throw new Error("Add your Stripe Secret Key, or skip this for now.");
@@ -441,6 +508,21 @@ export default function OnboardingPage() {
       setStep(4);
     } catch (error) {
       toast({ title: "Payment setup couldn't be saved", description: errMsg(error), variant: "destructive" });
+      setSettingsError(errMsg(error));
+    } finally {
+      setSavingPayment(false);
+    }
+  };
+
+  const skipPaymentProcessor = async () => {
+    setSavingPayment(true);
+    setSettingsError(null);
+    try {
+      await saveOnboardingPolicy();
+      setStep(4);
+    } catch (error) {
+      setSettingsError(errMsg(error));
+      toast({ title: "Payment policy couldn't be saved", description: errMsg(error), variant: "destructive" });
     } finally {
       setSavingPayment(false);
     }
@@ -535,7 +617,7 @@ export default function OnboardingPage() {
 
   if (auth.isLoading && step === 0) {
     return (
-      <main className="min-h-[100dvh] bg-[#f3f0e8] p-5 sm:p-8">
+      <main className="etch-onboarding min-h-[100dvh] bg-[#f4f2ed] p-5 sm:p-8">
         <div className="mx-auto grid min-h-[80vh] max-w-6xl overflow-hidden rounded-[28px] border border-[#d8d7cb] bg-[#faf9f5] shadow-[0_28px_80px_rgba(31,55,49,.12)] lg:grid-cols-[.92fr_1.08fr]">
           <div className="hidden animate-pulse bg-[#173f39] p-12 lg:block" />
           <div className="flex flex-col justify-center p-8 sm:p-14">
@@ -558,7 +640,7 @@ export default function OnboardingPage() {
     step <= 1
   ) {
     return (
-      <main className="min-h-[100dvh] bg-[#f3f0e8] px-4 py-10 flex items-center justify-center">
+    <main className="etch-onboarding min-h-[100dvh] bg-[#f4f2ed] px-4 py-10 flex items-center justify-center">
         <div
           data-testid="card-already-has-org"
           className="max-w-lg w-full rounded-[24px] border border-[#d8d7cb] bg-[#fbfaf6] p-8 shadow-[0_24px_70px_rgba(31,55,49,.12)] space-y-5"
@@ -606,18 +688,20 @@ export default function OnboardingPage() {
   }
 
   return (
-    <main className="min-h-[100dvh] bg-[#f3f0e8] px-3 py-4 sm:px-6 sm:py-8">
+    <main className="etch-onboarding min-h-[100dvh] bg-[#f4f2ed] px-3 py-4 sm:px-6 sm:py-8">
       <div className="mx-auto grid min-h-[calc(100dvh-2rem)] max-w-6xl overflow-hidden rounded-[28px] border border-[#d9d8ce] bg-[#fbfaf6] shadow-[0_28px_80px_rgba(31,55,49,.12)] lg:min-h-[min(850px,calc(100dvh-4rem))] lg:grid-cols-[.84fr_1.16fr]">
-        <aside className="relative flex min-h-[250px] flex-col justify-between overflow-hidden bg-[#173f39] px-7 py-7 text-[#f5f1e8] sm:px-10 sm:py-10 lg:min-h-full lg:px-12 lg:py-12">
-          <div aria-hidden="true" className="pointer-events-none absolute -right-28 top-24 h-80 w-80 rounded-full border border-[#a9ba93]/20" />
-          <div aria-hidden="true" className="pointer-events-none absolute -right-8 top-44 h-52 w-52 rounded-full border border-[#db7954]/30" />
-          <div aria-hidden="true" className="pointer-events-none absolute -bottom-40 -left-32 h-96 w-96 rounded-full bg-[#214d45]" />
+        <aside className="onboarding-ink relative flex min-h-[250px] flex-col justify-between overflow-hidden bg-[#171716] px-7 py-7 text-[#f5f1e8] sm:px-10 sm:py-10 lg:min-h-full lg:px-12 lg:py-12">
+          <svg aria-hidden="true" className="onboarding-squiggle pointer-events-none absolute -right-10 top-28 h-52 w-64 opacity-80" viewBox="0 0 260 180" fill="none">
+            <path d="M-8 82C22 19 55 25 71 70s19 77 49 70c31-7 27-92 62-108 21-10 38 1 48 24" />
+            <path d="M54 184c17-35 44-59 71-42s34 49 63 39 32-43 59-61" />
+          </svg>
+          <div aria-hidden="true" className="pointer-events-none absolute -bottom-32 -left-28 h-80 w-80 rounded-full border border-white/10" />
           <div className="relative z-10 flex items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#d5e36c] text-[#173f39]">
-                <span className="h-3.5 w-3.5 rotate-45 border-2 border-current" />
+              <span className="grid h-9 w-9 place-items-center rounded-full bg-[#e84635] text-white font-display text-2xl font-bold leading-none">
+                e
               </span>
-              <span className="text-[21px] font-bold tracking-[-.06em]">etch</span>
+              <span className="text-[21px] font-bold tracking-[-.06em]">tch</span>
             </div>
             {auth.isAuthenticated && (
               <Button
@@ -636,8 +720,8 @@ export default function OnboardingPage() {
           <div className="relative z-10 my-8 max-w-md lg:my-0">
             {step === 0 ? (
               <>
-                <div className="mb-5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.2em] text-[#d5e36c]">
-                  <span className="h-px w-7 bg-[#d5e36c]" />
+                  <div className="mb-5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.2em] text-[#f06454]">
+                  <span className="h-px w-7 bg-[#e84635]" />
                   Your 30-day free trial
                 </div>
                 <h1 className="font-display text-[clamp(2.3rem,5vw,4rem)] font-semibold leading-[1.03] tracking-[-.055em]">
@@ -647,7 +731,7 @@ export default function OnboardingPage() {
                   Sign in first. Then we&apos;ll introduce etch and set up your company together.
                 </p>
                 <div className="mt-10 flex items-center gap-3 text-xs text-[#c6d4ca]">
-                  <span className="grid h-8 w-8 place-items-center rounded-full border border-white/20 text-[#d5e36c]">
+                  <span className="grid h-8 w-8 place-items-center rounded-full border border-white/20 text-[#f06454]">
                     <Check className="h-4 w-4" />
                   </span>
                   Five quick steps. Set up at your pace.
@@ -655,21 +739,21 @@ export default function OnboardingPage() {
               </>
             ) : step === 1 ? (
               <>
-                <div className="mb-5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.2em] text-[#d5e36c]">
-                  <span className="h-px w-7 bg-[#d5e36c]" />
+                <div className="mb-5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.2em] text-[#f06454]">
+                  <span className="h-px w-7 bg-[#e84635]" />
                   Stone, meet simple
                 </div>
                 <h1 className="font-display text-[clamp(2.3rem,5vw,4rem)] font-semibold leading-[1.03] tracking-[-.055em]">
                   Hi, I&apos;m etch.
                 </h1>
                 <p className="mt-5 max-w-sm text-[16px] leading-7 text-[#d4dfd7]">
-                  Unlike natural stone, this onboarding should feel like a 1 on the Mohs scale—easy to get through.
+                  Set the essentials once. Then bring inventory, quoting, and payments into one clear place.
                 </p>
               </>
             ) : (
               <>
-                <div className="mb-5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.2em] text-[#d5e36c]">
-                  <span className="h-px w-7 bg-[#d5e36c]" />
+                <div className="mb-5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.2em] text-[#f06454]">
+                  <span className="h-px w-7 bg-[#e84635]" />
                   Your stone business, in its element
                 </div>
                 <h1 className="font-display text-[clamp(2.1rem,4vw,3.4rem)] font-semibold leading-[1.04] tracking-[-.055em]">
@@ -895,15 +979,16 @@ export default function OnboardingPage() {
                             <div className="space-y-2">
                               {list.map((facility, index) => (
                                 <div className="grid grid-cols-[minmax(0,1fr)_70px_62px_30px] items-center gap-2" key={`${kind}-${index}`}>
-                                  <Input aria-label={`${kind} ${index + 1} name`} value={facility.name} onChange={(event) => editFacility(kind, index, { name: event.target.value })} className="h-9 min-w-0 rounded-lg border-[#e0e3da] text-xs" />
-                                  <Input aria-label={`${kind} ${index + 1} code`} value={facility.code} maxLength={6} onChange={(event) => editFacility(kind, index, { code: event.target.value.toUpperCase() })} className="h-9 rounded-lg border-[#e0e3da] font-mono text-xs" />
-                                  <Input aria-label={`${kind} ${index + 1} zones`} type="number" min={1} max={20} value={facility.zoneCount} onChange={(event) => editFacility(kind, index, { zoneCount: event.target.value })} className="h-9 rounded-lg border-[#e0e3da] text-xs" />
+                                  <Input aria-label={`${kind} ${index + 1} name`} data-testid={`input-onboarding-${kind}-${index}-name`} value={facility.name} onChange={(event) => editFacility(kind, index, { name: event.target.value })} className="h-9 min-w-0 rounded-lg border-[#e0e3da] text-xs" />
+                                  <Input aria-label={`${kind} ${index + 1} code`} data-testid={`input-onboarding-${kind}-${index}-code`} value={facility.code} maxLength={6} onChange={(event) => editFacility(kind, index, { code: event.target.value.toUpperCase() })} className="h-9 rounded-lg border-[#e0e3da] font-mono text-xs" />
+                                  <Input aria-label={`${kind} ${index + 1} zones`} data-testid={`input-onboarding-${kind}-${index}-zones`} type="number" min={1} max={20} value={facility.zoneCount} onChange={(event) => editFacility(kind, index, { zoneCount: event.target.value })} className="h-9 rounded-lg border-[#e0e3da] text-xs" />
                                   <Button
                                     type="button"
                                     variant="ghost"
                                     size="icon"
                                     disabled={list.length < 2}
                                     aria-label={`Remove ${kind} ${index + 1}`}
+                                    data-testid={`button-remove-${kind}-${index}`}
                                     onClick={() => (kind === "warehouse" ? setWarehouses((current) => current.filter((_, i) => i !== index)) : setStorefronts((current) => current.filter((_, i) => i !== index)))}
                                     className="h-8 w-8 text-[#8b938b] hover:text-[#b65d43]"
                                   >
@@ -941,7 +1026,7 @@ export default function OnboardingPage() {
                           <li><span className="mr-2 font-mono text-[#b76d4f]">03</span>Open the workbook in Excel or Sheets, then save or download as <strong className="font-semibold text-[#435a51]">CSV UTF-8</strong>.</li>
                         </ol>
                         <p className="mt-2 text-[11px] leading-5 text-[#89948d]">SlabWare exports an Excel workbook from this icon—not a direct CSV. The CSV save happens in your spreadsheet app.</p>
-                        <a href="https://slabware.com/PostDetalhe.aspx?idp=w0y%20vvXnXL9lqsH6eHaRZQ%3D%3D" target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-[10px] font-semibold text-[#55766a] underline decoration-[#b3c3b6] underline-offset-4">
+                        <a href="https://slabware.com/PostDetalhe.aspx?idp=w0y%20vvXnXL9lqsH6eHaRZQ%3D%3D" target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-[10px] font-semibold text-[#55766a] underline decoration-[#b3c3b6] underline-offset-4" data-testid="link-slabware-export-guide">
                           SlabWare export guide <ExternalLink className="h-3 w-3" />
                         </a>
                       </div>
@@ -950,7 +1035,7 @@ export default function OnboardingPage() {
 
                   <div className="mt-5 space-y-4">
                     <Field label="Upload your CSV" htmlFor="onb-csv" hint="CSV UTF-8 or plain text · up to 100 MB">
-                      <label htmlFor="onb-csv" className="group flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-[#bfcabf] bg-[#f6f7f0] px-4 py-6 text-center transition duration-200 hover:border-[#829d82] hover:bg-[#f1f4e9]">
+                      <label htmlFor="onb-csv" className="group flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-[#bfcabf] bg-[#f6f7f0] px-4 py-6 text-center transition duration-200 hover:border-[#829d82] hover:bg-[#f1f4e9]" data-testid="label-onboarding-inventory-upload">
                         <span className="grid h-10 w-10 place-items-center rounded-full bg-white text-[#627d70] shadow-sm"><Upload className="h-4 w-4" /></span>
                         <span className="mt-2 text-sm font-semibold text-[#425950]">{inventorySourceName || "Choose a CSV file"}</span>
                         <span className="mt-1 text-xs text-[#849189]">Browse files from your device</span>
@@ -961,6 +1046,7 @@ export default function OnboardingPage() {
                       <Field label="Or paste CSV contents" htmlFor="onb-paste">
                         <textarea
                           id="onb-paste"
+                          data-testid="textarea-onboarding-inventory-content"
                           value={inventoryContent}
                           onChange={(event) => {
                             setInventoryContent(event.target.value);
@@ -972,7 +1058,6 @@ export default function OnboardingPage() {
                           rows={4}
                           placeholder={"Material,Finish,Slab ID,Length,Width\nTaj Mahal,Polished,TM-001,120,74"}
                           className="w-full resize-y rounded-xl border border-[#d9ddd4] bg-white px-3 py-2.5 font-mono text-xs leading-5 text-[#354c44] placeholder:text-[#a0aaa1] shadow-sm outline-none transition focus:border-[#799787] focus:ring-2 focus:ring-[#a1b6a6]/30"
-                          data-testid="textarea-onboarding-inventory-content"
                         />
                       </Field>
                       <span className="pb-3 text-center text-[10px] font-semibold uppercase tracking-wider text-[#9aa49b]">or</span>
@@ -993,7 +1078,7 @@ export default function OnboardingPage() {
                     <div className="mt-5 space-y-3">
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-xs font-semibold text-[#435a51]">{auditedItems.length} rows · {totalSlabs} slabs to check</p>
-                        <Button type="button" variant="outline" size="sm" className="h-8 rounded-lg border-[#d9ddd4] text-xs" onClick={() => setAuditedItems((items) => [...items, { stoneClassName: "Quartzite", speciesName: "", finishName: "Polished", slabCount: 1, lengthIn: 120, widthIn: 72, salesQuotePrice: null, supplierName: "", notes: "" }])}>
+                        <Button type="button" variant="outline" size="sm" className="h-8 rounded-lg border-[#d9ddd4] text-xs" onClick={() => setAuditedItems((items) => [...items, { stoneClassName: "Quartzite", speciesName: "", finishName: "Polished", slabCount: 1, lengthIn: 120, widthIn: 72, salesQuotePrice: null, supplierName: "", notes: "" }])} data-testid="button-add-inventory-row">
                           <Plus className="mr-1 h-3.5 w-3.5" /> Add row
                         </Button>
                       </div>
@@ -1005,14 +1090,14 @@ export default function OnboardingPage() {
                           <tbody>
                             {auditedItems.map((item, index) => (
                               <tr key={`audit-${index}`} className="border-t border-[#edf0e9]">
-                                <td className="px-2 py-2"><Input aria-label={`Stone class row ${index + 1}`} value={item.stoneClassName} onChange={(event) => setAuditedItems((rows) => rows.map((row, i) => i === index ? { ...row, stoneClassName: event.target.value } : row))} className="h-8 w-24 border-[#e1e5dc] text-xs" /></td>
-                                <td className="px-2 py-2"><Input aria-label={`Species row ${index + 1}`} value={item.speciesName} onChange={(event) => setAuditedItems((rows) => rows.map((row, i) => i === index ? { ...row, speciesName: event.target.value } : row))} className="h-8 w-28 border-[#e1e5dc] text-xs" /></td>
-                                <td className="px-2 py-2"><Input aria-label={`Finish row ${index + 1}`} value={item.finishName} onChange={(event) => setAuditedItems((rows) => rows.map((row, i) => i === index ? { ...row, finishName: event.target.value } : row))} className="h-8 w-24 border-[#e1e5dc] text-xs" /></td>
-                                <td className="px-2 py-2"><Input aria-label={`Slab count row ${index + 1}`} type="number" min={1} value={item.slabCount} onChange={(event) => setAuditedItems((rows) => rows.map((row, i) => i === index ? { ...row, slabCount: Number(event.target.value) } : row))} className="h-8 w-16 border-[#e1e5dc] text-xs" /></td>
-                                <td className="px-2 py-2"><Input aria-label={`Length row ${index + 1}`} type="number" value={item.lengthIn} onChange={(event) => setAuditedItems((rows) => rows.map((row, i) => i === index ? { ...row, lengthIn: Number(event.target.value) } : row))} className="h-8 w-16 border-[#e1e5dc] text-xs" /></td>
-                                <td className="px-2 py-2"><Input aria-label={`Width row ${index + 1}`} type="number" value={item.widthIn} onChange={(event) => setAuditedItems((rows) => rows.map((row, i) => i === index ? { ...row, widthIn: Number(event.target.value) } : row))} className="h-8 w-16 border-[#e1e5dc] text-xs" /></td>
-                                <td className="px-2 py-2"><Input aria-label={`Price row ${index + 1}`} type="number" value={item.salesQuotePrice ?? ""} onChange={(event) => setAuditedItems((rows) => rows.map((row, i) => i === index ? { ...row, salesQuotePrice: event.target.value ? Number(event.target.value) : null } : row))} className="h-8 w-20 border-[#e1e5dc] text-xs" /></td>
-                                <td className="px-2 py-2"><Button type="button" variant="ghost" size="icon" aria-label={`Remove row ${index + 1}`} onClick={() => setAuditedItems((rows) => rows.filter((_, i) => i !== index))} className="h-7 w-7 text-[#929b92] hover:text-[#b65d43]"><Trash2 className="h-3.5 w-3.5" /></Button></td>
+                                <td className="px-2 py-2"><Input aria-label={`Stone class row ${index + 1}`} data-testid={`input-audited-stone-class-${index}`} value={item.stoneClassName} onChange={(event) => setAuditedItems((rows) => rows.map((row, i) => i === index ? { ...row, stoneClassName: event.target.value } : row))} className="h-8 w-24 border-[#e1e5dc] text-xs" /></td>
+                                <td className="px-2 py-2"><Input aria-label={`Species row ${index + 1}`} data-testid={`input-audited-species-${index}`} value={item.speciesName} onChange={(event) => setAuditedItems((rows) => rows.map((row, i) => i === index ? { ...row, speciesName: event.target.value } : row))} className="h-8 w-28 border-[#e1e5dc] text-xs" /></td>
+                                <td className="px-2 py-2"><Input aria-label={`Finish row ${index + 1}`} data-testid={`input-audited-finish-${index}`} value={item.finishName} onChange={(event) => setAuditedItems((rows) => rows.map((row, i) => i === index ? { ...row, finishName: event.target.value } : row))} className="h-8 w-24 border-[#e1e5dc] text-xs" /></td>
+                                <td className="px-2 py-2"><Input aria-label={`Slab count row ${index + 1}`} data-testid={`input-audited-slab-count-${index}`} type="number" min={1} value={item.slabCount} onChange={(event) => setAuditedItems((rows) => rows.map((row, i) => i === index ? { ...row, slabCount: Number(event.target.value) } : row))} className="h-8 w-16 border-[#e1e5dc] text-xs" /></td>
+                                <td className="px-2 py-2"><Input aria-label={`Length row ${index + 1}`} data-testid={`input-audited-length-${index}`} type="number" value={item.lengthIn} onChange={(event) => setAuditedItems((rows) => rows.map((row, i) => i === index ? { ...row, lengthIn: Number(event.target.value) } : row))} className="h-8 w-16 border-[#e1e5dc] text-xs" /></td>
+                                <td className="px-2 py-2"><Input aria-label={`Width row ${index + 1}`} data-testid={`input-audited-width-${index}`} type="number" value={item.widthIn} onChange={(event) => setAuditedItems((rows) => rows.map((row, i) => i === index ? { ...row, widthIn: Number(event.target.value) } : row))} className="h-8 w-16 border-[#e1e5dc] text-xs" /></td>
+                                <td className="px-2 py-2"><Input aria-label={`Price row ${index + 1}`} data-testid={`input-audited-price-${index}`} type="number" value={item.salesQuotePrice ?? ""} onChange={(event) => setAuditedItems((rows) => rows.map((row, i) => i === index ? { ...row, salesQuotePrice: event.target.value ? Number(event.target.value) : null } : row))} className="h-8 w-20 border-[#e1e5dc] text-xs" /></td>
+                                <td className="px-2 py-2"><Button type="button" variant="ghost" size="icon" aria-label={`Remove row ${index + 1}`} data-testid={`button-remove-audited-row-${index}`} onClick={() => setAuditedItems((rows) => rows.filter((_, i) => i !== index))} className="h-7 w-7 text-[#929b92] hover:text-[#b65d43]"><Trash2 className="h-3.5 w-3.5" /></Button></td>
                               </tr>
                             ))}
                           </tbody>
@@ -1026,7 +1111,7 @@ export default function OnboardingPage() {
                       <SkipForward className="mr-2 h-4 w-4" /> Skip for now
                     </Button>
                     <div className="flex flex-col-reverse gap-2 sm:flex-row">
-                      <Button type="button" variant="outline" disabled={auditing || (!inventoryUrl.trim() && !inventoryContent.trim())} onClick={() => void auditInventory()} className="h-11 rounded-xl border-[#d9ddd4] px-4 text-[#354c44]">
+                      <Button type="button" variant="outline" disabled={auditing || (!inventoryUrl.trim() && !inventoryContent.trim())} onClick={() => void auditInventory()} className="h-11 rounded-xl border-[#d9ddd4] px-4 text-[#354c44]" data-testid="button-review-inventory-import">
                         {auditing ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
                         {auditing ? "Reviewing CSV…" : "Review import"}
                       </Button>
@@ -1042,6 +1127,60 @@ export default function OnboardingPage() {
               {step === 3 && (
                 <div className="rise flex flex-1 flex-col">
                   <p className="mb-5 max-w-xl text-sm leading-6 text-[#6d7c74]">Connect an existing account to take online payments from quotes and invoices. Credentials are sent securely and never shown again.</p>
+                  <div className="mb-5 rounded-2xl border border-[#e2e0d9] bg-[#f5f3ee] p-4 sm:p-5" data-testid="panel-onboarding-payment-policy">
+                    <div className="mb-4 flex items-start gap-3">
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#171716] text-white"><CreditCard className="h-4 w-4" /></span>
+                      <div>
+                        <h3 className="text-sm font-semibold text-[#242321]">Set your sales policy</h3>
+                        <p className="mt-1 text-xs leading-5 text-[#77756f]">These defaults appear in your sales quotes. You can change them later in settings.</p>
+                      </div>
+                    </div>
+                    {loadingOnboardingSettings ? (
+                      <div className="grid gap-3 sm:grid-cols-2" aria-label="Loading saved payment policy">
+                        <div className="h-16 animate-pulse rounded-xl bg-[#e7e4dd]" />
+                        <div className="h-16 animate-pulse rounded-xl bg-[#e7e4dd]" />
+                      </div>
+                    ) : onboardingSettingsError ? (
+                      <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-[#e7b9b1] bg-[#fff4f1] p-3 sm:flex-row sm:items-center" role="alert" data-testid="text-payment-policy-load-error">
+                        <p className="text-xs leading-5 text-[#8e3429]">Saved policy couldn't be loaded. Retry before continuing.</p>
+                        <Button type="button" variant="outline" className="h-9 rounded-lg border-[#d88b7f] text-[#8e3429]" onClick={() => void refetchOnboardingSettings()} data-testid="button-retry-payment-policy">
+                          Retry settings
+                        </Button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <Field label="Local sales tax rate (%)" htmlFor="onb-sales-tax" hint="Applied to taxable quote subtotal.">
+                            <div className="relative">
+                              <Input id="onb-sales-tax" type="number" min={0} max={100} step="0.01" value={salesTaxRatePercent} onChange={(event) => setSalesTaxRatePercent(event.target.value)} className="h-11 rounded-xl border-[#d9d6cf] bg-white pr-9 tabular-nums" data-testid="input-onboarding-sales-tax-rate" />
+                              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-[#8a8780]">%</span>
+                            </div>
+                          </Field>
+                          <Field label="Payment processing fee (%)" htmlFor="onb-processing-fee" hint="Set to 0 to waive the fee.">
+                            <div className="relative">
+                              <Input id="onb-processing-fee" type="number" min={0} max={100} step="0.01" value={paymentProcessingFeePercent} onChange={(event) => setPaymentProcessingFeePercent(event.target.value)} className="h-11 rounded-xl border-[#d9d6cf] bg-white pr-9 tabular-nums" data-testid="input-onboarding-processing-fee-rate" />
+                              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-[#8a8780]">%</span>
+                            </div>
+                          </Field>
+                        </div>
+                        <div className="mt-4 border-t border-[#e5e1d9] pt-4">
+                          <Field label="Refund window closes (hours after purchase)" htmlFor="onb-refund-window" hint="Enter a whole number of hours during which a refund may be requested.">
+                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                              <div className="relative max-w-[220px] flex-1">
+                              <Input id="onb-refund-window" type="number" min={0} max={8760} step={1} disabled={noRefundWindow} value={refundWindowHours} onChange={(event) => setRefundWindowHours(event.target.value)} placeholder="e.g. 48" className="h-11 rounded-xl border-[#d9d6cf] bg-white pr-16 tabular-nums disabled:opacity-50" data-testid="input-onboarding-refund-window-hours" />
+                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[#8a8780]">hours</span>
+                              </div>
+                              <label htmlFor="onb-no-refund-window" className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl border border-[#dedbd4] bg-white px-3 text-xs font-medium text-[#45433f]" data-testid="label-onboarding-no-refund-window">
+                                <input id="onb-no-refund-window" type="checkbox" checked={noRefundWindow} onChange={(event) => { setNoRefundWindow(event.target.checked); if (event.target.checked) setRefundWindowHours(""); }} className="h-4 w-4 accent-[#e84635]" data-testid="checkbox-onboarding-no-refund-window" />
+                                No refund window
+                              </label>
+                            </div>
+                          </Field>
+                        </div>
+                      </>
+                    )}
+                    {settingsError && <p className="mt-3 rounded-lg bg-[#fff1ed] px-3 py-2 text-xs text-[#a63e31]" role="alert" data-testid="text-payment-policy-save-error">{settingsError}</p>}
+                  </div>
                   <div className="grid gap-2 sm:grid-cols-3">
                     {([
                       ["stripe_connect", "Stripe", "Connect securely with one click"],
@@ -1092,7 +1231,7 @@ export default function OnboardingPage() {
                       <div className="flex gap-2">
                         {(["sandbox", "live"] as const).map((mode) => (
                           <Button key={mode} type="button" variant={paymentMode === mode ? "default" : "outline"}
-                            onClick={() => setPaymentMode(mode)}>{mode === "live" ? "Live account" : "Sandbox test"}</Button>
+                            onClick={() => setPaymentMode(mode)} data-testid={`button-square-oauth-mode-${mode}`}>{mode === "live" ? "Live account" : "Sandbox test"}</Button>
                         ))}
                       </div>
                       <Button type="button" data-testid="button-connect-square-onboarding"
@@ -1107,7 +1246,7 @@ export default function OnboardingPage() {
                       <p className="text-xs text-[#77867e]">
                         {squareStatusError ? "Could not load Square setup. Reload to try again."
                           : !squareOAuth ? "Checking Square setup…"
-                            : !squareOAuth.canManage ? "Only your organization's owner or admin can connect Square."
+                          : !squareOAuth.canManage ? "A workspace admin can connect Square."
                               : !squareOAuth.configured ? `Square ${paymentMode} connection is not configured by etch yet. You can skip this step and return later.`
                                 : "Square opens securely outside the preview. Return to this wizard after authorizing."}
                       </p>
@@ -1139,7 +1278,7 @@ export default function OnboardingPage() {
                       <p className="text-xs text-[#77867e]">
                         {stripeStatusError ? "Could not load Stripe setup. Reload to try again."
                           : !stripeOAuth ? "Checking Stripe setup…"
-                            : !stripeOAuth.canManage ? "Only your organization's owner or admin can connect Stripe."
+                            : !stripeOAuth.canManage ? "A workspace admin can connect Stripe."
                               : !stripeOAuth.configured ? `Stripe ${paymentMode === "live" ? "live" : "test"} Connect is not configured by etch yet. You can skip this step and return later.`
                                 : "Stripe opens securely outside the preview. Return to this wizard after authorizing."}
                       </p>
@@ -1149,7 +1288,7 @@ export default function OnboardingPage() {
                         </summary>
                         <div className="mt-4 space-y-4">
                           <p className="text-xs leading-5 text-[#77867e]">In your Stripe Dashboard, open Developers → API keys. Use a test secret key for sandbox, or a live secret key for production.</p>
-                          <a href="https://dashboard.stripe.com/apikeys" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-[#55766a] underline decoration-[#b3c3b6] underline-offset-4 hover:text-[#315447]">Open Stripe API keys <ExternalLink className="h-3 w-3" /></a>
+                          <a href="https://dashboard.stripe.com/apikeys" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-[#55766a] underline decoration-[#b3c3b6] underline-offset-4 hover:text-[#315447]" data-testid="link-stripe-api-keys">Open Stripe API keys <ExternalLink className="h-3 w-3" /></a>
                           <Field label="Secret key" htmlFor="stripe-secret">
                             <Input id="stripe-secret" type="password" autoComplete="new-password" value={stripeSecretKey} onChange={(event) => setStripeSecretKey(event.target.value)} placeholder={paymentMode === "sandbox" ? "sk_test_••••••••••••" : "sk_live_••••••••••••"} className="h-11 rounded-xl border-[#d9ddd4] bg-white font-mono text-xs" data-testid="input-stripe-secret" />
                           </Field>
@@ -1166,18 +1305,20 @@ export default function OnboardingPage() {
                                 value={paymentWebhookUrl}
                                 aria-label="Stripe payment webhook URL"
                                 className="h-9 min-w-0 rounded-lg border-[#d9ddd4] bg-white font-mono text-[10px]"
+                                data-testid="input-stripe-payment-webhook-url"
                               />
                               <Button
                                 type="button"
                                 variant="outline"
                                 className="h-9 shrink-0 rounded-lg border-[#d9ddd4] text-xs"
                                 onClick={() => void copyValue(paymentWebhookUrl, "url")}
+                                data-testid="button-copy-stripe-webhook-url"
                               >
                                 {copied === "url" ? <Check className="mr-1.5 h-3.5 w-3.5" /> : <Copy className="mr-1.5 h-3.5 w-3.5" />}
                                 Copy endpoint
                               </Button>
                             </div>
-                            <a href="https://dashboard.stripe.com/webhooks" target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-[10px] font-semibold text-[#55766a] underline decoration-[#b3c3b6] underline-offset-4">
+                            <a href="https://dashboard.stripe.com/webhooks" target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-[10px] font-semibold text-[#55766a] underline decoration-[#b3c3b6] underline-offset-4" data-testid="link-stripe-webhooks">
                               Open Stripe webhooks <ExternalLink className="h-3 w-3" />
                             </a>
                           </div>
@@ -1197,8 +1338,8 @@ export default function OnboardingPage() {
                       </div>
                       <p className="text-xs leading-5 text-[#77867e]">In Square Developer Dashboard, open your application and find its Access Token. Find your Location ID under Locations in the Square Dashboard.</p>
                       <div className="flex flex-wrap gap-x-4 gap-y-1">
-                        <a href="https://developer.squareup.com/apps" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-[#55766a] underline decoration-[#b3c3b6] underline-offset-4 hover:text-[#315447]">Square applications <ExternalLink className="h-3 w-3" /></a>
-                        <a href="https://squareup.com/dashboard/locations" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-[#55766a] underline decoration-[#b3c3b6] underline-offset-4 hover:text-[#315447]">Square locations <ExternalLink className="h-3 w-3" /></a>
+                        <a href="https://developer.squareup.com/apps" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-[#55766a] underline decoration-[#b3c3b6] underline-offset-4 hover:text-[#315447]" data-testid="link-square-applications">Square applications <ExternalLink className="h-3 w-3" /></a>
+                        <a href="https://squareup.com/dashboard/locations" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-[#55766a] underline decoration-[#b3c3b6] underline-offset-4 hover:text-[#315447]" data-testid="link-square-locations">Square locations <ExternalLink className="h-3 w-3" /></a>
                       </div>
                       <Field label="Access token" htmlFor="square-token">
                         <Input id="square-token" type="password" autoComplete="new-password" value={squareAccessToken} onChange={(event) => setSquareAccessToken(event.target.value)} placeholder="Square access token" className="h-11 rounded-xl border-[#d9ddd4] bg-white font-mono text-xs" data-testid="input-square-token" />
@@ -1220,8 +1361,8 @@ export default function OnboardingPage() {
                   )}
                   {paymentConnected && <p className="mt-4 text-xs text-[#5f7864]">Previously connected: {paymentConnected}</p>}
                   <div className="mt-auto flex flex-col-reverse gap-3 border-t border-[#e8e8df] pt-5 sm:flex-row sm:items-center sm:justify-between">
-                    <Button type="button" variant="ghost" className="h-10 rounded-xl text-[#75847c]" onClick={() => goToStep(4)} data-testid="button-skip-payment"><SkipForward className="mr-2 h-4 w-4" />Do this later</Button>
-                    <Button type="button" onClick={() => (squareConnected || stripeConnected) ? goToStep(4) : void savePayment()} disabled={savingPayment || (paymentProvider === "square" && !squareConnected) || (paymentProvider === "stripe_connect" && !stripeConnected && !manualStripeEntry)} className="h-11 rounded-xl bg-[#d5e36c] px-5 font-semibold text-[#193c35] hover:bg-[#c9d95b]" data-testid="button-save-payment">
+                    <Button type="button" variant="ghost" className="h-10 rounded-xl text-[#75847c]" disabled={savingPayment || loadingOnboardingSettings || onboardingSettingsError} onClick={() => void skipPaymentProcessor()} data-testid="button-skip-payment"><SkipForward className="mr-2 h-4 w-4" />Do this later</Button>
+                    <Button type="button" onClick={() => void savePayment()} disabled={savingPayment || loadingOnboardingSettings || onboardingSettingsError || (paymentProvider === "square" && !squareConnected) || (paymentProvider === "stripe_connect" && !stripeConnected && !manualStripeEntry)} className="h-11 rounded-xl bg-[#d5e36c] px-5 font-semibold text-[#193c35] hover:bg-[#c9d95b]" data-testid="button-save-payment">
                       {savingPayment ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <ArrowRight className="mr-2 h-4 w-4" />}
                       {savingPayment ? "Saving securely…" : (squareConnected || stripeConnected) ? "Continue" : "Save and continue"}
                     </Button>
@@ -1267,7 +1408,7 @@ export default function OnboardingPage() {
                         <div key={platform} className="rounded-xl border border-[#e4e8df] bg-white p-3">
                           <p className="text-xs font-semibold text-[#435a51]">{platform}</p>
                           <p className="mt-1 text-[11px] leading-4 text-[#7b8981]">{instruction}</p>
-                          <a href={help} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-[10px] font-semibold text-[#55766a] underline decoration-[#b3c3b6] underline-offset-4">
+                          <a href={help} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-[10px] font-semibold text-[#55766a] underline decoration-[#b3c3b6] underline-offset-4" data-testid={`link-showroom-help-${platform.toLowerCase()}`}>
                             Platform help <ExternalLink className="h-3 w-3" />
                           </a>
                         </div>
@@ -1290,6 +1431,7 @@ export default function OnboardingPage() {
                           variant="outline"
                           className="h-10 shrink-0 rounded-lg border-[#d9ddd4]"
                           onClick={() => void copyValue(publicUrl, "url")}
+                          data-testid="button-copy-showroom-url"
                         >
                           {copied === "url" ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}
                           {copied === "url" ? "Copied" : "Copy link"}
@@ -1309,6 +1451,7 @@ export default function OnboardingPage() {
                           variant="outline"
                           className="h-10 shrink-0 rounded-lg border-[#d9ddd4]"
                           onClick={() => void copyValue(embedCode, "embed")}
+                          data-testid="button-copy-showroom-embed"
                         >
                           {copied === "embed" ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}
                           {copied === "embed" ? "Copied" : "Copy embed"}
@@ -1350,7 +1493,7 @@ export default function OnboardingPage() {
                           {copied === "embed" ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}{copied === "embed" ? "Copied" : "Copy embed"}
                         </Button>
                       </div>
-                      <a href={publicUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-[#55766a] underline decoration-[#b3c3b6] underline-offset-4 hover:text-[#315447]">
+                      <a href={publicUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-[#55766a] underline decoration-[#b3c3b6] underline-offset-4 hover:text-[#315447]" data-testid="link-public-showroom">
                         Preview public page <ExternalLink className="h-3 w-3" />
                       </a>
                     </div>

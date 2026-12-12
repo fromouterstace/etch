@@ -13,6 +13,8 @@ export const appSettingsTable = pgTable(
     key: text("key").notNull().default("default"),
     salesTaxRatePercent: doublePrecision("sales_tax_rate_percent").notNull().default(8.25),
     paymentProcessingFeePercent: doublePrecision("payment_processing_fee_percent").notNull().default(3.0),
+    refundWindowHours: integer("refund_window_hours"),
+    refundWindowConfigured: boolean("refund_window_configured").notNull().default(false),
     updatedBy: text("updated_by"),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },

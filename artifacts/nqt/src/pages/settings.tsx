@@ -39,6 +39,8 @@ const apiUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}
 type AppSettingsPayload = {
   salesTaxRatePercent: number;
   paymentProcessingFeePercent: number;
+  refundWindowHours: number | null;
+  refundWindowConfigured: boolean;
   updatedBy: string | null;
   updatedAt: string;
 };
@@ -59,17 +61,25 @@ export default function SettingsPage() {
 
   const [taxRate, setTaxRate] = useState("8.25");
   const [feeRate, setFeeRate] = useState("3");
+  const [refundHours, setRefundHours] = useState("");
+  const [noRefundWindow, setNoRefundWindow] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (data) {
       setTaxRate(String(data.salesTaxRatePercent));
       setFeeRate(String(data.paymentProcessingFeePercent));
+      setRefundHours(data.refundWindowHours == null ? "" : String(data.refundWindowHours));
+      setNoRefundWindow(data.refundWindowConfigured && data.refundWindowHours == null);
     }
   }, [data]);
 
   const parsedTax = Math.max(0, Math.min(100, Number(taxRate) || 0));
   const parsedFee = Math.max(0, Math.min(100, Number(feeRate) || 0));
+  const parsedRefundHours = refundHours.trim() === "" ? NaN : Number(refundHours);
+  const refundPolicySelected = noRefundWindow || refundHours.trim() !== "";
+  const refundPolicyValid = !refundPolicySelected ||
+    (Number.isInteger(parsedRefundHours) && parsedRefundHours >= 0 && parsedRefundHours <= 8760);
 
   const sampleSubtotal = 3000;
   const sampleTax = Math.round(sampleSubtotal * (parsedTax / 100) * 100) / 100;
@@ -86,6 +96,9 @@ export default function SettingsPage() {
         body: JSON.stringify({
           salesTaxRatePercent: parsedTax,
           paymentProcessingFeePercent: parsedFee,
+          ...(refundPolicySelected
+            ? { refundWindowHours: noRefundWindow ? null : parsedRefundHours }
+            : {}),
           updatedBy: code,
         }),
       });
@@ -94,7 +107,7 @@ export default function SettingsPage() {
       qc.setQueryData(["app-settings"], json);
       toast({
         title: "Quote settings saved",
-        description: `Sales tax set to ${json.salesTaxRatePercent}% and payment processing fee set to ${json.paymentProcessingFeePercent}%.`,
+        description: `Sales tax: ${json.salesTaxRatePercent}%; processing fee: ${json.paymentProcessingFeePercent}%; refund window: ${json.refundWindowConfigured ? json.refundWindowHours == null ? "none" : `${json.refundWindowHours} hours` : "not set"}.`,
       });
     } catch (e) {
       toast({ title: "Could not save settings", description: errMsg(e), variant: "destructive" });
@@ -124,9 +137,9 @@ export default function SettingsPage() {
 
           <div className="rounded-lg border border-card-border bg-card p-6 space-y-5">
             <div>
-              <h2 className="text-base font-semibold">Sales Tax &amp; Payment Processing Fee</h2>
+              <h2 className="text-base font-semibold">Sales Tax, Processing Fee &amp; Refund Policy</h2>
               <p className="text-xs text-muted-foreground mt-1">
-                Applied automatically to every finalized Sales Quote in the Sales Quote Builder and itemized on emailed quotes.
+                Tax and processing fee apply to quotes. The refund window records your policy for purchases.
               </p>
             </div>
 
@@ -134,7 +147,7 @@ export default function SettingsPage() {
               <div className="space-y-1.5">
                 <Label htmlFor="input-sales-tax" className="text-xs font-medium flex items-center gap-1.5">
                   <Percent className="h-3.5 w-3.5 text-muted-foreground" />
-                  Sales Tax Rate (%)
+                  Local Sales Tax Rate (%)
                 </Label>
                 <Input
                   id="input-sales-tax"
@@ -172,6 +185,41 @@ export default function SettingsPage() {
                   Applied to subtotal + sales tax (set to 0 to waive).
                 </p>
               </div>
+
+              <div className="space-y-2 sm:col-span-2">
+                <Label htmlFor="input-refund-window" className="text-xs font-medium">
+                  Refund window closes (hours after purchase)
+                </Label>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                  <Input
+                    id="input-refund-window"
+                    data-testid="input-refund-window-hours"
+                    type="number"
+                    min={0}
+                    max={8760}
+                    step={1}
+                    value={refundHours}
+                    disabled={noRefundWindow}
+                    onChange={(e) => setRefundHours(e.target.value)}
+                    placeholder="For example, 72"
+                    className="max-w-48 font-mono rounded-sm"
+                  />
+                  <label htmlFor="input-no-refund-window" className="flex items-center gap-2 text-xs">
+                    <input
+                      id="input-no-refund-window"
+                      data-testid="checkbox-no-refund-window"
+                      type="checkbox"
+                      checked={noRefundWindow}
+                      onChange={(e) => setNoRefundWindow(e.target.checked)}
+                      className="h-4 w-4 accent-primary"
+                    />
+                    My business does not offer refunds
+                  </label>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Choose a whole number from 0 to 8,760 hours, or check the box for no refund window.
+                </p>
+              </div>
             </div>
 
             <div className="flex items-center justify-between pt-2 border-t border-border">
@@ -180,7 +228,7 @@ export default function SettingsPage() {
               </div>
               <Button
                 data-testid="button-save-settings"
-                disabled={saving}
+                disabled={saving || !refundPolicyValid}
                 onClick={() => void save()}
               >
                 {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}

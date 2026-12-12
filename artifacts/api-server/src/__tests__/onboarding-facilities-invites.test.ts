@@ -263,8 +263,12 @@ describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff In
       assert.equal(acceptRes.status, 200);
 
       const authRes = await fetch(`${baseUrl}/api/auth/user`, { headers: staffSession.headers });
-      const authBody = (await authRes.json()) as { organization: { id: number } | null };
+      const authBody = (await authRes.json()) as {
+        organization: { id: number } | null;
+        membership: { role: string } | null;
+      };
       assert.equal(authBody.organization?.id, createdOrgId);
+      assert.equal(authBody.membership?.role, "member");
 
       const completeRes = await fetch(`${baseUrl}/api/onboarding/complete`, {
         method: "POST",
@@ -343,7 +347,7 @@ describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff In
     }
   });
 
-  it("routes a newly signed-in Microsoft OAuth user without an org into onboarding and activates owner membership", async () => {
+  it("routes a newly signed-in Microsoft OAuth user without an org into onboarding and activates admin membership", async () => {
     const nonce = randomBytes(4).toString("hex");
     const msSession = await createTestSession({
       skipMembership: true,
@@ -393,7 +397,7 @@ describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff In
         membership: { role: string } | null;
       };
       assert.equal(afterBody.organization?.id, createdOrgId);
-      assert.equal(afterBody.membership?.role, "owner");
+      assert.equal(afterBody.membership?.role, "admin");
 
       // Verify Set-Cookie switches active org to the newly onboarded org
       const setCookies = onboardRes.headers.getSetCookie().join("; ");

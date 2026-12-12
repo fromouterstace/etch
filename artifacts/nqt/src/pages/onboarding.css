@@ -1,0 +1,70 @@
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap");
+
+.etch-onboarding {
+  --etch-paper: #f4f2ed;
+  --etch-ink: #171716;
+  --etch-tomato: #e84635;
+  --etch-soft-red: #f06454;
+  font-family: "DM Sans", sans-serif;
+}
+
+.etch-onboarding h1,
+.etch-onboarding h2,
+.etch-onboarding h3 {
+  font-family: "Outfit", sans-serif;
+}
+
+.etch-onboarding .onboarding-ink {
+  background-color: var(--etch-ink);
+}
+
+.etch-onboarding .onboarding-squiggle path {
+  stroke: #f5f1e8;
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+
+.etch-onboarding [class*="bg-[#d5e36c]"] {
+  background-color: var(--etch-tomato) !important;
+}
+
+.etch-onboarding button[class*="bg-[#d5e36c]"] {
+  color: #fffaf5 !important;
+}
+
+.etch-onboarding span[class*="bg-[#d5e36c]"][class*="text-[#173f39]"] {
+  color: #fffaf5 !important;
+}
+
+.etch-onboarding button[class*="hover:bg-[#c9d95b]"]:hover {
+  background-color: #cc3d30 !important;
+}
+
+.etch-onboarding button,
+.etch-onboarding a,
+.etch-onboarding input,
+.etch-onboarding textarea,
+.etch-onboarding summary,
+.etch-onboarding label {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.etch-onboarding :is(button, a, input, textarea, summary, label):focus-visible {
+  outline: 3px solid #e84635 !important;
+  outline-offset: 3px;
+}
+
+.etch-onboarding [class*="rounded-xl"] {
+  scroll-margin-block: 1rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .etch-onboarding *,
+  .etch-onboarding *::before,
+  .etch-onboarding *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

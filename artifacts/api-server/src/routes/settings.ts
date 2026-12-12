@@ -264,6 +264,8 @@ router.get("/settings", async (req, res, next) => {
     res.json({
       salesTaxRatePercent: row.salesTaxRatePercent,
       paymentProcessingFeePercent: row.paymentProcessingFeePercent,
+      refundWindowHours: row.refundWindowHours,
+      refundWindowConfigured: row.refundWindowConfigured,
       updatedBy: row.updatedBy ?? null,
       updatedAt: row.updatedAt.toISOString(),
     });
@@ -278,6 +280,7 @@ router.patch("/settings", async (req, res, next) => {
     const body = req.body as {
       salesTaxRatePercent?: unknown;
       paymentProcessingFeePercent?: unknown;
+      refundWindowHours?: unknown;
       updatedBy?: unknown;
     };
 
@@ -299,6 +302,24 @@ router.patch("/settings", async (req, res, next) => {
       res.status(400).json({ error: "Payment processing fee must be a percentage between 0 and 100." });
       return;
     }
+    let nextRefundWindowHours = current.refundWindowHours;
+    let refundWindowConfigured = current.refundWindowConfigured;
+    if (body.refundWindowHours !== undefined) {
+      if (body.refundWindowHours === null) {
+        nextRefundWindowHours = null;
+      } else if (
+        typeof body.refundWindowHours !== "number" ||
+        !Number.isInteger(body.refundWindowHours) ||
+        body.refundWindowHours < 0 ||
+        body.refundWindowHours > 8760
+      ) {
+        res.status(400).json({ error: "Refund window must be a whole number of hours between 0 and 8760, or null for no refund window." });
+        return;
+      } else {
+        nextRefundWindowHours = body.refundWindowHours;
+      }
+      refundWindowConfigured = true;
+    }
 
     const updatedBy = getTenantActorCode(req);
 
@@ -307,6 +328,8 @@ router.patch("/settings", async (req, res, next) => {
       .set({
         salesTaxRatePercent: Math.round(nextTax * 1000) / 1000,
         paymentProcessingFeePercent: Math.round(nextFee * 1000) / 1000,
+        refundWindowHours: nextRefundWindowHours,
+        refundWindowConfigured,
         updatedBy,
         updatedAt: new Date(),
       })
@@ -321,6 +344,8 @@ router.patch("/settings", async (req, res, next) => {
     res.json({
       salesTaxRatePercent: updated!.salesTaxRatePercent,
       paymentProcessingFeePercent: updated!.paymentProcessingFeePercent,
+      refundWindowHours: updated!.refundWindowHours,
+      refundWindowConfigured: updated!.refundWindowConfigured,
       updatedBy: updated!.updatedBy ?? null,
       updatedAt: updated!.updatedAt.toISOString(),
     });

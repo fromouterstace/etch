@@ -561,7 +561,7 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
         team: "EXEC",
         initials,
         role: "DIR",
-        canApproveDeletionKey: "owner",
+        canApproveDeletionKey: "finance_admin",
         isActive: true,
       })
       .returning();
@@ -570,7 +570,7 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
       organizationId: org!.id,
       userId: user.id,
       systemUserId: seat!.id,
-      role: "owner",
+      role: "admin",
       isActive: true,
     });
 
@@ -624,7 +624,7 @@ router.post("/onboarding/complete", requireAuth, async (req, res, next) => {
         and(
           eq(organizationsTable.slug, slug),
           eq(organizationMembershipsTable.userId, req.user!.id),
-          eq(organizationMembershipsTable.role, "owner"),
+          inArray(organizationMembershipsTable.role, ["owner", "admin"]),
           eq(organizationMembershipsTable.isActive, true),
         ),
       )

@@ -4,7 +4,11 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import app from "../app.js";
 import { computeQuotePricing } from "../routes/sales-quote-builder.js";
-import { createTestSession, type TestSessionHandle } from "./helpers/test-auth.js";
+import {
+  createTestOrganization,
+  createTestSession,
+  type TestSessionHandle,
+} from "./helpers/test-auth.js";
 
 let server: Server;
 let baseUrl = "";
@@ -98,6 +102,57 @@ describe("API Contract — Quotes, Settings, Secret Masking & Observability", ()
 
     assert.equal(negRes.status, 400);
     assert.equal(overRes.status, 400);
+  });
+
+  it("saves a tenant's refund window as whole hours", async () => {
+    const { org, cleanup } = await createTestOrganization("Refund Hours");
+    const tenant = await createTestSession({ organizationId: org.id, role: "admin" });
+    try {
+      const res = await fetch(`${baseUrl}/api/settings`, {
+        method: "PATCH",
+        headers: { ...tenant.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ refundWindowHours: 72 }),
+      });
+      const body = (await res.json()) as { refundWindowHours: number | null; refundWindowConfigured: boolean };
+      assert.equal(res.status, 200);
+      assert.deepEqual(
+        { hours: body.refundWindowHours, configured: body.refundWindowConfigured },
+        { hours: 72, configured: true },
+      );
+    } finally {
+      await tenant.cleanup();
+      await cleanup();
+    }
+  });
+
+  it("stores an explicit no-refund policy as null", async () => {
+    const { org, cleanup } = await createTestOrganization("No Refund");
+    const tenant = await createTestSession({ organizationId: org.id, role: "admin" });
+    try {
+      const res = await fetch(`${baseUrl}/api/settings`, {
+        method: "PATCH",
+        headers: { ...tenant.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ refundWindowHours: null }),
+      });
+      const body = (await res.json()) as { refundWindowHours: number | null; refundWindowConfigured: boolean };
+      assert.equal(res.status, 200);
+      assert.deepEqual(
+        { hours: body.refundWindowHours, configured: body.refundWindowConfigured },
+        { hours: null, configured: true },
+      );
+    } finally {
+      await tenant.cleanup();
+      await cleanup();
+    }
+  });
+
+  it("rejects fractional refund windows", async () => {
+    const res = await fetch(`${baseUrl}/api/settings`, {
+      method: "PATCH",
+      headers: { ...session.headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ refundWindowHours: 1.5 }),
+    });
+    assert.equal(res.status, 400);
   });
 
   it("preserves Site Count Completeness (OTW+HOU+TCF+SOLD === total) and emits movement memos", async () => {
