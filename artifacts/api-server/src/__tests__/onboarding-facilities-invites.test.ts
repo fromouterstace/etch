@@ -322,4 +322,68 @@ describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff In
       await Promise.all(sessions.map((session) => session.cleanup()));
     }
   });
+
+  it("routes a newly signed-in Microsoft OAuth user without an org into onboarding and activates owner membership", async () => {
+    const nonce = randomBytes(4).toString("hex");
+    const msSession = await createTestSession({
+      skipMembership: true,
+      email: `ms-owner-${nonce}@outlook.example`,
+    });
+    let createdOrgId: number | null = null;
+
+    try {
+      const beforeRes = await fetch(`${baseUrl}/api/auth/user`, { headers: msSession.headers });
+      assert.equal(beforeRes.status, 200);
+      const beforeBody = (await beforeRes.json()) as {
+        user: { id: string; email: string } | null;
+        organization: { id: number } | null;
+        membership: { role: string } | null;
+      };
+      assert.ok(beforeBody.user?.id);
+      assert.equal(beforeBody.organization, null);
+      assert.equal(beforeBody.membership, null);
+
+      const onboardRes = await fetch(`${baseUrl}/api/onboarding/organization`, {
+        method: "POST",
+        headers: { ...msSession.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          companyName: `Microsoft Stone ${nonce}`,
+          websiteUrl: `https://ms-stone-${nonce}.example`,
+          employeeCount: 6,
+          companyAddress: "400 Quarry Blvd, Austin, TX",
+          phoneNumber: "512-555-0199",
+          warehouseCode: "AUS",
+          warehouseName: "Austin Port Yard",
+          warehouseZones: 5,
+          storefrontCode: "ATX",
+          storefrontName: "Austin Showroom",
+          storefrontZones: 8,
+        }),
+      });
+      assert.equal(onboardRes.status, 201);
+      const onboardBody = (await onboardRes.json()) as {
+        organization: { id: number; slug: string; name: string };
+      };
+      createdOrgId = onboardBody.organization.id;
+
+      const afterRes = await fetch(`${baseUrl}/api/auth/user`, { headers: msSession.headers });
+      assert.equal(afterRes.status, 200);
+      const afterBody = (await afterRes.json()) as {
+        organization: { id: number; slug: string } | null;
+        membership: { role: string } | null;
+      };
+      assert.equal(afterBody.organization?.id, createdOrgId);
+      assert.equal(afterBody.membership?.role, "owner");
+    } finally {
+      if (createdOrgId) {
+        await db.delete(organizationMembershipsTable).where(eq(organizationMembershipsTable.organizationId, createdOrgId));
+        await db.delete(systemUsersTable).where(eq(systemUsersTable.organizationId, createdOrgId));
+        await db.delete(organizationFacilitiesTable).where(eq(organizationFacilitiesTable.organizationId, createdOrgId));
+        await db.delete(emailProviderConfigsTable).where(eq(emailProviderConfigsTable.organizationId, createdOrgId));
+        await db.delete(appSettingsTable).where(eq(appSettingsTable.organizationId, createdOrgId));
+        await db.delete(organizationsTable).where(eq(organizationsTable.id, createdOrgId));
+      }
+      await msSession.cleanup();
+    }
+  });
 });
