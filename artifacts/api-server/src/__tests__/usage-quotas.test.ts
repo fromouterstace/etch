@@ -95,19 +95,7 @@ describe("Usage Metering & Quota Enforcement — API Contract", () => {
     const session = await createTestSession({ organizationId: org.id, role: "owner" });
 
     try {
-      // Seed 1 pending invitation to fill the 30-day 1-seat trial cap (maxSeats = 1)
-      await db.insert(organizationInvitationsTable).values([
-        {
-          organizationId: org.id,
-          email: `seat0@quotatrial.example`,
-          role: "member",
-          team: "SALES",
-          seatRole: "REP",
-          tokenHash: `hash-quota-${org.id}-0`,
-          invitedByUserId: session.userId,
-          expiresAt: new Date(Date.now() + 86_400_000),
-        },
-      ]);
+      // The owner session already occupies the 1-seat trial cap (maxSeats = 1)
       await recordUsageEvent(org.id, "ai_invoice_ingest", 3, "test-invoice.pdf");
 
       // 1. GET /api/billing/usage reflects 1 seat and 3 monthly AI ingests
@@ -149,11 +137,11 @@ describe("Usage Metering & Quota Enforcement — API Contract", () => {
       const readWhileExpired = await fetch(`${baseUrl}/api/billing/usage`, { headers: session.headers });
       assert.equal(readWhileExpired.status, 200);
     } finally {
+      await session.cleanup();
       await db.delete(organizationUsageEventsTable).where(eq(organizationUsageEventsTable.organizationId, org.id));
       await db.delete(organizationInvitationsTable).where(eq(organizationInvitationsTable.organizationId, org.id));
       await db.delete(clientsTable).where(eq(clientsTable.organizationId, org.id));
       await db.delete(systemUsersTable).where(eq(systemUsersTable.organizationId, org.id));
-      await session.cleanup();
       await cleanup();
     }
   });

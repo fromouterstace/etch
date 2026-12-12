@@ -176,10 +176,10 @@ describe("API Contract — Secondary Tenant Isolation & Cross-Endpoint Rollup Pa
       assert.equal(goal.amount, 75000);
       assert.equal(goal.setBy, `SLS_DIR_${orgA.id}`);
     } finally {
-      await db.delete(salesGoalsTable).where(eq(salesGoalsTable.organizationId, orgA.id));
-      await db.delete(systemUsersTable).where(eq(systemUsersTable.organizationId, orgA.id));
       await sessionA.cleanup();
       await sessionB.cleanup();
+      await db.delete(salesGoalsTable).where(eq(salesGoalsTable.organizationId, orgA.id));
+      await db.delete(systemUsersTable).where(eq(systemUsersTable.organizationId, orgA.id));
       await cleanupA();
       await cleanupB();
     }

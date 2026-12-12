@@ -16,6 +16,18 @@ const TEST_FOCUS_PATTERN = /\b(it|describe|test)\.(only|skip)\s*\(/;
 
 const DYNAMIC_FACILITY_FILES = [
   "artifacts/nqt/src/pages/warehouse.tsx",
+  "artifacts/nqt/src/pages/dashboard.tsx",
+  "artifacts/nqt/src/pages/inventory.tsx",
+  "artifacts/nqt/src/pages/stone-inventory.tsx",
+  "artifacts/nqt/src/pages/supplier-detail.tsx",
+  "artifacts/nqt/src/pages/quotes.tsx",
+  "artifacts/nqt/src/pages/sales-invoicing.tsx",
+  "artifacts/nqt/src/pages/sales-quote-builder.tsx",
+  "artifacts/nqt/src/pages/settings.tsx",
+  "artifacts/nqt/src/pages/payments.tsx",
+  "artifacts/nqt/src/lib/fmt.ts",
+  "artifacts/nqt/src/lib/dens.ts",
+  "artifacts/nqt/src/components/supplier-invoice-ingest-dialog.tsx",
   "artifacts/api-server/src/routes/invoice-ingest.ts",
   "artifacts/api-server/src/routes/packing-list-ingest.ts",
   "artifacts/api-server/src/routes/bundle-confirm.ts",
@@ -25,7 +37,12 @@ const FORBIDDEN_SINGLE_TENANT_STRINGS: Array<{ label: string; regex: RegExp }> =
   { label: "Hardcoded 'Texas Counter Fitters' in dynamic prompt/UI", regex: /Texas Counter Fitters/ },
   { label: "Hardcoded 'TCF-DELTA' label", regex: /\bTCF-DELTA\b/ },
   { label: "Hardcoded 'HOU Hold-In' label", regex: /\bHOU Hold-In\b/ },
-  { label: "Hardcoded 'TCF Showroom Dens' label", regex: /\bTCF Showroom Dens\b/ },
+  { label: "Hardcoded 'TCF Showroom' label", regex: /\bTCF Showroom\b/ },
+  { label: "Hardcoded 'Available · TCF' label", regex: /Available\s*·\s*TCF/ },
+  { label: "Hardcoded 'Site HOU' label", regex: /\bSite HOU\b/ },
+  { label: "Hardcoded 'Site TCF' label", regex: /\bSite TCF\b/ },
+  { label: "Hardcoded 'Select Existing TCF Supplier' label", regex: /Select Existing TCF Supplier/ },
+  { label: "Unscoped cross-tenant localStorage key 'nqt-goals'", regex: /localStorage\.(get|set)Item\("nqt-goals"\)/ },
 ];
 
 const PUBLIC_AUTH_UI_FILES = [
@@ -53,6 +70,7 @@ const REQUIRED_RLS_TABLES = [
   "procurement.supplier_packing_list_items",
   "procurement.procurement_plans",
   "procurement.procurement_plan_lines",
+  "procurement.shipment_documents",
   "inventory.bundles",
   "inventory.slabs",
   "inventory.bundle_photos",
@@ -89,6 +107,7 @@ const RLS_SCHEMA_FILES: Record<string, string> = {
   "procurement.supplier_packing_list_items": "lib/db/src/schema/supplier-packing-lists.ts",
   "procurement.procurement_plans": "lib/db/src/schema/procurement.ts",
   "procurement.procurement_plan_lines": "lib/db/src/schema/procurement.ts",
+  "procurement.shipment_documents": "lib/db/src/schema/shipment-documents.ts",
   "inventory.bundles": "lib/db/src/schema/inventory.ts",
   "inventory.slabs": "lib/db/src/schema/inventory.ts",
   "inventory.bundle_photos": "lib/db/src/schema/bundle-photos.ts",
@@ -404,6 +423,56 @@ for (const slabField of [
 
 if (testFileCount === 0) {
   failures.push("No *.test.ts files discovered across workspace");
+}
+
+// Guardrail: mandatory seat enforcement (no ghost memberships without active system_users seat)
+const tenantMiddlewareContent = readFileSync(
+  join(ROOT, "artifacts/api-server/src/middlewares/tenantMiddleware.ts"),
+  "utf8",
+);
+if (tenantMiddlewareContent.includes('"Organization Member"')) {
+  failures.push(
+    "Ghost membership violation: tenantMiddleware.ts must never synthesize a fallback Organization Member without an active system_users seat",
+  );
+}
+if (
+  !tenantMiddlewareContent.includes("r.systemUserId != null") ||
+  !tenantMiddlewareContent.includes("!seat || !seat.isActive")
+) {
+  failures.push(
+    "Seat enforcement violation: tenantMiddleware.ts must require a linked, active system_users seat for every membership",
+  );
+}
+
+// Guardrail: 1 email = 1 org/tenant & invited-email verification in onboarding.ts
+const onboardingRouteContent = readFileSync(
+  join(ROOT, "artifacts/api-server/src/routes/onboarding.ts"),
+  "utf8",
+);
+if (!onboardingRouteContent.includes("findExistingActiveOrgForUser")) {
+  failures.push(
+    "1-email-1-org violation: onboarding.ts must enforce findExistingActiveOrgForUser on org creation and invite acceptance",
+  );
+}
+if (!onboardingRouteContent.includes("invitedEmail !== signedInEmail")) {
+  failures.push(
+    "Invitation guardrail violation: onboarding.ts must enforce exact invited-email match before accepting an invitation",
+  );
+}
+if (!onboardingRouteContent.includes("setActiveOrgCookie")) {
+  failures.push(
+    "Active-org cookie violation: onboarding.ts must set etch_active_org on org creation, completion, and invite acceptance",
+  );
+}
+
+// Guardrail: authenticated APIs must set private, no-store and Vary: Cookie to prevent cross-org 304 caching
+if (
+  !routesIndexContent.includes('"private, no-store"') ||
+  !routesIndexContent.includes('"Vary", "Cookie"')
+) {
+  failures.push(
+    "Cross-org cache violation: routes/index.ts must set Cache-Control: private, no-store and Vary: Cookie on authenticated API routes",
+  );
 }
 
 if (failures.length > 0) {

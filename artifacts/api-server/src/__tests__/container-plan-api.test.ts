@@ -4,10 +4,12 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { and, eq } from "drizzle-orm";
 import {
+  birthstonesTable,
   db,
   movementMemosTable,
   procurementPlanLinesTable,
   procurementPlansTable,
+  suppliersTable,
 } from "@workspace/db";
 import app from "../app.js";
 import { createTestOrganization, createTestSession, type TestSessionHandle } from "./helpers/test-auth.js";
@@ -15,6 +17,8 @@ import { createTestOrganization, createTestSession, type TestSessionHandle } fro
 let server: http.Server;
 let baseUrl = "";
 let session: TestSessionHandle;
+let cleanupTestOrg: () => Promise<void>;
+let testOrgId = 0;
 
 const nativeFetch = globalThis.fetch;
 function fetch(url: string, init?: RequestInit) {
@@ -31,11 +35,66 @@ before(async () => {
   server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
-  session = await createTestSession({ organizationId: 1, role: "owner", systemUserId: 1 });
+  const created = await createTestOrganization("Container Plan Test Org");
+  testOrgId = created.org.id;
+  cleanupTestOrg = created.cleanup;
+  session = await createTestSession({ organizationId: testOrgId, role: "owner" });
+
+  await db.insert(suppliersTable).values([
+    { organizationId: testOrgId, supplierCode: "TGM", name: "Test Granite Mill", country: "Brazil" },
+    { organizationId: testOrgId, supplierCode: "VEX", name: "Vex Stone Export", country: "Italy" },
+  ]);
+  await db.insert(birthstonesTable).values([
+    {
+      organizationId: testOrgId,
+      birthstoneCode: "TGM/QTZ/TAJ/POL",
+      supplierId: "TGM",
+      supplierName: "Test Granite Mill",
+      stoneClassId: "QTZ",
+      stoneClassName: "Quartzite",
+      stoneSpeciesId: "TAJ",
+      stoneSpeciesName: "Taj Mahal",
+      stoneFinishId: "POL",
+      stoneFinishName: "Polished",
+      defaultPricePerSqFt: 42,
+    },
+    {
+      organizationId: testOrgId,
+      birthstoneCode: "TGM/QTZ/MBL/POL",
+      supplierId: "TGM",
+      supplierName: "Test Granite Mill",
+      stoneClassId: "QTZ",
+      stoneClassName: "Quartzite",
+      stoneSpeciesId: "MBL",
+      stoneSpeciesName: "Mont Blanc",
+      stoneFinishId: "POL",
+      stoneFinishName: "Polished",
+      defaultPricePerSqFt: 48,
+    },
+    {
+      organizationId: testOrgId,
+      birthstoneCode: "VEX/MRB/CAL/HON",
+      supplierId: "VEX",
+      supplierName: "Vex Stone Export",
+      stoneClassId: "MRB",
+      stoneClassName: "Marble",
+      stoneSpeciesId: "CAL",
+      stoneSpeciesName: "Calacatta",
+      stoneFinishId: "HON",
+      stoneFinishName: "Honed",
+      defaultPricePerSqFt: 65,
+    },
+  ]);
 });
 
 after(async () => {
   await session.cleanup();
+  await db.delete(movementMemosTable).where(eq(movementMemosTable.organizationId, testOrgId));
+  await db.delete(procurementPlanLinesTable).where(eq(procurementPlanLinesTable.organizationId, testOrgId));
+  await db.delete(procurementPlansTable).where(eq(procurementPlansTable.organizationId, testOrgId));
+  await db.delete(birthstonesTable).where(eq(birthstonesTable.organizationId, testOrgId));
+  await db.delete(suppliersTable).where(eq(suppliersTable.organizationId, testOrgId));
+  await cleanupTestOrg();
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
 });
 

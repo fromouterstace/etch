@@ -136,6 +136,8 @@ export async function createTestOrganization(name = "Test Stone Co") {
       await db.delete(emailProviderConfigsTable).where(eq(emailProviderConfigsTable.organizationId, org!.id));
       await db.delete(paymentProviderConfigsTable).where(eq(paymentProviderConfigsTable.organizationId, org!.id));
       await db.delete(organizationFacilitiesTable).where(eq(organizationFacilitiesTable.organizationId, org!.id));
+      await db.delete(organizationMembershipsTable).where(eq(organizationMembershipsTable.organizationId, org!.id));
+      await db.delete(systemUsersTable).where(eq(systemUsersTable.organizationId, org!.id));
       await db.delete(appSettingsTable).where(eq(appSettingsTable.organizationId, org!.id));
       await db.delete(organizationsTable).where(eq(organizationsTable.id, org!.id));
     },

@@ -39,6 +39,8 @@ const PROTECTED_API_ROUTES = [
   "/api/reporting/export",
   "/api/suppliers/invoices/1/bundle-photos",
   "/api/storage/bundle-photos/1",
+  "/api/onboarding/status",
+  "/api/shipment-documents",
 ];
 
 const PROTECTED_POST_ROUTES = [
@@ -224,6 +226,15 @@ async function main() {
         (SELECT COUNT(*) FROM inventory.slabs WHERE status NOT IN (-1, 1)) AS invalid_slab_status,
         (SELECT COUNT(*) FROM inventory.bundles WHERE status NOT IN (-1, 1)) AS invalid_bundle_status,
         (SELECT COUNT(*) FROM public.supplier_contacts WHERE organization_id IS NULL) AS orphan_supplier_contacts,
+        (SELECT COUNT(*) FROM public.organization_memberships m
+          LEFT JOIN public.system_users s
+            ON s.id = m.system_user_id AND s.organization_id = m.organization_id
+          WHERE m.is_active = true AND (m.system_user_id IS NULL OR s.id IS NULL OR s.is_active = false)) AS ghost_memberships,
+        (SELECT COUNT(*) FROM pg_constraint
+          WHERE conname = 'organization_memberships_active_requires_seat') AS seat_constraint_count,
+        (SELECT COUNT(*) FROM public.organization_memberships m
+          JOIN public.users u ON u.id = m.user_id
+          WHERE m.organization_id = 1 AND lower(u.email) = 'etch.rocks@gmail.com') AS super_admin_tcf_memberships,
         (SELECT COUNT(*) FROM pg_class c
           JOIN pg_namespace n ON n.oid = c.relnamespace
           JOIN pg_policy p ON p.polrelid = c.oid AND p.polname = 'tenant_isolation_policy'
@@ -241,6 +252,9 @@ async function main() {
       invalidSlabStatus,
       invalidBundleStatus,
       orphanSupplierContacts,
+      ghostMemberships,
+      seatConstraintCount,
+      superAdminTcfMemberships,
       enforcedRlsTables,
     ] = raw.split("|").map(Number);
 
@@ -251,13 +265,16 @@ async function main() {
     if (invalidSlabStatus !== 0) problems.push(`${invalidSlabStatus} slab(s) with non-canonical status`);
     if (invalidBundleStatus !== 0) problems.push(`${invalidBundleStatus} bundle(s) with non-canonical status`);
     if (orphanSupplierContacts !== 0) problems.push(`${orphanSupplierContacts} supplier contact(s) missing organization_id`);
+    if (ghostMemberships !== 0) problems.push(`${ghostMemberships} ghost active membership(s) without an active system_users seat`);
+    if (seatConstraintCount !== 1) problems.push("missing DB CHECK constraint organization_memberships_active_requires_seat");
+    if (superAdminTcfMemberships !== 0) problems.push(`etch.rocks@gmail.com must not hold membership in TCF (found ${superAdminTcfMemberships})`);
     if (enforcedRlsTables !== rlsTables.length) {
       problems.push(`forced RLS policies on ${enforcedRlsTables}/${rlsTables.length} tenant tables`);
     }
     if (problems.length > 0) {
       throw new Error(problems.join("; "));
     }
-    return `0 orphan bundles, 0 Den/status drift, 0 unscoped contacts, ${enforcedRlsTables}/${rlsTables.length} forced RLS tables`;
+    return `0 orphan bundles, 0 Den/status drift, 0 unscoped contacts, 0 ghost memberships, seat constraint active, ${enforcedRlsTables}/${rlsTables.length} forced RLS tables`;
   });
 
   const failed = results.filter((r) => !r.ok);
