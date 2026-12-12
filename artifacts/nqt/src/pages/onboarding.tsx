@@ -242,6 +242,7 @@ export default function OnboardingPage() {
   const [phoneNumber, setPhoneNumber] = useState("");
   const [slug, setSlug] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("");
+  const [googleTagId, setGoogleTagId] = useState("");
   const [warehouses, setWarehouses] = useState<FacilityDraft[]>([
     { name: "Port & Staging Warehouse", code: "WH1", zoneCount: "10" },
   ]);
@@ -617,29 +618,41 @@ export default function OnboardingPage() {
 
   const saveWebsite = async () => {
     const normalizedUrl = websiteUrl.trim();
+    const normalizedTag = googleTagId.trim().toUpperCase();
     if (normalizedUrl && !/^https?:\/\//i.test(normalizedUrl)) {
       toast({ title: "Add the full website address", description: "Include https:// at the start of your URL.", variant: "destructive" });
       return;
     }
+    if (normalizedTag && !/^(GTM-[A-Z0-9]{4,12}|G-[A-Z0-9]{4,14}|AW-[0-9]{6,14})$/.test(normalizedTag)) {
+      toast({
+        title: "Check your Google Tag ID",
+        description: "Use a valid Google Tag Manager (GTM-XXXXXXX), Analytics (G-XXXXXXXXXX), or Ads (AW-XXXXXXXXXX) ID.",
+        variant: "destructive",
+      });
+      return;
+    }
     setSavingWebsite(true);
     try {
-      if (normalizedUrl) {
+      if (normalizedUrl || normalizedTag) {
+        const payload: Record<string, string> = {};
+        if (normalizedUrl) payload.websiteUrl = normalizedUrl;
+        if (normalizedTag) payload.googleTagId = normalizedTag;
         const response = await fetch(apiUrl("/api/settings/organization"), {
           method: "PATCH",
           credentials: "include",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ websiteUrl: normalizedUrl }),
+          body: JSON.stringify(payload),
         });
         const result = (await response.json()) as { error?: string };
-        if (!response.ok) throw new Error(result.error || `Could not save your website (HTTP ${response.status})`);
+        if (!response.ok) throw new Error(result.error || `Could not save your showroom settings (HTTP ${response.status})`);
         await qc.invalidateQueries();
-        toast({ title: "Showroom details saved", description: "Your public showroom link is ready to add to your website." });
+        toast({ title: "Showroom details saved", description: "Your public showroom link and analytics tag are ready." });
       } else {
-        toast({ title: "Showroom link is ready", description: "You can add the embed to your website anytime." });
+        toast({ title: "Showroom link is ready", description: "You can add your website or Google Tag anytime in Settings." });
       }
       setStep(5);
     } catch (error) {
-      toast({ title: "Could not save your website", description: errMsg(error), variant: "destructive" });
+      toast({ title: "Could not save your showroom settings", description: errMsg(error), variant: "destructive" });
     } finally {
       setSavingWebsite(false);
     }
@@ -1506,6 +1519,22 @@ export default function OnboardingPage() {
                       <Input id="onb-website" type="url" value={websiteUrl} onChange={(event) => setWebsiteUrl(event.target.value)} placeholder="https://yourstonecompany.com" className="h-12 rounded-xl border-[#d9ddd4] bg-white pl-10" data-testid="input-onboarding-website" />
                     </div>
                   </Field>
+                  <div className="mt-5">
+                    <Field
+                      label="Your Google Tag / Pixel ID"
+                      htmlFor="onb-google-tag"
+                      hint="Optional. Under our Own Your Data policy, etch never places its own tracking pixel on your public showroom. Paste your own GTM-..., G-..., or AW-... ID so your showroom traffic flows directly to your Google account."
+                    >
+                      <Input
+                        id="onb-google-tag"
+                        value={googleTagId}
+                        onChange={(event) => setGoogleTagId(event.target.value)}
+                        placeholder="GTM-XXXXXXX or G-XXXXXXXXXX"
+                        className="h-12 rounded-xl border-[#d9ddd4] bg-white font-mono text-sm uppercase"
+                        data-testid="input-onboarding-google-tag"
+                      />
+                    </Field>
+                  </div>
                   <div className="mt-7 rounded-2xl border border-[#dce2d7] bg-[#f4f6ef] p-4 sm:p-5">
                     <div className="flex items-center gap-2 text-sm font-semibold text-[#354c44]"><Globe className="h-4 w-4 text-[#678175]" />Add etch to your site</div>
                     <p className="mt-2 text-xs leading-5 text-[#75847c]">Your public page is <span className="font-mono text-[#4f695d]">/showroom/{createdOrg?.slug || slug || "your-company"}</span>. Use the embed version with <span className="font-mono text-[#4f695d">?embed=1</span>.</p>

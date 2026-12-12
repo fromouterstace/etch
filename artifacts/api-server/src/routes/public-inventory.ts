@@ -228,6 +228,7 @@ async function handlePublicShowroom(
       companyName: org.name,
       companyLogoUrl: org.logoUrl ?? null,
       companyWebsiteUrl,
+      googleTagId: org.googleTagId ?? null,
       updatedAt: new Date().toISOString(),
       totalAvailableSlabs: slabs.length,
       totalSqFt,

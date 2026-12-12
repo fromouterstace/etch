@@ -23,6 +23,7 @@ export const organizationsTable = pgTable("organizations", {
   name: text("name").notNull(),
   logoUrl: text("logo_url"),
   websiteUrl: text("website_url"),
+  googleTagId: text("google_tag_id"),
   ownerEmailDomain: text("owner_email_domain"),
   onboardingComplete: boolean("onboarding_complete").notNull().default(true),
   employeeCount: integer("employee_count"),

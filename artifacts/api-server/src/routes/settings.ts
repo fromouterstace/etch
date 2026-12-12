@@ -105,6 +105,7 @@ router.get("/settings/organization", async (req, res, next) => {
       name: org.name,
       logoUrl: org.logoUrl ?? null,
       websiteUrl: org.websiteUrl ?? null,
+      googleTagId: org.googleTagId ?? null,
       employeeCount: org.employeeCount ?? null,
       companyAddress: org.companyAddress ?? null,
       phoneNumber: org.phoneNumber ?? null,
@@ -142,11 +143,34 @@ function parseEmployeeCountPatch(
   return { ok: true, value: num };
 }
 
+const GOOGLE_TAG_ID_RE = /^(GTM-[A-Z0-9]{4,12}|G-[A-Z0-9]{4,14}|AW-[0-9]{6,14})$/i;
+
+function parseGoogleTagIdPatch(
+  raw: unknown,
+  fallback: string | null,
+): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (raw === undefined) return { ok: true, value: fallback };
+  if (raw === null) return { ok: true, value: null };
+  if (typeof raw !== "string") {
+    return { ok: false, error: "Google Tag ID must be a valid GTM-, G-, or AW- ID." };
+  }
+  const trimmed = raw.trim().toUpperCase();
+  if (!trimmed) return { ok: true, value: null };
+  if (!GOOGLE_TAG_ID_RE.test(trimmed)) {
+    return {
+      ok: false,
+      error: "Google Tag ID must look like GTM-XXXXXXX, G-XXXXXXXXXX, or AW-XXXXXXXXXX.",
+    };
+  }
+  return { ok: true, value: trimmed };
+}
+
 function parseOrganizationPatchFields(
   body: {
     name?: unknown;
     logoUrl?: unknown;
     websiteUrl?: unknown;
+    googleTagId?: unknown;
     employeeCount?: unknown;
     companyAddress?: unknown;
     phoneNumber?: unknown;
@@ -186,12 +210,16 @@ function parseOrganizationPatchFields(
   );
   if (!phone.ok) return phone;
 
+  const googleTag = parseGoogleTagIdPatch(body.googleTagId, current.googleTagId ?? null);
+  if (!googleTag.ok) return googleTag;
+
   return {
     ok: true as const,
     data: {
       name: nextName,
       logoUrl: nextLogo,
       websiteUrl: nextWebsite,
+      googleTagId: googleTag.value,
       employeeCount: employeeCount.value,
       companyAddress: address.value,
       phoneNumber: phone.value,
@@ -247,6 +275,7 @@ router.patch("/settings/organization", async (req, res, next) => {
       name?: unknown;
       logoUrl?: unknown;
       websiteUrl?: unknown;
+      googleTagId?: unknown;
       employeeCount?: unknown;
       companyAddress?: unknown;
       phoneNumber?: unknown;
@@ -297,6 +326,7 @@ router.patch("/settings/organization", async (req, res, next) => {
       name: updated!.name,
       logoUrl: updated!.logoUrl ?? null,
       websiteUrl: updated!.websiteUrl ?? null,
+      googleTagId: updated!.googleTagId ?? null,
       employeeCount: updated!.employeeCount ?? null,
       companyAddress: updated!.companyAddress ?? null,
       phoneNumber: updated!.phoneNumber ?? null,

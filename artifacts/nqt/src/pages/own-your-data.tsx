@@ -136,8 +136,15 @@ export default function OwnYourDataPage() {
                 trial uploads are never used to train foundation AI models.
               </li>
               <li>
-                <strong>No Sale of Data:</strong> etch does not sell, rent, or trade Customer Data
-                or personal information to third parties or data brokers.
+                <strong>No Sale of Data &amp; Zero etch Pixels on Your Showroom:</strong> etch does
+                not sell, rent, or trade Customer Data or personal information to third parties or
+                data brokers. etch never places its own advertising or marketing pixels inside your
+                signed-in workspace or on your customer-facing public showroom
+                (<span className="font-mono text-xs">/showroom/:slug</span> or{" "}
+                <span className="font-mono text-xs">/onsite-inventory</span>). You may optionally
+                connect your own Google Tag Manager or Google Analytics ID during onboarding or in
+                Settings so 100% of your showroom traffic analytics flows directly to your own
+                account.
               </li>
               <li>
                 <strong>Never Shared with Other Platform Users or Competitors:</strong> Your
@@ -225,6 +232,13 @@ export default function OwnYourDataPage() {
                 <strong>PostHog (Product Analytics):</strong> Tracks pageviews and product usage
                 events to improve platform reliability and user experience; never receives payment
                 card numbers or raw supplier invoices.
+              </li>
+              <li>
+                <strong>Google Tag Manager (etch Marketing Pages Only):</strong> Loaded strictly on
+                etch&apos;s own public marketing pages (home, pricing, sign-in, and policy pages) to
+                measure etch&apos;s own site performance. Never loaded on tenant workspaces or
+                tenant-branded public showrooms — tenants who want showroom analytics may optionally
+                add their own Google Tag ID directly to their showroom.
               </li>
             </ul>
           </section>

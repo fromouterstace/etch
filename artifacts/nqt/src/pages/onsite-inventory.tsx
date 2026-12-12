@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
+import { ensureTenantGoogleTagLoaded } from "@/lib/gtm";
 import {
   ExternalLink,
   Globe,
@@ -52,6 +53,7 @@ type PublicInventoryPayload = {
   companyName: string;
   companyLogoUrl?: string | null;
   companyWebsiteUrl: string;
+  googleTagId?: string | null;
   updatedAt: string;
   totalAvailableSlabs: number;
   totalSqFt: number;
@@ -661,6 +663,10 @@ export default function OnsiteInventory({ slug }: { slug?: string } = {}) {
     },
     refetchInterval: 30_000,
   });
+
+  useEffect(() => {
+    ensureTenantGoogleTagLoaded(data?.googleTagId);
+  }, [data?.googleTagId]);
 
   const {
     slabs,
