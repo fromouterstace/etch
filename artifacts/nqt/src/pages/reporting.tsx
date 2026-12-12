@@ -311,6 +311,511 @@ function EmptyChart({ text }: { text: string }) {
   );
 }
 
+function buildReportingQueryString(input: {
+  range: ReportRange;
+  customFrom: string;
+  customTo: string;
+  facilityWhId: string;
+  supplierCode: string;
+}): string {
+  const params = new URLSearchParams();
+  params.set("range", input.range);
+  if (input.range === "custom") {
+    if (input.customFrom) params.set("from", input.customFrom);
+    if (input.customTo) params.set("to", input.customTo);
+  }
+  if (input.facilityWhId !== "all") params.set("facilityWhId", input.facilityWhId);
+  if (input.supplierCode !== "all") params.set("supplierCode", input.supplierCode);
+  return params.toString();
+}
+
+function ReportingFilterBar({
+  range,
+  setRange,
+  customFrom,
+  setCustomFrom,
+  customTo,
+  setCustomTo,
+  facilityWhId,
+  setFacilityWhId,
+  supplierCode,
+  setSupplierCode,
+  facilities,
+  suppliers,
+}: {
+  range: ReportRange;
+  setRange: (r: ReportRange) => void;
+  customFrom: string;
+  setCustomFrom: (v: string) => void;
+  customTo: string;
+  setCustomTo: (v: string) => void;
+  facilityWhId: string;
+  setFacilityWhId: (v: string) => void;
+  supplierCode: string;
+  setSupplierCode: (v: string) => void;
+  facilities: Array<{ whId: number; name: string }>;
+  suppliers: Array<{ code: string; name: string }>;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 pt-1 print:hidden">
+      <div className="flex items-center gap-2">
+        <span className="text-xs font-medium text-muted-foreground">Period</span>
+        <Select value={range} onValueChange={(v) => setRange(v as ReportRange)}>
+          <SelectTrigger className="w-[155px] rounded-lg h-9" data-testid="select-reporting-range">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {RANGE_OPTIONS.map((opt) => (
+              <SelectItem key={opt.value} value={opt.value}>
+                {opt.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      {range === "custom" && (
+        <div className="flex items-center gap-2">
+          <Input
+            type="date"
+            value={customFrom}
+            onChange={(e) => setCustomFrom(e.target.value)}
+            className="h-9 w-[145px] rounded-lg"
+            data-testid="input-reporting-from"
+          />
+          <span className="text-xs text-muted-foreground">to</span>
+          <Input
+            type="date"
+            value={customTo}
+            onChange={(e) => setCustomTo(e.target.value)}
+            className="h-9 w-[145px] rounded-lg"
+            data-testid="input-reporting-to"
+          />
+        </div>
+      )}
+
+      <div className="flex items-center gap-2">
+        <span className="text-xs font-medium text-muted-foreground">Facility</span>
+        <Select value={facilityWhId} onValueChange={setFacilityWhId}>
+          <SelectTrigger className="w-[195px] rounded-lg h-9" data-testid="select-reporting-facility">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Facilities</SelectItem>
+            {facilities.map((f) => (
+              <SelectItem key={f.whId} value={String(f.whId)}>
+                {f.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <span className="text-xs font-medium text-muted-foreground">Supplier</span>
+        <Select value={supplierCode} onValueChange={setSupplierCode}>
+          <SelectTrigger className="w-[195px] rounded-lg h-9" data-testid="select-reporting-supplier">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Suppliers</SelectItem>
+            {suppliers.map((s) => (
+              <SelectItem key={s.code} value={s.code}>
+                {s.name} ({s.code})
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      {(facilityWhId !== "all" || supplierCode !== "all") && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="text-xs h-9"
+          onClick={() => {
+            setFacilityWhId("all");
+            setSupplierCode("all");
+          }}
+        >
+          Reset filters
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function ReportingSalesTab({
+  data,
+  downloadCsv,
+}: {
+  data: BusinessReportResponse;
+  downloadCsv: (section: ExportSection) => void;
+}) {
+  return (
+    <TabsContent value="sales" className="space-y-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <section className="bg-card border border-border rounded-xl p-5">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-sm font-semibold">Rep Revenue vs. Open Pipeline</h3>
+              <p className="text-xs text-muted-foreground">Top sales representatives by booked and pending value</p>
+            </div>
+            <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => downloadCsv("sales-reps")}>
+              <Download className="w-3.5 h-3.5" />
+              Reps CSV
+            </Button>
+          </div>
+          {data.sales.salesReps.length === 0 ? (
+            <EmptyChart text="No sales rep activity in this window." />
+          ) : (
+            <div className="h-[250px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={data.sales.salesReps.slice(0, 8)}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                  <XAxis dataKey="initials" tick={{ fontSize: 11 }} />
+                  <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => `$${num(v)}`} />
+                  <Tooltip formatter={(value: number) => money(value)} />
+                  <Legend />
+                  <Bar dataKey="collectedRevenue" name="Collected Revenue" fill="#10B981" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="openPipeline" name="Open Pipeline" fill="#0EA5E9" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </section>
+
+        <section className="bg-card border border-border rounded-xl p-5">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-sm font-semibold">Revenue by Client Segment</h3>
+              <p className="text-xs text-muted-foreground">Performance across architect, fabricator, designer, and builder tags</p>
+            </div>
+            <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => downloadCsv("clients")}>
+              <Download className="w-3.5 h-3.5" />
+              Clients CSV
+            </Button>
+          </div>
+          {data.sales.clientSegments.length === 0 ? (
+            <EmptyChart text="No client segment data in this window." />
+          ) : (
+            <div className="h-[250px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={data.sales.clientSegments} layout="vertical">
+                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                  <XAxis type="number" tick={{ fontSize: 11 }} tickFormatter={(v) => `$${num(v)}`} />
+                  <YAxis dataKey="segment" type="category" width={92} tick={{ fontSize: 11 }} />
+                  <Tooltip formatter={(value: number) => money(value)} />
+                  <Legend />
+                  <Bar dataKey="revenue" name="Collected" fill="#DF3E2E" radius={[0, 4, 4, 0]} />
+                  <Bar dataKey="pipeline" name="Open Pipeline" fill="#F59E0B" radius={[0, 4, 4, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </section>
+      </div>
+
+      <section className="bg-card border border-border rounded-xl p-5">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-sm font-semibold flex items-center gap-2">
+            <Users className="w-4 h-4 text-primary" />
+            Sales Representative Leaderboard
+          </h3>
+          <span className="text-xs text-muted-foreground">{data.sales.salesReps.length} active reps</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-border text-xs text-muted-foreground">
+                <th className="text-left py-2 font-medium">Representative</th>
+                <th className="text-right py-2 font-medium">Quotes</th>
+                <th className="text-right py-2 font-medium">Paid</th>
+                <th className="text-right py-2 font-medium">Open</th>
+                <th className="text-right py-2 font-medium">Win Rate</th>
+                <th className="text-right py-2 font-medium">Collected</th>
+                <th className="text-right py-2 font-medium">Pipeline</th>
+                <th className="text-right py-2 font-medium">Avg Deal</th>
+                <th className="text-right py-2 font-medium">Avg Cycle</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.sales.salesReps.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="py-6 text-center text-xs text-muted-foreground">
+                    No quotes recorded in this period.
+                  </td>
+                </tr>
+              ) : (
+                data.sales.salesReps.map((rep) => (
+                  <tr key={rep.repCode} className="border-b border-border/60 last:border-0">
+                    <td className="py-2.5">
+                      <div className="font-medium">{rep.repName}</div>
+                      <div className="text-[11px] font-mono text-muted-foreground">{rep.repCode}</div>
+                    </td>
+                    <td className="py-2.5 text-right tnum">{rep.totalQuotes}</td>
+                    <td className="py-2.5 text-right tnum text-emerald-700 font-medium">{rep.paidDeals}</td>
+                    <td className="py-2.5 text-right tnum">{rep.openQuotes}</td>
+                    <td className="py-2.5 text-right tnum">{rep.winRatePct.toFixed(1)}%</td>
+                    <td className="py-2.5 text-right tnum font-semibold">{money(rep.collectedRevenue)}</td>
+                    <td className="py-2.5 text-right tnum text-muted-foreground">{money(rep.openPipeline)}</td>
+                    <td className="py-2.5 text-right tnum">{money(rep.avgDealSize)}</td>
+                    <td className="py-2.5 text-right tnum">{rep.avgDaysToClose.toFixed(1)}d</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="bg-card border border-border rounded-xl p-5">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-sm font-semibold">Top Clients by Revenue &amp; Pipeline</h3>
+          <span className="text-xs text-muted-foreground">Top {data.sales.topClients.length} accounts</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-border text-xs text-muted-foreground">
+                <th className="text-left py-2 font-medium">Client</th>
+                <th className="text-left py-2 font-medium">Segments</th>
+                <th className="text-right py-2 font-medium">Quotes</th>
+                <th className="text-right py-2 font-medium">Paid Deals</th>
+                <th className="text-right py-2 font-medium">Collected Revenue</th>
+                <th className="text-right py-2 font-medium">Open Pipeline</th>
+                <th className="text-right py-2 font-medium">Avg Deal</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.sales.topClients.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-6 text-center text-xs text-muted-foreground">
+                    No client quotes recorded in this period.
+                  </td>
+                </tr>
+              ) : (
+                data.sales.topClients.map((client) => (
+                  <tr key={client.clientName} className="border-b border-border/60 last:border-0">
+                    <td className="py-2.5 font-medium">{client.clientName}</td>
+                    <td className="py-2.5">
+                      <div className="flex flex-wrap gap-1">
+                        {client.tags.length === 0 ? (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        ) : (
+                          client.tags.map((t) => (
+                            <Badge key={t} variant="secondary" className="text-[10.5px] capitalize">
+                              {t}
+                            </Badge>
+                          ))
+                        )}
+                      </div>
+                    </td>
+                    <td className="py-2.5 text-right tnum">{client.quoteCount}</td>
+                    <td className="py-2.5 text-right tnum">{client.paidDeals}</td>
+                    <td className="py-2.5 text-right tnum font-semibold">{money(client.collectedRevenue)}</td>
+                    <td className="py-2.5 text-right tnum text-muted-foreground">{money(client.openPipeline)}</td>
+                    <td className="py-2.5 text-right tnum">{money(client.avgDealSize)}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </TabsContent>
+  );
+}
+
+function ReportingInventoryTab({
+  data,
+  speciesSearch,
+  setSpeciesSearch,
+  filteredSpecies,
+  downloadCsv,
+}: {
+  data: BusinessReportResponse;
+  speciesSearch: string;
+  setSpeciesSearch: (v: string) => void;
+  filteredSpecies: BusinessReportResponse["inventory"]["topSpecies"];
+  downloadCsv: (section: ExportSection) => void;
+}) {
+  return (
+    <TabsContent value="inventory" className="space-y-5">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <Tile tone="mint" label="On-Hand Slabs" value={num(data.executive.onHandSlabsCount)} />
+        <Tile tone="teal" label="On-Hand Sq Ft" value={num(data.executive.onHandSqFt, 1)} />
+        <Tile tone="green" label="Retail Available" value={num(data.executive.availableShowroomSlabs)} />
+        <Tile tone="lavender" label="Locked in Quotes" value={num(data.executive.lockedSlabsCount)} />
+        <Tile
+          tone="amber"
+          label="90+ Day Aging"
+          value={num(data.inventory.agingBuckets.find((b) => b.key === "90+")?.slabCount ?? 0)}
+          sub={money(data.inventory.agingBuckets.find((b) => b.key === "90+")?.estimatedValue ?? 0)}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <section className="bg-card border border-border rounded-xl p-5">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-sm font-semibold">Inventory Aging Distribution</h3>
+              <p className="text-xs text-muted-foreground">Unsold slabs grouped by days on hand</p>
+            </div>
+            <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => downloadCsv("aging")}>
+              <Download className="w-3.5 h-3.5" />
+              Aging CSV
+            </Button>
+          </div>
+          <div className="h-[250px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={data.inventory.agingBuckets}>
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                <YAxis yAxisId="left" tick={{ fontSize: 11 }} />
+                <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11 }} tickFormatter={(v) => `$${num(v)}`} />
+                <Tooltip
+                  formatter={(value: number, name: string) =>
+                    name === "Est. Value" ? money(value) : num(value)
+                  }
+                />
+                <Legend />
+                <Bar yAxisId="left" dataKey="slabCount" name="Slabs" fill="#0EA5E9" radius={[4, 4, 0, 0]} />
+                <Bar yAxisId="right" dataKey="estimatedValue" name="Est. Value" fill="#F59E0B" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+
+        <section className="bg-card border border-border rounded-xl p-5">
+          <div className="mb-4">
+            <h3 className="text-sm font-semibold">Stone Class Valuation &amp; Sell-Through</h3>
+            <p className="text-xs text-muted-foreground">On-hand retail value by stone class</p>
+          </div>
+          {data.inventory.stoneClassMix.length === 0 ? (
+            <EmptyChart text="No stone class inventory matches the current filters." />
+          ) : (
+            <div className="h-[250px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={data.inventory.stoneClassMix}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                  <XAxis dataKey="stoneClass" tick={{ fontSize: 11 }} />
+                  <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => `$${num(v)}`} />
+                  <Tooltip formatter={(value: number) => money(value)} />
+                  <Bar dataKey="onHandValue" name="On-Hand Value" fill="#10B981" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </section>
+      </div>
+
+      <section className="bg-card border border-border rounded-xl p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <div>
+            <h3 className="text-sm font-semibold">Inventory Valuation by Species &amp; Finish</h3>
+            <p className="text-xs text-muted-foreground">Ranked by estimated on-hand retail value</p>
+          </div>
+          <div className="relative w-[220px]">
+            <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
+            <Input
+              value={speciesSearch}
+              onChange={(e) => setSpeciesSearch(e.target.value)}
+              placeholder="Filter species or class..."
+              className="pl-8 h-8 text-xs rounded-lg"
+            />
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-border text-xs text-muted-foreground">
+                <th className="text-left py-2 font-medium">Species</th>
+                <th className="text-left py-2 font-medium">Class / Finish</th>
+                <th className="text-right py-2 font-medium">On-Hand</th>
+                <th className="text-right py-2 font-medium">Sold</th>
+                <th className="text-right py-2 font-medium">On-Hand Sq Ft</th>
+                <th className="text-right py-2 font-medium">Avg $/SqFt</th>
+                <th className="text-right py-2 font-medium">On-Hand Value</th>
+                <th className="text-right py-2 font-medium">Sell-Through</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredSpecies.map((sp) => (
+                <tr key={`${sp.species}-${sp.finish}`} className="border-b border-border/60 last:border-0">
+                  <td className="py-2.5 font-medium">{sp.species}</td>
+                  <td className="py-2.5 text-xs text-muted-foreground">{sp.stoneClass} · {sp.finish}</td>
+                  <td className="py-2.5 text-right tnum">{num(sp.onHandSlabs)}</td>
+                  <td className="py-2.5 text-right tnum text-emerald-700">{num(sp.soldSlabs)}</td>
+                  <td className="py-2.5 text-right tnum">{num(sp.onHandSqFt, 1)}</td>
+                  <td className="py-2.5 text-right tnum">{money(sp.avgPricePerSqFt)}</td>
+                  <td className="py-2.5 text-right tnum font-semibold">{money(sp.onHandValue)}</td>
+                  <td className="py-2.5 text-right tnum">{sp.sellThroughPct.toFixed(1)}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="bg-card border border-border rounded-xl p-5">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-sm font-semibold flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-500" />
+            Oldest On-Hand Slabs (Aging Watchlist)
+          </h3>
+          <span className="text-xs text-muted-foreground">Top 25 longest-held unsold slabs</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-border text-xs text-muted-foreground">
+                <th className="text-left py-2 font-medium">Slab ID</th>
+                <th className="text-left py-2 font-medium">Species</th>
+                <th className="text-left py-2 font-medium">Facility / Den</th>
+                <th className="text-right py-2 font-medium">Sq Ft</th>
+                <th className="text-right py-2 font-medium">Est. Value</th>
+                <th className="text-right py-2 font-medium">Days On Hand</th>
+                <th className="text-right py-2 font-medium">Quote Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.inventory.slowMovingSlabs.map((slab) => (
+                <tr key={slab.id} className="border-b border-border/60 last:border-0">
+                  <td className="py-2 font-mono text-xs">
+                    <Link href={`/slabs/${slab.id}`} className="text-primary hover:underline font-medium">
+                      {slab.qbrSlabId}
+                    </Link>
+                  </td>
+                  <td className="py-2">
+                    <div className="font-medium text-xs">{slab.species}</div>
+                    <div className="text-[11px] text-muted-foreground">{slab.stoneClass}</div>
+                  </td>
+                  <td className="py-2 font-mono text-xs">{slab.facilityCode} · {slab.denCode}</td>
+                  <td className="py-2 text-right tnum text-xs">{num(slab.sqFt, 1)}</td>
+                  <td className="py-2 text-right tnum text-xs font-semibold">{money(slab.estimatedValue)}</td>
+                  <td className="py-2 text-right tnum">
+                    <Badge variant={slab.daysOnHand >= 90 ? "destructive" : slab.daysOnHand >= 60 ? "secondary" : "outline"} className="text-[11px]">
+                      {slab.daysOnHand}d
+                    </Badge>
+                  </td>
+                  <td className="py-2 text-right text-xs">
+                    {slab.lockedInQuote ? (
+                      <Badge variant="secondary" className="text-[10.5px]">Locked</Badge>
+                    ) : (
+                      <span className="text-muted-foreground">Available</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </TabsContent>
+  );
+}
+
 export default function ReportingPage() {
   const [range, setRange] = useState<ReportRange>("90d");
   const [customFrom, setCustomFrom] = useState(() => {
@@ -325,17 +830,10 @@ export default function ReportingPage() {
   const [speciesSearch, setSpeciesSearch] = useState("");
   const [supplierSearch, setSupplierSearch] = useState("");
 
-  const queryString = useMemo(() => {
-    const params = new URLSearchParams();
-    params.set("range", range);
-    if (range === "custom") {
-      if (customFrom) params.set("from", customFrom);
-      if (customTo) params.set("to", customTo);
-    }
-    if (facilityWhId !== "all") params.set("facilityWhId", facilityWhId);
-    if (supplierCode !== "all") params.set("supplierCode", supplierCode);
-    return params.toString();
-  }, [range, customFrom, customTo, facilityWhId, supplierCode]);
+  const queryString = useMemo(
+    () => buildReportingQueryString({ range, customFrom, customTo, facilityWhId, supplierCode }),
+    [range, customFrom, customTo, facilityWhId, supplierCode],
+  );
 
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery<BusinessReportResponse>({
     queryKey: ["business-reporting", queryString],
@@ -429,92 +927,20 @@ export default function ReportingPage() {
           </Button>
         </PageHeader>
 
-        {/* Global Filter Bar */}
-        <div className="flex flex-wrap items-center gap-3 pt-1 print:hidden">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-muted-foreground">Period</span>
-            <Select value={range} onValueChange={(v) => setRange(v as ReportRange)}>
-              <SelectTrigger className="w-[155px] rounded-lg h-9" data-testid="select-reporting-range">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {RANGE_OPTIONS.map((opt) => (
-                  <SelectItem key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {range === "custom" && (
-            <div className="flex items-center gap-2">
-              <Input
-                type="date"
-                value={customFrom}
-                onChange={(e) => setCustomFrom(e.target.value)}
-                className="h-9 w-[145px] rounded-lg"
-                data-testid="input-reporting-from"
-              />
-              <span className="text-xs text-muted-foreground">to</span>
-              <Input
-                type="date"
-                value={customTo}
-                onChange={(e) => setCustomTo(e.target.value)}
-                className="h-9 w-[145px] rounded-lg"
-                data-testid="input-reporting-to"
-              />
-            </div>
-          )}
-
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-muted-foreground">Facility</span>
-            <Select value={facilityWhId} onValueChange={setFacilityWhId}>
-              <SelectTrigger className="w-[195px] rounded-lg h-9" data-testid="select-reporting-facility">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Facilities</SelectItem>
-                {(data?.filterOptions.facilities ?? []).map((f) => (
-                  <SelectItem key={f.whId} value={String(f.whId)}>
-                    {f.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-muted-foreground">Supplier</span>
-            <Select value={supplierCode} onValueChange={setSupplierCode}>
-              <SelectTrigger className="w-[195px] rounded-lg h-9" data-testid="select-reporting-supplier">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Suppliers</SelectItem>
-                {(data?.filterOptions.suppliers ?? []).map((s) => (
-                  <SelectItem key={s.code} value={s.code}>
-                    {s.name} ({s.code})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {(facilityWhId !== "all" || supplierCode !== "all") && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-xs h-9"
-              onClick={() => {
-                setFacilityWhId("all");
-                setSupplierCode("all");
-              }}
-            >
-              Reset filters
-            </Button>
-          )}
-        </div>
+        <ReportingFilterBar
+          range={range}
+          setRange={setRange}
+          customFrom={customFrom}
+          setCustomFrom={setCustomFrom}
+          customTo={customTo}
+          setCustomTo={setCustomTo}
+          facilityWhId={facilityWhId}
+          setFacilityWhId={setFacilityWhId}
+          supplierCode={supplierCode}
+          setSupplierCode={setSupplierCode}
+          facilities={data?.filterOptions.facilities ?? []}
+          suppliers={data?.filterOptions.suppliers ?? []}
+        />
       </section>
 
       {isLoading || !data ? (
@@ -789,361 +1215,14 @@ export default function ReportingPage() {
             </section>
           </TabsContent>
 
-          {/* TAB 2: SALES & REPS */}
-          <TabsContent value="sales" className="space-y-5">
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              <section className="bg-card border border-border rounded-xl p-5">
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <h3 className="text-sm font-semibold">Rep Revenue vs. Open Pipeline</h3>
-                    <p className="text-xs text-muted-foreground">Top sales representatives by booked and pending value</p>
-                  </div>
-                  <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => downloadCsv("sales-reps")}>
-                    <Download className="w-3.5 h-3.5" />
-                    Reps CSV
-                  </Button>
-                </div>
-                {data.sales.salesReps.length === 0 ? (
-                  <EmptyChart text="No sales rep activity in this window." />
-                ) : (
-                  <div className="h-[250px]">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={data.sales.salesReps.slice(0, 8)}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                        <XAxis dataKey="initials" tick={{ fontSize: 11 }} />
-                        <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => `$${num(v)}`} />
-                        <Tooltip formatter={(value: number) => money(value)} />
-                        <Legend />
-                        <Bar dataKey="collectedRevenue" name="Collected Revenue" fill="#10B981" radius={[4, 4, 0, 0]} />
-                        <Bar dataKey="openPipeline" name="Open Pipeline" fill="#0EA5E9" radius={[4, 4, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-              </section>
-
-              <section className="bg-card border border-border rounded-xl p-5">
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <h3 className="text-sm font-semibold">Revenue by Client Segment</h3>
-                    <p className="text-xs text-muted-foreground">Performance across architect, fabricator, designer, and builder tags</p>
-                  </div>
-                  <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => downloadCsv("clients")}>
-                    <Download className="w-3.5 h-3.5" />
-                    Clients CSV
-                  </Button>
-                </div>
-                {data.sales.clientSegments.length === 0 ? (
-                  <EmptyChart text="No client segment data in this window." />
-                ) : (
-                  <div className="h-[250px]">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={data.sales.clientSegments} layout="vertical">
-                        <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                        <XAxis type="number" tick={{ fontSize: 11 }} tickFormatter={(v) => `$${num(v)}`} />
-                        <YAxis dataKey="segment" type="category" width={92} tick={{ fontSize: 11 }} />
-                        <Tooltip formatter={(value: number) => money(value)} />
-                        <Legend />
-                        <Bar dataKey="revenue" name="Collected" fill="#DF3E2E" radius={[0, 4, 4, 0]} />
-                        <Bar dataKey="pipeline" name="Open Pipeline" fill="#F59E0B" radius={[0, 4, 4, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-              </section>
-            </div>
-
-            <section className="bg-card border border-border rounded-xl p-5">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-semibold flex items-center gap-2">
-                  <Users className="w-4 h-4 text-primary" />
-                  Sales Representative Leaderboard
-                </h3>
-                <span className="text-xs text-muted-foreground">{data.sales.salesReps.length} active reps</span>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-border text-xs text-muted-foreground">
-                      <th className="text-left py-2 font-medium">Representative</th>
-                      <th className="text-right py-2 font-medium">Quotes</th>
-                      <th className="text-right py-2 font-medium">Paid</th>
-                      <th className="text-right py-2 font-medium">Open</th>
-                      <th className="text-right py-2 font-medium">Win Rate</th>
-                      <th className="text-right py-2 font-medium">Collected</th>
-                      <th className="text-right py-2 font-medium">Pipeline</th>
-                      <th className="text-right py-2 font-medium">Avg Deal</th>
-                      <th className="text-right py-2 font-medium">Avg Cycle</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.sales.salesReps.length === 0 ? (
-                      <tr>
-                        <td colSpan={9} className="py-6 text-center text-xs text-muted-foreground">
-                          No quotes recorded in this period.
-                        </td>
-                      </tr>
-                    ) : (
-                      data.sales.salesReps.map((rep) => (
-                        <tr key={rep.repCode} className="border-b border-border/60 last:border-0">
-                          <td className="py-2.5">
-                            <div className="font-medium">{rep.repName}</div>
-                            <div className="text-[11px] font-mono text-muted-foreground">{rep.repCode}</div>
-                          </td>
-                          <td className="py-2.5 text-right tnum">{rep.totalQuotes}</td>
-                          <td className="py-2.5 text-right tnum text-emerald-700 font-medium">{rep.paidDeals}</td>
-                          <td className="py-2.5 text-right tnum">{rep.openQuotes}</td>
-                          <td className="py-2.5 text-right tnum">{rep.winRatePct.toFixed(1)}%</td>
-                          <td className="py-2.5 text-right tnum font-semibold">{money(rep.collectedRevenue)}</td>
-                          <td className="py-2.5 text-right tnum text-muted-foreground">{money(rep.openPipeline)}</td>
-                          <td className="py-2.5 text-right tnum">{money(rep.avgDealSize)}</td>
-                          <td className="py-2.5 text-right tnum">{rep.avgDaysToClose.toFixed(1)}d</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-
-            <section className="bg-card border border-border rounded-xl p-5">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-semibold">Top Clients by Revenue &amp; Pipeline</h3>
-                <span className="text-xs text-muted-foreground">Top {data.sales.topClients.length} accounts</span>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-border text-xs text-muted-foreground">
-                      <th className="text-left py-2 font-medium">Client</th>
-                      <th className="text-left py-2 font-medium">Segments</th>
-                      <th className="text-right py-2 font-medium">Quotes</th>
-                      <th className="text-right py-2 font-medium">Paid Deals</th>
-                      <th className="text-right py-2 font-medium">Collected Revenue</th>
-                      <th className="text-right py-2 font-medium">Open Pipeline</th>
-                      <th className="text-right py-2 font-medium">Avg Deal</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.sales.topClients.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} className="py-6 text-center text-xs text-muted-foreground">
-                          No client quotes recorded in this period.
-                        </td>
-                      </tr>
-                    ) : (
-                      data.sales.topClients.map((client) => (
-                        <tr key={client.clientName} className="border-b border-border/60 last:border-0">
-                          <td className="py-2.5 font-medium">{client.clientName}</td>
-                          <td className="py-2.5">
-                            <div className="flex flex-wrap gap-1">
-                              {client.tags.length === 0 ? (
-                                <span className="text-xs text-muted-foreground">—</span>
-                              ) : (
-                                client.tags.map((t) => (
-                                  <Badge key={t} variant="secondary" className="text-[10.5px] capitalize">
-                                    {t}
-                                  </Badge>
-                                ))
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-2.5 text-right tnum">{client.quoteCount}</td>
-                          <td className="py-2.5 text-right tnum">{client.paidDeals}</td>
-                          <td className="py-2.5 text-right tnum font-semibold">{money(client.collectedRevenue)}</td>
-                          <td className="py-2.5 text-right tnum text-muted-foreground">{money(client.openPipeline)}</td>
-                          <td className="py-2.5 text-right tnum">{money(client.avgDealSize)}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          </TabsContent>
-
-          {/* TAB 3: INVENTORY & AGING */}
-          <TabsContent value="inventory" className="space-y-5">
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-              <Tile tone="mint" label="On-Hand Slabs" value={num(data.executive.onHandSlabsCount)} />
-              <Tile tone="teal" label="On-Hand Sq Ft" value={num(data.executive.onHandSqFt, 1)} />
-              <Tile tone="green" label="Retail Available" value={num(data.executive.availableShowroomSlabs)} />
-              <Tile tone="lavender" label="Locked in Quotes" value={num(data.executive.lockedSlabsCount)} />
-              <Tile
-                tone="amber"
-                label="90+ Day Aging"
-                value={num(data.inventory.agingBuckets.find((b) => b.key === "90+")?.slabCount ?? 0)}
-                sub={money(data.inventory.agingBuckets.find((b) => b.key === "90+")?.estimatedValue ?? 0)}
-              />
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              <section className="bg-card border border-border rounded-xl p-5">
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <h3 className="text-sm font-semibold">Inventory Aging Distribution</h3>
-                    <p className="text-xs text-muted-foreground">Unsold slabs grouped by days on hand</p>
-                  </div>
-                  <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => downloadCsv("aging")}>
-                    <Download className="w-3.5 h-3.5" />
-                    Aging CSV
-                  </Button>
-                </div>
-                <div className="h-[250px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.inventory.agingBuckets}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                      <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                      <YAxis yAxisId="left" tick={{ fontSize: 11 }} />
-                      <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11 }} tickFormatter={(v) => `$${num(v)}`} />
-                      <Tooltip
-                        formatter={(value: number, name: string) =>
-                          name === "Est. Value" ? money(value) : num(value)
-                        }
-                      />
-                      <Legend />
-                      <Bar yAxisId="left" dataKey="slabCount" name="Slabs" fill="#0EA5E9" radius={[4, 4, 0, 0]} />
-                      <Bar yAxisId="right" dataKey="estimatedValue" name="Est. Value" fill="#F59E0B" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </section>
-
-              <section className="bg-card border border-border rounded-xl p-5">
-                <div className="mb-4">
-                  <h3 className="text-sm font-semibold">Stone Class Valuation &amp; Sell-Through</h3>
-                  <p className="text-xs text-muted-foreground">On-hand retail value by stone class</p>
-                </div>
-                {data.inventory.stoneClassMix.length === 0 ? (
-                  <EmptyChart text="No stone class inventory matches the current filters." />
-                ) : (
-                  <div className="h-[250px]">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={data.inventory.stoneClassMix}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                        <XAxis dataKey="stoneClass" tick={{ fontSize: 11 }} />
-                        <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => `$${num(v)}`} />
-                        <Tooltip formatter={(value: number) => money(value)} />
-                        <Bar dataKey="onHandValue" name="On-Hand Value" fill="#10B981" radius={[4, 4, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-              </section>
-            </div>
-
-            {/* Top Species & Finishes */}
-            <section className="bg-card border border-border rounded-xl p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-                <div>
-                  <h3 className="text-sm font-semibold">Inventory Valuation by Species &amp; Finish</h3>
-                  <p className="text-xs text-muted-foreground">Ranked by estimated on-hand retail value</p>
-                </div>
-                <div className="relative w-[220px]">
-                  <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
-                  <Input
-                    value={speciesSearch}
-                    onChange={(e) => setSpeciesSearch(e.target.value)}
-                    placeholder="Filter species or class..."
-                    className="pl-8 h-8 text-xs rounded-lg"
-                  />
-                </div>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-border text-xs text-muted-foreground">
-                      <th className="text-left py-2 font-medium">Species</th>
-                      <th className="text-left py-2 font-medium">Class / Finish</th>
-                      <th className="text-right py-2 font-medium">On-Hand</th>
-                      <th className="text-right py-2 font-medium">Sold</th>
-                      <th className="text-right py-2 font-medium">On-Hand Sq Ft</th>
-                      <th className="text-right py-2 font-medium">Avg $/SqFt</th>
-                      <th className="text-right py-2 font-medium">On-Hand Value</th>
-                      <th className="text-right py-2 font-medium">Sell-Through</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredSpecies.map((sp) => (
-                      <tr key={`${sp.species}-${sp.finish}`} className="border-b border-border/60 last:border-0">
-                        <td className="py-2.5 font-medium">{sp.species}</td>
-                        <td className="py-2.5 text-xs text-muted-foreground">
-                          {sp.stoneClass} · {sp.finish}
-                        </td>
-                        <td className="py-2.5 text-right tnum">{num(sp.onHandSlabs)}</td>
-                        <td className="py-2.5 text-right tnum text-emerald-700">{num(sp.soldSlabs)}</td>
-                        <td className="py-2.5 text-right tnum">{num(sp.onHandSqFt, 1)}</td>
-                        <td className="py-2.5 text-right tnum">{money(sp.avgPricePerSqFt)}</td>
-                        <td className="py-2.5 text-right tnum font-semibold">{money(sp.onHandValue)}</td>
-                        <td className="py-2.5 text-right tnum">{sp.sellThroughPct.toFixed(1)}%</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-
-            {/* Slow-Moving Stock Alerts */}
-            <section className="bg-card border border-border rounded-xl p-5">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-semibold flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 text-amber-500" />
-                  Oldest On-Hand Slabs (Aging Watchlist)
-                </h3>
-                <span className="text-xs text-muted-foreground">Top 25 longest-held unsold slabs</span>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-border text-xs text-muted-foreground">
-                      <th className="text-left py-2 font-medium">Slab ID</th>
-                      <th className="text-left py-2 font-medium">Species</th>
-                      <th className="text-left py-2 font-medium">Facility / Den</th>
-                      <th className="text-right py-2 font-medium">Sq Ft</th>
-                      <th className="text-right py-2 font-medium">Est. Value</th>
-                      <th className="text-right py-2 font-medium">Days On Hand</th>
-                      <th className="text-right py-2 font-medium">Quote Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.inventory.slowMovingSlabs.map((slab) => (
-                      <tr key={slab.id} className="border-b border-border/60 last:border-0">
-                        <td className="py-2 font-mono text-xs">
-                          <Link href={`/slabs/${slab.id}`} className="text-primary hover:underline font-medium">
-                            {slab.qbrSlabId}
-                          </Link>
-                        </td>
-                        <td className="py-2">
-                          <div className="font-medium text-xs">{slab.species}</div>
-                          <div className="text-[11px] text-muted-foreground">{slab.stoneClass}</div>
-                        </td>
-                        <td className="py-2 font-mono text-xs">
-                          {slab.facilityCode} · {slab.denCode}
-                        </td>
-                        <td className="py-2 text-right tnum text-xs">{num(slab.sqFt, 1)}</td>
-                        <td className="py-2 text-right tnum text-xs font-semibold">{money(slab.estimatedValue)}</td>
-                        <td className="py-2 text-right tnum">
-                          <Badge
-                            variant={slab.daysOnHand >= 90 ? "destructive" : slab.daysOnHand >= 60 ? "secondary" : "outline"}
-                            className="text-[11px]"
-                          >
-                            {slab.daysOnHand}d
-                          </Badge>
-                        </td>
-                        <td className="py-2 text-right text-xs">
-                          {slab.lockedInQuote ? (
-                            <Badge variant="secondary" className="text-[10.5px]">Locked</Badge>
-                          ) : (
-                            <span className="text-muted-foreground">Available</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          </TabsContent>
+          <ReportingSalesTab data={data} downloadCsv={downloadCsv} />
+          <ReportingInventoryTab
+            data={data}
+            speciesSearch={speciesSearch}
+            setSpeciesSearch={setSpeciesSearch}
+            filteredSpecies={filteredSpecies}
+            downloadCsv={downloadCsv}
+          />
 
           {/* TAB 4: SUPPLIERS & LANDED VALUE */}
           <TabsContent value="suppliers" className="space-y-5">

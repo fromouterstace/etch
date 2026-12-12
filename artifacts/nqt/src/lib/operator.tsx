@@ -6,6 +6,7 @@ import {
   type AuthMembership,
   type AuthOrganization,
   type AuthOrganizationSummary,
+  type AuthUserEnvelope,
   type SystemUser,
 } from "@workspace/api-client-react";
 import { isSalesProfile } from "./operator-selection";
@@ -54,15 +55,72 @@ const OperatorCtx = createContext<Ctx>({
   setSalesRepCode: () => {},
 });
 
+function resolveDeletionKeyRole(role: string): "owner" | "finance_admin" | "none" {
+  if (role === "owner") return "owner";
+  if (role === "admin") return "finance_admin";
+  return "none";
+}
+
+function buildFallbackSessionUser(
+  membership: AuthMembership,
+  authUser: { firstName?: string | null; lastName?: string | null; email?: string | null } | undefined,
+): SystemUser {
+  const initials =
+    membership.fullName
+      .split(/\s+/)
+      .map((w) => w[0]?.toUpperCase() ?? "")
+      .join("")
+      .slice(0, 3) || "USR";
+  return {
+    id: membership.systemUserId ?? 0,
+    userCode: membership.userCode,
+    fullName: membership.fullName,
+    firstName: authUser?.firstName ?? null,
+    middleName: null,
+    lastName: authUser?.lastName ?? null,
+    email: authUser?.email ?? null,
+    team: membership.team,
+    initials,
+    role: membership.seatRole,
+    canApproveDeletionKey: resolveDeletionKeyRole(membership.role),
+    createdBy: null,
+    updatedBy: null,
+    updatedAt: "",
+    isActive: true,
+    deactivatedAt: null,
+    deactivatedBy: null,
+  };
+}
+
+function parseOperatorAuth(authData: AuthUserEnvelope | undefined) {
+  const isAuthenticated = Boolean(authData?.user);
+  const isSuperAdmin = Boolean(authData?.user?.isSuperAdmin);
+  const organization = authData?.organization ?? null;
+  const organizations = authData?.organizations ?? [];
+  const membership = authData?.membership ?? null;
+  return {
+    isAuthenticated,
+    isSuperAdmin,
+    organization,
+    organizations,
+    membership,
+    hasTenantAccess: isAuthenticated && Boolean(organization && membership),
+    authUser: authData?.user ?? undefined,
+  };
+}
+
 export function OperatorProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
   const auth = useGetCurrentAuthUser();
-  const isAuthenticated = Boolean(auth.data?.user);
-  const isSuperAdmin = Boolean(auth.data?.user?.isSuperAdmin);
-  const organization = auth.data?.organization ?? null;
-  const organizations = auth.data?.organizations ?? [];
-  const membership = auth.data?.membership ?? null;
-  const hasTenantAccess = isAuthenticated && Boolean(organization && membership);
+  const {
+    isAuthenticated,
+    isSuperAdmin,
+    organization,
+    organizations,
+    membership,
+    hasTenantAccess,
+    authUser,
+  } = parseOperatorAuth(auth.data);
   const [switchingOrg, setSwitchingOrg] = useState(false);
 
   const switchOrganization = async (organizationId: number) => {
@@ -101,39 +159,8 @@ export function OperatorProvider({ children }: { children: ReactNode }) {
         (membership.systemUserId != null && u.id === membership.systemUserId) ||
         u.userCode === membership.userCode,
     );
-    if (matched) return matched;
-    const initials =
-      membership.fullName
-        .split(/\s+/)
-        .map((w) => w[0]?.toUpperCase() ?? "")
-        .join("")
-        .slice(0, 3) || "USR";
-    return {
-      id: membership.systemUserId ?? 0,
-      userCode: membership.userCode,
-      fullName: membership.fullName,
-      firstName: auth.data?.user?.firstName ?? null,
-      middleName: null,
-      lastName: auth.data?.user?.lastName ?? null,
-      email: auth.data?.user?.email ?? null,
-      team: membership.team,
-      initials,
-      role: membership.seatRole,
-      canApproveDeletionKey:
-        membership.role === "owner"
-          ? "owner"
-          : membership.role === "admin"
-            ? "finance_admin"
-            : "none",
-      createdBy: null,
-      createdAt: "",
-      updatedBy: null,
-      updatedAt: "",
-      isActive: true,
-      deactivatedBy: null,
-      deactivatedAt: null,
-    };
-  }, [membership, users]);
+    return matched ?? buildFallbackSessionUser(membership, authUser);
+  }, [membership, users, authUser]);
 
   const [selectedSalesRepCode, setSelectedSalesRepCode] = useState("");
   const salesRepCode = useMemo(() => {

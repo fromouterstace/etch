@@ -148,6 +148,276 @@ function extractStripeReconciliationTarget(
   };
 }
 
+async function upsertPaidPaymentTransaction(input: {
+  organizationId: number;
+  provider: "square" | "stripe_connect";
+  externalPaymentId: string | null;
+  amount: number;
+  currency: string;
+  now: Date;
+  salesInvoiceId?: number;
+  salesQuoteId?: number;
+}): Promise<void> {
+  if (input.externalPaymentId) {
+    const [existing] = await db
+      .select({ id: paymentTransactionsTable.id })
+      .from(paymentTransactionsTable)
+      .where(
+        and(
+          eq(paymentTransactionsTable.organizationId, input.organizationId),
+          eq(paymentTransactionsTable.provider, input.provider),
+          eq(paymentTransactionsTable.externalReference, input.externalPaymentId),
+        ),
+      )
+      .limit(1);
+    if (existing) {
+      await db
+        .update(paymentTransactionsTable)
+        .set({ status: "paid", paidAt: input.now })
+        .where(
+          and(
+            eq(paymentTransactionsTable.id, existing.id),
+            eq(paymentTransactionsTable.organizationId, input.organizationId),
+          ),
+        );
+      return;
+    }
+  }
+
+  const targetClause =
+    input.salesInvoiceId != null
+      ? eq(paymentTransactionsTable.salesInvoiceId, input.salesInvoiceId)
+      : eq(paymentTransactionsTable.salesQuoteId, input.salesQuoteId!);
+  const [pending] = await db
+    .select({ id: paymentTransactionsTable.id })
+    .from(paymentTransactionsTable)
+    .where(
+      and(
+        eq(paymentTransactionsTable.organizationId, input.organizationId),
+        targetClause,
+        eq(paymentTransactionsTable.provider, input.provider),
+        eq(paymentTransactionsTable.status, "pending"),
+      ),
+    )
+    .limit(1);
+  if (pending) {
+    await db
+      .update(paymentTransactionsTable)
+      .set({
+        status: "paid",
+        externalReference: input.externalPaymentId,
+        paidAt: input.now,
+      })
+      .where(
+        and(
+          eq(paymentTransactionsTable.id, pending.id),
+          eq(paymentTransactionsTable.organizationId, input.organizationId),
+        ),
+      );
+    return;
+  }
+
+  await db.insert(paymentTransactionsTable).values({
+    organizationId: input.organizationId,
+    ...(input.salesInvoiceId != null ? { salesInvoiceId: input.salesInvoiceId } : {}),
+    ...(input.salesQuoteId != null ? { salesQuoteId: input.salesQuoteId } : {}),
+    provider: input.provider,
+    paymentMethod: "card",
+    status: "paid",
+    amount: input.amount,
+    currency: input.currency,
+    externalReference: input.externalPaymentId,
+    recordedBy: `WEBHOOK_${input.provider.toUpperCase()}`,
+    paidAt: input.now,
+  });
+}
+
+async function closeReconciledSlabs(input: {
+  organizationId: number;
+  slabIds: number[];
+  provider: "square" | "stripe_connect";
+  txId: string;
+  documentCode: string;
+}): Promise<number> {
+  if (input.slabIds.length === 0) return 0;
+  const lockedSlabs = await db
+    .select()
+    .from(slabsTable)
+    .where(
+      and(
+        eq(slabsTable.organizationId, input.organizationId),
+        inArray(slabsTable.id, input.slabIds),
+      ),
+    );
+  await db
+    .update(slabsTable)
+    .set({ whId: 3, movementStage: 19, denCode: "3.0.0" })
+    .where(
+      and(
+        eq(slabsTable.organizationId, input.organizationId),
+        inArray(slabsTable.id, input.slabIds),
+      ),
+    );
+  for (const slab of lockedSlabs) {
+    await db.insert(movementMemosTable).values({
+      organizationId: input.organizationId,
+      entityType: "slab",
+      entityId: slab.id,
+      entityRef: slab.qbrSlabId,
+      eventLabel: "Webhook Invoice Paid",
+      fromStage: slab.movementStage,
+      toStage: 19,
+      fromDen: slab.denCode,
+      toDen: "3.0.0",
+      performedBy: `WEBHOOK_${input.provider.toUpperCase()}`,
+      notes: `Auto-reconciled via ${input.provider} webhook (${input.txId}) for ${input.documentCode}.`,
+    });
+  }
+  return lockedSlabs.length;
+}
+
+async function reconcilePaidInvoiceRecord(
+  invoice: typeof salesInvoicesTable.$inferSelect,
+  params: {
+    organizationId: number;
+    provider: "square" | "stripe_connect";
+    externalPaymentId: string | null;
+  },
+): Promise<{ reconciled: boolean; alreadyPaid?: boolean; quoteId?: number; slabsClosed?: number }> {
+  const [quote] = await db
+    .select()
+    .from(salesQuotesTable)
+    .where(
+      and(
+        eq(salesQuotesTable.id, invoice.sourceQuoteId),
+        eq(salesQuotesTable.organizationId, params.organizationId),
+      ),
+    )
+    .limit(1);
+  if (invoice.status === "paid" || quote?.paidAt != null) {
+    return { reconciled: true, alreadyPaid: true, quoteId: invoice.sourceQuoteId, slabsClosed: 0 };
+  }
+
+  const now = new Date();
+  const txId = params.externalPaymentId ?? `${params.provider.toUpperCase()}-${Date.now()}`;
+  await upsertPaidPaymentTransaction({
+    organizationId: params.organizationId,
+    provider: params.provider,
+    externalPaymentId: params.externalPaymentId,
+    amount: invoice.totalAmount,
+    currency: invoice.currency,
+    now,
+    salesInvoiceId: invoice.id,
+  });
+
+  await db
+    .update(salesInvoicesTable)
+    .set({ status: "paid", paidAt: now })
+    .where(
+      and(
+        eq(salesInvoicesTable.id, invoice.id),
+        eq(salesInvoicesTable.organizationId, params.organizationId),
+      ),
+    );
+  if (quote) {
+    await db
+      .update(salesQuotesTable)
+      .set({ stage: 4, paidAt: now, transactionId: txId })
+      .where(
+        and(
+          eq(salesQuotesTable.id, quote.id),
+          eq(salesQuotesTable.organizationId, params.organizationId),
+        ),
+      );
+  }
+
+  const invoiceItems = await db
+    .select({ slabId: salesInvoiceItemsTable.slabId })
+    .from(salesInvoiceItemsTable)
+    .where(
+      and(
+        eq(salesInvoiceItemsTable.organizationId, params.organizationId),
+        eq(salesInvoiceItemsTable.invoiceId, invoice.id),
+        eq(salesInvoiceItemsTable.lineType, "inventory"),
+      ),
+    );
+  const slabIds = invoiceItems.map((item) => item.slabId).filter((id): id is number => id != null);
+  const slabsClosed = await closeReconciledSlabs({
+    organizationId: params.organizationId,
+    slabIds,
+    provider: params.provider,
+    txId,
+    documentCode: invoice.invoiceCode,
+  });
+  return { reconciled: true, quoteId: invoice.sourceQuoteId, slabsClosed };
+}
+
+async function reconcileLegacyPaidQuote(params: {
+  organizationId: number;
+  provider: "square" | "stripe_connect";
+  externalPaymentId: string | null;
+  invoiceCode: string | null;
+  quoteCode: string | null;
+}): Promise<{ reconciled: boolean; alreadyPaid?: boolean; quoteId?: number; slabsClosed?: number }> {
+  const legacyMatchClauses = [];
+  if (params.invoiceCode) legacyMatchClauses.push(eq(salesQuotesTable.invoiceCode, params.invoiceCode));
+  if (params.quoteCode) legacyMatchClauses.push(eq(salesQuotesTable.quoteCode, params.quoteCode));
+  const [quote] = await db
+    .select()
+    .from(salesQuotesTable)
+    .where(
+      and(
+        eq(salesQuotesTable.organizationId, params.organizationId),
+        legacyMatchClauses.length === 1 ? legacyMatchClauses[0]! : or(...legacyMatchClauses),
+      ),
+    )
+    .limit(1);
+  if (!quote) return { reconciled: false };
+  if (quote.stage >= 4 && quote.paidAt != null) {
+    return { reconciled: true, alreadyPaid: true, quoteId: quote.id, slabsClosed: 0 };
+  }
+
+  const now = new Date();
+  const txId = params.externalPaymentId ?? `${params.provider.toUpperCase()}-${Date.now()}`;
+  await db
+    .update(salesQuotesTable)
+    .set({ stage: 4, paidAt: now, transactionId: txId })
+    .where(
+      and(
+        eq(salesQuotesTable.id, quote.id),
+        eq(salesQuotesTable.organizationId, params.organizationId),
+      ),
+    );
+  await upsertPaidPaymentTransaction({
+    organizationId: params.organizationId,
+    provider: params.provider,
+    externalPaymentId: params.externalPaymentId,
+    amount: quote.totalAmount,
+    currency: "USD",
+    now,
+    salesQuoteId: quote.id,
+  });
+
+  const lineItems = await db
+    .select({ slabId: quoteLineItemsTable.slabId })
+    .from(quoteLineItemsTable)
+    .where(
+      and(
+        eq(quoteLineItemsTable.quoteId, quote.id),
+        eq(quoteLineItemsTable.organizationId, params.organizationId),
+      ),
+    );
+  const slabIds = lineItems.map((li) => li.slabId).filter((id): id is number => id != null);
+  const slabsClosed = await closeReconciledSlabs({
+    organizationId: params.organizationId,
+    slabIds,
+    provider: params.provider,
+    txId,
+    documentCode: quote.invoiceCode ?? quote.quoteCode,
+  });
+  return { reconciled: true, alreadyPaid: false, quoteId: quote.id, slabsClosed };
+}
+
 export async function reconcilePaidInvoiceForTenant(params: {
   organizationId: number;
   provider: "square" | "stripe_connect";
@@ -172,308 +442,9 @@ export async function reconcilePaidInvoiceForTenant(params: {
     .limit(1);
 
   if (invoice) {
-    const [quote] = await db
-      .select()
-      .from(salesQuotesTable)
-      .where(
-        and(
-          eq(salesQuotesTable.id, invoice.sourceQuoteId),
-          eq(salesQuotesTable.organizationId, params.organizationId),
-        ),
-      )
-      .limit(1);
-    if (invoice.status === "paid" || quote?.paidAt != null) {
-      return { reconciled: true, alreadyPaid: true, quoteId: invoice.sourceQuoteId, slabsClosed: 0 };
-    }
-
-    const now = new Date();
-    const txId = params.externalPaymentId ?? `${params.provider.toUpperCase()}-${Date.now()}`;
-    const existingPayment = params.externalPaymentId
-      ? await db
-          .select({ id: paymentTransactionsTable.id })
-          .from(paymentTransactionsTable)
-          .where(
-            and(
-              eq(paymentTransactionsTable.organizationId, params.organizationId),
-              eq(paymentTransactionsTable.provider, params.provider),
-              eq(paymentTransactionsTable.externalReference, params.externalPaymentId),
-            ),
-          )
-          .limit(1)
-      : [];
-    if (existingPayment.length) {
-      await db
-        .update(paymentTransactionsTable)
-        .set({ status: "paid", paidAt: now })
-        .where(eq(paymentTransactionsTable.id, existingPayment[0]!.id));
-    } else {
-      const [pendingPayment] = await db
-        .select({ id: paymentTransactionsTable.id })
-        .from(paymentTransactionsTable)
-        .where(
-          and(
-            eq(paymentTransactionsTable.organizationId, params.organizationId),
-            eq(paymentTransactionsTable.salesInvoiceId, invoice.id),
-            eq(paymentTransactionsTable.provider, params.provider),
-            eq(paymentTransactionsTable.status, "pending"),
-          ),
-        )
-        .limit(1);
-      if (pendingPayment) {
-        await db
-          .update(paymentTransactionsTable)
-          .set({
-            status: "paid",
-            externalReference: params.externalPaymentId,
-            paidAt: now,
-          })
-          .where(eq(paymentTransactionsTable.id, pendingPayment.id));
-      } else {
-        await db.insert(paymentTransactionsTable).values({
-          organizationId: params.organizationId,
-          salesInvoiceId: invoice.id,
-          provider: params.provider,
-          paymentMethod: "card",
-          status: "paid",
-          amount: invoice.totalAmount,
-          currency: invoice.currency,
-          externalReference: params.externalPaymentId,
-          recordedBy: `WEBHOOK_${params.provider.toUpperCase()}`,
-          paidAt: now,
-        });
-      }
-    }
-    await db
-      .update(salesInvoicesTable)
-      .set({ status: "paid", paidAt: now })
-      .where(
-        and(
-          eq(salesInvoicesTable.id, invoice.id),
-          eq(salesInvoicesTable.organizationId, params.organizationId),
-        ),
-      );
-    if (quote) {
-      await db
-        .update(salesQuotesTable)
-        .set({ stage: 4, paidAt: now, transactionId: txId })
-        .where(
-          and(
-            eq(salesQuotesTable.id, quote.id),
-            eq(salesQuotesTable.organizationId, params.organizationId),
-          ),
-        );
-    }
-
-    const invoiceItems = await db
-      .select({ slabId: salesInvoiceItemsTable.slabId })
-      .from(salesInvoiceItemsTable)
-      .where(
-        and(
-          eq(salesInvoiceItemsTable.organizationId, params.organizationId),
-          eq(salesInvoiceItemsTable.invoiceId, invoice.id),
-          eq(salesInvoiceItemsTable.lineType, "inventory"),
-        ),
-      );
-    const slabIds = invoiceItems.map((item) => item.slabId).filter((id): id is number => id != null);
-    let slabsClosed = 0;
-    if (slabIds.length > 0) {
-      const lockedSlabs = await db
-        .select()
-        .from(slabsTable)
-        .where(
-          and(
-            eq(slabsTable.organizationId, params.organizationId),
-            inArray(slabsTable.id, slabIds),
-          ),
-        );
-      await db
-        .update(slabsTable)
-        .set({ whId: 3, movementStage: 19, denCode: "3.0.0" })
-        .where(
-          and(
-            eq(slabsTable.organizationId, params.organizationId),
-            inArray(slabsTable.id, slabIds),
-          ),
-        );
-      for (const slab of lockedSlabs) {
-        await db.insert(movementMemosTable).values({
-          organizationId: params.organizationId,
-          entityType: "slab",
-          entityId: slab.id,
-          entityRef: slab.qbrSlabId,
-          eventLabel: "Webhook Invoice Paid",
-          fromStage: slab.movementStage,
-          toStage: 19,
-          fromDen: slab.denCode,
-          toDen: "3.0.0",
-          performedBy: `WEBHOOK_${params.provider.toUpperCase()}`,
-          notes: `Auto-reconciled via ${params.provider} webhook (${txId}) for ${invoice.invoiceCode}.`,
-        });
-      }
-      slabsClosed = lockedSlabs.length;
-    }
-    return { reconciled: true, quoteId: invoice.sourceQuoteId, slabsClosed };
+    return reconcilePaidInvoiceRecord(invoice, params);
   }
-
-  const legacyMatchClauses = [];
-  if (params.invoiceCode) legacyMatchClauses.push(eq(salesQuotesTable.invoiceCode, params.invoiceCode));
-  if (params.quoteCode) legacyMatchClauses.push(eq(salesQuotesTable.quoteCode, params.quoteCode));
-  const [quote] = await db
-    .select()
-    .from(salesQuotesTable)
-    .where(
-      and(
-        eq(salesQuotesTable.organizationId, params.organizationId),
-        legacyMatchClauses.length === 1 ? legacyMatchClauses[0]! : or(...legacyMatchClauses),
-      ),
-    )
-    .limit(1);
-  if (!quote) return { reconciled: false };
-  if (quote.stage >= 4 && quote.paidAt != null) {
-    return { reconciled: true, alreadyPaid: true, quoteId: quote.id, slabsClosed: 0 };
-  }
-
-  const now = new Date();
-  const txId = params.externalPaymentId ?? `${params.provider.toUpperCase()}-${Date.now()}`;
-
-  await db
-    .update(salesQuotesTable)
-    .set({
-      stage: 4,
-      paidAt: now,
-      transactionId: txId,
-    })
-    .where(
-      and(
-        eq(salesQuotesTable.id, quote.id),
-        eq(salesQuotesTable.organizationId, params.organizationId),
-      ),
-    );
-  const existingLegacyPayment = params.externalPaymentId
-    ? await db
-        .select({ id: paymentTransactionsTable.id })
-        .from(paymentTransactionsTable)
-        .where(
-          and(
-            eq(paymentTransactionsTable.organizationId, params.organizationId),
-            eq(paymentTransactionsTable.provider, params.provider),
-            eq(paymentTransactionsTable.externalReference, params.externalPaymentId),
-          ),
-        )
-        .limit(1)
-    : [];
-  if (existingLegacyPayment.length) {
-    await db
-      .update(paymentTransactionsTable)
-      .set({ status: "paid", paidAt: now })
-      .where(
-        and(
-          eq(paymentTransactionsTable.id, existingLegacyPayment[0]!.id),
-          eq(paymentTransactionsTable.organizationId, params.organizationId),
-        ),
-      );
-  } else {
-    const [pendingLegacyPayment] = await db
-      .select({ id: paymentTransactionsTable.id })
-      .from(paymentTransactionsTable)
-      .where(
-        and(
-          eq(paymentTransactionsTable.organizationId, params.organizationId),
-          eq(paymentTransactionsTable.salesQuoteId, quote.id),
-          eq(paymentTransactionsTable.provider, params.provider),
-          eq(paymentTransactionsTable.status, "pending"),
-        ),
-      )
-      .limit(1);
-    if (pendingLegacyPayment) {
-      await db
-        .update(paymentTransactionsTable)
-        .set({
-          status: "paid",
-          externalReference: params.externalPaymentId,
-          paidAt: now,
-        })
-        .where(
-          and(
-            eq(paymentTransactionsTable.id, pendingLegacyPayment.id),
-            eq(paymentTransactionsTable.organizationId, params.organizationId),
-          ),
-        );
-    } else {
-      await db.insert(paymentTransactionsTable).values({
-        organizationId: params.organizationId,
-        salesQuoteId: quote.id,
-        provider: params.provider,
-        paymentMethod: "card",
-        status: "paid",
-        amount: quote.totalAmount,
-        currency: "USD",
-        externalReference: params.externalPaymentId,
-        recordedBy: `WEBHOOK_${params.provider.toUpperCase()}`,
-        paidAt: now,
-      });
-    }
-  }
-
-  const lineItems = await db
-    .select({ slabId: quoteLineItemsTable.slabId })
-    .from(quoteLineItemsTable)
-    .where(
-      and(
-        eq(quoteLineItemsTable.quoteId, quote.id),
-        eq(quoteLineItemsTable.organizationId, params.organizationId),
-      ),
-    );
-
-  const slabIds = lineItems
-    .map((li) => li.slabId)
-    .filter((id): id is number => id != null);
-
-  let slabsClosed = 0;
-  if (slabIds.length > 0) {
-    const lockedSlabs = await db
-      .select()
-      .from(slabsTable)
-      .where(
-        and(
-          eq(slabsTable.organizationId, params.organizationId),
-          inArray(slabsTable.id, slabIds),
-        ),
-      );
-
-    await db
-      .update(slabsTable)
-      .set({
-        whId: 3,
-        movementStage: 19,
-        denCode: "3.0.0",
-      })
-      .where(
-        and(
-          eq(slabsTable.organizationId, params.organizationId),
-          inArray(slabsTable.id, slabIds),
-        ),
-      );
-
-    for (const slab of lockedSlabs) {
-      await db.insert(movementMemosTable).values({
-        organizationId: params.organizationId,
-        entityType: "slab",
-        entityId: slab.id,
-        entityRef: slab.qbrSlabId,
-        eventLabel: "Webhook Invoice Paid",
-        fromStage: slab.movementStage,
-        toStage: 19,
-        fromDen: slab.denCode,
-        toDen: "3.0.0",
-        performedBy: `WEBHOOK_${params.provider.toUpperCase()}`,
-        notes: `Auto-reconciled via ${params.provider} webhook (${txId}) for ${quote.invoiceCode ?? quote.quoteCode}.`,
-      });
-    }
-    slabsClosed = lockedSlabs.length;
-  }
-
-  return { reconciled: true, alreadyPaid: false, quoteId: quote.id, slabsClosed };
+  return reconcileLegacyPaidQuote(params);
 }
 
 export async function handleMerchantPaymentWebhook(req: Request, res: Response): Promise<void> {

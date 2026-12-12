@@ -163,37 +163,69 @@ async function computeOrderFobAndArea(organizationId: number, orderId: number) {
   return { containers, bundles, slabs, fobTotalUsd, totalSqFt };
 }
 
+async function findOrderIdByContainer(
+  organizationId: number,
+  containerNumber: string | null,
+): Promise<number | null> {
+  if (!containerNumber) return null;
+  const [matched] = await db
+    .select({ id: ordersTable.id })
+    .from(ordersTable)
+    .where(
+      and(
+        eq(ordersTable.organizationId, organizationId),
+        eq(ordersTable.containerNumber, containerNumber),
+        eq(ordersTable.status, 1),
+      ),
+    )
+    .limit(1);
+  return matched?.id ?? null;
+}
+
+function buildListConditions(
+  organizationId: number,
+  filters: {
+    orderId: number | null;
+    procurementPlanId: number | null;
+    supplierId: number | null;
+    supplierCode: string | null;
+    containerNumber: string | null;
+  },
+) {
+  const conditions = [
+    eq(shipmentDocumentsTable.organizationId, organizationId),
+    eq(shipmentDocumentsTable.status, 1),
+  ];
+  if (filters.orderId) conditions.push(eq(shipmentDocumentsTable.orderId, filters.orderId));
+  if (filters.procurementPlanId) {
+    conditions.push(eq(shipmentDocumentsTable.procurementPlanId, filters.procurementPlanId));
+  }
+  if (filters.supplierId) conditions.push(eq(shipmentDocumentsTable.supplierId, filters.supplierId));
+  if (filters.supplierCode) {
+    conditions.push(eq(shipmentDocumentsTable.supplierCode, filters.supplierCode));
+  }
+  if (filters.containerNumber) {
+    conditions.push(eq(shipmentDocumentsTable.containerNumber, filters.containerNumber));
+  }
+  return conditions;
+}
+
 router.get("/shipment-documents", async (req: Request, res: Response) => {
   try {
     const organizationId = getTenantOrgId(req);
-    const orderId = req.query.orderId ? Number(req.query.orderId) : null;
-    const procurementPlanId = req.query.procurementPlanId ? Number(req.query.procurementPlanId) : null;
-    const supplierId = req.query.supplierId ? Number(req.query.supplierId) : null;
-    const supplierCode = typeof req.query.supplierCode === "string" ? req.query.supplierCode.trim().toUpperCase() : null;
-    const containerNumber = normalizeContainerCode(
-      typeof req.query.containerNumber === "string" ? req.query.containerNumber : null,
-    );
+    const orderId = toOptionalPositiveInt(req.query.orderId);
+    const procurementPlanId = toOptionalPositiveInt(req.query.procurementPlanId);
+    const supplierId = toOptionalPositiveInt(req.query.supplierId);
+    const supplierCode = toOptionalString(req.query.supplierCode)?.toUpperCase() ?? null;
+    const containerNumber = normalizeContainerCode(toOptionalString(req.query.containerNumber));
 
-    const conditions = [
-      eq(shipmentDocumentsTable.organizationId, organizationId),
-      eq(shipmentDocumentsTable.status, 1),
-    ];
-
-    if (orderId && Number.isInteger(orderId) && orderId > 0) {
-      conditions.push(eq(shipmentDocumentsTable.orderId, orderId));
-    }
-    if (procurementPlanId && Number.isInteger(procurementPlanId) && procurementPlanId > 0) {
-      conditions.push(eq(shipmentDocumentsTable.procurementPlanId, procurementPlanId));
-    }
-    if (supplierId && Number.isInteger(supplierId) && supplierId > 0) {
-      conditions.push(eq(shipmentDocumentsTable.supplierId, supplierId));
-    }
-    if (supplierCode) {
-      conditions.push(eq(shipmentDocumentsTable.supplierCode, supplierCode));
-    }
-    if (containerNumber) {
-      conditions.push(eq(shipmentDocumentsTable.containerNumber, containerNumber));
-    }
+    const conditions = buildListConditions(organizationId, {
+      orderId,
+      procurementPlanId,
+      supplierId,
+      supplierCode,
+      containerNumber,
+    });
 
     const docs = await db
       .select()
@@ -201,21 +233,7 @@ router.get("/shipment-documents", async (req: Request, res: Response) => {
       .where(and(...conditions))
       .orderBy(desc(shipmentDocumentsTable.createdAt), desc(shipmentDocumentsTable.id));
 
-    let effectiveOrderId = orderId && Number.isInteger(orderId) && orderId > 0 ? orderId : null;
-    if (!effectiveOrderId && containerNumber) {
-      const [matchedOrder] = await db
-        .select({ id: ordersTable.id })
-        .from(ordersTable)
-        .where(
-          and(
-            eq(ordersTable.organizationId, organizationId),
-            eq(ordersTable.containerNumber, containerNumber),
-            eq(ordersTable.status, 1),
-          ),
-        )
-        .limit(1);
-      if (matchedOrder) effectiveOrderId = matchedOrder.id;
-    }
+    const effectiveOrderId = orderId ?? (await findOrderIdByContainer(organizationId, containerNumber));
 
     let landedCost = null;
     if (effectiveOrderId) {
@@ -238,12 +256,185 @@ router.get("/shipment-documents", async (req: Request, res: Response) => {
   }
 });
 
+function buildAnalysisContentBlock(mime: string, base64: string) {
+  if (mime === "application/pdf") {
+    return {
+      type: "document" as const,
+      source: { type: "base64" as const, media_type: "application/pdf" as const, data: base64 },
+    };
+  }
+  return {
+    type: "image" as const,
+    source: {
+      type: "base64" as const,
+      media_type: mime as "image/jpeg" | "image/png" | "image/webp",
+      data: base64,
+    },
+  };
+}
+
+function formatAnalyzedShipmentDoc(
+  extracted: Record<string, unknown>,
+  hintedDocType: ShipmentDocType | null,
+) {
+  const rawDetected = toOptionalString(extracted.docType);
+  const docType: ShipmentDocType =
+    rawDetected && isShipmentDocType(rawDetected)
+      ? rawDetected
+      : (hintedDocType ?? "bill_of_lading");
+  return {
+    docType,
+    denStage: getDefaultDenStageForDocType(docType),
+    documentRef: toOptionalString(extracted.documentRef),
+    documentDate: toOptionalString(extracted.documentDate),
+    containerNumber: normalizeContainerCode(toOptionalString(extracted.containerNumber)),
+    customsDutyUsd: toOptionalNumber(extracted.customsDutyUsd),
+    freightLogisticsUsd: toOptionalNumber(extracted.freightLogisticsUsd),
+    dutyPassThroughUsd: toOptionalNumber(extracted.dutyPassThroughUsd),
+    totalAmountUsd: toOptionalNumber(extracted.totalAmountUsd),
+    notes: toOptionalString(extracted.notes),
+    metadataJson:
+      extracted.metadataJson && typeof extracted.metadataJson === "object"
+        ? (extracted.metadataJson as Record<string, unknown>)
+        : null,
+  };
+}
+
+async function findSupplierIdByCode(
+  organizationId: number,
+  supplierCode: string | null,
+): Promise<number | null> {
+  if (!supplierCode) return null;
+  const [sup] = await db
+    .select({ id: suppliersTable.id })
+    .from(suppliersTable)
+    .where(and(eq(suppliersTable.organizationId, organizationId), eq(suppliersTable.supplierCode, supplierCode)))
+    .limit(1);
+  return sup?.id ?? null;
+}
+
+async function loadOrderLinkDefaults(organizationId: number, orderId: number) {
+  const [order] = await db
+    .select()
+    .from(ordersTable)
+    .where(and(eq(ordersTable.organizationId, organizationId), eq(ordersTable.id, orderId)))
+    .limit(1);
+  return order ?? null;
+}
+
+async function loadPlanLinkDefaults(organizationId: number, procurementPlanId: number) {
+  const [plan] = await db
+    .select()
+    .from(procurementPlansTable)
+    .where(
+      and(
+        eq(procurementPlansTable.organizationId, organizationId),
+        eq(procurementPlansTable.id, procurementPlanId),
+      ),
+    )
+    .limit(1);
+  return plan ?? null;
+}
+
+type ResolvedDocLinks = {
+  orderId: number | null;
+  procurementPlanId: number | null;
+  supplierId: number | null;
+  supplierCode: string | null;
+  containerNumber: string | null;
+};
+
+function mergeOrderDefaults(
+  links: ResolvedDocLinks,
+  order: typeof ordersTable.$inferSelect,
+): ResolvedDocLinks {
+  return {
+    ...links,
+    supplierId: links.supplierId ?? order.supplierId ?? null,
+    supplierCode: links.supplierCode ?? order.supplierCode,
+    containerNumber: links.containerNumber ?? normalizeContainerCode(order.containerNumber),
+    procurementPlanId: links.procurementPlanId ?? order.procurementPlanId ?? null,
+  };
+}
+
+async function resolveShipmentDocumentLinks(
+  organizationId: number,
+  body: Record<string, unknown>,
+): Promise<({ ok: true } & ResolvedDocLinks) | { ok: false; status: number; error: string }> {
+  const containerNumber = normalizeContainerCode(toOptionalString(body.containerNumber));
+  const orderId =
+    toOptionalPositiveInt(body.orderId) ?? (await findOrderIdByContainer(organizationId, containerNumber));
+  let links: ResolvedDocLinks = {
+    orderId,
+    procurementPlanId: toOptionalPositiveInt(body.procurementPlanId),
+    supplierId: toOptionalPositiveInt(body.supplierId),
+    supplierCode: toOptionalString(body.supplierCode)?.toUpperCase() ?? null,
+    containerNumber,
+  };
+
+  if (links.orderId) {
+    const order = await loadOrderLinkDefaults(organizationId, links.orderId);
+    if (!order) return { ok: false, status: 404, error: "Linked order not found." };
+    links = mergeOrderDefaults(links, order);
+  }
+  if (links.procurementPlanId) {
+    const plan = await loadPlanLinkDefaults(organizationId, links.procurementPlanId);
+    if (!plan) return { ok: false, status: 404, error: "Linked procurement plan not found." };
+    links.supplierCode = links.supplierCode ?? plan.supplierCode;
+    links.containerNumber = links.containerNumber ?? normalizeContainerCode(plan.plannedContainerNumber);
+  }
+  links.supplierId = links.supplierId ?? (await findSupplierIdByCode(organizationId, links.supplierCode));
+  return { ok: true, ...links };
+}
+
+async function loadInvoiceItemPriceMap(
+  organizationId: number,
+  containerIds: number[],
+): Promise<Map<number, { id: number; unitPricePerSqft: number }>> {
+  const map = new Map<number, { id: number; unitPricePerSqft: number }>();
+  if (containerIds.length === 0) return map;
+  const invoiceItems = await db
+    .select({
+      id: supplierInvoiceItemsTable.id,
+      materialOrderId: supplierInvoiceItemsTable.materialOrderId,
+      unitPricePerSqft: supplierInvoiceItemsTable.unitPricePerSqft,
+    })
+    .from(supplierInvoiceItemsTable)
+    .where(
+      and(
+        eq(supplierInvoiceItemsTable.organizationId, organizationId),
+        inArray(supplierInvoiceItemsTable.materialOrderId, containerIds),
+      ),
+    );
+  for (const item of invoiceItems) {
+    if (item.materialOrderId != null) {
+      map.set(item.materialOrderId, {
+        id: item.id,
+        unitPricePerSqft: Number(item.unitPricePerSqft) || 0,
+      });
+    }
+  }
+  return map;
+}
+
+function resolveHintedDocType(rawDocType: string | null): ShipmentDocType | null {
+  return rawDocType && rawDocType !== "auto" && isShipmentDocType(rawDocType) ? rawDocType : null;
+}
+
+function resolveUploadedBy(req: Request): string {
+  const user = (req as Request & { user?: { email?: string; firstName?: string } }).user;
+  return user?.email ?? user?.firstName ?? "operator";
+}
+
+function toRecordOrNull(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
+}
+
 router.post("/shipment-documents/analyze", async (req: Request, res: Response) => {
   try {
     const organizationId = getTenantOrgId(req);
     const body = (req.body ?? {}) as Record<string, unknown>;
     const objectPath = toOptionalString(body.objectPath);
-    const rawDocType = toOptionalString(body.docType);
     const fileName = toOptionalString(body.fileName) ?? undefined;
     const contentType = toOptionalString(body.contentType) ?? undefined;
 
@@ -252,8 +443,7 @@ router.post("/shipment-documents/analyze", async (req: Request, res: Response) =
       return;
     }
 
-    const hintedDocType: ShipmentDocType | null =
-      rawDocType && rawDocType !== "auto" && isShipmentDocType(rawDocType) ? rawDocType : null;
+    const hintedDocType = resolveHintedDocType(toOptionalString(body.docType));
 
     if (!isObjectPathAllowedForOrg(objectPath, organizationId)) {
       res.status(403).json({ error: "Document path does not belong to this organization." });
@@ -270,7 +460,7 @@ router.post("/shipment-documents/analyze", async (req: Request, res: Response) =
 
     const objectFile = await objectStorageService.getObjectEntityFile(objectPath);
     const [buffer] = await objectFile.download();
-    const mime = contentType || (fileName?.toLowerCase().endsWith(".pdf") ? "application/pdf" : "application/pdf");
+    const mime = contentType || "application/pdf";
     const base64 = buffer.toString("base64");
 
     const classificationInstruction = hintedDocType
@@ -313,20 +503,7 @@ Return ONLY a JSON object with these exact keys (use null when not found):
   }
 }`;
 
-    const contentBlock =
-      mime === "application/pdf"
-        ? ({
-            type: "document",
-            source: { type: "base64", media_type: "application/pdf", data: base64 },
-          } as const)
-        : ({
-            type: "image",
-            source: {
-              type: "base64",
-              media_type: mime as "image/jpeg" | "image/png" | "image/webp",
-              data: base64,
-            },
-          } as const);
+    const contentBlock = buildAnalysisContentBlock(mime, base64);
 
     const response = await anthropic.messages.create({
       model: "claude-sonnet-4-6",
@@ -341,32 +518,11 @@ Return ONLY a JSON object with these exact keys (use null when not found):
 
     const textBlock = response.content.find((c) => c.type === "text");
     const extracted = extractJsonObject(textBlock && textBlock.type === "text" ? textBlock.text : "{}");
+    const analyzed = formatAnalyzedShipmentDoc(extracted, hintedDocType);
 
-    const rawDetected = toOptionalString(extracted.docType);
-    const detectedDocType: ShipmentDocType =
-      rawDetected && isShipmentDocType(rawDetected)
-        ? rawDetected
-        : hintedDocType ?? "bill_of_lading";
-    const detectedDenStage = getDefaultDenStageForDocType(detectedDocType);
+    await recordUsageEvent(organizationId, "ai_invoice_ingest", 1, fileName ?? analyzed.docType);
 
-    await recordUsageEvent(organizationId, "ai_invoice_ingest", 1, fileName ?? detectedDocType);
-
-    res.json({
-      docType: detectedDocType,
-      denStage: detectedDenStage,
-      documentRef: toOptionalString(extracted.documentRef),
-      documentDate: toOptionalString(extracted.documentDate),
-      containerNumber: normalizeContainerCode(toOptionalString(extracted.containerNumber)),
-      customsDutyUsd: toOptionalNumber(extracted.customsDutyUsd),
-      freightLogisticsUsd: toOptionalNumber(extracted.freightLogisticsUsd),
-      dutyPassThroughUsd: toOptionalNumber(extracted.dutyPassThroughUsd),
-      totalAmountUsd: toOptionalNumber(extracted.totalAmountUsd),
-      notes: toOptionalString(extracted.notes),
-      metadataJson:
-        extracted.metadataJson && typeof extracted.metadataJson === "object"
-          ? (extracted.metadataJson as Record<string, unknown>)
-          : null,
-    });
+    res.json(analyzed);
   } catch (err) {
     req.log.error({ err }, "Failed to analyze shipment document");
     res.status(500).json({ error: "Failed to analyze shipment document with Claude." });
@@ -392,91 +548,24 @@ router.post("/shipment-documents", async (req: Request, res: Response) => {
       return;
     }
 
-    let orderId = toOptionalPositiveInt(body.orderId);
-    let procurementPlanId = toOptionalPositiveInt(body.procurementPlanId);
-    let supplierId = toOptionalPositiveInt(body.supplierId);
-    let supplierCode = toOptionalString(body.supplierCode)?.toUpperCase() ?? null;
-    let containerNumber = normalizeContainerCode(toOptionalString(body.containerNumber));
-
-    if (!orderId && containerNumber) {
-      const [matchedOrder] = await db
-        .select({ id: ordersTable.id })
-        .from(ordersTable)
-        .where(
-          and(
-            eq(ordersTable.organizationId, organizationId),
-            eq(ordersTable.containerNumber, containerNumber),
-            eq(ordersTable.status, 1),
-          ),
-        )
-        .limit(1);
-      if (matchedOrder) orderId = matchedOrder.id;
-    }
-
-    if (orderId) {
-      const [order] = await db
-        .select()
-        .from(ordersTable)
-        .where(and(eq(ordersTable.organizationId, organizationId), eq(ordersTable.id, orderId)))
-        .limit(1);
-      if (!order) {
-        res.status(404).json({ error: "Linked order not found." });
-        return;
-      }
-      supplierId = supplierId ?? order.supplierId ?? null;
-      supplierCode = supplierCode ?? order.supplierCode;
-      containerNumber = containerNumber ?? normalizeContainerCode(order.containerNumber);
-      procurementPlanId = procurementPlanId ?? order.procurementPlanId ?? null;
-    }
-
-    if (procurementPlanId) {
-      const [plan] = await db
-        .select()
-        .from(procurementPlansTable)
-        .where(
-          and(
-            eq(procurementPlansTable.organizationId, organizationId),
-            eq(procurementPlansTable.id, procurementPlanId),
-          ),
-        )
-        .limit(1);
-      if (!plan) {
-        res.status(404).json({ error: "Linked procurement plan not found." });
-        return;
-      }
-      supplierCode = supplierCode ?? plan.supplierCode;
-      containerNumber = containerNumber ?? normalizeContainerCode(plan.plannedContainerNumber);
-    }
-
-    if (!supplierId && supplierCode) {
-      const [sup] = await db
-        .select({ id: suppliersTable.id })
-        .from(suppliersTable)
-        .where(
-          and(
-            eq(suppliersTable.organizationId, organizationId),
-            eq(suppliersTable.supplierCode, supplierCode),
-          ),
-        )
-        .limit(1);
-      if (sup) supplierId = sup.id;
+    const links = await resolveShipmentDocumentLinks(organizationId, body);
+    if (!links.ok) {
+      res.status(links.status).json({ error: links.error });
+      return;
     }
 
     const denStage = toOptionalString(body.denStage) || getDefaultDenStageForDocType(docType);
-    const uploadedBy =
-      (req as Request & { user?: { email?: string; firstName?: string } }).user?.email ??
-      (req as Request & { user?: { firstName?: string } }).user?.firstName ??
-      "operator";
+    const uploadedBy = resolveUploadedBy(req);
 
     const [created] = await db
       .insert(shipmentDocumentsTable)
       .values({
         organizationId,
-        orderId,
-        procurementPlanId,
-        supplierId,
-        supplierCode,
-        containerNumber,
+        orderId: links.orderId,
+        procurementPlanId: links.procurementPlanId,
+        supplierId: links.supplierId,
+        supplierCode: links.supplierCode,
+        containerNumber: links.containerNumber,
         docType,
         denStage,
         documentRef: toOptionalString(body.documentRef),
@@ -489,10 +578,7 @@ router.post("/shipment-documents", async (req: Request, res: Response) => {
         freightLogisticsUsd: toOptionalNumber(body.freightLogisticsUsd),
         dutyPassThroughUsd: toOptionalNumber(body.dutyPassThroughUsd),
         totalAmountUsd: toOptionalNumber(body.totalAmountUsd),
-        metadataJson:
-          body.metadataJson && typeof body.metadataJson === "object"
-            ? (body.metadataJson as Record<string, unknown>)
-            : null,
+        metadataJson: toRecordOrNull(body.metadataJson),
         notes: toOptionalString(body.notes),
         uploadedBy,
         status: 1,
@@ -541,34 +627,10 @@ router.post("/shipment-documents/apply-landed-cost", async (req: Request, res: R
 
     // Resolve each slab's base FOB $/sqft from its supplier_invoice_item
     const bundleContainerMap = new Map(bundles.map((b) => [b.id, b.containerId]));
-    const containerIds = containers.map((c) => c.id);
-
-    const invoiceItems =
-      containerIds.length > 0
-        ? await db
-            .select({
-              id: supplierInvoiceItemsTable.id,
-              materialOrderId: supplierInvoiceItemsTable.materialOrderId,
-              unitPricePerSqft: supplierInvoiceItemsTable.unitPricePerSqft,
-            })
-            .from(supplierInvoiceItemsTable)
-            .where(
-              and(
-                eq(supplierInvoiceItemsTable.organizationId, organizationId),
-                inArray(supplierInvoiceItemsTable.materialOrderId, containerIds),
-              ),
-            )
-        : [];
-
-    const invItemByContainerId = new Map<number, { id: number; unitPricePerSqft: number }>();
-    for (const item of invoiceItems) {
-      if (item.materialOrderId != null) {
-        invItemByContainerId.set(item.materialOrderId, {
-          id: item.id,
-          unitPricePerSqft: Number(item.unitPricePerSqft) || 0,
-        });
-      }
-    }
+    const invItemByContainerId = await loadInvoiceItemPriceMap(
+      organizationId,
+      containers.map((c) => c.id),
+    );
 
     const fallbackFobPerSqft = totalSqFt > 0 ? fobTotalUsd / totalSqFt : 0;
     let updatedSlabs = 0;

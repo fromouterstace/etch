@@ -41,6 +41,119 @@ const NAV = [
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 3).toUpperCase();
 const apiUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
 
+function SidebarBrandHeader({
+  orgName,
+  orgLogoUrl,
+  organizationId,
+  organizations,
+  switchingOrg,
+  onSwitchOrganization,
+  close,
+}: {
+  orgName: string;
+  orgLogoUrl: string | null;
+  organizationId: number | undefined;
+  organizations: Array<{ id: number; name: string; role: string }>;
+  switchingOrg: boolean;
+  onSwitchOrganization: (id: number) => Promise<void>;
+  close: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-3 px-4 py-4 border-b border-border">
+      <Link
+        href="/"
+        onClick={close}
+        className="w-11 h-11 rounded-lg bg-[#141414] text-white grid place-items-center font-extrabold text-[15px] tracking-[-0.04em] overflow-hidden shrink-0"
+        style={{ fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif" }}
+      >
+        {orgLogoUrl ? (
+          <img src={orgLogoUrl} alt={orgName} className="w-full h-full object-contain bg-white p-1" />
+        ) : (
+          <span>
+            <span className="text-[#DF3E2E]">e</span>tch
+          </span>
+        )}
+      </Link>
+      <div className="min-w-0 flex-1">
+        {organizations.length > 1 ? (
+          <select
+            aria-label="Switch organization"
+            data-testid="select-active-organization"
+            value={organizationId ?? ""}
+            disabled={switchingOrg}
+            onChange={(e) => {
+              const nextId = Number(e.target.value);
+              if (Number.isInteger(nextId) && nextId > 0) {
+                void onSwitchOrganization(nextId);
+              }
+            }}
+            className="w-full font-bold text-[14px] leading-tight bg-transparent border border-border rounded-md px-2 py-1 truncate focus:outline-none focus:ring-1 focus:ring-primary"
+          >
+            {organizations.map((org) => (
+              <option key={org.id} value={org.id}>
+                {org.name} ({org.role})
+              </option>
+            ))}
+          </select>
+        ) : (
+          <div className="font-bold text-[15px] leading-tight truncate" data-testid="text-org-name">
+            {orgName}
+          </div>
+        )}
+        <div className="text-xs text-muted-foreground mt-0.5">etch · Lifecycle Manager</div>
+      </div>
+    </div>
+  );
+}
+
+function SidebarOperatorFooter({
+  user,
+  membershipRole,
+  selectionReady,
+  close,
+}: {
+  user: { initials?: string | null; fullName?: string | null; userCode?: string | null } | undefined;
+  membershipRole: string | undefined;
+  selectionReady: boolean;
+  close: () => void;
+}) {
+  return (
+    <div className="border-t border-border px-4 py-3 space-y-2">
+      <div className="flex items-center gap-2.5">
+        <span className="w-9 h-9 rounded-full bg-accent text-white grid place-items-center text-xs font-semibold shrink-0">
+          {user?.initials ?? "--"}
+        </span>
+        <div className="flex-1 min-w-0">
+          <div className="text-sm font-medium truncate" data-testid="text-operator-name">
+            {user?.fullName ?? (selectionReady ? "Signed-in member" : "Loading")}
+          </div>
+          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground truncate font-mono">
+            <ShieldCheck className="w-3 h-3 text-emerald-600 shrink-0" />
+            <span className="truncate">{membershipRole ?? user?.userCode ?? ""}</span>
+          </div>
+        </div>
+        <Link
+          href="/governance"
+          onClick={close}
+          data-testid="link-governance"
+          className="p-1.5 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground"
+          title="Governance & Seats"
+        >
+          <Settings className="w-4 h-4" />
+        </Link>
+        <a
+          href={apiUrl("/api/logout")}
+          data-testid="link-sign-out"
+          className="p-1.5 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground"
+          title="Sign out"
+        >
+          <LogOut className="w-4 h-4" />
+        </a>
+      </div>
+    </div>
+  );
+}
+
 function SidebarBody({ close }: { close: () => void }) {
   const [loc] = useLocation();
   const {
@@ -63,50 +176,15 @@ function SidebarBody({ close }: { close: () => void }) {
 
   return (
     <div className="flex flex-col h-full">
-      <div className="flex items-center gap-3 px-4 py-4 border-b border-border">
-        <Link
-          href="/"
-          onClick={close}
-          className="w-11 h-11 rounded-lg bg-[#141414] text-white grid place-items-center font-extrabold text-[15px] tracking-[-0.04em] overflow-hidden shrink-0"
-          style={{ fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif" }}
-        >
-          {orgLogoUrl ? (
-            <img src={orgLogoUrl} alt={orgName} className="w-full h-full object-contain bg-white p-1" />
-          ) : (
-            <span>
-              <span className="text-[#DF3E2E]">e</span>tch
-            </span>
-          )}
-        </Link>
-        <div className="min-w-0 flex-1">
-          {organizations.length > 1 ? (
-            <select
-              aria-label="Switch organization"
-              data-testid="select-active-organization"
-              value={organization?.id ?? ""}
-              disabled={switchingOrg}
-              onChange={(e) => {
-                const nextId = Number(e.target.value);
-                if (Number.isInteger(nextId) && nextId > 0) {
-                  void switchOrganization(nextId);
-                }
-              }}
-              className="w-full font-bold text-[14px] leading-tight bg-transparent border border-border rounded-md px-2 py-1 truncate focus:outline-none focus:ring-1 focus:ring-primary"
-            >
-              {organizations.map((org) => (
-                <option key={org.id} value={org.id}>
-                  {org.name} ({org.role})
-                </option>
-              ))}
-            </select>
-          ) : (
-            <div className="font-bold text-[15px] leading-tight truncate" data-testid="text-org-name">
-              {orgName}
-            </div>
-          )}
-          <div className="text-xs text-muted-foreground mt-0.5">etch · Lifecycle Manager</div>
-        </div>
-      </div>
+      <SidebarBrandHeader
+        orgName={orgName}
+        orgLogoUrl={orgLogoUrl}
+        organizationId={organization?.id}
+        organizations={organizations}
+        switchingOrg={switchingOrg}
+        onSwitchOrganization={switchOrganization}
+        close={close}
+      />
 
       <nav className="px-3 py-4 space-y-1">
         {NAV.map((n) => {
@@ -185,39 +263,12 @@ function SidebarBody({ close }: { close: () => void }) {
         )}
       </div>
 
-      <div className="border-t border-border px-4 py-3 space-y-2">
-        <div className="flex items-center gap-2.5">
-          <span className="w-9 h-9 rounded-full bg-accent text-white grid place-items-center text-xs font-semibold shrink-0">
-            {user?.initials ?? "--"}
-          </span>
-          <div className="flex-1 min-w-0">
-            <div className="text-sm font-medium truncate" data-testid="text-operator-name">
-              {user?.fullName ?? (selectionReady ? "Signed-in member" : "Loading")}
-            </div>
-            <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground truncate font-mono">
-              <ShieldCheck className="w-3 h-3 text-emerald-600 shrink-0" />
-              <span className="truncate">{membership?.role ?? user?.userCode ?? ""}</span>
-            </div>
-          </div>
-          <Link
-            href="/governance"
-            onClick={close}
-            data-testid="link-governance"
-            className="p-1.5 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground"
-            title="Governance & Seats"
-          >
-            <Settings className="w-4 h-4" />
-          </Link>
-          <a
-            href={apiUrl("/api/logout")}
-            data-testid="link-sign-out"
-            className="p-1.5 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground"
-            title="Sign out"
-          >
-            <LogOut className="w-4 h-4" />
-          </a>
-        </div>
-      </div>
+      <SidebarOperatorFooter
+        user={user}
+        membershipRole={membership?.role}
+        selectionReady={selectionReady}
+        close={close}
+      />
     </div>
   );
 }
@@ -235,6 +286,34 @@ type OnboardingStatusPayload = {
   trialDaysRemaining?: number | null;
   hasActiveSubscription?: boolean;
 };
+
+function TrialCountdownBanner({ trialDaysRemaining }: { trialDaysRemaining: number }) {
+  return (
+    <div
+      data-testid="banner-trial-days-remaining"
+      className={cn(
+        "rounded-lg border px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs",
+        trialDaysRemaining <= 5
+          ? "border-red-300 bg-red-50/90 text-red-950"
+          : "border-border bg-card text-foreground",
+      )}
+    >
+      <span className="font-medium">
+        {trialDaysRemaining === 0
+          ? "Your free trial has ended — workspace is in read-only mode."
+          : `${trialDaysRemaining} ${trialDaysRemaining === 1 ? "day" : "days"} remaining in your free trial`}
+      </span>
+      <Link
+        href="/settings"
+        data-testid="link-manage-trial-plan"
+        className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+      >
+        Manage plan
+        <ArrowRight className="h-3 w-3" />
+      </Link>
+    </div>
+  );
+}
 
 function OnboardingFinishBanner() {
   const { organization } = useOperator();
@@ -314,31 +393,7 @@ function OnboardingFinishBanner() {
         </div>
       )}
 
-      {showTrialBanner && (
-        <div
-          data-testid="banner-trial-days-remaining"
-          className={cn(
-            "rounded-lg border px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs",
-            (data.trialDaysRemaining ?? 0) <= 5
-              ? "border-red-300 bg-red-50/90 text-red-950"
-              : "border-border bg-card text-foreground",
-          )}
-        >
-          <span className="font-medium">
-            {data.trialDaysRemaining === 0
-              ? "Your free trial has ended — workspace is in read-only mode."
-              : `${data.trialDaysRemaining} ${data.trialDaysRemaining === 1 ? "day" : "days"} remaining in your free trial`}
-          </span>
-          <Link
-            href="/settings"
-            data-testid="link-manage-trial-plan"
-            className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-          >
-            Manage plan
-            <ArrowRight className="h-3 w-3" />
-          </Link>
-        </div>
-      )}
+      {showTrialBanner && <TrialCountdownBanner trialDaysRemaining={data.trialDaysRemaining ?? 0} />}
     </div>
   );
 }

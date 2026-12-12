@@ -38,6 +38,55 @@ function rounded(value: number) {
   return Math.round(value * 100) / 100;
 }
 
+function findLastDraftRejection(
+  transitionMemos: Array<{
+    isRollback: boolean;
+    fromStage: number;
+    toStage: number;
+    notes: string | null;
+    performedBy: string;
+    createdAt: Date;
+  }>,
+): { reason: string; by: string; at: string } | null {
+  for (const memo of transitionMemos) {
+    if (memo.isRollback && memo.fromStage === -1 && memo.toStage === -2) {
+      return {
+        reason: memo.notes ?? "",
+        by: memo.performedBy,
+        at: memo.createdAt.toISOString(),
+      };
+    }
+    if (!memo.isRollback && memo.toStage === -1) {
+      return null;
+    }
+  }
+  return null;
+}
+
+function resolveDeleteOperator(req: {
+  headers: Record<string, unknown>;
+  query: Record<string, unknown>;
+  body?: unknown;
+  user?: { email?: string | null };
+}): string {
+  const bodyOperator =
+    req.body && typeof req.body === "object" && "performedBy" in req.body
+      ? (req.body as { performedBy?: unknown }).performedBy
+      : undefined;
+  const candidates = [
+    req.headers["x-operator-code"],
+    req.query.performedBy,
+    bodyOperator,
+    req.user?.email,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && candidate.trim()) {
+      return candidate.trim().slice(0, 100);
+    }
+  }
+  return "SYSTEM";
+}
+
 function dateInputToString(value: Date | string | null | undefined) {
   if (!value) return null;
   return value instanceof Date ? value.toISOString().slice(0, 10) : value;
@@ -82,22 +131,7 @@ async function getPlanResponse(id: number) {
       : Promise.resolve([]),
   ]);
 
-  let lastRejection: { reason: string; by: string; at: string } | null = null;
-  if (plan.status === "draft") {
-    for (const memo of transitionMemos) {
-      if (memo.isRollback && memo.fromStage === -1 && memo.toStage === -2) {
-        lastRejection = {
-          reason: memo.notes ?? "",
-          by: memo.performedBy,
-          at: memo.createdAt.toISOString(),
-        };
-        break;
-      }
-      if (!memo.isRollback && memo.toStage === -1) {
-        break;
-      }
-    }
-  }
+  const lastRejection = plan.status === "draft" ? findLastDraftRejection(transitionMemos) : null;
 
   const orderOrdinal = plan.orderOrdinal ?? buildOrderOrdinal(plan.id, plan.createdAt);
   const lines = rows.map(({ line, stone }) => ({
@@ -675,19 +709,7 @@ router.delete(
         return;
       }
 
-      const headerOperator = req.headers["x-operator-code"];
-      const queryOperator = req.query.performedBy;
-      const bodyOperator =
-        req.body && typeof req.body === "object" && "performedBy" in req.body
-          ? (req.body as { performedBy?: unknown }).performedBy
-          : undefined;
-      const rawPerformedBy =
-        (typeof headerOperator === "string" && headerOperator.trim()) ||
-        (typeof queryOperator === "string" && queryOperator.trim()) ||
-        (typeof bodyOperator === "string" && bodyOperator.trim()) ||
-        (typeof req.user?.email === "string" && req.user.email.trim()) ||
-        "SYSTEM";
-      const performedBy = rawPerformedBy.slice(0, 100);
+      const performedBy = resolveDeleteOperator(req);
 
       const stage = getProcurementStage("draft");
       const archived = await db.transaction(async (tx) => {

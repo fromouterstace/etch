@@ -372,15 +372,53 @@ router.patch("/quotes/:id/contact", async (req, res, next) => {
   }
 });
 
+function isPositiveInt(value: number): boolean {
+  return Number.isInteger(value) && value > 0;
+}
+
+function isSlabAvailableInShowroom(slab: {
+  whId: number;
+  movementStage: number;
+  activeQuoteId: number | null;
+  denCode: string;
+}): boolean {
+  return (
+    slab.whId === 2 &&
+    slab.movementStage === 15 &&
+    slab.activeQuoteId == null &&
+    SHOWROOM_DEN_PATTERN.test(slab.denCode)
+  );
+}
+
+function formatSlabLineDescription(
+  bs: { stoneSpeciesName?: string; stoneClassName?: string; stoneFinishName?: string } | undefined,
+  slab: { qbrSlabId: string; sqFt: number },
+): string {
+  const species = bs?.stoneSpeciesName ?? "Stone";
+  const stoneClass = bs?.stoneClassName ?? "";
+  const finish = bs?.stoneFinishName ?? "";
+  return `${species} ${stoneClass} ${finish} (${slab.qbrSlabId}) — ${slab.sqFt} sq ft`;
+}
+
+function resolveAttachSlabPrice(
+  slab: { salesQuotePrice: number | null; sqFt: number },
+  bs: { defaultPricePerSqFt?: number | null } | undefined,
+): number {
+  return slab.salesQuotePrice ?? Math.round((bs?.defaultPricePerSqFt ?? 100) * slab.sqFt);
+}
+
+function parseNonEmptyTrimmed(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
 router.post("/quotes/:id/attach-slab", async (req, res, next) => {
   try {
     const quoteId = Number(req.params.id);
     const body = req.body as { slabId?: unknown; performedBy?: unknown };
     const slabId = Number(body.slabId);
-    const performedBy =
-      typeof body.performedBy === "string" && body.performedBy.trim() ? body.performedBy.trim() : "";
+    const performedBy = parseNonEmptyTrimmed(body.performedBy);
 
-    if (!Number.isInteger(quoteId) || quoteId <= 0 || !Number.isInteger(slabId) || slabId <= 0 || !performedBy) {
+    if (!isPositiveInt(quoteId) || !isPositiveInt(slabId) || !performedBy) {
       res.status(400).json({ error: "quoteId, slabId, and performedBy are required." });
       return;
     }
@@ -402,12 +440,7 @@ router.post("/quotes/:id/attach-slab", async (req, res, next) => {
       res.status(404).json({ error: "Slab not found." });
       return;
     }
-    if (
-      slab.whId !== 2 ||
-      slab.movementStage !== 15 ||
-      slab.activeQuoteId != null ||
-      !SHOWROOM_DEN_PATTERN.test(slab.denCode)
-    ) {
+    if (!isSlabAvailableInShowroom(slab)) {
       res.status(409).json({
         error: `Slab ${slab.qbrSlabId} is no longer available in TCF Showroom Dens 2.(1-10).(0-9).`,
       });
@@ -423,7 +456,7 @@ router.post("/quotes/:id/attach-slab", async (req, res, next) => {
           eq(birthstonesTable.organizationId, quote.organizationId),
         ),
       );
-    const price = slab.salesQuotePrice ?? Math.round((bs?.defaultPricePerSqFt ?? 100) * slab.sqFt);
+    const price = resolveAttachSlabPrice(slab, bs);
 
     const existingItems = await db
       .select()
@@ -452,7 +485,7 @@ router.post("/quotes/:id/attach-slab", async (req, res, next) => {
       lineNumber: nextOddLine,
       lineType: "inventory",
       slabId: slab.id,
-      description: `${bs?.stoneSpeciesName ?? "Stone"} ${bs?.stoneClassName ?? ""} ${bs?.stoneFinishName ?? ""} (${slab.qbrSlabId}) — ${slab.sqFt} sq ft`,
+      description: formatSlabLineDescription(bs, slab),
       amount: price,
     });
 
@@ -644,6 +677,225 @@ router.post("/quotes/:id/cancel-draft", async (req, res, next) => {
   }
 });
 
+async function replaceQuoteSalesMetadata(input: {
+  organizationId: number;
+  quoteId: number;
+  discountDescription: string;
+  pricing: ReturnType<typeof computeQuotePricing>;
+}): Promise<void> {
+  await db
+    .delete(quoteLineItemsTable)
+    .where(
+      and(
+        eq(quoteLineItemsTable.organizationId, input.organizationId),
+        eq(quoteLineItemsTable.quoteId, input.quoteId),
+        eq(quoteLineItemsTable.lineType, "sales_metadata"),
+      ),
+    );
+
+  const rows: Array<typeof quoteLineItemsTable.$inferInsert> = [];
+  if (input.pricing.discountAmount > 0) {
+    const label =
+      input.pricing.discountPercent != null
+        ? `${input.discountDescription} (${input.pricing.discountPercent}%)`
+        : input.discountDescription;
+    rows.push({
+      organizationId: input.organizationId,
+      quoteId: input.quoteId,
+      lineNumber: 2,
+      lineType: "sales_metadata",
+      slabId: null,
+      description: label,
+      amount: -input.pricing.discountAmount,
+    });
+  }
+  if (input.pricing.salesTaxAmount > 0) {
+    rows.push({
+      organizationId: input.organizationId,
+      quoteId: input.quoteId,
+      lineNumber: 4,
+      lineType: "sales_metadata",
+      slabId: null,
+      description: `Sales Tax (${input.pricing.salesTaxRatePercent}%)`,
+      amount: input.pricing.salesTaxAmount,
+    });
+  }
+  if (input.pricing.processingFeeAmount > 0) {
+    rows.push({
+      organizationId: input.organizationId,
+      quoteId: input.quoteId,
+      lineNumber: 6,
+      lineType: "sales_metadata",
+      slabId: null,
+      description: `Payment Processing Fee (${input.pricing.paymentProcessingFeePercent}%)`,
+      amount: input.pricing.processingFeeAmount,
+    });
+  }
+  if (rows.length > 0) {
+    await db.insert(quoteLineItemsTable).values(rows);
+  }
+}
+
+async function moveHeldSlabsToQuoteDen(input: {
+  organizationId: number;
+  quoteCode: string;
+  clientName: string;
+  performedBy: string;
+  heldSlabs: Array<typeof slabsTable.$inferSelect>;
+  resolvedQuoteDen: ReturnType<typeof resolveDenForStage>;
+}): Promise<void> {
+  const quoteDen = input.resolvedQuoteDen.denCode;
+  for (const slab of input.heldSlabs) {
+    await db
+      .update(slabsTable)
+      .set({
+        denCode: quoteDen,
+        whId: 2,
+        whLocationId: input.resolvedQuoteDen.whLocationId,
+        whSlot: null,
+        movementStage: 16,
+      })
+      .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.organizationId, input.organizationId)));
+
+    await recordSlabMemo({
+      organizationId: input.organizationId,
+      slabId: slab.id,
+      slabRef: slab.qbrSlabId,
+      fromDen: slab.denCode,
+      toDen: quoteDen,
+      fromStage: slab.movementStage,
+      toStage: 16,
+      eventLabel: `Finalized Sales Quote ${input.quoteCode} — Bundled to ${quoteDen}`,
+      performedBy: input.performedBy,
+      notes: `Bundled with ${input.heldSlabs.length} slab(s) for ${input.clientName}.`,
+    });
+  }
+}
+
+async function attachQuotePaymentLink(input: {
+  organizationId: number;
+  organizationSlug: string;
+  quote: typeof salesQuotesTable.$inferSelect;
+  heldSlabCount: number;
+  quoteDen: string;
+  performedBy: string;
+  pricing: ReturnType<typeof computeQuotePricing>;
+}) {
+  const providerConfig = await loadDecryptedPaymentProvider(
+    input.organizationSlug,
+    input.organizationId,
+  );
+  if (!providerConfig.enabled) return null;
+
+  const adapter = PAYMENT_PROVIDER_REGISTRY[providerConfig.provider];
+  const paymentLink = await adapter.createInvoicePaymentLink(providerConfig, {
+    invoiceCode: input.quote.quoteCode,
+    quoteCode: input.quote.quoteCode,
+    clientName: input.quote.clientName,
+    clientEmail: input.quote.clientEmail ?? null,
+    totalAmountUsd: input.pricing.totalAmount,
+    cashTotalUsd: input.pricing.cashTotal,
+    description: `Sales Quote ${input.quote.quoteCode} (${input.heldSlabCount} slab(s) · Den ${input.quoteDen})`,
+  });
+
+  if (paymentLink?.paymentUrl) {
+    await db
+      .update(salesQuotesTable)
+      .set({
+        paymentUrl: paymentLink.paymentUrl,
+        paymentProviderName: paymentLink.providerName,
+      })
+      .where(
+        and(
+          eq(salesQuotesTable.id, input.quote.id),
+          eq(salesQuotesTable.organizationId, input.organizationId),
+        ),
+      );
+    await db.insert(paymentTransactionsTable).values({
+      organizationId: input.organizationId,
+      salesQuoteId: input.quote.id,
+      provider: providerConfig.provider,
+      paymentMethod: "card",
+      status: "pending",
+      amount: input.pricing.totalAmount,
+      currency: "USD",
+      recordedBy: input.performedBy,
+    });
+  }
+  return paymentLink;
+}
+
+function parseFinalizeDiscount(body: {
+  discountDescription?: unknown;
+  discountMode?: unknown;
+  discountValue?: unknown;
+  discountAmount?: unknown;
+}) {
+  const discountMode: "amount" | "percent" = body.discountMode === "percent" ? "percent" : "amount";
+  const discountValue =
+    body.discountValue !== undefined ? Number(body.discountValue) : Number(body.discountAmount ?? 0);
+  const discountDescription =
+    parseNonEmptyTrimmed(body.discountDescription) || "Sales Courtesy Discount";
+  return { discountMode, discountValue, discountDescription };
+}
+
+function validateFinalizableQuote(
+  quote: typeof salesQuotesTable.$inferSelect | undefined,
+): string | null {
+  if (!quote || quote.status !== 1 || quote.stage !== -1) {
+    return "Only an Open Sales Draft can be finalized.";
+  }
+  if (!quote.clientName || quote.clientName === "Pending Contact") {
+    return "Select or create a contact before finalizing this sales quote.";
+  }
+  return null;
+}
+
+async function deliverFinalizedQuoteEmail(input: {
+  sendEmail: unknown;
+  tenant: { organizationId: number; organizationSlug: string; organizationName: string };
+  quote: typeof salesQuotesTable.$inferSelect;
+  quoteDen: string;
+  rep: { fullName: string; initials: string };
+  pricing: ReturnType<typeof computeQuotePricing>;
+  paymentLink: { paymentUrl?: string | null; providerName?: string | null } | null;
+  lineItems: Array<{ qbrSlabId: string | null; description: string; amount: number; lineType: string }>;
+}): Promise<QuoteEmailResult> {
+  if (input.sendEmail === false || !input.quote.clientEmail) {
+    return {
+      sent: false,
+      messageId: null,
+      fromEmail: null,
+      toEmail: input.quote.clientEmail ?? "",
+      error: input.quote.clientEmail
+        ? null
+        : "Contact has no email address; quote finalized without sending email.",
+    };
+  }
+  return sendSalesQuoteEmail({
+    organizationId: input.tenant.organizationId,
+    organizationSlug: input.tenant.organizationSlug,
+    companyName: input.tenant.organizationName,
+    toEmail: input.quote.clientEmail,
+    clientName: input.quote.clientName,
+    quoteCode: input.quote.quoteCode,
+    quoteDen: input.quoteDen,
+    salesRepName: input.rep.fullName,
+    salesRepInitials: input.rep.initials,
+    subtotal: input.pricing.subtotal,
+    discountTotal: input.pricing.discountAmount,
+    salesTaxRatePercent: input.pricing.salesTaxRatePercent,
+    salesTaxAmount: input.pricing.salesTaxAmount,
+    cashTotal: input.pricing.cashTotal,
+    paymentProcessingFeePercent: input.pricing.paymentProcessingFeePercent,
+    processingFeeAmount: input.pricing.processingFeeAmount,
+    totalAmount: input.pricing.totalAmount,
+    paymentUrl: input.paymentLink?.paymentUrl ?? null,
+    paymentProviderName: input.paymentLink?.providerName ?? null,
+    lineItems: input.lineItems,
+  });
+}
+
 router.post("/quotes/:id/finalize", async (req, res, next) => {
   try {
     const quoteId = Number(req.params.id);
@@ -655,10 +907,9 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
       discountAmount?: unknown;
       sendEmail?: unknown;
     };
-    const performedBy =
-      typeof body.performedBy === "string" && body.performedBy.trim() ? body.performedBy.trim() : "";
+    const performedBy = parseNonEmptyTrimmed(body.performedBy);
 
-    if (!Number.isInteger(quoteId) || quoteId <= 0 || !performedBy) {
+    if (!isPositiveInt(quoteId) || !performedBy) {
       res.status(400).json({ error: "quoteId and performedBy are required." });
       return;
     }
@@ -667,12 +918,9 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
       .select()
       .from(salesQuotesTable)
       .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, req.tenant!.organizationId)));
-    if (!quote || quote.status !== 1 || quote.stage !== -1) {
-      res.status(400).json({ error: "Only an Open Sales Draft can be finalized." });
-      return;
-    }
-    if (!quote.clientName || quote.clientName === "Pending Contact") {
-      res.status(400).json({ error: "Select or create a contact before finalizing this sales quote." });
+    const quoteError = validateFinalizableQuote(quote);
+    if (quoteError || !quote) {
+      res.status(400).json({ error: quoteError ?? "Only an Open Sales Draft can be finalized." });
       return;
     }
 
@@ -703,13 +951,7 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
     const inventorySubtotal = inventoryItems.reduce((sum, i) => sum + i.amount, 0);
 
     const settings = await getOrCreateAppSettings(req.tenant!.organizationId);
-    const discountMode = body.discountMode === "percent" ? "percent" : "amount";
-    const discountValue =
-      body.discountValue !== undefined ? Number(body.discountValue) : Number(body.discountAmount ?? 0);
-    const discountDescription =
-      typeof body.discountDescription === "string" && body.discountDescription.trim()
-        ? body.discountDescription.trim()
-        : "Sales Courtesy Discount";
+    const { discountMode, discountValue, discountDescription } = parseFinalizeDiscount(body);
 
     const pricing = computeQuotePricing({
       subtotal: inventorySubtotal,
@@ -719,56 +961,12 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
       paymentProcessingFeePercent: settings.paymentProcessingFeePercent,
     });
 
-    // Replace any prior sales_metadata rows (discount, tax, fee) with finalized calculations
-    await db
-      .delete(quoteLineItemsTable)
-      .where(
-        and(
-          eq(quoteLineItemsTable.organizationId, quote.organizationId),
-          eq(quoteLineItemsTable.quoteId, quote.id),
-          eq(quoteLineItemsTable.lineType, "sales_metadata"),
-        ),
-      );
-
-    if (pricing.discountAmount > 0) {
-      const label =
-        pricing.discountPercent != null
-          ? `${discountDescription} (${pricing.discountPercent}%)`
-          : discountDescription;
-      await db.insert(quoteLineItemsTable).values({
-        organizationId: quote.organizationId,
-        quoteId: quote.id,
-        lineNumber: 2,
-        lineType: "sales_metadata",
-        slabId: null,
-        description: label,
-        amount: -pricing.discountAmount,
-      });
-    }
-
-    if (pricing.salesTaxAmount > 0) {
-      await db.insert(quoteLineItemsTable).values({
-        organizationId: quote.organizationId,
-        quoteId: quote.id,
-        lineNumber: 4,
-        lineType: "sales_metadata",
-        slabId: null,
-        description: `Sales Tax (${pricing.salesTaxRatePercent}%)`,
-        amount: pricing.salesTaxAmount,
-      });
-    }
-
-    if (pricing.processingFeeAmount > 0) {
-      await db.insert(quoteLineItemsTable).values({
-        organizationId: quote.organizationId,
-        quoteId: quote.id,
-        lineNumber: 6,
-        lineType: "sales_metadata",
-        slabId: null,
-        description: `Payment Processing Fee (${pricing.paymentProcessingFeePercent}%)`,
-        amount: pricing.processingFeeAmount,
-      });
-    }
+    await replaceQuoteSalesMetadata({
+      organizationId: quote.organizationId,
+      quoteId: quote.id,
+      discountDescription,
+      pricing,
+    });
 
     await db
       .update(salesQuotesTable)
@@ -793,31 +991,15 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
       zoneCount: wh2ZoneCount,
     });
     const quoteDen = resolvedQuoteDen.denCode;
-    for (const slab of heldSlabs) {
-      await db
-        .update(slabsTable)
-        .set({
-          denCode: quoteDen,
-          whId: 2,
-          whLocationId: resolvedQuoteDen.whLocationId,
-          whSlot: null,
-          movementStage: 16,
-        })
-        .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.organizationId, quote.organizationId)));
 
-      await recordSlabMemo({
-        organizationId: quote.organizationId,
-        slabId: slab.id,
-        slabRef: slab.qbrSlabId,
-        fromDen: slab.denCode,
-        toDen: quoteDen,
-        fromStage: slab.movementStage,
-        toStage: 16,
-        eventLabel: `Finalized Sales Quote ${quote.quoteCode} — Bundled to ${quoteDen}`,
-        performedBy,
-        notes: `Bundled with ${heldSlabs.length} slab(s) for ${quote.clientName}.`,
-      });
-    }
+    await moveHeldSlabsToQuoteDen({
+      organizationId: quote.organizationId,
+      quoteCode: quote.quoteCode,
+      clientName: quote.clientName,
+      performedBy,
+      heldSlabs,
+      resolvedQuoteDen,
+    });
 
     await db
       .update(salesQuotesTable)
@@ -831,86 +1013,31 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
 
     const detail = (await buildBuilderDetail(quote.id, quote.organizationId))!;
     const rep = await resolveRepProfile(quote.salesRepUserId, quote.organizationId);
+    const paymentLink = await attachQuotePaymentLink({
+      organizationId: quote.organizationId,
+      organizationSlug: req.tenant!.organizationSlug,
+      quote,
+      heldSlabCount: heldSlabs.length,
+      quoteDen,
+      performedBy,
+      pricing,
+    });
 
-    const providerConfig = await loadDecryptedPaymentProvider(
-      req.tenant!.organizationSlug,
-      req.tenant!.organizationId,
-    );
-    const adapter = PAYMENT_PROVIDER_REGISTRY[providerConfig.provider];
-    const paymentLink = providerConfig.enabled
-      ? await adapter.createInvoicePaymentLink(providerConfig, {
-          invoiceCode: quote.quoteCode,
-          quoteCode: quote.quoteCode,
-          clientName: quote.clientName,
-          clientEmail: quote.clientEmail ?? null,
-          totalAmountUsd: pricing.totalAmount,
-          cashTotalUsd: pricing.cashTotal,
-          description: `Sales Quote ${quote.quoteCode} (${heldSlabs.length} slab(s) · Den ${quoteDen})`,
-        })
-      : null;
-
-    if (paymentLink?.paymentUrl) {
-      await db
-        .update(salesQuotesTable)
-        .set({
-          paymentUrl: paymentLink.paymentUrl,
-          paymentProviderName: paymentLink.providerName,
-        })
-        .where(
-          and(
-            eq(salesQuotesTable.id, quote.id),
-            eq(salesQuotesTable.organizationId, quote.organizationId),
-          ),
-        );
-      await db.insert(paymentTransactionsTable).values({
-        organizationId: quote.organizationId,
-        salesQuoteId: quote.id,
-        provider: providerConfig.provider,
-        paymentMethod: "card",
-        status: "pending",
-        amount: pricing.totalAmount,
-        currency: "USD",
-        recordedBy: performedBy,
-      });
-    }
-
-    let emailResult: QuoteEmailResult = {
-      sent: false,
-      messageId: null,
-      fromEmail: null,
-      toEmail: quote.clientEmail ?? "",
-      error: quote.clientEmail ? null : "Contact has no email address; quote finalized without sending email.",
-    };
-
-    if (body.sendEmail !== false && quote.clientEmail) {
-      emailResult = await sendSalesQuoteEmail({
-        organizationId: req.tenant!.organizationId,
-        organizationSlug: req.tenant!.organizationSlug,
-        companyName: req.tenant!.organizationName,
-        toEmail: quote.clientEmail,
-        clientName: quote.clientName,
-        quoteCode: quote.quoteCode,
-        quoteDen,
-        salesRepName: rep.fullName,
-        salesRepInitials: rep.initials,
-        subtotal: pricing.subtotal,
-        discountTotal: pricing.discountAmount,
-        salesTaxRatePercent: pricing.salesTaxRatePercent,
-        salesTaxAmount: pricing.salesTaxAmount,
-        cashTotal: pricing.cashTotal,
-        paymentProcessingFeePercent: pricing.paymentProcessingFeePercent,
-        processingFeeAmount: pricing.processingFeeAmount,
-        totalAmount: pricing.totalAmount,
-        paymentUrl: paymentLink?.paymentUrl ?? null,
-        paymentProviderName: paymentLink?.providerName ?? null,
-        lineItems: detail.lineItems.map((i) => ({
-          qbrSlabId: i.qbrSlabId,
-          description: i.description,
-          amount: i.amount,
-          lineType: i.lineType,
-        })),
-      });
-    }
+    const emailResult = await deliverFinalizedQuoteEmail({
+      sendEmail: body.sendEmail,
+      tenant: req.tenant!,
+      quote,
+      quoteDen,
+      rep,
+      pricing,
+      paymentLink,
+      lineItems: detail.lineItems.map((i) => ({
+        qbrSlabId: i.qbrSlabId,
+        description: i.description,
+        amount: i.amount,
+        lineType: i.lineType,
+      })),
+    });
 
     res.json({
       ...detail,

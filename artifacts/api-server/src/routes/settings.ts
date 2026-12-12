@@ -115,6 +115,131 @@ router.get("/settings/organization", async (req, res, next) => {
   }
 });
 
+function parseOptionalBoundedText(
+  raw: unknown,
+  fallback: string | null,
+  maxLen: number,
+  errorMessage: string,
+): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (raw === undefined) return { ok: true, value: fallback };
+  if (raw === null) return { ok: true, value: null };
+  if (typeof raw !== "string") return { ok: false, error: errorMessage };
+  const trimmed = raw.trim() || null;
+  if (trimmed && trimmed.length > maxLen) return { ok: false, error: errorMessage };
+  return { ok: true, value: trimmed };
+}
+
+function parseEmployeeCountPatch(
+  raw: unknown,
+  fallback: number | null,
+): { ok: true; value: number | null } | { ok: false; error: string } {
+  if (raw === undefined) return { ok: true, value: fallback };
+  if (raw == null || raw === "") return { ok: true, value: null };
+  const num = Number(raw);
+  if (!Number.isInteger(num) || num < 1 || num > 1_000_000) {
+    return { ok: false, error: "Employee count must be a whole number between 1 and 1,000,000." };
+  }
+  return { ok: true, value: num };
+}
+
+function parseOrganizationPatchFields(
+  body: {
+    name?: unknown;
+    logoUrl?: unknown;
+    websiteUrl?: unknown;
+    employeeCount?: unknown;
+    companyAddress?: unknown;
+    phoneNumber?: unknown;
+  },
+  current: typeof organizationsTable.$inferSelect,
+) {
+  const nextName = body.name !== undefined ? String(body.name).trim() : current.name;
+  if (!nextName || nextName.length > 160) {
+    return { ok: false as const, error: "Company name must be between 1 and 160 characters." };
+  }
+  const nextLogo =
+    body.logoUrl !== undefined ? normalizeOptionalHttpUrl(body.logoUrl) : (current.logoUrl ?? null);
+  if (nextLogo === "invalid") {
+    return { ok: false as const, error: "Logo URL must be a valid http(s) URL." };
+  }
+  const nextWebsite =
+    body.websiteUrl !== undefined
+      ? normalizeOptionalHttpUrl(body.websiteUrl)
+      : (current.websiteUrl ?? null);
+  if (nextWebsite === "invalid") {
+    return { ok: false as const, error: "Website URL must be a valid http(s) URL." };
+  }
+  const employeeCount = parseEmployeeCountPatch(body.employeeCount, current.employeeCount);
+  if (!employeeCount.ok) return employeeCount;
+  const address = parseOptionalBoundedText(
+    body.companyAddress,
+    current.companyAddress,
+    500,
+    "Company address must be 500 characters or fewer.",
+  );
+  if (!address.ok) return address;
+  const phone = parseOptionalBoundedText(
+    body.phoneNumber,
+    current.phoneNumber,
+    60,
+    "Phone number must be 60 characters or fewer.",
+  );
+  if (!phone.ok) return phone;
+
+  return {
+    ok: true as const,
+    data: {
+      name: nextName,
+      logoUrl: nextLogo,
+      websiteUrl: nextWebsite,
+      employeeCount: employeeCount.value,
+      companyAddress: address.value,
+      phoneNumber: phone.value,
+    },
+  };
+}
+
+function parseRefundWindowPatch(
+  raw: unknown,
+  current: { refundWindowHours: number | null; refundWindowConfigured: boolean },
+):
+  | { ok: true; refundWindowHours: number | null; refundWindowConfigured: boolean }
+  | { ok: false; error: string } {
+  if (raw === undefined) {
+    return {
+      ok: true,
+      refundWindowHours: current.refundWindowHours,
+      refundWindowConfigured: current.refundWindowConfigured,
+    };
+  }
+  if (raw === null) {
+    return { ok: true, refundWindowHours: null, refundWindowConfigured: true };
+  }
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 0 || raw > 8760) {
+    return {
+      ok: false,
+      error: "Refund window must be a whole number of hours between 0 and 8760, or null for no refund window.",
+    };
+  }
+  return { ok: true, refundWindowHours: raw, refundWindowConfigured: true };
+}
+
+function safeDecryptExistingCreds(
+  sameProvider: boolean,
+  encryptedCredentials: string | null,
+): Record<string, string> {
+  if (!sameProvider || !encryptedCredentials) return {};
+  try {
+    return decryptCredentials(encryptedCredentials);
+  } catch {
+    return {};
+  }
+}
+
+function trimOptionalSettingString(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
 router.patch("/settings/organization", async (req, res, next) => {
   try {
     const orgId = getTenantOrgId(req);
@@ -137,34 +262,16 @@ router.patch("/settings/organization", async (req, res, next) => {
       return;
     }
 
-    const nextName =
-      body.name !== undefined ? String(body.name).trim() : current.name;
-    if (!nextName || nextName.length > 160) {
-      res.status(400).json({ error: "Company name must be between 1 and 160 characters." });
+    const parsed = parseOrganizationPatchFields(body, current);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
       return;
     }
 
-    const nextLogo =
-      body.logoUrl !== undefined
-        ? normalizeOptionalHttpUrl(body.logoUrl)
-        : (current.logoUrl ?? null);
-    if (nextLogo === "invalid") {
-      res.status(400).json({ error: "Logo URL must be a valid http(s) URL." });
-      return;
-    }
-
-    const nextWebsite =
-      body.websiteUrl !== undefined
-        ? normalizeOptionalHttpUrl(body.websiteUrl)
-        : (current.websiteUrl ?? null);
-    if (nextWebsite === "invalid") {
-      res.status(400).json({ error: "Website URL must be a valid http(s) URL." });
-      return;
-    }
     if (
       await findDuplicateOrganizationIdentity({
-        name: nextName,
-        websiteUrl: nextWebsite,
+        name: parsed.data.name,
+        websiteUrl: parsed.data.websiteUrl,
         emailDomain: current.ownerEmailDomain,
         excludeOrganizationId: orgId,
       })
@@ -175,67 +282,10 @@ router.patch("/settings/organization", async (req, res, next) => {
       return;
     }
 
-    const nextEmployeeCount =
-      body.employeeCount === undefined
-        ? current.employeeCount
-        : body.employeeCount == null || body.employeeCount === ""
-          ? null
-          : Number(body.employeeCount);
-    if (
-      nextEmployeeCount != null &&
-      (!Number.isInteger(nextEmployeeCount) || nextEmployeeCount < 1 || nextEmployeeCount > 1_000_000)
-    ) {
-      res.status(400).json({ error: "Employee count must be a whole number between 1 and 1,000,000." });
-      return;
-    }
-
-    if (
-      body.companyAddress !== undefined &&
-      body.companyAddress !== null &&
-      typeof body.companyAddress !== "string"
-    ) {
-      res.status(400).json({ error: "Company address must be 500 characters or fewer." });
-      return;
-    }
-    const nextAddress =
-      body.companyAddress === undefined
-        ? current.companyAddress
-        : typeof body.companyAddress === "string"
-          ? body.companyAddress.trim() || null
-          : null;
-    if (nextAddress && nextAddress.length > 500) {
-      res.status(400).json({ error: "Company address must be 500 characters or fewer." });
-      return;
-    }
-
-    if (
-      body.phoneNumber !== undefined &&
-      body.phoneNumber !== null &&
-      typeof body.phoneNumber !== "string"
-    ) {
-      res.status(400).json({ error: "Phone number must be 60 characters or fewer." });
-      return;
-    }
-    const nextPhone =
-      body.phoneNumber === undefined
-        ? current.phoneNumber
-        : typeof body.phoneNumber === "string"
-          ? body.phoneNumber.trim() || null
-          : null;
-    if (nextPhone && nextPhone.length > 60) {
-      res.status(400).json({ error: "Phone number must be 60 characters or fewer." });
-      return;
-    }
-
     const [updated] = await db
       .update(organizationsTable)
       .set({
-        name: nextName,
-        logoUrl: nextLogo,
-        websiteUrl: nextWebsite,
-        employeeCount: nextEmployeeCount,
-        companyAddress: nextAddress,
-        phoneNumber: nextPhone,
+        ...parsed.data,
         updatedAt: new Date(),
       })
       .where(eq(organizationsTable.id, orgId))
@@ -301,23 +351,10 @@ router.patch("/settings", async (req, res, next) => {
       res.status(400).json({ error: "Payment processing fee must be a percentage between 0 and 100." });
       return;
     }
-    let nextRefundWindowHours = current.refundWindowHours;
-    let refundWindowConfigured = current.refundWindowConfigured;
-    if (body.refundWindowHours !== undefined) {
-      if (body.refundWindowHours === null) {
-        nextRefundWindowHours = null;
-      } else if (
-        typeof body.refundWindowHours !== "number" ||
-        !Number.isInteger(body.refundWindowHours) ||
-        body.refundWindowHours < 0 ||
-        body.refundWindowHours > 8760
-      ) {
-        res.status(400).json({ error: "Refund window must be a whole number of hours between 0 and 8760, or null for no refund window." });
-        return;
-      } else {
-        nextRefundWindowHours = body.refundWindowHours;
-      }
-      refundWindowConfigured = true;
+    const refundPatch = parseRefundWindowPatch(body.refundWindowHours, current);
+    if (!refundPatch.ok) {
+      res.status(400).json({ error: refundPatch.error });
+      return;
     }
 
     const updatedBy = getTenantActorCode(req);
@@ -327,8 +364,8 @@ router.patch("/settings", async (req, res, next) => {
       .set({
         salesTaxRatePercent: Math.round(nextTax * 1000) / 1000,
         paymentProcessingFeePercent: Math.round(nextFee * 1000) / 1000,
-        refundWindowHours: nextRefundWindowHours,
-        refundWindowConfigured,
+        refundWindowHours: refundPatch.refundWindowHours,
+        refundWindowConfigured: refundPatch.refundWindowConfigured,
         updatedBy,
         updatedAt: new Date(),
       })
@@ -456,6 +493,27 @@ router.get("/settings/payment-provider", async (req, res, next) => {
   }
 });
 
+function mergeIncomingPaymentCredentials(
+  existing: Record<string, string>,
+  incoming: unknown,
+  providerRaw: string,
+): Record<string, string> {
+  const merged: Record<string, string> = { ...existing };
+  if (incoming && typeof incoming === "object") {
+    for (const [k, v] of Object.entries(incoming as Record<string, unknown>)) {
+      const trimmed = trimOptionalSettingString(v);
+      if (trimmed) merged[k] = trimmed;
+    }
+  }
+  if (providerRaw === "stripe_connect" && merged.secretKey) {
+    delete merged.connectedVia;
+    delete merged.stripeScope;
+    delete merged.livemode;
+    delete merged.connectedAt;
+  }
+  return merged;
+}
+
 router.put("/settings/payment-provider", async (req, res, next) => {
   try {
     const orgSlug = req.tenant!.organizationSlug;
@@ -478,30 +536,11 @@ router.put("/settings/payment-provider", async (req, res, next) => {
 
     const mode: ProviderMode = body.mode === "live" ? "live" : "sandbox";
     const current = await getOrCreatePaymentProviderConfig(orgSlug, orgId);
-
-    let existingCreds: Record<string, string> = {};
-    if (current.provider === providerRaw && current.encryptedCredentials) {
-      try {
-        existingCreds = decryptCredentials(current.encryptedCredentials);
-      } catch {
-        existingCreds = {};
-      }
-    }
-
-    const mergedCreds: Record<string, string> = { ...existingCreds };
-    if (body.credentials && typeof body.credentials === "object") {
-      for (const [k, v] of Object.entries(body.credentials as Record<string, unknown>)) {
-        if (typeof v === "string" && v.trim()) {
-          mergedCreds[k] = v.trim();
-        }
-      }
-    }
-    if (providerRaw === "stripe_connect" && mergedCreds.secretKey) {
-      delete mergedCreds.connectedVia;
-      delete mergedCreds.stripeScope;
-      delete mergedCreds.livemode;
-      delete mergedCreds.connectedAt;
-    }
+    const existingCreds = safeDecryptExistingCreds(
+      current.provider === providerRaw,
+      current.encryptedCredentials,
+    );
+    const mergedCreds = mergeIncomingPaymentCredentials(existingCreds, body.credentials, providerRaw);
 
     const hasAnyCreds = Object.keys(mergedCreds).length > 0;
     const encryptedCredentials =
@@ -511,11 +550,8 @@ router.put("/settings/payment-provider", async (req, res, next) => {
       providerRaw === "manual_cash" || !firstSecret ? null : maskSecret(firstSecret);
 
     const displayName =
-      typeof body.displayName === "string" && body.displayName.trim()
-        ? body.displayName.trim()
-        : PAYMENT_PROVIDER_REGISTRY[providerRaw].name;
-    const accountId =
-      typeof body.accountId === "string" && body.accountId.trim() ? body.accountId.trim() : null;
+      trimOptionalSettingString(body.displayName) ?? PAYMENT_PROVIDER_REGISTRY[providerRaw].name;
+    const accountId = trimOptionalSettingString(body.accountId);
     const enabled = body.enabled !== false;
     const updatedBy = getTenantActorCode(req);
 
@@ -631,22 +667,13 @@ router.put("/settings/email-provider", async (req, res, next) => {
     }
 
     const current = await getOrCreateEmailProviderConfig(orgSlug, orgId);
-    let existingCreds: Record<string, string> = {};
-    if (current.provider === provider && current.encryptedCredentials) {
-      try {
-        existingCreds = decryptCredentials(current.encryptedCredentials);
-      } catch {
-        existingCreds = {};
-      }
-    }
-
-    const mergedCreds: Record<string, string> = { ...existingCreds };
-    if (typeof body.apiKey === "string" && body.apiKey.trim()) {
-      mergedCreds.apiKey = body.apiKey.trim();
-    }
-    if (typeof body.serverToken === "string" && body.serverToken.trim()) {
-      mergedCreds.serverToken = body.serverToken.trim();
-    }
+    const mergedCreds: Record<string, string> = {
+      ...safeDecryptExistingCreds(current.provider === provider, current.encryptedCredentials),
+    };
+    const apiKey = trimOptionalSettingString(body.apiKey);
+    const serverToken = trimOptionalSettingString(body.serverToken);
+    if (apiKey) mergedCreds.apiKey = apiKey;
+    if (serverToken) mergedCreds.serverToken = serverToken;
 
     const hasCreds = Object.keys(mergedCreds).length > 0;
     const encryptedCredentials =
@@ -655,10 +682,9 @@ router.put("/settings/email-provider", async (req, res, next) => {
     const credentialHint =
       provider === "workspace_gmail" || !firstSecret ? null : maskSecret(firstSecret);
 
-    const fromName = typeof body.fromName === "string" && body.fromName.trim() ? body.fromName.trim() : null;
-    const fromEmail = typeof body.fromEmail === "string" && body.fromEmail.trim() ? body.fromEmail.trim() : null;
-    const replyToEmail =
-      typeof body.replyToEmail === "string" && body.replyToEmail.trim() ? body.replyToEmail.trim() : null;
+    const fromName = trimOptionalSettingString(body.fromName);
+    const fromEmail = trimOptionalSettingString(body.fromEmail);
+    const replyToEmail = trimOptionalSettingString(body.replyToEmail);
 
     const [updated] = await db
       .update(emailProviderConfigsTable)

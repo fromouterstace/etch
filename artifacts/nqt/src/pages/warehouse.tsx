@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Grid3x3, LayoutDashboard, BarChart3, RotateCw, Filter, Package, Search, ArrowRight, FileText, Sparkles, ChevronDown, ChevronRight } from "lucide-react";
-import { useGetDenMap, getGetDenMapQueryKey, useListBirthstones, useGetDashboardSummary, useListSlabs, getListSlabsQueryKey, useListBundles, useListQuotes, useAdvanceContainerStage, useAdvanceBundleStage, useAdvanceSlabStage, type DenSlotSummary } from "@workspace/api-client-react";
+import { useGetDenMap, getGetDenMapQueryKey, useListBirthstones, useGetDashboardSummary, useListSlabs, getListSlabsQueryKey, useListBundles, useListQuotes, useAdvanceContainerStage, useAdvanceBundleStage, useAdvanceSlabStage, type Bundle, type DenSlotSummary, type SalesQuote } from "@workspace/api-client-react";
 import { PageHeader, Panel, Qbr, Den, Stage, Birth, ErrorState, TableSkeleton, Empty, th, td, rowCls } from "@/components/bits";
 import { SupplierPackingListIngestDialog } from "@/components/supplier-packing-list-ingest-dialog";
 import { TcfBundleConfirmDialog } from "@/components/tcf-bundle-confirm-dialog";
@@ -48,6 +48,993 @@ export default function Warehouse() {
   );
 }
 
+function pluralBadge(n: number, one: string, many: string): { n: number; unit: string } {
+  return { n, unit: n === 1 ? one : many };
+}
+
+function computeWh1DenCellBadge(input: {
+  suffix: string;
+  isPrimaryOfType: boolean;
+  lookupCode: string;
+  den102Count: number;
+  orderCount: number;
+  slabs: Array<{ bundleId: number }>;
+}): { n: number; unit: string } | null {
+  if (input.suffix === "0.2" && (input.isPrimaryOfType || input.lookupCode === "1.0.2")) {
+    return pluralBadge(input.den102Count, "bundle", "bundles");
+  }
+  const showBundles = ["0.4", "0.5", "0.6"].includes(input.suffix) || (input.orderCount === 0 && input.slabs.length > 0);
+  if (showBundles) return pluralBadge(new Set(input.slabs.map((s) => s.bundleId)).size, "bundle", "bundles");
+  return null;
+}
+
+function computeDenCellBadge(input: {
+  whId: number;
+  suffix: string;
+  isPrimaryOfType: boolean;
+  lookupCode: string;
+  den102Count: number;
+  slot: { orderCount?: number; slabCount?: number; slabs: Array<{ bundleId: number; activeQuoteCode?: string | null; denCode: string }> } | undefined;
+}): { n: number; unit: string } {
+  const slabs = input.slot?.slabs ?? [];
+  const orderCount = input.slot?.orderCount ?? 0;
+  if (input.whId === 1) {
+    const wh1Badge = computeWh1DenCellBadge({
+      suffix: input.suffix,
+      isPrimaryOfType: input.isPrimaryOfType,
+      lookupCode: input.lookupCode,
+      den102Count: input.den102Count,
+      orderCount,
+      slabs,
+    });
+    if (wh1Badge) return wh1Badge;
+  }
+  if (input.whId === 2 && ["0.4", "0.5", "0.6"].includes(input.suffix)) {
+    const keys = new Set(slabs.map((s) => s.activeQuoteCode ?? s.denCode)).size;
+    return input.suffix === "0.4" ? pluralBadge(keys, "quote", "quotes") : pluralBadge(keys, "invoice", "invoices");
+  }
+  if (orderCount > 0) return pluralBadge(orderCount, "order", "orders");
+  return pluralBadge(input.slot?.slabCount ?? 0, "slab", "slabs");
+}
+
+function isSalesInvoiceOrderGroup(quote: { invoiceCode?: string | null } | undefined, denCode: string | undefined): boolean {
+  if (quote?.invoiceCode) return true;
+  if (!denCode) return false;
+  return denCode === "2.0.5" || denCode.startsWith("2.0.5.") || denCode === "2.0.6" || denCode.startsWith("2.12.");
+}
+
+function getWarehouseOrderActionLabel(stage: number, nextDen: string | null): string {
+  if (stage === 5) return "Approve invoice & unpack to 1.0.1";
+  if (stage === 6) return "Advance mapped bundles to 1.0.2";
+  return `Advance entire order to ${nextDen}`;
+}
+
+function getWarehouseOrderHelperText(order: { id: number; stage: number; packingListMapped?: boolean; materials: unknown[] }): string {
+  if (order.stage === 5) {
+    return "Approval moves the supplier order and four material orders to Den 1.0.1; each material's bundles and slabs stay nested.";
+  }
+  if (order.stage === 6 && order.id > 0 && !order.packingListMapped) {
+    return "Ingest the supplier packing list with Claude to assign bundle_id and slab_id to each item, then report the unpacked bundles and nested slabs in Den 1.0.2.";
+  }
+  if (order.stage === 6) {
+    return "Packing-list bundle_id and slab_id assignments are saved. Advance to report the unpacked bundles and nested slabs in Den 1.0.2.";
+  }
+  const steps = Math.max(0, 5 - order.stage);
+  return `Moves the parent order, all ${order.materials.length} material orders, and their nested crates and slabs one stage. ${steps} ${steps === 1 ? "step" : "steps"} to 1.0.0.`;
+}
+
+function OrderInvoiceStatusLink({
+  order,
+}: {
+  order: { id: number; stage: number; invoiceDocumentUrl?: string | null };
+}) {
+  if (order.invoiceDocumentUrl) {
+    return (
+      <a
+        href={order.invoiceDocumentUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="mt-1 inline-flex items-center gap-1 text-xs text-primary underline-offset-4 hover:underline"
+        data-testid={`link-order-invoice-${order.id}`}
+      >
+        <FileText className="h-3.5 w-3.5" />
+        Review supplier invoice
+      </a>
+    );
+  }
+  if (order.stage === 5) {
+    return (
+      <div className="mt-1 text-xs text-amber-700">
+        No invoice document is attached; verify the supplier copy before approving.
+      </div>
+    );
+  }
+  return null;
+}
+
+function LocationContainerCell({
+  code,
+  subtitle,
+  isExpanded,
+  stats,
+  onToggle,
+}: {
+  code: string;
+  subtitle?: string;
+  isExpanded: boolean;
+  stats: { occupiedBays: number; totalBays: number };
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      data-testid={"den-cell-" + code}
+      title={`${code} — Click to ${isExpanded ? "collapse" : "expand"} physical Dens`}
+      onClick={onToggle}
+      className={cn(
+        "rounded-lg border px-2 py-2 text-center transition-all hover:-translate-y-0.5 hover:shadow-sm min-w-0",
+        isExpanded
+          ? "bg-primary/10 border-primary ring-1 ring-primary/30"
+          : stats.occupiedBays > 0
+            ? "bg-orange-50 border-orange-200"
+            : "bg-secondary/60 border-border",
+      )}
+    >
+      <div className="font-mono text-[12px] font-semibold text-foreground/90 truncate flex items-center justify-center gap-1">
+        {code}
+        {isExpanded ? <ChevronDown className="w-3 h-3 shrink-0" /> : <ChevronRight className="w-3 h-3 shrink-0" />}
+      </div>
+      {subtitle && <div className="text-[10px] text-muted-foreground truncate mt-0.5">{subtitle}</div>}
+      <span
+        className={cn(
+          "inline-flex items-center gap-1 mt-1.5 text-[10.5px] font-medium px-2 py-0.5 rounded-full",
+          stats.occupiedBays > 0 ? "bg-blue-500 text-white" : "bg-gray-200/80 text-foreground/70",
+        )}
+      >
+        <Package className="w-3 h-3" />
+        {stats.occupiedBays}/{stats.totalBays} bays
+      </span>
+    </button>
+  );
+}
+
+function isSalesOrderDenCode(denCode: string | undefined): boolean {
+  if (!denCode) return false;
+  return (
+    denCode === "2.0.4" ||
+    denCode.startsWith("2.0.4.") ||
+    denCode === "2.0.5" ||
+    denCode.startsWith("2.0.5.") ||
+    denCode === "2.0.6" ||
+    denCode.startsWith("2.11.") ||
+    denCode.startsWith("2.12.") ||
+    denCode === "2.13" ||
+    denCode.startsWith("3.")
+  );
+}
+
+function isUnpackedSlabDenCode(
+  denCode: string | undefined,
+  wh2: { zoneCount: number; baysPerZone: number },
+): boolean {
+  if (!denCode) return false;
+  if (denCode === "2.0.2") return true;
+  const m = /^2\.(\d+)\.(\d+)$/.exec(denCode);
+  if (!m) return false;
+  const z = Number(m[1]);
+  const b = Number(m[2]);
+  return z >= 1 && z <= wh2.zoneCount && b >= 0 && b < wh2.baysPerZone;
+}
+
+function getPipelineSubtitleForDen(
+  displayCode: string,
+  facCode: string,
+  whId: number,
+  wh1Code: string,
+  wh2Code: string,
+): string | undefined {
+  const suffix = displayCode.replace(/^[^.]+\./, "");
+  if (whId === 0) {
+    const otwMap: Record<string, string> = {
+      "0.0": "Open; Ordered",
+      "0.1": "Approved Orders",
+      "0.2": "En Route Port",
+      "0.3": "At Port",
+      "0.4": "Customs",
+      "0.5": "Released",
+      "0.6": `En Route ${wh1Code}`,
+    };
+    return otwMap[suffix];
+  }
+  if (whId === 1) {
+    const wh1Map: Record<string, string> = {
+      "0.0": `${facCode}-IN`,
+      "0.1": `${facCode}-DELTA`,
+      "0.2": `${facCode}-HOLD-IN`,
+      "0.3": `${facCode}-LOCATION`,
+      "0.4": `${facCode}-HOLD-OUT`,
+      "0.5": `${facCode}-OUT`,
+      "0.6": `En Route ${wh2Code}`,
+    };
+    return wh1Map[suffix];
+  }
+  if (whId === 2) {
+    const wh2Map: Record<string, string> = {
+      "0.0": `${facCode}-IN`,
+      "0.1": `${facCode}-DELTA`,
+      "0.2": `${facCode}-HOLD-IN`,
+      "0.3": `${facCode}-LOCATION`,
+      "0.4": `${facCode}-HOLD-OUT`,
+      "0.5": `${facCode}-OUT`,
+      "0.6": "In Payment",
+    };
+    return wh2Map[suffix];
+  }
+  if (whId === 3) {
+    return suffix === "0.0" ? "SOLD" : suffix === "0.1" ? "CLOSED" : undefined;
+  }
+  return undefined;
+}
+
+function WarehouseUnpackedSlabCard({
+  s,
+  selectedDenCode,
+  selectedTarget,
+  showroomOptions,
+  wh2,
+  advancePending,
+  onTargetChange,
+  onMoveSlab,
+}: {
+  s: DenSlotSummary["slabs"][number];
+  selectedDenCode: string | undefined;
+  selectedTarget: string;
+  showroomOptions: string[];
+  wh2: { code: string; zoneCount: number; baysPerZone: number };
+  advancePending: boolean;
+  onTargetChange: (val: string) => void;
+  onMoveSlab: () => void;
+}) {
+  const isDraftLocked = selectedDenCode === "2.0.2" && s.activeQuoteId != null;
+  const canMoveSlab = !isDraftLocked && s.movementStage >= 14 && s.movementStage <= 18;
+  return (
+    <div data-testid={`den-slab-card-${s.id}`} className="border border-border rounded-lg bg-card p-3 space-y-2">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <Qbr value={s.qbrSlabId} href={"/slabs/" + s.id} />
+          <div className="text-xs text-muted-foreground mt-0.5">{s.speciesName} · {s.finishName}</div>
+        </div>
+        <div className="text-right text-xs font-mono">
+          <div className="font-semibold">{usd(s.salesQuotePrice)}</div>
+          <div className="text-muted-foreground">{s.sqFt.toFixed(1)} ft²</div>
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-2">
+        <Stage n={s.movementStage} label={s.stageLabel} />
+        {s.activeQuoteCode && <span className="font-mono text-[10.5px] px-1.5 py-0.5 bg-amber-100 text-amber-900 rounded-sm">Draft {s.activeQuoteCode}</span>}
+      </div>
+      {isDraftLocked && (
+        <div className="rounded bg-amber-50 border border-amber-200 px-2 py-1.5 text-[11px] text-amber-900">
+          Held by an open Quote Builder draft — unavailable for showroom slotting until the draft is closed or finalized.
+        </div>
+      )}
+      {canMoveSlab && (
+        <div className="grid grid-cols-[1fr_auto] gap-2 pt-1">
+          <Select value={selectedTarget} onValueChange={onTargetChange}>
+            <SelectTrigger aria-label={`Destination ${wh2.code} Den for ${s.qbrSlabId}`} data-testid={`select-slab-den-${s.id}`} className="h-8 rounded-sm bg-white text-xs min-w-0">
+              <SelectValue placeholder={`Choose ${wh2.code} Den`} />
+            </SelectTrigger>
+            <SelectContent className="max-h-72">
+              {selectedDenCode !== "2.0.2" && (
+                <SelectGroup>
+                  <SelectLabel>{wh2.code} Hold-In</SelectLabel>
+                  <SelectItem value="2.0.2">2.0.2 ({wh2.code} Hold-In)</SelectItem>
+                </SelectGroup>
+              )}
+              <SelectGroup>
+                <SelectLabel>{wh2.code} Storefront Dens (2.1.0 – 2.{wh2.zoneCount}.{wh2.baysPerZone - 1})</SelectLabel>
+                {showroomOptions.map((denCode) => <SelectItem key={denCode} value={denCode}>{denCode}</SelectItem>)}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+          <Button data-testid={`button-move-slab-${s.id}`} size="sm" className="h-8 whitespace-nowrap" disabled={advancePending || !selectedTarget} onClick={onMoveSlab}>
+            <ArrowRight className="h-3.5 w-3.5" />Move slab
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WarehouseUnpackedSlabsList({
+  slabs,
+  selectedDenCode,
+  slabTargets,
+  wh2StorefrontDens,
+  wh2,
+  isPhysicalDenOccupied,
+  advancePending,
+  onTargetChange,
+  onMoveSlab,
+}: {
+  slabs: DenSlotSummary["slabs"];
+  selectedDenCode: string | undefined;
+  slabTargets: Record<number, string>;
+  wh2StorefrontDens: string[];
+  wh2: { code: string; zoneCount: number; baysPerZone: number };
+  isPhysicalDenOccupied: (denCode: string) => boolean;
+  advancePending: boolean;
+  onTargetChange: (slabId: number, val: string) => void;
+  onMoveSlab: (s: DenSlotSummary["slabs"][number], target: string) => void;
+}) {
+  const renderCard = (s: DenSlotSummary["slabs"][number]) => {
+    const selectedTarget = slabTargets[s.id] ?? "";
+    const showroomOptions = wh2StorefrontDens.filter((d) => d !== selectedDenCode && !isPhysicalDenOccupied(d));
+    return (
+      <WarehouseUnpackedSlabCard
+        key={s.id}
+        s={s}
+        selectedDenCode={selectedDenCode}
+        selectedTarget={selectedTarget}
+        showroomOptions={showroomOptions}
+        wh2={wh2}
+        advancePending={advancePending}
+        onTargetChange={(val) => onTargetChange(s.id, val)}
+        onMoveSlab={() => { if (selectedTarget) onMoveSlab(s, selectedTarget); }}
+      />
+    );
+  };
+  if (selectedDenCode === "2.0.2") {
+    const { draftLocked, awaitingBay } = partitionHoldInSlabs(slabs);
+    return (
+      <div className="space-y-4">
+        {awaitingBay.length > 0 && (
+          <div className="space-y-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Priced &amp; Awaiting Showroom Bay ({awaitingBay.length})</div>
+            {awaitingBay.map(renderCard)}
+          </div>
+        )}
+        {draftLocked.length > 0 && (
+          <div className="space-y-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-amber-800">Locked in Open Sales Draft ({draftLocked.length})</div>
+            {draftLocked.map(renderCard)}
+          </div>
+        )}
+      </div>
+    );
+  }
+  return <>{slabs.map(renderCard)}</>;
+}
+
+function WarehouseSalesOrderGroupCard({
+  groupKey,
+  quote,
+  orderSlabs,
+  totalSqFt,
+  selectedDenCode,
+  slabTargets,
+  wh2StorefrontDens,
+  wh2,
+  isPhysicalDenOccupied,
+  advancePending,
+  onTargetChange,
+  onMoveSlab,
+}: {
+  groupKey: string;
+  quote: SalesQuote | null | undefined;
+  orderSlabs: DenSlotSummary["slabs"];
+  totalSqFt: number;
+  selectedDenCode: string | undefined;
+  slabTargets: Record<number, string>;
+  wh2StorefrontDens: string[];
+  wh2: { code: string; zoneCount: number; baysPerZone: number };
+  isPhysicalDenOccupied: (denCode: string) => boolean;
+  advancePending: boolean;
+  onTargetChange: (slabId: number, val: string) => void;
+  onMoveSlab: (s: DenSlotSummary["slabs"][number], target: string) => void;
+}) {
+  const isInvoice = isSalesInvoiceOrderGroup(quote ?? undefined, selectedDenCode);
+  const primaryId = quote?.invoiceCode ?? quote?.quoteCode ?? groupKey;
+  const secondaryQuoteId = quote?.invoiceCode ? quote.quoteCode : null;
+  return (
+    <div data-testid={`den-sales-order-card-${primaryId}`} className="rounded-lg border border-amber-200 bg-amber-50/50 p-3 space-y-2.5">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-[10px] font-mono uppercase tracking-wider text-amber-800 font-semibold">{isInvoice ? "Sales Invoice" : "Sales Quote"}</div>
+          {quote ? (
+            <Link href={`/quotes/${quote.id}`} className="font-mono text-sm font-bold text-primary hover:underline block truncate">{primaryId}</Link>
+          ) : (
+            <div className="font-mono text-sm font-bold truncate">{primaryId}</div>
+          )}
+          {secondaryQuoteId && <div className="font-mono text-[11px] text-muted-foreground">Quote {secondaryQuoteId}</div>}
+          {quote && <div className="text-xs text-muted-foreground mt-0.5">{quote.clientName} · Rep {quote.employeeInitials}</div>}
+        </div>
+        <div className="text-right text-xs font-mono shrink-0">
+          {quote && <div className="font-bold text-sm">{usd(quote.totalAmount)}</div>}
+          <div className="text-muted-foreground">{orderSlabs.length} {orderSlabs.length === 1 ? "nested slab" : "nested slabs"}</div>
+          <div className="text-muted-foreground">{totalSqFt.toFixed(1)} ft²</div>
+        </div>
+      </div>
+
+      <div className="space-y-2 pl-2 border-l-2 border-amber-300">
+        {orderSlabs.map((s) => {
+          const canMoveSlab = s.movementStage >= 14 && s.movementStage <= 18;
+          const selectedTarget = slabTargets[s.id] ?? "";
+          const showroomOptions = wh2StorefrontDens.filter((d) => d !== selectedDenCode && !isPhysicalDenOccupied(d));
+          return (
+            <div key={s.id} data-testid={`den-nested-slab-${s.id}`} className="rounded-md bg-white border border-border p-2.5 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <Qbr value={s.qbrSlabId} href={"/slabs/" + s.id} />
+                  <div className="text-xs text-muted-foreground mt-0.5">{s.speciesName} · {s.finishName}</div>
+                </div>
+                <div className="text-right text-xs font-mono">
+                  <div className="font-semibold">{usd(s.salesQuotePrice)}</div>
+                  <div className="text-muted-foreground">{s.sqFt.toFixed(1)} ft²</div>
+                </div>
+              </div>
+              {canMoveSlab && (
+                <div className="grid grid-cols-[1fr_auto] gap-2">
+                  <Select value={selectedTarget} onValueChange={(value) => onTargetChange(s.id, value)}>
+                    <SelectTrigger aria-label={`Destination ${wh2.code} Den for ${s.qbrSlabId}`} data-testid={`select-slab-den-${s.id}`} className="h-8 rounded-sm bg-white text-xs min-w-0">
+                      <SelectValue placeholder={`Choose ${wh2.code} Den`} />
+                    </SelectTrigger>
+                    <SelectContent className="max-h-72">
+                      <SelectGroup>
+                        <SelectLabel>{wh2.code} Hold-In</SelectLabel>
+                        <SelectItem value="2.0.2">2.0.2 ({wh2.code} Hold-In)</SelectItem>
+                      </SelectGroup>
+                      <SelectGroup>
+                        <SelectLabel>{wh2.code} Storefront Dens (2.1.0 – 2.{wh2.zoneCount}.{wh2.baysPerZone - 1})</SelectLabel>
+                        {showroomOptions.map((denCode) => <SelectItem key={denCode} value={denCode}>{denCode}</SelectItem>)}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                  <Button data-testid={`button-move-slab-${s.id}`} size="sm" className="h-8 whitespace-nowrap" disabled={advancePending || !selectedTarget} onClick={() => { if (selectedTarget) onMoveSlab(s, selectedTarget); }}>
+                    <ArrowRight className="h-3.5 w-3.5" />Move slab
+                  </Button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function formatDenDrawerSubtitle(input: {
+  selected: DenSlotSummary | null;
+  wh1Code: string;
+  den102Count: number;
+  isUnpackedSlabDen: boolean;
+  bundleGroupCount: number;
+}): string {
+  const { selected, wh1Code, den102Count, isUnpackedSlabDen, bundleGroupCount } = input;
+  if (!selected) return "";
+  if (selected.denCode === "1.0.2") {
+    return `${wh1Code}-HOLD-IN: Bundles & nested slabs awaiting ${wh1Code} Den assignment · physical · ${den102Count} ${den102Count === 1 ? "bundle" : "bundles"}`;
+  }
+  const kind = selected.isVirtual ? "virtual" : "physical";
+  const slabCount = selected.slabCount ?? 0;
+  const slabText = `${slabCount} ${slabCount === 1 ? "slab" : "slabs"}`;
+  if (selected.orderCount) {
+    return `${selected.label} · ${kind} · ${selected.orderCount} ${selected.orderCount === 1 ? "order" : "orders"}`;
+  }
+  if (!isUnpackedSlabDen && bundleGroupCount > 0) {
+    return `${selected.label} · ${kind} · ${bundleGroupCount} ${bundleGroupCount === 1 ? "bundle" : "bundles"} · ${slabText}`;
+  }
+  return `${selected.label} · ${kind} · ${slabText}`;
+}
+
+function WarehouseExpandedBaysPanel({
+  f,
+  physicalZones,
+  onlyOccupied,
+  isBayOccupied,
+  onToggleOccupiedOnly,
+  onCollapse,
+  renderCell,
+}: {
+  f: { id: number; siteKey: string; code: string; zoneCount: number; baysPerZone: number; isPrimaryOfType: boolean };
+  physicalZones: Array<{ name: string; codes: string[] }>;
+  onlyOccupied: boolean;
+  isBayOccupied: (code: string) => boolean;
+  onToggleOccupiedOnly: () => void;
+  onCollapse: () => void;
+  renderCell: (code: string) => React.ReactNode;
+}) {
+  const noOccupiedBays = onlyOccupied && physicalZones.every((z) => z.codes.every((c) => !isBayOccupied(c)));
+  return (
+    <div data-testid={`expanded-location-${f.siteKey}`} className="mt-4 pt-3 border-t border-border/80 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-xs font-medium text-foreground">
+          {f.id === 1 ? `${f.code} Physical Storage Bays (Bundles)` : `${f.code} Physical Showroom Bays (Slabs)`} ({f.siteKey}.1.0 – {f.siteKey}.{f.zoneCount}.{f.baysPerZone - 1})
+        </div>
+        <div className="flex items-center gap-2">
+          <Button type="button" size="sm" variant={onlyOccupied ? "default" : "outline"} className="h-7 text-xs" onClick={onToggleOccupiedOnly}>
+            {onlyOccupied ? "Showing occupied only" : "Show occupied only"}
+          </Button>
+          <Button type="button" size="sm" variant="ghost" className="h-7 text-xs" onClick={onCollapse}>Collapse bays</Button>
+        </div>
+      </div>
+      {physicalZones.map((z) => {
+        const visibleCodes = onlyOccupied ? z.codes.filter((c) => isBayOccupied(c)) : z.codes;
+        if (onlyOccupied && visibleCodes.length === 0) return null;
+        return (
+          <div key={z.name}>
+            <div className="text-xs text-muted-foreground mb-1.5">{z.name}</div>
+            <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-8 xl:grid-cols-10 gap-2">
+              {visibleCodes.map((c) => renderCell(c))}
+            </div>
+          </div>
+        );
+      })}
+      {noOccupiedBays && (
+        <div className="text-xs text-muted-foreground border border-dashed border-border rounded-lg p-3">
+          No physical bays are currently occupied in {f.code}.
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Den102BundlesDrawerSection({
+  isLoading,
+  isError,
+  onRetry,
+  den102Bundles,
+  wh1Code,
+  renderBundleMoveControls,
+}: {
+  isLoading: boolean;
+  isError: boolean;
+  onRetry: () => void;
+  den102Bundles: Bundle[];
+  wh1Code: string;
+  renderBundleMoveControls: (bundle: Bundle) => React.ReactNode;
+}) {
+  if (isLoading) return <p className="text-sm text-muted-foreground">Loading bundles…</p>;
+  if (isError) {
+    return (
+      <button type="button" className="text-sm text-destructive underline" onClick={onRetry}>
+        Could not load bundles. Retry.
+      </button>
+    );
+  }
+  if (den102Bundles.length === 0) {
+    return <Empty title="Den is empty" hint={`No bundles are currently awaiting ${wh1Code} Den assignment in 1.0.2.`} />;
+  }
+  return (
+    <>
+      <p className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs leading-relaxed text-amber-900">
+        Move bundles individually: each button sends that bundle and its nested slabs to the selected {wh1Code} Den. Other bundles stay in 1.0.2.
+      </p>
+      <div className="space-y-2">
+        {den102Bundles.map((bundle) => (
+          <div key={bundle.id} className="rounded-md border border-amber-200 bg-amber-50/70 p-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <span className="font-mono font-semibold text-sm">{bundle.qbrBundleId}</span>
+                {bundle.supplierBundleCode && (
+                  <div className="font-mono text-[11px] text-muted-foreground">
+                    Crate {bundle.supplierBundleCode}
+                    {bundle.supplierBlockCode ? ` · Block ${bundle.supplierBlockCode}` : ""}
+                  </div>
+                )}
+              </div>
+              <span className="text-muted-foreground">{bundle.slabCount} nested slabs</span>
+            </div>
+            {(bundle.packingListAssignments?.length ?? 0) > 0 && (
+              <div className="mt-2 rounded border border-amber-200/80 bg-white/80 px-2 py-1.5 font-mono text-[10.5px]">
+                <div className="mb-1 font-sans text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Assigned Packing-List Slabs</div>
+                <div className="max-h-32 space-y-0.5 overflow-y-auto">
+                  {bundle.packingListAssignments!.map((item) => (
+                    <div key={`${item.rowNumber}-${item.slabId}`} className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">#{item.supplierSlabNumber ?? item.rowNumber}</span>
+                      <span className="truncate">{item.slabQbrId}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {renderBundleMoveControls(bundle)}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+type FacilityConfigSummary = {
+  code: string;
+  name: string;
+  zoneCount: number;
+  baysPerZone: number;
+};
+
+type CustomFacilityRow = {
+  id: number;
+  whId: number;
+  siteKey?: string;
+  code: string;
+  name: string;
+  zoneCount: number;
+  baysPerZone: number;
+  isShowroom?: boolean;
+};
+
+function buildFacilityCard(
+  whId: 1 | 2,
+  fac: { siteKey?: string; code: string; name: string; zoneCount: number; baysPerZone: number },
+  idx: number,
+) {
+  const siteKey = fac.siteKey || String(whId);
+  const zone0Codes = Array.from({ length: 7 }, (_, i) => `${siteKey}.0.${i}`);
+  const physicalZones = Array.from({ length: fac.zoneCount }, (_, zIdx) => ({
+    name: `Zone ${zIdx + 1}`,
+    codes: Array.from({ length: fac.baysPerZone }, (_, bIdx) => `${siteKey}.${zIdx + 1}.${bIdx}`),
+  }));
+  return {
+    id: whId,
+    siteKey,
+    isPrimaryOfType: idx === 0,
+    code: fac.code,
+    name: `${fac.name} (${fac.code})`,
+    zoneCount: fac.zoneCount,
+    baysPerZone: fac.baysPerZone,
+    zones: [{ name: "Zone 0", codes: zone0Codes }, ...physicalZones],
+  };
+}
+
+function buildDynamicFacilities(
+  customList: CustomFacilityRow[],
+  wh1: FacilityConfigSummary,
+  wh2: FacilityConfigSummary,
+) {
+  const customWh1 = customList.filter((f) => f.whId === 1);
+  const customWh2 = customList.filter((f) => f.whId === 2);
+  const otw = FACILITIES[0]!;
+  const sold = FACILITIES[3]!;
+  const wh1Cards =
+    customWh1.length > 0
+      ? customWh1.map((f, idx) => buildFacilityCard(1, f, idx))
+      : [buildFacilityCard(1, { siteKey: "1", ...wh1 }, 0)];
+  const wh2Cards =
+    customWh2.length > 0
+      ? customWh2.map((f, idx) => buildFacilityCard(2, f, idx))
+      : [buildFacilityCard(2, { siteKey: "2", ...wh2 }, 0)];
+  return [
+    { ...otw, siteKey: "0", isPrimaryOfType: true, zoneCount: 0, baysPerZone: 7 },
+    ...wh1Cards,
+    ...wh2Cards,
+    { ...sold, siteKey: "3", isPrimaryOfType: true, zoneCount: 0, baysPerZone: 2 },
+  ];
+}
+
+function resolveFacilitySummary(
+  facilities: CustomFacilityRow[] | undefined,
+  whId: 1 | 2,
+  defaults: FacilityConfigSummary,
+): FacilityConfigSummary {
+  const custom = (facilities ?? []).find((f) => f.whId === whId);
+  return {
+    code: custom?.code ?? defaults.code,
+    name: custom?.name ?? defaults.name,
+    zoneCount: custom?.zoneCount ?? defaults.zoneCount,
+    baysPerZone: custom?.baysPerZone ?? defaults.baysPerZone,
+  };
+}
+
+function buildLockedPackingListInvoice(order: DenSlotSummary["orders"][number] | null) {
+  if (!order) return null;
+  return {
+    supplierInvoiceId: order.id,
+    supplierCode: order.supplierCode,
+    supplierName: order.supplierName,
+    vendorInvoiceNumber: order.vendorInvoiceNumber,
+    containerNumber: order.containerNumber,
+    orderCode: order.orderCode,
+  };
+}
+
+function WarehouseFacilitySection({
+  f,
+  expandedLocation,
+  occupiedOnly,
+  isBayOccupied,
+  onToggleOccupiedOnly,
+  onCollapse,
+  getPipelineSubtitle,
+  renderCell,
+}: {
+  f: ReturnType<typeof buildDynamicFacilities>[number];
+  expandedLocation: Record<string, boolean>;
+  occupiedOnly: Record<string, boolean>;
+  isBayOccupied: (code: string) => boolean;
+  onToggleOccupiedOnly: () => void;
+  onCollapse: () => void;
+  getPipelineSubtitle: (code: string, facCode: string, whId: number) => string | undefined;
+  renderCell: (props: { code: string; subtitle?: string; whId: number; siteKey: string; isPrimaryOfType: boolean; physicalCodes?: string[] }) => React.ReactNode;
+}) {
+  const zone0 = f.zones[0];
+  const physicalZones = f.zones.slice(1);
+  const allPhysicalCodes = physicalZones.flatMap((z) => z.codes);
+  const isPhysicalFacility = f.id === 1 || f.id === 2;
+  const isExpanded = isPhysicalFacility && Boolean(expandedLocation[f.siteKey]);
+  const onlyOccupied = isPhysicalFacility && Boolean(occupiedOnly[f.siteKey]);
+  return (
+    <div className="border border-border rounded-xl p-4" data-testid={"facility-" + f.siteKey}>
+      <h4 className="font-bold flex flex-wrap items-center gap-2 mb-3">
+        <Grid3x3 className="w-4 h-4" />
+        <span>{f.name}</span>
+        {f.id === 1 && (
+          <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-secondary text-muted-foreground border border-border">
+            Site {f.siteKey} · Nonpublic Warehouse · Bundles &amp; Nested Slabs
+          </span>
+        )}
+        {f.id === 2 && (
+          <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+            Site {f.siteKey} · Public Retail Storefront · Slabs
+          </span>
+        )}
+      </h4>
+      {zone0 && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+          {zone0.codes.map((c) => (
+            <React.Fragment key={c}>
+              {renderCell({
+                code: c,
+                subtitle: getPipelineSubtitle(c, f.code, f.id),
+                whId: f.id,
+                siteKey: f.siteKey,
+                isPrimaryOfType: f.isPrimaryOfType,
+                physicalCodes: allPhysicalCodes,
+              })}
+            </React.Fragment>
+          ))}
+        </div>
+      )}
+      {isExpanded && (
+        <WarehouseExpandedBaysPanel
+          f={f}
+          physicalZones={physicalZones}
+          onlyOccupied={onlyOccupied}
+          isBayOccupied={isBayOccupied}
+          onToggleOccupiedOnly={onToggleOccupiedOnly}
+          onCollapse={onCollapse}
+          renderCell={(c) => (
+            <React.Fragment key={c}>
+              {renderCell({ code: c, whId: f.id, siteKey: f.siteKey, isPrimaryOfType: f.isPrimaryOfType })}
+            </React.Fragment>
+          )}
+        />
+      )}
+    </div>
+  );
+}
+
+function WarehouseGridBody({
+  isError,
+  error,
+  isLoading,
+  onRetry,
+  dynamicFacilities,
+  expandedLocation,
+  occupiedOnly,
+  isPhysicalDenOccupied,
+  resolveLookupCode,
+  onToggleOccupiedOnly,
+  onCollapse,
+  getPipelineSubtitle,
+  renderCell,
+}: {
+  isError: boolean;
+  error: unknown;
+  isLoading: boolean;
+  onRetry: () => void;
+  dynamicFacilities: ReturnType<typeof buildDynamicFacilities>;
+  expandedLocation: Record<string, boolean>;
+  occupiedOnly: Record<string, boolean>;
+  isPhysicalDenOccupied: (denCode: string) => boolean;
+  resolveLookupCode: (displayCode: string, whId: number, isPrimaryOfType: boolean) => string;
+  onToggleOccupiedOnly: (siteKey: string) => void;
+  onCollapse: (siteKey: string) => void;
+  getPipelineSubtitle: (code: string, facCode: string, whId: number) => string | undefined;
+  renderCell: (props: { code: string; subtitle?: string; whId: number; siteKey: string; isPrimaryOfType: boolean; physicalCodes?: string[] }) => React.ReactNode;
+}) {
+  if (isError) return <ErrorState onRetry={onRetry} msg={errMsg(error)} />;
+  if (isLoading) return <TableSkeleton rows={8} />;
+  return (
+    <div className="space-y-4">
+      {dynamicFacilities.map((f) => (
+        <WarehouseFacilitySection
+          key={`${f.id}-${f.siteKey}`}
+          f={f}
+          expandedLocation={expandedLocation}
+          occupiedOnly={occupiedOnly}
+          isBayOccupied={(displayCode) => isPhysicalDenOccupied(resolveLookupCode(displayCode, f.id, f.isPrimaryOfType))}
+          onToggleOccupiedOnly={() => onToggleOccupiedOnly(f.siteKey)}
+          onCollapse={() => onCollapse(f.siteKey)}
+          getPipelineSubtitle={getPipelineSubtitle}
+          renderCell={renderCell}
+        />
+      ))}
+    </div>
+  );
+}
+
+function nextDenForStage(stage: number): string | null {
+  if (stage === -2) return "0.0.1";
+  if (stage >= -1 && stage <= 3) return `0.0.${stage + 3}`;
+  if (stage === 4) return "1.0.0";
+  if (stage === 5) return "1.0.1";
+  if (stage === 6) return "1.0.2";
+  return null;
+}
+
+function WarehouseDenOrdersList({
+  orders,
+  selectedDenCode,
+  invoiceReviewed,
+  setInvoiceReviewed,
+  setPackingListOrder,
+  advancePending,
+  onAdvanceOrder,
+}: {
+  orders: DenSlotSummary["orders"];
+  selectedDenCode: string | undefined;
+  invoiceReviewed: Record<number, boolean>;
+  setInvoiceReviewed: React.Dispatch<React.SetStateAction<Record<number, boolean>>>;
+  setPackingListOrder: (order: DenSlotSummary["orders"][number]) => void;
+  advancePending: boolean;
+  onAdvanceOrder: (order: DenSlotSummary["orders"][number]) => void;
+}) {
+  return (
+    <>
+      {orders.map((order) => (
+        <div key={`order-${order.id}`} className="border border-blue-200 bg-blue-50/60 rounded-lg p-3 space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="font-mono font-semibold text-sm">{order.orderCode}</div>
+              <div className="text-xs text-muted-foreground">{order.supplierName} · Invoice {order.vendorInvoiceNumber}</div>
+              <OrderInvoiceStatusLink order={order} />
+              <div className="text-xs text-muted-foreground">Container {order.containerNumber} · {order.totalCrates} crates · {order.totalSlabs} slabs ordered</div>
+            </div>
+            <Stage n={order.stage} label={order.stageLabel} />
+          </div>
+          {nextDenForStage(order.stage) && order.materials.length > 0 && (
+            <div className="rounded-md border border-blue-200 bg-white p-2.5">
+              {order.stage === 5 && (
+                <div className="mb-2 rounded-md bg-amber-50 p-2 text-xs leading-relaxed text-amber-900">
+                  Arrival review at 1.0.0. Check the supplier invoice against the material orders before unpacking.
+                </div>
+              )}
+              {order.stage === 5 && (
+                <label htmlFor={`invoice-reviewed-${order.id}`} className="mb-2 flex items-start gap-2 text-xs leading-relaxed text-foreground">
+                  <Checkbox
+                    id={`invoice-reviewed-${order.id}`}
+                    checked={invoiceReviewed[order.id] ?? false}
+                    onCheckedChange={(checked) => setInvoiceReviewed((current) => ({ ...current, [order.id]: checked === true }))}
+                  />
+                  <span>I reviewed the supplier invoice and confirmed it matches these material orders.</span>
+                </label>
+              )}
+              {order.stage === 6 && order.id > 0 && !order.packingListMapped ? (
+                <Button data-testid={`button-ingest-packing-list-${order.id}`} size="sm" className="w-full" onClick={() => setPackingListOrder(order)}>
+                  <Sparkles className="w-4 h-4" />Ingest Supplier Packing List with Claude
+                </Button>
+              ) : (
+                <Button data-testid={`button-advance-order-${order.id}`} size="sm" className="w-full" disabled={advancePending || (order.stage === 5 && !invoiceReviewed[order.id])} onClick={() => onAdvanceOrder(order)}>
+                  <ArrowRight className="w-4 h-4" />{getWarehouseOrderActionLabel(order.stage, nextDenForStage(order.stage))}
+                </Button>
+              )}
+              <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">{getWarehouseOrderHelperText(order)}</p>
+            </div>
+          )}
+          <div className="space-y-1">
+            {order.materials.map((material) => (
+              <div key={material.id} className="rounded-md bg-white border border-blue-100 px-2.5 py-2 text-xs">
+                <div className="font-mono font-medium">{material.materialOrderCode}</div>
+                <div className="text-muted-foreground">{material.speciesName} · {material.finishName} · {material.crateCount} crates · {material.slabCount} slabs ordered</div>
+              </div>
+            ))}
+          </div>
+          {order.containerNumber && (
+            <ShipmentDocumentPacket mode="order" containerNumber={order.containerNumber} supplierCode={order.supplierCode} highlightDenStage={selectedDenCode ?? null} compact />
+          )}
+        </div>
+      ))}
+    </>
+  );
+}
+
+function WarehouseDenDrawerBody(props: {
+  selected: DenSlotSummary | null;
+  bundles: ReturnType<typeof useListBundles>;
+  den102Bundles: Bundle[];
+  wh1: FacilityConfigSummary;
+  wh2: FacilityConfigSummary;
+  invoiceReviewed: Record<number, boolean>;
+  setInvoiceReviewed: React.Dispatch<React.SetStateAction<Record<number, boolean>>>;
+  setPackingListOrder: (order: DenSlotSummary["orders"][number]) => void;
+  advanceContainerPending: boolean;
+  onAdvanceOrder: (order: DenSlotSummary["orders"][number]) => void;
+  isSalesOrderDen: boolean;
+  isUnpackedSlabDen: boolean;
+  salesOrderGroups: Array<{ key: string; quote: SalesQuote | null | undefined; slabs: DenSlotSummary["slabs"]; totalSqFt: number }>;
+  sortedSelectedSlabs: DenSlotSummary["slabs"];
+  slabTargets: Record<number, string>;
+  setSlabTargets: React.Dispatch<React.SetStateAction<Record<number, string>>>;
+  wh2StorefrontDens: string[];
+  isPhysicalDenOccupied: (denCode: string) => boolean;
+  advanceSlabPending: boolean;
+  onMoveSlab: (s: DenSlotSummary["slabs"][number], target: string) => void;
+  renderBundleMoveControls: (bundle: Bundle) => React.ReactNode;
+  bundleGroupsNode: React.ReactNode;
+}) {
+  const { selected } = props;
+  if (selected?.denCode === "1.0.2") {
+    return (
+      <Den102BundlesDrawerSection
+        isLoading={props.bundles.isLoading}
+        isError={props.bundles.isError}
+        onRetry={() => props.bundles.refetch()}
+        den102Bundles={props.den102Bundles}
+        wh1Code={props.wh1.code}
+        renderBundleMoveControls={props.renderBundleMoveControls}
+      />
+    );
+  }
+  const isEmpty = !selected?.orders.length && !selected?.slabs.length;
+  return (
+    <>
+      <WarehouseDenOrdersList
+        orders={selected?.orders ?? []}
+        selectedDenCode={selected?.denCode}
+        invoiceReviewed={props.invoiceReviewed}
+        setInvoiceReviewed={props.setInvoiceReviewed}
+        setPackingListOrder={props.setPackingListOrder}
+        advancePending={props.advanceContainerPending}
+        onAdvanceOrder={props.onAdvanceOrder}
+      />
+      {isEmpty ? <Empty title="Den is empty" hint="No orders, bundles, or slabs are assigned to this coordinate." /> : null}
+      {props.isSalesOrderDen ? (
+        props.salesOrderGroups.map(({ key, quote, slabs: orderSlabs, totalSqFt }) => (
+          <WarehouseSalesOrderGroupCard
+            key={key}
+            groupKey={key}
+            quote={quote}
+            orderSlabs={orderSlabs}
+            totalSqFt={totalSqFt}
+            selectedDenCode={selected?.denCode}
+            slabTargets={props.slabTargets}
+            wh2StorefrontDens={props.wh2StorefrontDens}
+            wh2={props.wh2}
+            isPhysicalDenOccupied={props.isPhysicalDenOccupied}
+            advancePending={props.advanceSlabPending}
+            onTargetChange={(id, val) => props.setSlabTargets((cur) => ({ ...cur, [id]: val }))}
+            onMoveSlab={props.onMoveSlab}
+          />
+        ))
+      ) : props.isUnpackedSlabDen ? (
+        <WarehouseUnpackedSlabsList
+          slabs={props.sortedSelectedSlabs}
+          selectedDenCode={selected?.denCode}
+          slabTargets={props.slabTargets}
+          wh2StorefrontDens={props.wh2StorefrontDens}
+          wh2={props.wh2}
+          isPhysicalDenOccupied={props.isPhysicalDenOccupied}
+          advancePending={props.advanceSlabPending}
+          onTargetChange={(id, val) => props.setSlabTargets((cur) => ({ ...cur, [id]: val }))}
+          onMoveSlab={props.onMoveSlab}
+        />
+      ) : (
+        props.bundleGroupsNode
+      )}
+    </>
+  );
+}
+
 function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes: Set<string> }) {
   const { data, isLoading, isError, error, refetch, isFetching } = useGetDenMap(undefined, { query: { queryKey: getGetDenMapQueryKey(), refetchInterval: 20000 } });
   const { data: facilitiesRes } = useQuery<{
@@ -80,24 +1067,14 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
       };
     },
   });
-  const wh1 = useMemo(() => {
-    const custom = (facilitiesRes?.facilities ?? []).find((f) => f.whId === 1);
-    return {
-      code: custom?.code ?? "WH1",
-      name: custom?.name ?? "Warehouse",
-      zoneCount: custom?.zoneCount ?? 10,
-      baysPerZone: custom?.baysPerZone ?? 10,
-    };
-  }, [facilitiesRes]);
-  const wh2 = useMemo(() => {
-    const custom = (facilitiesRes?.facilities ?? []).find((f) => f.whId === 2);
-    return {
-      code: custom?.code ?? "SHW",
-      name: custom?.name ?? "Retail Storefront",
-      zoneCount: custom?.zoneCount ?? 10,
-      baysPerZone: custom?.baysPerZone ?? 10,
-    };
-  }, [facilitiesRes]);
+  const wh1 = useMemo(
+    () => resolveFacilitySummary(facilitiesRes?.facilities, 1, { code: "WH1", name: "Warehouse", zoneCount: 10, baysPerZone: 10 }),
+    [facilitiesRes],
+  );
+  const wh2 = useMemo(
+    () => resolveFacilitySummary(facilitiesRes?.facilities, 2, { code: "SHW", name: "Retail Storefront", zoneCount: 10, baysPerZone: 10 }),
+    [facilitiesRes],
+  );
   const wh1StorageDens = useMemo(
     () =>
       Array.from({ length: wh1.zoneCount }, (_, location) =>
@@ -112,63 +1089,10 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
       ).flat(),
     [wh2.zoneCount, wh2.baysPerZone],
   );
-  const dynamicFacilities = useMemo(() => {
-    const customList = facilitiesRes?.facilities ?? [];
-    const customWh1 = customList.filter((f) => f.whId === 1);
-    const customWh2 = customList.filter((f) => f.whId === 2);
-
-    type RenderedFacility = {
-      id: number;
-      siteKey: string;
-      isPrimaryOfType: boolean;
-      code: string;
-      name: string;
-      zoneCount: number;
-      baysPerZone: number;
-      zones: Array<{ name: string; codes: string[] }>;
-    };
-
-    const buildFacilityCard = (
-      whId: 1 | 2,
-      fac: { siteKey?: string; code: string; name: string; zoneCount: number; baysPerZone: number },
-      idx: number,
-    ): RenderedFacility => {
-      const siteKey = fac.siteKey || String(whId);
-      const zone0Codes = Array.from({ length: 7 }, (_, i) => `${siteKey}.0.${i}`);
-      const physicalZones = Array.from({ length: fac.zoneCount }, (_, zIdx) => ({
-        name: `Zone ${zIdx + 1}`,
-        codes: Array.from({ length: fac.baysPerZone }, (_, bIdx) => `${siteKey}.${zIdx + 1}.${bIdx}`),
-      }));
-      return {
-        id: whId,
-        siteKey,
-        isPrimaryOfType: idx === 0,
-        code: fac.code,
-        name: `${fac.name} (${fac.code})`,
-        zoneCount: fac.zoneCount,
-        baysPerZone: fac.baysPerZone,
-        zones: [{ name: "Zone 0", codes: zone0Codes }, ...physicalZones],
-      };
-    };
-
-    const otw = FACILITIES[0]!;
-    const sold = FACILITIES[3]!;
-    const wh1Cards: RenderedFacility[] =
-      customWh1.length > 0
-        ? customWh1.map((f, idx) => buildFacilityCard(1, f, idx))
-        : [buildFacilityCard(1, { siteKey: "1", code: wh1.code, name: wh1.name, zoneCount: wh1.zoneCount, baysPerZone: wh1.baysPerZone }, 0)];
-    const wh2Cards: RenderedFacility[] =
-      customWh2.length > 0
-        ? customWh2.map((f, idx) => buildFacilityCard(2, f, idx))
-        : [buildFacilityCard(2, { siteKey: "2", code: wh2.code, name: wh2.name, zoneCount: wh2.zoneCount, baysPerZone: wh2.baysPerZone }, 0)];
-
-    return [
-      { ...otw, siteKey: "0", isPrimaryOfType: true, zoneCount: 0, baysPerZone: 7 },
-      ...wh1Cards,
-      ...wh2Cards,
-      { ...sold, siteKey: "3", isPrimaryOfType: true, zoneCount: 0, baysPerZone: 2 },
-    ];
-  }, [facilitiesRes, wh1, wh2]);
+  const dynamicFacilities = useMemo(
+    () => buildDynamicFacilities(facilitiesRes?.facilities ?? [], wh1, wh2),
+    [facilitiesRes, wh1, wh2],
+  );
   const bundles = useListBundles();
   const { data: allQuotes = [] } = useListQuotes();
   const advanceContainer = useAdvanceContainerStage();
@@ -201,29 +1125,8 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
   );
 
   const selected = sel ? rollupMap.get(sel.denCode) ?? map.get(sel.denCode) ?? sel : null;
-  const isSalesOrderDen = Boolean(
-    selected &&
-      (selected.denCode === "2.0.4" ||
-        selected.denCode.startsWith("2.0.4.") ||
-        selected.denCode === "2.0.5" ||
-        selected.denCode.startsWith("2.0.5.") ||
-        selected.denCode === "2.0.6" ||
-        selected.denCode.startsWith("2.11.") ||
-        selected.denCode.startsWith("2.12.") ||
-        selected.denCode === "2.13" ||
-        selected.denCode.startsWith("3.")),
-  );
-  const isUnpackedSlabDen = Boolean(
-    selected &&
-      (selected.denCode === "2.0.2" ||
-        (() => {
-          const m = /^2\.(\d+)\.(\d+)$/.exec(selected.denCode);
-          if (!m) return false;
-          const z = Number(m[1]);
-          const b = Number(m[2]);
-          return z >= 1 && z <= wh2.zoneCount && b >= 0 && b < wh2.baysPerZone;
-        })()),
-  );
+  const isSalesOrderDen = isSalesOrderDenCode(selected?.denCode);
+  const isUnpackedSlabDen = isUnpackedSlabDenCode(selected?.denCode, wh2);
   const sortedSelectedSlabs = useMemo(
     () =>
       (selected?.slabs ?? [])
@@ -348,14 +1251,6 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
           orders: [],
         },
     );
-  const nextDenForStage = (stage: number) => {
-    if (stage === -2) return "0.0.1";
-    if (stage >= -1 && stage <= 3) return `0.0.${stage + 3}`;
-    if (stage === 4) return "1.0.0";
-    if (stage === 5) return "1.0.1";
-    if (stage === 6) return "1.0.2";
-    return null;
-  };
   const advanceOrder = (order: DenSlotSummary["orders"][number]) => {
     const firstMaterial = order.materials[0];
     const targetDen = nextDenForStage(order.stage);
@@ -569,49 +1464,8 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
     );
   };
 
-  const getPipelineSubtitle = (displayCode: string, facCode: string, whId: number): string | undefined => {
-    const suffix = displayCode.replace(/^[^.]+\./, "");
-    if (whId === 0) {
-      const otwMap: Record<string, string> = {
-        "0.0": "Open; Ordered",
-        "0.1": "Approved Orders",
-        "0.2": "En Route Port",
-        "0.3": "At Port",
-        "0.4": "Customs",
-        "0.5": "Released",
-        "0.6": `En Route ${wh1.code}`,
-      };
-      return otwMap[suffix];
-    }
-    if (whId === 1) {
-      const wh1Map: Record<string, string> = {
-        "0.0": `${facCode}-IN`,
-        "0.1": `${facCode}-DELTA`,
-        "0.2": `${facCode}-HOLD-IN`,
-        "0.3": `${facCode}-LOCATION`,
-        "0.4": `${facCode}-HOLD-OUT`,
-        "0.5": `${facCode}-OUT`,
-        "0.6": `En Route ${wh2.code}`,
-      };
-      return wh1Map[suffix];
-    }
-    if (whId === 2) {
-      const wh2Map: Record<string, string> = {
-        "0.0": `${facCode}-IN`,
-        "0.1": `${facCode}-DELTA`,
-        "0.2": `${facCode}-HOLD-IN`,
-        "0.3": `${facCode}-LOCATION`,
-        "0.4": `${facCode}-HOLD-OUT`,
-        "0.5": `${facCode}-OUT`,
-        "0.6": "In Payment",
-      };
-      return wh2Map[suffix];
-    }
-    if (whId === 3) {
-      return suffix === "0.0" ? "SOLD" : suffix === "0.1" ? "CLOSED" : undefined;
-    }
-    return undefined;
-  };
+  const getPipelineSubtitle = (displayCode: string, facCode: string, whId: number): string | undefined =>
+    getPipelineSubtitleForDen(displayCode, facCode, whId, wh1.code, wh2.code);
 
   const resolveLookupCode = (displayCode: string, whId: number, isPrimaryOfType: boolean) => {
     if (rollupMap.has(displayCode) || map.has(displayCode)) return displayCode;
@@ -641,79 +1495,28 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
     if (isLocationContainer) {
       const lookupCodes = (physicalCodes ?? []).map((c) => resolveLookupCode(c, whId, isPrimaryOfType));
       const stats = countPhysicalBayOccupancy(lookupCodes, map);
-      const isExpanded = Boolean(expandedLocation[siteKey]);
       return (
-        <button
-          data-testid={"den-cell-" + code}
-          title={`${code} — Click to ${isExpanded ? "collapse" : "expand"} physical Dens`}
-          onClick={() => setExpandedLocation((cur) => ({ ...cur, [siteKey]: !cur[siteKey] }))}
-          className={cn(
-            "rounded-lg border px-2 py-2 text-center transition-all hover:-translate-y-0.5 hover:shadow-sm min-w-0",
-            isExpanded
-              ? "bg-primary/10 border-primary ring-1 ring-primary/30"
-              : stats.occupiedBays > 0
-                ? "bg-orange-50 border-orange-200"
-                : "bg-secondary/60 border-border",
-          )}
-        >
-          <div className="font-mono text-[12px] font-semibold text-foreground/90 truncate flex items-center justify-center gap-1">
-            {code}
-            {isExpanded ? <ChevronDown className="w-3 h-3 shrink-0" /> : <ChevronRight className="w-3 h-3 shrink-0" />}
-          </div>
-          {subtitle && <div className="text-[10px] text-muted-foreground truncate mt-0.5">{subtitle}</div>}
-          <span
-            className={cn(
-              "inline-flex items-center gap-1 mt-1.5 text-[10.5px] font-medium px-2 py-0.5 rounded-full",
-              stats.occupiedBays > 0 ? "bg-blue-500 text-white" : "bg-gray-200/80 text-foreground/70",
-            )}
-          >
-            <Package className="w-3 h-3" />
-            {stats.occupiedBays}/{stats.totalBays} bays
-          </span>
-        </button>
+        <LocationContainerCell
+          code={code}
+          subtitle={subtitle}
+          isExpanded={Boolean(expandedLocation[siteKey])}
+          stats={stats}
+          onToggle={() => setExpandedLocation((cur) => ({ ...cur, [siteKey]: !cur[siteKey] }))}
+        />
       );
     }
 
     const lookupCode = resolveLookupCode(code, whId, isPrimaryOfType);
     const slot = rollupMap.get(lookupCode) ?? map.get(lookupCode);
     const suffix = code.replace(/^[^.]+\./, "");
-    const isDen102 = whId === 1 && suffix === "0.2" && (isPrimaryOfType || lookupCode === "1.0.2");
-    const isOutboundBundleDen = whId === 1 && (suffix === "0.4" || suffix === "0.5" || suffix === "0.6");
-    const isQuoteDen = whId === 2 && suffix === "0.4";
-    const isInvoiceDen = whId === 2 && (suffix === "0.5" || suffix === "0.6");
-
-    let n: number;
-    let unit: string;
-    if (isDen102) {
-      n = den102Bundles.length;
-      unit = n === 1 ? "bundle" : "bundles";
-    } else if (isOutboundBundleDen) {
-      const bundleIds = new Set((slot?.slabs ?? []).map((s) => s.bundleId));
-      n = bundleIds.size;
-      unit = n === 1 ? "bundle" : "bundles";
-    } else if (isQuoteDen) {
-      const quoteKeys = new Set(
-        (slot?.slabs ?? []).map((s) => s.activeQuoteCode ?? s.denCode),
-      );
-      n = quoteKeys.size;
-      unit = n === 1 ? "quote" : "quotes";
-    } else if (isInvoiceDen) {
-      const invoiceKeys = new Set(
-        (slot?.slabs ?? []).map((s) => s.activeQuoteCode ?? s.denCode),
-      );
-      n = invoiceKeys.size;
-      unit = n === 1 ? "invoice" : "invoices";
-    } else if ((slot?.orderCount ?? 0) > 0) {
-      n = slot!.orderCount;
-      unit = n === 1 ? "order" : "orders";
-    } else if (whId === 1 && (slot?.slabs.length ?? 0) > 0) {
-      const bundleIds = new Set((slot?.slabs ?? []).map((s) => s.bundleId));
-      n = bundleIds.size;
-      unit = n === 1 ? "bundle" : "bundles";
-    } else {
-      n = slot?.slabCount ?? 0;
-      unit = n === 1 ? "slab" : "slabs";
-    }
+    const { n, unit } = computeDenCellBadge({
+      whId,
+      suffix,
+      isPrimaryOfType,
+      lookupCode,
+      den102Count: den102Bundles.length,
+      slot,
+    });
 
     return (
       <button
@@ -750,526 +1553,59 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
         </div>
         <div className="flex items-center gap-2"><Button data-testid="button-refresh-grid" variant="ghost" size="sm" onClick={() => refetch()}><RotateCw className={cn("w-4 h-4", isFetching && "animate-spin")} />Refresh</Button><span className="text-[11px] font-semibold bg-secondary border border-border px-2.5 py-1 rounded-full">Auto-refresh: 20s</span></div>
       </div>
-      {isError ? <ErrorState onRetry={() => refetch()} msg={errMsg(error)} /> : isLoading ? <TableSkeleton rows={8} /> : (
-        <div className="space-y-4">
-          {dynamicFacilities.map((f) => {
-            const zone0 = f.zones[0];
-            const physicalZones = f.zones.slice(1);
-            const allPhysicalCodes = physicalZones.flatMap((z) => z.codes);
-            const isPhysicalFacility = f.id === 1 || f.id === 2;
-            const isExpanded = isPhysicalFacility ? Boolean(expandedLocation[f.siteKey]) : false;
-            const onlyOccupied = isPhysicalFacility ? Boolean(occupiedOnly[f.siteKey]) : false;
-            const isBayOccupied = (displayCode: string) =>
-              isPhysicalDenOccupied(resolveLookupCode(displayCode, f.id, f.isPrimaryOfType));
-            return (
-              <div key={`${f.id}-${f.siteKey}`} className="border border-border rounded-xl p-4" data-testid={"facility-" + f.siteKey}>
-                <h4 className="font-bold flex flex-wrap items-center gap-2 mb-3">
-                  <Grid3x3 className="w-4 h-4" />
-                  <span>{f.name}</span>
-                  {f.id === 1 && (
-                    <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-secondary text-muted-foreground border border-border">
-                      Site {f.siteKey} · Nonpublic Warehouse · Bundles &amp; Nested Slabs
-                    </span>
-                  )}
-                  {f.id === 2 && (
-                    <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-                      Site {f.siteKey} · Public Retail Storefront · Slabs
-                    </span>
-                  )}
-                </h4>
-                {zone0 && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
-                    {zone0.codes.map((c) => (
-                      <Cell
-                        key={c}
-                        code={c}
-                        subtitle={getPipelineSubtitle(c, f.code, f.id)}
-                        whId={f.id}
-                        siteKey={f.siteKey}
-                        isPrimaryOfType={f.isPrimaryOfType}
-                        physicalCodes={allPhysicalCodes}
-                      />
-                    ))}
-                  </div>
-                )}
-                {isPhysicalFacility && isExpanded && (
-                  <div
-                    data-testid={`expanded-location-${f.siteKey}`}
-                    className="mt-4 pt-3 border-t border-border/80 space-y-3"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-xs font-medium text-foreground">
-                        {f.id === 1 ? `${f.code} Physical Storage Bays (Bundles)` : `${f.code} Physical Showroom Bays (Slabs)`} (
-                        {f.siteKey}.1.0 – {f.siteKey}.{f.zoneCount}.{f.baysPerZone - 1})
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={onlyOccupied ? "default" : "outline"}
-                          className="h-7 text-xs"
-                          onClick={() =>
-                            setOccupiedOnly((cur) => ({ ...cur, [f.siteKey]: !cur[f.siteKey] }))
-                          }
-                        >
-                          {onlyOccupied ? "Showing occupied only" : "Show occupied only"}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 text-xs"
-                          onClick={() =>
-                            setExpandedLocation((cur) => ({ ...cur, [f.siteKey]: false }))
-                          }
-                        >
-                          Collapse bays
-                        </Button>
-                      </div>
-                    </div>
-                    {physicalZones.map((z) => {
-                      const visibleCodes = onlyOccupied
-                        ? z.codes.filter((c) => isBayOccupied(c))
-                        : z.codes;
-                      if (onlyOccupied && visibleCodes.length === 0) return null;
-                      return (
-                        <div key={z.name}>
-                          <div className="text-xs text-muted-foreground mb-1.5">{z.name}</div>
-                          <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-8 xl:grid-cols-10 gap-2">
-                            {visibleCodes.map((c) => (
-                              <Cell
-                                key={c}
-                                code={c}
-                                whId={f.id}
-                                siteKey={f.siteKey}
-                                isPrimaryOfType={f.isPrimaryOfType}
-                              />
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })}
-                    {onlyOccupied &&
-                      physicalZones.every((z) => z.codes.every((c) => !isBayOccupied(c))) && (
-                        <div className="text-xs text-muted-foreground border border-dashed border-border rounded-lg p-3">
-                          No physical bays are currently occupied in {f.code}.
-                        </div>
-                      )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
+      <WarehouseGridBody
+        isError={isError}
+        error={error}
+        isLoading={isLoading}
+        onRetry={() => refetch()}
+        dynamicFacilities={dynamicFacilities}
+        expandedLocation={expandedLocation}
+        occupiedOnly={occupiedOnly}
+        isPhysicalDenOccupied={isPhysicalDenOccupied}
+        resolveLookupCode={resolveLookupCode}
+        onToggleOccupiedOnly={(siteKey) => setOccupiedOnly((cur) => ({ ...cur, [siteKey]: !cur[siteKey] }))}
+        onCollapse={(siteKey) => setExpandedLocation((cur) => ({ ...cur, [siteKey]: false }))}
+        getPipelineSubtitle={getPipelineSubtitle}
+        renderCell={(cellProps) => <Cell {...cellProps} />}
+      />
       <Sheet open={!!sel} onOpenChange={(o) => !o && setSel(null)}>
         <SheetContent className="w-full sm:max-w-md">
           <SheetHeader>
             <SheetTitle className="font-mono text-2xl">{selected?.denCode}</SheetTitle>
             <p className="text-sm text-muted-foreground">
-              {selected?.denCode === "1.0.2"
-                ? `${wh1.code}-HOLD-IN: Bundles & nested slabs awaiting ${wh1.code} Den assignment · physical · ${den102Bundles.length} ${den102Bundles.length === 1 ? "bundle" : "bundles"}`
-                : `${selected?.label} · ${selected?.isVirtual ? "virtual" : "physical"} · ${
-                    selected?.orderCount
-                      ? `${selected.orderCount} ${selected.orderCount === 1 ? "order" : "orders"}`
-                      : !isUnpackedSlabDen && selectedBundleGroups.length > 0
-                        ? `${selectedBundleGroups.length} ${selectedBundleGroups.length === 1 ? "bundle" : "bundles"} · ${selected?.slabCount ?? 0} ${selected?.slabCount === 1 ? "slab" : "slabs"}`
-                        : `${selected?.slabCount ?? 0} ${selected?.slabCount === 1 ? "slab" : "slabs"}`
-                  }`}
+              {formatDenDrawerSubtitle({
+                selected,
+                wh1Code: wh1.code,
+                den102Count: den102Bundles.length,
+                isUnpackedSlabDen,
+                bundleGroupCount: selectedBundleGroups.length,
+              })}
             </p>
           </SheetHeader>
           <div className="mt-4 space-y-2 overflow-y-auto max-h-[80vh]">
-            {selected?.denCode === "1.0.2" ? (
-              bundles.isLoading ? (
-                <p className="text-sm text-muted-foreground">Loading bundles…</p>
-              ) : bundles.isError ? (
-                <button type="button" className="text-sm text-destructive underline" onClick={() => bundles.refetch()}>
-                  Could not load bundles. Retry.
-                </button>
-              ) : den102Bundles.length === 0 ? (
-                <Empty title="Den is empty" hint={`No bundles are currently awaiting ${wh1.code} Den assignment in 1.0.2.`} />
-              ) : (
-                <>
-                  <p className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs leading-relaxed text-amber-900">
-                    Move bundles individually: each button sends that bundle and its nested slabs to the selected {wh1.code} Den. Other bundles stay in 1.0.2.
-                  </p>
-                  <div className="space-y-2">
-                    {den102Bundles.map((bundle) => (
-                      <div key={bundle.id} className="rounded-md border border-amber-200 bg-amber-50/70 p-2.5 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <div>
-                            <span className="font-mono font-semibold text-sm">{bundle.qbrBundleId}</span>
-                            {bundle.supplierBundleCode && (
-                              <div className="font-mono text-[11px] text-muted-foreground">
-                                Crate {bundle.supplierBundleCode}
-                                {bundle.supplierBlockCode ? ` · Block ${bundle.supplierBlockCode}` : ""}
-                              </div>
-                            )}
-                          </div>
-                          <span className="text-muted-foreground">{bundle.slabCount} nested slabs</span>
-                        </div>
-                        {(bundle.packingListAssignments?.length ?? 0) > 0 && (
-                          <div className="mt-2 rounded border border-amber-200/80 bg-white/80 px-2 py-1.5 font-mono text-[10.5px]">
-                            <div className="mb-1 font-sans text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                              Assigned Packing-List Slabs
-                            </div>
-                            <div className="max-h-32 space-y-0.5 overflow-y-auto">
-                              {bundle.packingListAssignments!.map((item) => (
-                                <div key={`${item.rowNumber}-${item.slabId}`} className="flex items-center justify-between gap-2">
-                                  <span className="text-muted-foreground">#{item.supplierSlabNumber ?? item.rowNumber}</span>
-                                  <span className="truncate">{item.slabQbrId}</span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                        {renderBundleMoveControls(bundle)}
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )
-            ) : (
-              <>
-                {selected?.orders.map((order) => (
-                  <div key={`order-${order.id}`} className="border border-blue-200 bg-blue-50/60 rounded-lg p-3 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="font-mono font-semibold text-sm">{order.orderCode}</div>
-                        <div className="text-xs text-muted-foreground">{order.supplierName} · Invoice {order.vendorInvoiceNumber}</div>
-                        {order.invoiceDocumentUrl ? (
-                          <a
-                            href={order.invoiceDocumentUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="mt-1 inline-flex items-center gap-1 text-xs text-primary underline-offset-4 hover:underline"
-                            data-testid={`link-order-invoice-${order.id}`}
-                          >
-                            <FileText className="h-3.5 w-3.5" />
-                            Review supplier invoice
-                          </a>
-                        ) : order.stage === 5 ? (
-                          <div className="mt-1 text-xs text-amber-700">No invoice document is attached; verify the supplier copy before approving.</div>
-                        ) : null}
-                        <div className="text-xs text-muted-foreground">Container {order.containerNumber} · {order.totalCrates} crates · {order.totalSlabs} slabs ordered</div>
-                      </div>
-                      <Stage n={order.stage} label={order.stageLabel} />
-                    </div>
-                    {nextDenForStage(order.stage) && order.materials.length > 0 && (
-                      <div className="rounded-md border border-blue-200 bg-white p-2.5">
-                        {order.stage === 5 && (
-                          <div className="mb-2 rounded-md bg-amber-50 p-2 text-xs leading-relaxed text-amber-900">
-                            Arrival review at 1.0.0. Check the supplier invoice against the material orders before unpacking.
-                          </div>
-                        )}
-                        {order.stage === 5 && (
-                          <label htmlFor={`invoice-reviewed-${order.id}`} className="mb-2 flex items-start gap-2 text-xs leading-relaxed text-foreground">
-                            <Checkbox
-                              id={`invoice-reviewed-${order.id}`}
-                              checked={invoiceReviewed[order.id] ?? false}
-                              onCheckedChange={(checked) =>
-                                setInvoiceReviewed((current) => ({ ...current, [order.id]: checked === true }))
-                              }
-                            />
-                            <span>I reviewed the supplier invoice and confirmed it matches these material orders.</span>
-                          </label>
-                        )}
-                        {order.stage === 6 && order.id > 0 && !order.packingListMapped ? (
-                          <Button
-                            data-testid={`button-ingest-packing-list-${order.id}`}
-                            size="sm"
-                            className="w-full"
-                            onClick={() => setPackingListOrder(order)}
-                          >
-                            <Sparkles className="w-4 h-4" />
-                            Ingest Supplier Packing List with Claude
-                          </Button>
-                        ) : (
-                          <Button
-                            data-testid={`button-advance-order-${order.id}`}
-                            size="sm"
-                            className="w-full"
-                            disabled={advanceContainer.isPending || (order.stage === 5 && !invoiceReviewed[order.id])}
-                            onClick={() => advanceOrder(order)}
-                          >
-                            <ArrowRight className="w-4 h-4" />
-                            {order.stage === 5
-                              ? "Approve invoice & unpack to 1.0.1"
-                              : order.stage === 6
-                                ? "Advance mapped bundles to 1.0.2"
-                              : `Advance entire order to ${nextDenForStage(order.stage)}`}
-                          </Button>
-                        )}
-                        <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-                          {order.stage === 5
-                            ? "Approval moves the supplier order and four material orders to Den 1.0.1; each material's bundles and slabs stay nested."
-                            : order.stage === 6 && order.id > 0 && !order.packingListMapped
-                              ? "Ingest the supplier packing list with Claude to assign bundle_id and slab_id to each item, then report the unpacked bundles and nested slabs in Den 1.0.2."
-                              : order.stage === 6
-                                ? "Packing-list bundle_id and slab_id assignments are saved. Advance to report the unpacked bundles and nested slabs in Den 1.0.2."
-                                : `Moves the parent order, all ${order.materials.length} material orders, and their nested crates and slabs one stage. ${Math.max(0, 5 - order.stage)} ${5 - order.stage === 1 ? "step" : "steps"} to 1.0.0.`}
-                        </p>
-                      </div>
-                    )}
-                    <div className="space-y-1">
-                      {order.materials.map((material) => (
-                        <div key={material.id} className="rounded-md bg-white border border-blue-100 px-2.5 py-2 text-xs">
-                          <div className="font-mono font-medium">{material.materialOrderCode}</div>
-                          <div className="text-muted-foreground">{material.speciesName} · {material.finishName} · {material.crateCount} crates · {material.slabCount} slabs ordered</div>
-                        </div>
-                      ))}
-                    </div>
-                    {order.containerNumber && (
-                      <ShipmentDocumentPacket
-                        mode="order"
-                        containerNumber={order.containerNumber}
-                        supplierCode={order.supplierCode}
-                        highlightDenStage={selected?.denCode ?? null}
-                        compact
-                      />
-                    )}
-                  </div>
-                ))}
-                {!selected?.orders.length && !selected?.slabs.length ? <Empty title="Den is empty" hint="No orders, bundles, or slabs are assigned to this coordinate." /> : null}
-                {isSalesOrderDen ? (
-                  salesOrderGroups.map(({ key, quote, slabs: orderSlabs, totalSqFt }) => {
-                    const isInvoice = Boolean(
-                      quote?.invoiceCode ||
-                        selected?.denCode === "2.0.5" ||
-                        selected?.denCode.startsWith("2.0.5.") ||
-                        selected?.denCode === "2.0.6" ||
-                        selected?.denCode.startsWith("2.12."),
-                    );
-                    const primaryId = quote?.invoiceCode ?? quote?.quoteCode ?? key;
-                    const secondaryQuoteId = quote?.invoiceCode ? quote.quoteCode : null;
-                    return (
-                      <div
-                        key={key}
-                        data-testid={`den-sales-order-card-${primaryId}`}
-                        className="rounded-lg border border-amber-200 bg-amber-50/50 p-3 space-y-2.5"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="text-[10px] font-mono uppercase tracking-wider text-amber-800 font-semibold">
-                              {isInvoice ? "Sales Invoice" : "Sales Quote"}
-                            </div>
-                            {quote ? (
-                              <Link
-                                href={`/quotes/${quote.id}`}
-                                className="font-mono text-sm font-bold text-primary hover:underline block truncate"
-                              >
-                                {primaryId}
-                              </Link>
-                            ) : (
-                              <div className="font-mono text-sm font-bold truncate">{primaryId}</div>
-                            )}
-                            {secondaryQuoteId && (
-                              <div className="font-mono text-[11px] text-muted-foreground">
-                                Quote {secondaryQuoteId}
-                              </div>
-                            )}
-                            {quote && (
-                              <div className="text-xs text-muted-foreground mt-0.5">
-                                {quote.clientName} · Rep {quote.employeeInitials}
-                              </div>
-                            )}
-                          </div>
-                          <div className="text-right text-xs font-mono shrink-0">
-                            {quote && <div className="font-bold text-sm">{usd(quote.totalAmount)}</div>}
-                            <div className="text-muted-foreground">
-                              {orderSlabs.length} {orderSlabs.length === 1 ? "nested slab" : "nested slabs"}
-                            </div>
-                            <div className="text-muted-foreground">{totalSqFt.toFixed(1)} ft²</div>
-                          </div>
-                        </div>
-
-                        <div className="space-y-2 pl-2 border-l-2 border-amber-300">
-                          {orderSlabs.map((s) => {
-                            const canMoveSlab = s.movementStage >= 14 && s.movementStage <= 18;
-                            const selectedTarget = slabTargets[s.id] ?? "";
-                            const showroomOptions = wh2StorefrontDens.filter(
-                              (d) => d !== selected?.denCode && !isPhysicalDenOccupied(d),
-                            );
-                            return (
-                              <div
-                                key={s.id}
-                                data-testid={`den-nested-slab-${s.id}`}
-                                className="rounded-md bg-white border border-border p-2.5 space-y-2"
-                              >
-                                <div className="flex items-start justify-between gap-2">
-                                  <div>
-                                    <Qbr value={s.qbrSlabId} href={"/slabs/" + s.id} />
-                                    <div className="text-xs text-muted-foreground mt-0.5">
-                                      {s.speciesName} · {s.finishName}
-                                    </div>
-                                  </div>
-                                  <div className="text-right text-xs font-mono">
-                                    <div className="font-semibold">{usd(s.salesQuotePrice)}</div>
-                                    <div className="text-muted-foreground">{s.sqFt.toFixed(1)} ft²</div>
-                                  </div>
-                                </div>
-                                {canMoveSlab && (
-                                  <div className="grid grid-cols-[1fr_auto] gap-2">
-                                    <Select
-                                      value={selectedTarget}
-                                      onValueChange={(value) =>
-                                        setSlabTargets((cur) => ({ ...cur, [s.id]: value }))
-                                      }
-                                    >
-                                      <SelectTrigger
-                                        aria-label={`Destination ${wh2.code} Den for ${s.qbrSlabId}`}
-                                        data-testid={`select-slab-den-${s.id}`}
-                                        className="h-8 rounded-sm bg-white text-xs min-w-0"
-                                      >
-                                        <SelectValue placeholder={`Choose ${wh2.code} Den`} />
-                                      </SelectTrigger>
-                                      <SelectContent className="max-h-72">
-                                        <SelectGroup>
-                                          <SelectLabel>{wh2.code} Hold-In</SelectLabel>
-                                          <SelectItem value="2.0.2">2.0.2 ({wh2.code} Hold-In)</SelectItem>
-                                        </SelectGroup>
-                                        <SelectGroup>
-                                          <SelectLabel>{wh2.code} Storefront Dens (2.1.0 – 2.{wh2.zoneCount}.{wh2.baysPerZone - 1})</SelectLabel>
-                                          {showroomOptions.map((denCode) => (
-                                            <SelectItem key={denCode} value={denCode}>
-                                              {denCode}
-                                            </SelectItem>
-                                          ))}
-                                        </SelectGroup>
-                                      </SelectContent>
-                                    </Select>
-                                    <Button
-                                      data-testid={`button-move-slab-${s.id}`}
-                                      size="sm"
-                                      className="h-8 whitespace-nowrap"
-                                      disabled={advanceSlab.isPending || !selectedTarget}
-                                      onClick={() => {
-                                        if (!selectedTarget) return;
-                                        moveSlabToDestination(s, selectedTarget);
-                                      }}
-                                    >
-                                      <ArrowRight className="h-3.5 w-3.5" />
-                                      Move slab
-                                    </Button>
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })
-                ) : isUnpackedSlabDen ? (
-                  (() => {
-                    const renderSlabCard = (s: (typeof sortedSelectedSlabs)[number]) => {
-                      const isDraftLocked = selected?.denCode === "2.0.2" && s.activeQuoteId != null;
-                      const canMoveSlab = !isDraftLocked && s.movementStage >= 14 && s.movementStage <= 18;
-                      const selectedTarget = slabTargets[s.id] ?? "";
-                      const showroomOptions = wh2StorefrontDens.filter(
-                        (d) => d !== selected?.denCode && !isPhysicalDenOccupied(d),
-                      );
-                      return (
-                        <div key={s.id} data-testid={`den-slab-card-${s.id}`} className="border border-border rounded-lg bg-card p-3 space-y-2">
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <Qbr value={s.qbrSlabId} href={"/slabs/" + s.id} />
-                              <div className="text-xs text-muted-foreground mt-0.5">
-                                {s.speciesName} · {s.finishName}
-                              </div>
-                            </div>
-                            <div className="text-right text-xs font-mono">
-                              <div className="font-semibold">{usd(s.salesQuotePrice)}</div>
-                              <div className="text-muted-foreground">{s.sqFt.toFixed(1)} ft²</div>
-                            </div>
-                          </div>
-                          <div className="flex items-center justify-between gap-2">
-                            <Stage n={s.movementStage} label={s.stageLabel} />
-                            {s.activeQuoteCode && (
-                              <span className="font-mono text-[10.5px] px-1.5 py-0.5 bg-amber-100 text-amber-900 rounded-sm">
-                                Draft {s.activeQuoteCode}
-                              </span>
-                            )}
-                          </div>
-                          {isDraftLocked && (
-                            <div className="rounded bg-amber-50 border border-amber-200 px-2 py-1.5 text-[11px] text-amber-900">
-                              Held by an open Quote Builder draft — unavailable for showroom slotting until the draft is closed or finalized.
-                            </div>
-                          )}
-                          {canMoveSlab && (
-                            <div className="grid grid-cols-[1fr_auto] gap-2 pt-1">
-                              <Select
-                                value={selectedTarget}
-                                onValueChange={(value) => setSlabTargets((cur) => ({ ...cur, [s.id]: value }))}
-                              >
-                                <SelectTrigger
-                                  aria-label={`Destination ${wh2.code} Den for ${s.qbrSlabId}`}
-                                  data-testid={`select-slab-den-${s.id}`}
-                                  className="h-8 rounded-sm bg-white text-xs min-w-0"
-                                >
-                                  <SelectValue placeholder={`Choose ${wh2.code} Den`} />
-                                </SelectTrigger>
-                                <SelectContent className="max-h-72">
-                                  {selected?.denCode !== "2.0.2" && (
-                                    <SelectGroup>
-                                      <SelectLabel>{wh2.code} Hold-In</SelectLabel>
-                                      <SelectItem value="2.0.2">2.0.2 ({wh2.code} Hold-In)</SelectItem>
-                                    </SelectGroup>
-                                  )}
-                                  <SelectGroup>
-                                    <SelectLabel>{wh2.code} Storefront Dens (2.1.0 – 2.{wh2.zoneCount}.{wh2.baysPerZone - 1})</SelectLabel>
-                                    {showroomOptions.map((denCode) => (
-                                      <SelectItem key={denCode} value={denCode}>{denCode}</SelectItem>
-                                    ))}
-                                  </SelectGroup>
-                                </SelectContent>
-                              </Select>
-                              <Button
-                                data-testid={`button-move-slab-${s.id}`}
-                                size="sm"
-                                className="h-8 whitespace-nowrap"
-                                disabled={advanceSlab.isPending || !selectedTarget}
-                                onClick={() => {
-                                  if (!selectedTarget) return;
-                                  moveSlabToDestination(s, selectedTarget);
-                                }}
-                              >
-                                <ArrowRight className="h-3.5 w-3.5" />
-                                Move slab
-                              </Button>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    };
-
-                    if (selected?.denCode === "2.0.2") {
-                      const { draftLocked, awaitingBay } = partitionHoldInSlabs(sortedSelectedSlabs);
-                      return (
-                        <div className="space-y-4">
-                          {awaitingBay.length > 0 && (
-                            <div className="space-y-2">
-                              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                                Priced &amp; Awaiting Showroom Bay ({awaitingBay.length})
-                              </div>
-                              {awaitingBay.map(renderSlabCard)}
-                            </div>
-                          )}
-                          {draftLocked.length > 0 && (
-                            <div className="space-y-2">
-                              <div className="text-[11px] font-semibold uppercase tracking-wide text-amber-800">
-                                Locked in Open Sales Draft ({draftLocked.length})
-                              </div>
-                              {draftLocked.map(renderSlabCard)}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    }
-
-                    return sortedSelectedSlabs.map(renderSlabCard);
-                  })()
-                ) : selectedBundleGroups.map(({ bundleId, bundle, slabs: bundleSlabs, totalSqFt, supplierSlabById }) => {
+            <WarehouseDenDrawerBody
+              selected={selected}
+              bundles={bundles}
+              den102Bundles={den102Bundles}
+              wh1={wh1}
+              wh2={wh2}
+              invoiceReviewed={invoiceReviewed}
+              setInvoiceReviewed={setInvoiceReviewed}
+              setPackingListOrder={setPackingListOrder}
+              advanceContainerPending={advanceContainer.isPending}
+              onAdvanceOrder={advanceOrder}
+              isSalesOrderDen={isSalesOrderDen}
+              isUnpackedSlabDen={isUnpackedSlabDen}
+              salesOrderGroups={salesOrderGroups}
+              sortedSelectedSlabs={sortedSelectedSlabs}
+              slabTargets={slabTargets}
+              setSlabTargets={setSlabTargets}
+              wh2StorefrontDens={wh2StorefrontDens}
+              isPhysicalDenOccupied={isPhysicalDenOccupied}
+              advanceSlabPending={advanceSlab.isPending}
+              onMoveSlab={moveSlabToDestination}
+              renderBundleMoveControls={renderBundleMoveControls}
+              bundleGroupsNode={selectedBundleGroups.map(({ bundleId, bundle, slabs: bundleSlabs, totalSqFt, supplierSlabById }) => {
                   const first = bundleSlabs[0];
                   const fallbackBundleId = first?.qbrSlabId.replace(/\.[^.]+$/, "") ?? `Bundle #${bundleId}`;
                   return (
@@ -1318,8 +1654,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
                     </div>
                   );
                 })}
-              </>
-            )}
+            />
           </div>
         </SheetContent>
       </Sheet>
@@ -1329,18 +1664,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
           if (!open) setPackingListOrder(null);
         }}
         existingSuppliers={[]}
-        lockedInvoice={
-          packingListOrder
-            ? {
-                supplierInvoiceId: packingListOrder.id,
-                supplierCode: packingListOrder.supplierCode,
-                supplierName: packingListOrder.supplierName,
-                vendorInvoiceNumber: packingListOrder.vendorInvoiceNumber,
-                containerNumber: packingListOrder.containerNumber,
-                orderCode: packingListOrder.orderCode,
-              }
-            : null
-        }
+        lockedInvoice={buildLockedPackingListInvoice(packingListOrder)}
         advanceToDen102
         onCommitted={(saved) => {
           if (saved.movedToDen) {

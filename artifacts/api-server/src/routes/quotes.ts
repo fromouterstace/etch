@@ -121,6 +121,38 @@ async function recalculateQuoteTotals(quoteId: number, organizationId: number) {
     .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, organizationId)));
 }
 
+function formatQuoteDetailHeader(
+  quote: typeof salesQuotesTable.$inferSelect,
+  slabCount: number,
+) {
+  return {
+    id: quote.id,
+    quoteCode: quote.quoteCode,
+    clientId: quote.clientId ?? null,
+    invoiceCode: quote.invoiceCode ?? null,
+    transactionId: quote.transactionId ?? null,
+    paymentUrl: quote.paymentUrl ?? null,
+    paymentProviderName: quote.paymentProviderName ?? null,
+    clientName: quote.clientName,
+    clientEmail: quote.clientEmail ?? null,
+    clientPhone: quote.clientPhone ?? null,
+    employeeInitials: quote.employeeInitials,
+    salesRepUserId: quote.salesRepUserId,
+    stage: quote.stage,
+    stageLabel: QUOTE_STAGE_LABELS[quote.stage] ?? `Stage ${quote.stage}`,
+    subtotal: quote.subtotal,
+    discountTotal: quote.discountTotal,
+    totalAmount: quote.totalAmount,
+    slabCount,
+    status: quote.status,
+    quotedAt: quote.quotedAt ? quote.quotedAt.toISOString() : null,
+    invoicedAt: quote.invoicedAt ? quote.invoicedAt.toISOString() : null,
+    cancelledAt: quote.cancelledAt ? quote.cancelledAt.toISOString() : null,
+    paidAt: quote.paidAt ? quote.paidAt.toISOString() : null,
+    createdAt: quote.createdAt.toISOString(),
+  };
+}
+
 async function buildQuoteDetail(quoteId: number, organizationId?: number) {
   const [quote] = await db
     .select()
@@ -175,32 +207,7 @@ async function buildQuoteDetail(quoteId: number, organizationId?: number) {
       : [];
 
   return {
-    quote: {
-      id: quote.id,
-      quoteCode: quote.quoteCode,
-      clientId: quote.clientId ?? null,
-      invoiceCode: quote.invoiceCode ?? null,
-      transactionId: quote.transactionId ?? null,
-      paymentUrl: quote.paymentUrl ?? null,
-      paymentProviderName: quote.paymentProviderName ?? null,
-      clientName: quote.clientName,
-      clientEmail: quote.clientEmail ?? null,
-      clientPhone: quote.clientPhone ?? null,
-      employeeInitials: quote.employeeInitials,
-      salesRepUserId: quote.salesRepUserId,
-      stage: quote.stage,
-      stageLabel: QUOTE_STAGE_LABELS[quote.stage] ?? `Stage ${quote.stage}`,
-      subtotal: quote.subtotal,
-      discountTotal: quote.discountTotal,
-      totalAmount: quote.totalAmount,
-      slabCount: slabIds.length,
-      status: quote.status,
-      quotedAt: quote.quotedAt ? quote.quotedAt.toISOString() : null,
-      invoicedAt: quote.invoicedAt ? quote.invoicedAt.toISOString() : null,
-      cancelledAt: quote.cancelledAt ? quote.cancelledAt.toISOString() : null,
-      paidAt: quote.paidAt ? quote.paidAt.toISOString() : null,
-      createdAt: quote.createdAt.toISOString(),
-    },
+    quote: formatQuoteDetailHeader(quote, slabIds.length),
     lineItems: items.map((i) => {
       const s = i.slabId ? slabMap.get(i.slabId) : undefined;
       return {
@@ -289,6 +296,96 @@ router.get("/quotes", async (req, res, next) => {
   }
 });
 
+async function upsertQuoteClientRecord(
+  organizationId: number,
+  input: { clientName: string; clientEmail?: string | null; clientPhone?: string | null },
+): Promise<number> {
+  const clientName = input.clientName.trim().replace(/\s+/g, " ");
+  const email = input.clientEmail?.trim() || null;
+  const phone = input.clientPhone?.trim() || null;
+  const [client] = await db
+    .insert(clientsTable)
+    .values({
+      organizationId,
+      nameKey: clientName.normalize("NFKC").toLowerCase(),
+      name: clientName,
+      email,
+      phone,
+      status: 1,
+    })
+    .onConflictDoUpdate({
+      target: [clientsTable.organizationId, clientsTable.nameKey],
+      set: {
+        name: clientName,
+        status: 1,
+        ...(email ? { email } : {}),
+        ...(phone ? { phone } : {}),
+        updatedAt: new Date(),
+      },
+    })
+    .returning({ id: clientsTable.id });
+  return client!.id;
+}
+
+function formatQuoteSlabDescription(
+  bs: typeof birthstonesTable.$inferSelect | undefined,
+  slab: { qbrSlabId: string; sqFt: number },
+  customDescription?: string | null,
+): string {
+  if (customDescription) return customDescription;
+  return `${bs?.stoneSpeciesName ?? "Stone"} ${bs?.stoneClassName ?? ""} (${slab.qbrSlabId}) — ${slab.sqFt} sq ft`;
+}
+
+async function lockInitialQuoteSlabs(input: {
+  organizationId: number;
+  quoteId: number;
+  quoteCode: string;
+  clientName: string;
+  salesRepUserId: string;
+  selectedSlabs: Array<typeof slabsTable.$inferSelect>;
+  bsMap: Map<number, typeof birthstonesTable.$inferSelect>;
+}): Promise<void> {
+  let oddLine = 1;
+  for (const s of input.selectedSlabs) {
+    const bs = input.bsMap.get(s.birthstoneId);
+    const price = s.salesQuotePrice ?? Math.round((bs?.defaultPricePerSqFt ?? 100) * s.sqFt);
+    await db.insert(quoteLineItemsTable).values({
+      organizationId: input.organizationId,
+      quoteId: input.quoteId,
+      lineNumber: oddLine,
+      lineType: "inventory",
+      slabId: s.id,
+      description: `${bs?.stoneSpeciesName ?? "Stone"} ${bs?.stoneClassName ?? ""} ${bs?.stoneFinishName ?? ""} (${s.qbrSlabId}) — ${s.sqFt} sq ft`,
+      amount: price,
+    });
+    oddLine += 2;
+
+    await db
+      .update(slabsTable)
+      .set({
+        originalDenCode: s.denCode,
+        denCode: "2.0.2",
+        movementStage: 14,
+        activeQuoteId: input.quoteId,
+        slabSetRetailPrice: price,
+      })
+      .where(and(eq(slabsTable.id, s.id), eq(slabsTable.organizationId, input.organizationId)));
+
+    await recordSlabMemo({
+      organizationId: input.organizationId,
+      slabId: s.id,
+      slabRef: s.qbrSlabId,
+      fromDen: s.denCode,
+      toDen: "2.0.2",
+      fromStage: 15,
+      toStage: 14,
+      eventLabel: `Open Sales Draft ${input.quoteCode}: Slab locked for ${input.clientName}`,
+      performedBy: input.salesRepUserId,
+      notes: `Original Den ${s.denCode} saved for rollback if draft closes unsent.`,
+    });
+  }
+}
+
 router.post("/quotes", async (req, res, next) => {
   try {
     const parsed = CreateQuoteBody.safeParse(req.body);
@@ -314,14 +411,14 @@ router.post("/quotes", async (req, res, next) => {
       return;
     }
 
-    // Verify all slabs are available in TCF Showroom Den 2.(1-10).(0-9) and not locked
-    for (const s of selectedSlabs) {
-      if (s.movementStage !== 15 || s.activeQuoteId != null || s.status !== 1) {
-        res.status(400).json({
-          error: `Slab ${s.qbrSlabId} (Den ${s.denCode}) is not available for Quote Builder reservation.`,
-        });
-        return;
-      }
+    const unavailable = selectedSlabs.find(
+      (s) => s.movementStage !== 15 || s.activeQuoteId != null || s.status !== 1,
+    );
+    if (unavailable) {
+      res.status(400).json({
+        error: `Slab ${unavailable.qbrSlabId} (Den ${unavailable.denCode}) is not available for Quote Builder reservation.`,
+      });
+      return;
     }
 
     const initials = extractInitialsFromUserCode(d.salesRepUserId);
@@ -331,35 +428,14 @@ router.post("/quotes", async (req, res, next) => {
       .where(eq(salesQuotesTable.organizationId, organizationId));
     const dailySeq = existingQuotes.length + 1;
     const quoteCode = buildQuoteCode(initials, dailySeq);
-    const clientName = d.clientName.trim().replace(/\s+/g, " ");
-    const [client] = await db
-      .insert(clientsTable)
-      .values({
-        organizationId,
-        nameKey: clientName.normalize("NFKC").toLowerCase(),
-        name: clientName,
-        email: d.clientEmail?.trim() || null,
-        phone: d.clientPhone?.trim() || null,
-        status: 1,
-      })
-      .onConflictDoUpdate({
-        target: [clientsTable.organizationId, clientsTable.nameKey],
-        set: {
-          name: clientName,
-          status: 1,
-          ...(d.clientEmail?.trim() ? { email: d.clientEmail.trim() } : {}),
-          ...(d.clientPhone?.trim() ? { phone: d.clientPhone.trim() } : {}),
-          updatedAt: new Date(),
-        },
-      })
-      .returning({ id: clientsTable.id });
+    const clientId = await upsertQuoteClientRecord(organizationId, d);
 
     const [created] = await db
       .insert(salesQuotesTable)
       .values({
         organizationId,
         quoteCode,
-        clientId: client!.id,
+        clientId,
         clientName: d.clientName,
         clientEmail: d.clientEmail ?? null,
         clientPhone: d.clientPhone ?? null,
@@ -377,46 +453,15 @@ router.post("/quotes", async (req, res, next) => {
     const bsMap = new Map(birthstones.map((b) => [b.id, b]));
 
     // Insert ODD line items for inventory slabs (1, 3, 5, ...) and lock slabs to Den 2.0.2
-    let oddLine = 1;
-    for (const s of selectedSlabs) {
-      const bs = bsMap.get(s.birthstoneId);
-      const price = s.salesQuotePrice ?? Math.round((bs?.defaultPricePerSqFt ?? 100) * s.sqFt);
-      await db.insert(quoteLineItemsTable).values({
-        organizationId,
-        quoteId: created!.id,
-        lineNumber: oddLine,
-        lineType: "inventory",
-        slabId: s.id,
-        description: `${bs?.stoneSpeciesName ?? "Stone"} ${bs?.stoneClassName ?? ""} ${bs?.stoneFinishName ?? ""} (${s.qbrSlabId}) — ${s.sqFt} sq ft`,
-        amount: price,
-      });
-      oddLine += 2;
-
-      // Reservation Lock: move from 2.(1-10).(0-9) -> 2.0.2, preserving originalDenCode
-      await db
-        .update(slabsTable)
-        .set({
-          originalDenCode: s.denCode,
-          denCode: "2.0.2",
-          movementStage: 14,
-          activeQuoteId: created!.id,
-          slabSetRetailPrice: price,
-        })
-        .where(and(eq(slabsTable.id, s.id), eq(slabsTable.organizationId, organizationId)));
-
-      await recordSlabMemo({
-        organizationId,
-        slabId: s.id,
-        slabRef: s.qbrSlabId,
-        fromDen: s.denCode,
-        toDen: "2.0.2",
-        fromStage: 15,
-        toStage: 14,
-        eventLabel: `Open Sales Draft ${quoteCode}: Slab locked for ${d.clientName}`,
-        performedBy: d.salesRepUserId,
-        notes: `Original Den ${s.denCode} saved for rollback if draft closes unsent.`,
-      });
-    }
+    await lockInitialQuoteSlabs({
+      organizationId,
+      quoteId: created!.id,
+      quoteCode,
+      clientName: d.clientName,
+      salesRepUserId: d.salesRepUserId,
+      selectedSlabs,
+      bsMap,
+    });
 
     // Optional EVEN line item for discount / sales metadata (line 2)
     if (d.discountAmount && d.discountAmount !== 0) {
@@ -458,6 +503,68 @@ router.get("/quotes/:id", async (req, res, next) => {
   }
 });
 
+async function addInventoryQuoteLineItem(
+  quote: typeof salesQuotesTable.$inferSelect,
+  existingItems: Array<typeof quoteLineItemsTable.$inferSelect>,
+  data: { slabId?: number | null; amount?: number | null; description?: string | null; performedBy: string },
+): Promise<string | null> {
+  if (!data.slabId) return "slabId is required for inventory (odd) line items.";
+  const [slab] = await db
+    .select()
+    .from(slabsTable)
+    .where(and(eq(slabsTable.id, data.slabId), eq(slabsTable.organizationId, quote.organizationId)));
+  if (!slab || slab.movementStage !== 15 || slab.activeQuoteId != null) {
+    return "Selected slab is not available in a TCF Showroom Den.";
+  }
+  const [bs] = await db
+    .select()
+    .from(birthstonesTable)
+    .where(
+      and(
+        eq(birthstonesTable.id, slab.birthstoneId),
+        eq(birthstonesTable.organizationId, quote.organizationId),
+      ),
+    );
+  const maxOdd = existingItems
+    .filter((i) => i.lineNumber % 2 === 1)
+    .reduce((m, i) => Math.max(m, i.lineNumber), -1);
+  const nextOdd = maxOdd < 0 ? 1 : maxOdd + 2;
+  const price =
+    data.amount ?? slab.salesQuotePrice ?? Math.round((bs?.defaultPricePerSqFt ?? 100) * slab.sqFt);
+
+  await db.insert(quoteLineItemsTable).values({
+    organizationId: quote.organizationId,
+    quoteId: quote.id,
+    lineNumber: nextOdd,
+    lineType: "inventory",
+    slabId: slab.id,
+    description: formatQuoteSlabDescription(bs, slab, data.description),
+    amount: price,
+  });
+  await db
+    .update(slabsTable)
+    .set({
+      originalDenCode: slab.denCode,
+      denCode: "2.0.2",
+      movementStage: 14,
+      activeQuoteId: quote.id,
+      slabSetRetailPrice: price,
+    })
+    .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.organizationId, quote.organizationId)));
+  await recordSlabMemo({
+    organizationId: quote.organizationId,
+    slabId: slab.id,
+    slabRef: slab.qbrSlabId,
+    fromDen: slab.denCode,
+    toDen: "2.0.2",
+    fromStage: 15,
+    toStage: 14,
+    eventLabel: `Open Sales Draft ${quote.quoteCode}: Slab added & locked`,
+    performedBy: data.performedBy,
+  });
+  return null;
+}
+
 router.post("/quotes/:id/line-items", async (req, res, next) => {
   try {
     const params = AddQuoteLineItemParams.safeParse({ id: Number(req.params.id) });
@@ -491,87 +598,19 @@ router.post("/quotes/:id/line-items", async (req, res, next) => {
       .where(and(eq(quoteLineItemsTable.quoteId, quote.id), eq(quoteLineItemsTable.organizationId, quote.organizationId)));
 
     if (body.data.lineType === "inventory") {
-      if (!body.data.slabId) {
-        res.status(400).json({ error: "slabId is required for inventory (odd) line items." });
+      const errMsg = await addInventoryQuoteLineItem(quote, existingItems, body.data);
+      if (errMsg) {
+        res.status(400).json({ error: errMsg });
         return;
       }
-      const [slab] = await db
-        .select()
-        .from(slabsTable)
-        .where(
-          and(
-            eq(slabsTable.id, body.data.slabId),
-            eq(slabsTable.organizationId, quote.organizationId),
-          ),
-        );
-      if (!slab || slab.movementStage !== 15 || slab.activeQuoteId != null) {
-        res.status(400).json({ error: "Selected slab is not available in a TCF Showroom Den." });
-        return;
-      }
-      const [bs] = await db
-        .select()
-        .from(birthstonesTable)
-        .where(
-          and(
-            eq(birthstonesTable.id, slab.birthstoneId),
-            eq(birthstonesTable.organizationId, quote.organizationId),
-          ),
-        );
-
-      const maxOdd = existingItems
-        .filter((i) => i.lineNumber % 2 === 1)
-        .reduce((m, i) => Math.max(m, i.lineNumber), -1);
-      const nextOdd = maxOdd < 0 ? 1 : maxOdd + 2;
-      const price =
-        body.data.amount ??
-        slab.salesQuotePrice ??
-        Math.round((bs?.defaultPricePerSqFt ?? 100) * slab.sqFt);
-
-      await db.insert(quoteLineItemsTable).values({
-        organizationId: quote.organizationId,
-        quoteId: quote.id,
-        lineNumber: nextOdd,
-        lineType: "inventory",
-        slabId: slab.id,
-        description:
-          body.data.description ||
-          `${bs?.stoneSpeciesName ?? "Stone"} ${bs?.stoneClassName ?? ""} (${slab.qbrSlabId}) — ${slab.sqFt} sq ft`,
-        amount: price,
-      });
-
-      await db
-        .update(slabsTable)
-        .set({
-          originalDenCode: slab.denCode,
-          denCode: "2.0.2",
-          movementStage: 14,
-          activeQuoteId: quote.id,
-          slabSetRetailPrice: price,
-        })
-        .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.organizationId, quote.organizationId)));
-
-      await recordSlabMemo({
-        organizationId: quote.organizationId,
-        slabId: slab.id,
-        slabRef: slab.qbrSlabId,
-        fromDen: slab.denCode,
-        toDen: "2.0.2",
-        fromStage: 15,
-        toStage: 14,
-        eventLabel: `Open Sales Draft ${quote.quoteCode}: Slab added & locked`,
-        performedBy: body.data.performedBy,
-      });
     } else {
-      // EVEN line item for sales_metadata (discounts, delivery fees, fabrication notes)
       const maxEven = existingItems
         .filter((i) => i.lineNumber % 2 === 0)
         .reduce((m, i) => Math.max(m, i.lineNumber), 0);
-      const nextEven = maxEven + 2;
-
       await db.insert(quoteLineItemsTable).values({
         organizationId: quote.organizationId,
         quoteId: quote.id,
-        lineNumber: nextEven,
+        lineNumber: maxEven + 2,
         lineType: "sales_metadata",
         slabId: null,
         description: body.data.description || "Sales Metadata Adjustment",
@@ -586,6 +625,365 @@ router.post("/quotes/:id/line-items", async (req, res, next) => {
     next(err);
   }
 });
+
+type QuoteTransitionContext = {
+  quote: typeof salesQuotesTable.$inferSelect;
+  heldSlabs: Array<typeof slabsTable.$inferSelect>;
+  performedBy: string;
+  notes?: string | null;
+  tenant: { organizationId: number; organizationName: string; organizationSlug: string };
+};
+
+async function transitionCloseDraft(ctx: QuoteTransitionContext): Promise<string | null> {
+  if (ctx.quote.stage !== -1) return "Only an Open Sales Draft (-1) can be closed unsent.";
+  for (const s of ctx.heldSlabs) {
+    const restoreDen = s.originalDenCode ?? "2.1.0";
+    const parts = restoreDen.split(".");
+    await db
+      .update(slabsTable)
+      .set({
+        whId: 2,
+        whLocationId: Number(parts[1]) || 1,
+        whSlot: Number(parts[2]) || 0,
+        denCode: restoreDen,
+        movementStage: 15,
+        activeQuoteId: null,
+      })
+      .where(and(eq(slabsTable.id, s.id), eq(slabsTable.organizationId, ctx.quote.organizationId)));
+    await recordSlabMemo({
+      organizationId: ctx.quote.organizationId,
+      slabId: s.id,
+      slabRef: s.qbrSlabId,
+      fromDen: s.denCode,
+      toDen: restoreDen,
+      fromStage: s.movementStage,
+      toStage: 15,
+      eventLabel: `Closed Sales Draft ${ctx.quote.quoteCode}: Returned to original Den ${restoreDen}`,
+      performedBy: ctx.performedBy,
+      notes: ctx.notes ?? undefined,
+    });
+  }
+  await db
+    .update(salesQuotesTable)
+    .set({ stage: 0 })
+    .where(and(eq(salesQuotesTable.id, ctx.quote.id), eq(salesQuotesTable.organizationId, ctx.quote.organizationId)));
+  return null;
+}
+
+async function transitionSendQuote(ctx: QuoteTransitionContext): Promise<string | null> {
+  if (ctx.quote.stage !== -1) return "Only an Open Sales Draft (-1) can be emailed as a Sales Quote.";
+  const { wh2ZoneCount } = await getFacilityZoneCounts(ctx.tenant.organizationId, ctx.tenant.organizationName);
+  const resolved = resolveDenForStage(16, { quoteCode: ctx.quote.quoteCode, zoneCount: wh2ZoneCount });
+  for (const s of ctx.heldSlabs) {
+    await db
+      .update(slabsTable)
+      .set({
+        whId: 2,
+        whLocationId: resolved.whLocationId,
+        whSlot: null,
+        denCode: resolved.denCode,
+        movementStage: 16,
+      })
+      .where(and(eq(slabsTable.id, s.id), eq(slabsTable.organizationId, ctx.quote.organizationId)));
+    await recordSlabMemo({
+      organizationId: ctx.quote.organizationId,
+      slabId: s.id,
+      slabRef: s.qbrSlabId,
+      fromDen: s.denCode,
+      toDen: resolved.denCode,
+      fromStage: s.movementStage,
+      toStage: 16,
+      eventLabel: `Sales Quote ${ctx.quote.quoteCode} emailed to client — moved to ${resolved.denCode}`,
+      performedBy: ctx.performedBy,
+      notes: ctx.notes ?? undefined,
+    });
+  }
+  await db
+    .update(salesQuotesTable)
+    .set({ stage: 1, quotedAt: new Date() })
+    .where(and(eq(salesQuotesTable.id, ctx.quote.id), eq(salesQuotesTable.organizationId, ctx.quote.organizationId)));
+  return null;
+}
+
+async function transitionFinalizeInvoice(ctx: QuoteTransitionContext): Promise<string | null> {
+  const { quote } = ctx;
+  if (quote.stage !== 1) return "Only an active Sales Quote (Stage 1) can be finalized into a Sales Invoice.";
+  const existingInvoices = await db
+    .select({ invoiceCode: salesInvoicesTable.invoiceCode })
+    .from(salesInvoicesTable)
+    .where(eq(salesInvoicesTable.organizationId, quote.organizationId));
+  const invoiceCode = buildInvoiceCode(quote.employeeInitials, existingInvoices.length + 1);
+  const quoteItems = await db
+    .select()
+    .from(quoteLineItemsTable)
+    .where(and(eq(quoteLineItemsTable.organizationId, quote.organizationId), eq(quoteLineItemsTable.quoteId, quote.id)));
+  const taxLines = quoteItems.filter((item) => item.description.toLowerCase().startsWith("sales tax"));
+  const processingLines = quoteItems.filter((item) => item.description.toLowerCase().includes("processing fee"));
+  const salesTaxAmount = taxLines.reduce((sum, item) => sum + item.amount, 0);
+  const processingFeeAmount = processingLines.reduce((sum, item) => sum + item.amount, 0);
+  const clientId = await ensureQuoteClientLink(quote);
+  if (clientId == null) return "Select a saved client before finalizing this invoice.";
+  const appSettings = await getOrCreateAppSettings(quote.organizationId);
+  const invoiceLines: FrozenInvoiceLine[] = quoteItems.map((item) => ({
+    sourceQuoteLineItemId: item.id,
+    lineNumber: item.lineNumber,
+    lineType: item.lineType,
+    slabId: item.slabId,
+    description: item.description,
+    amount: item.amount,
+  }));
+  await createSalesInvoiceSnapshot({
+    quote,
+    clientId,
+    invoiceCode,
+    pricingSnapshotVersion: taxLines.length || processingLines.length ? 1 : 0,
+    refundWindowHours: appSettings.refundWindowHours,
+    refundWindowConfigured: appSettings.refundWindowConfigured,
+    pricing: {
+      subtotal: quote.subtotal,
+      discountAmount: quote.discountTotal,
+      salesTaxRatePercent: rateFromLineDescription(taxLines[0]?.description),
+      salesTaxAmount,
+      paymentProcessingFeePercent: rateFromLineDescription(processingLines[0]?.description),
+      processingFeeAmount,
+      cashTotal: Math.round((quote.totalAmount - processingFeeAmount) * 100) / 100,
+      totalAmount: quote.totalAmount,
+    },
+    lines: invoiceLines,
+  });
+  const { wh2ZoneCount } = await getFacilityZoneCounts(ctx.tenant.organizationId, ctx.tenant.organizationName);
+  const resolved = resolveDenForStage(17, { invoiceCode, zoneCount: wh2ZoneCount });
+  for (const s of ctx.heldSlabs) {
+    await db
+      .update(slabsTable)
+      .set({
+        whId: 2,
+        whLocationId: resolved.whLocationId,
+        whSlot: null,
+        denCode: resolved.denCode,
+        movementStage: 17,
+      })
+      .where(and(eq(slabsTable.id, s.id), eq(slabsTable.organizationId, quote.organizationId)));
+    await recordSlabMemo({
+      organizationId: quote.organizationId,
+      slabId: s.id,
+      slabRef: s.qbrSlabId,
+      fromDen: s.denCode,
+      toDen: resolved.denCode,
+      fromStage: s.movementStage,
+      toStage: 17,
+      eventLabel: `Sales Invoice ${invoiceCode} finalized for Square payment`,
+      performedBy: ctx.performedBy,
+      notes: ctx.notes ?? undefined,
+    });
+  }
+  await db
+    .update(salesQuotesTable)
+    .set({ stage: 2, invoiceCode, invoicedAt: new Date() })
+    .where(and(eq(salesQuotesTable.id, quote.id), eq(salesQuotesTable.organizationId, quote.organizationId)));
+  return null;
+}
+
+async function transitionStartPayment(ctx: QuoteTransitionContext): Promise<string | null> {
+  const { quote } = ctx;
+  if (quote.stage !== 2) return "Only a Sales Invoice (Stage 2) can enter payment processing.";
+  const { wh2ZoneCount } = await getFacilityZoneCounts(ctx.tenant.organizationId, ctx.tenant.organizationName);
+  const resolved = resolveDenForStage(18, { zoneCount: wh2ZoneCount });
+  for (const s of ctx.heldSlabs) {
+    await db
+      .update(slabsTable)
+      .set({
+        whId: 2,
+        whLocationId: resolved.whLocationId,
+        whSlot: null,
+        denCode: resolved.denCode,
+        movementStage: 18,
+      })
+      .where(and(eq(slabsTable.id, s.id), eq(slabsTable.organizationId, quote.organizationId)));
+    await recordSlabMemo({
+      organizationId: quote.organizationId,
+      slabId: s.id,
+      slabRef: s.qbrSlabId,
+      fromDen: s.denCode,
+      toDen: resolved.denCode,
+      fromStage: s.movementStage,
+      toStage: 18,
+      eventLabel: `Sales Invoice ${quote.invoiceCode ?? quote.quoteCode} In Payment — Movement Memo appended to Client Packing List`,
+      performedBy: ctx.performedBy,
+      notes: ctx.notes ?? undefined,
+    });
+  }
+  await db
+    .update(salesQuotesTable)
+    .set({ stage: 3 })
+    .where(and(eq(salesQuotesTable.id, quote.id), eq(salesQuotesTable.organizationId, quote.organizationId)));
+  if (!quote.paymentUrl) {
+    try {
+      await generateAndPersistPaymentLink(quote.id, ctx.tenant.organizationId, ctx.tenant.organizationSlug);
+    } catch {
+      // Stage transition succeeds even if external payment provider is unavailable.
+    }
+  }
+  return null;
+}
+
+async function transitionMarkPaid(ctx: QuoteTransitionContext): Promise<string | null> {
+  const { quote } = ctx;
+  if (quote.stage !== 2 && quote.stage !== 3) {
+    return "Invoice must be in Stage 2 or Stage 3 to be marked Paid In Full.";
+  }
+  const now = new Date();
+  const txId = buildTransactionId(quote.invoiceCode ?? quote.quoteCode, now);
+  const [invoice] = await db
+    .select()
+    .from(salesInvoicesTable)
+    .where(and(eq(salesInvoicesTable.organizationId, quote.organizationId), eq(salesInvoicesTable.sourceQuoteId, quote.id)))
+    .limit(1);
+  await db.insert(paymentTransactionsTable).values({
+    organizationId: quote.organizationId,
+    salesQuoteId: invoice ? null : quote.id,
+    salesInvoiceId: invoice?.id ?? null,
+    provider: "manual",
+    paymentMethod: "manual",
+    status: "paid",
+    amount: invoice?.totalAmount ?? quote.totalAmount,
+    currency: invoice?.currency ?? "USD",
+    externalReference: txId,
+    recordedBy: ctx.performedBy,
+    paidAt: now,
+  });
+  if (invoice) {
+    await db
+      .update(salesInvoicesTable)
+      .set({ status: "paid", paidAt: now })
+      .where(and(eq(salesInvoicesTable.id, invoice.id), eq(salesInvoicesTable.organizationId, quote.organizationId)));
+  }
+  for (const s of ctx.heldSlabs) {
+    await db
+      .update(slabsTable)
+      .set({ whId: 3, whLocationId: 0, whSlot: 0, denCode: "3.0.0", movementStage: 19 })
+      .where(and(eq(slabsTable.id, s.id), eq(slabsTable.organizationId, quote.organizationId)));
+    await recordSlabMemo({
+      organizationId: quote.organizationId,
+      slabId: s.id,
+      slabRef: s.qbrSlabId,
+      fromDen: s.denCode,
+      toDen: "3.0.0",
+      fromStage: s.movementStage,
+      toStage: 19,
+      eventLabel: `SOLD: Paid in full (${txId}) — Client Packing List issued`,
+      performedBy: ctx.performedBy,
+      notes: ctx.notes ?? undefined,
+    });
+  }
+  await db
+    .update(salesQuotesTable)
+    .set({ stage: 4, transactionId: txId, paidAt: now })
+    .where(and(eq(salesQuotesTable.id, quote.id), eq(salesQuotesTable.organizationId, quote.organizationId)));
+  return null;
+}
+
+async function transitionCloseSale(ctx: QuoteTransitionContext): Promise<string | null> {
+  const { quote } = ctx;
+  if (quote.stage !== 4) {
+    return "Only a Paid In Full invoice (Stage 4) can be closed to final (3.0.1).";
+  }
+  for (const s of ctx.heldSlabs) {
+    await db
+      .update(slabsTable)
+      .set({ whId: 3, whLocationId: 0, whSlot: 1, denCode: "3.0.1", movementStage: 20 })
+      .where(and(eq(slabsTable.id, s.id), eq(slabsTable.organizationId, quote.organizationId)));
+    await recordSlabMemo({
+      organizationId: quote.organizationId,
+      slabId: s.id,
+      slabRef: s.qbrSlabId,
+      fromDen: s.denCode,
+      toDen: "3.0.1",
+      fromStage: s.movementStage,
+      toStage: 20,
+      eventLabel: "CLOSED: Sale manually moved to Final Den (AR / Finance)",
+      performedBy: ctx.performedBy,
+      notes: ctx.notes ?? undefined,
+    });
+  }
+  const [invoice] = await db
+    .select({ id: salesInvoicesTable.id })
+    .from(salesInvoicesTable)
+    .where(and(eq(salesInvoicesTable.organizationId, quote.organizationId), eq(salesInvoicesTable.sourceQuoteId, quote.id)))
+    .limit(1);
+  if (invoice) {
+    await db
+      .update(salesInvoicesTable)
+      .set({ status: "closed" })
+      .where(and(eq(salesInvoicesTable.id, invoice.id), eq(salesInvoicesTable.organizationId, quote.organizationId)));
+  }
+  await db
+    .update(salesQuotesTable)
+    .set({ stage: 5 })
+    .where(and(eq(salesQuotesTable.id, quote.id), eq(salesQuotesTable.organizationId, quote.organizationId)));
+  return null;
+}
+
+async function transitionCancelQuote(ctx: QuoteTransitionContext): Promise<string | null> {
+  const { quote } = ctx;
+  if (quote.stage < 1 || quote.stage > 3) {
+    return "Only sent quotes or unpaid invoices (Stages 1–3) can be cancelled back to Den 2.0.2.";
+  }
+  for (const s of ctx.heldSlabs) {
+    await db
+      .update(slabsTable)
+      .set({ whId: 2, whLocationId: 0, whSlot: 2, denCode: "2.0.2", movementStage: 14, activeQuoteId: null })
+      .where(and(eq(slabsTable.id, s.id), eq(slabsTable.organizationId, quote.organizationId)));
+    await recordSlabMemo({
+      organizationId: quote.organizationId,
+      slabId: s.id,
+      slabRef: s.qbrSlabId,
+      fromDen: s.denCode,
+      toDen: "2.0.2",
+      fromStage: s.movementStage,
+      toStage: 14,
+      eventLabel: `Quote/Invoice ${quote.invoiceCode ?? quote.quoteCode} cancelled — returned to 2.0.2 (TCF-HOLD-IN) for re-slotting`,
+      performedBy: ctx.performedBy,
+      notes: ctx.notes ?? undefined,
+    });
+  }
+  await db
+    .update(salesQuotesTable)
+    .set({ stage: 0, cancelledAt: new Date() })
+    .where(and(eq(salesQuotesTable.id, quote.id), eq(salesQuotesTable.organizationId, quote.organizationId)));
+  const [invoice] = await db
+    .select({ id: salesInvoicesTable.id })
+    .from(salesInvoicesTable)
+    .where(and(eq(salesInvoicesTable.organizationId, quote.organizationId), eq(salesInvoicesTable.sourceQuoteId, quote.id)))
+    .limit(1);
+  if (invoice) {
+    await db
+      .update(salesInvoicesTable)
+      .set({ status: "cancelled" })
+      .where(and(eq(salesInvoicesTable.id, invoice.id), eq(salesInvoicesTable.organizationId, quote.organizationId)));
+    await db
+      .update(paymentTransactionsTable)
+      .set({ status: "voided" })
+      .where(
+        and(
+          eq(paymentTransactionsTable.organizationId, quote.organizationId),
+          eq(paymentTransactionsTable.salesInvoiceId, invoice.id),
+          eq(paymentTransactionsTable.status, "pending"),
+        ),
+      );
+  }
+  return null;
+}
+
+const QUOTE_TRANSITION_HANDLERS: Record<string, (ctx: QuoteTransitionContext) => Promise<string | null>> = {
+  close_draft: transitionCloseDraft,
+  send_quote: transitionSendQuote,
+  finalize_invoice: transitionFinalizeInvoice,
+  start_payment: transitionStartPayment,
+  mark_paid: transitionMarkPaid,
+  close_sale: transitionCloseSale,
+  cancel_quote: transitionCancelQuote,
+};
 
 router.post("/quotes/:id/transition", async (req, res, next) => {
   try {
@@ -614,17 +1012,6 @@ router.post("/quotes/:id/transition", async (req, res, next) => {
       return;
     }
 
-    const heldSlabs = await db
-      .select()
-      .from(slabsTable)
-      .where(
-        and(
-          eq(slabsTable.organizationId, quote.organizationId),
-          eq(slabsTable.activeQuoteId, quote.id),
-        ),
-      );
-
-    const { action, performedBy, notes } = body.data;
     const [pendingVoid] = await db
       .select({ id: deletionRequestsTable.id })
       .from(deletionRequestsTable)
@@ -642,498 +1029,28 @@ router.post("/quotes/:id/transition", async (req, res, next) => {
       return;
     }
 
-    if (action === "close_draft") {
-      if (quote.stage !== -1) {
-        res.status(400).json({ error: "Only an Open Sales Draft (-1) can be closed unsent." });
-        return;
-      }
-      // Return slabs to their originally assigned TCF Den
-      for (const s of heldSlabs) {
-        const restoreDen = s.originalDenCode ?? "2.1.0";
-        const parts = restoreDen.split(".");
-        const loc = Number(parts[1]) || 1;
-        const slot = Number(parts[2]) || 0;
-        await db
-          .update(slabsTable)
-          .set({
-            whId: 2,
-            whLocationId: loc,
-            whSlot: slot,
-            denCode: restoreDen,
-            movementStage: 15,
-            activeQuoteId: null,
-          })
-          .where(
-            and(
-              eq(slabsTable.id, s.id),
-              eq(slabsTable.organizationId, quote.organizationId),
-            ),
-          );
-
-        await recordSlabMemo({
-          organizationId: quote.organizationId,
-          slabId: s.id,
-          slabRef: s.qbrSlabId,
-          fromDen: s.denCode,
-          toDen: restoreDen,
-          fromStage: s.movementStage,
-          toStage: 15,
-          eventLabel: `Closed Sales Draft ${quote.quoteCode}: Returned to original Den ${restoreDen}`,
-          performedBy,
-          notes,
-        });
-      }
-      await db
-        .update(salesQuotesTable)
-        .set({ stage: 0 })
-        .where(
-          and(
-            eq(salesQuotesTable.id, quote.id),
-            eq(salesQuotesTable.organizationId, quote.organizationId),
-          ),
-        );
-    } else if (action === "send_quote") {
-      if (quote.stage !== -1) {
-        res.status(400).json({ error: "Only an Open Sales Draft (-1) can be emailed as a Sales Quote." });
-        return;
-      }
-      const { wh2ZoneCount } = await getFacilityZoneCounts(
-        req.tenant!.organizationId,
-        req.tenant!.organizationName,
+    const heldSlabs = await db
+      .select()
+      .from(slabsTable)
+      .where(
+        and(
+          eq(slabsTable.organizationId, quote.organizationId),
+          eq(slabsTable.activeQuoteId, quote.id),
+        ),
       );
-      const resolved = resolveDenForStage(16, {
-        quoteCode: quote.quoteCode,
-        zoneCount: wh2ZoneCount,
-      });
-      const targetDen = resolved.denCode;
-      for (const s of heldSlabs) {
-        await db
-          .update(slabsTable)
-          .set({
-            whId: 2,
-            whLocationId: resolved.whLocationId,
-            whSlot: null,
-            denCode: targetDen,
-            movementStage: 16,
-          })
-          .where(
-            and(
-              eq(slabsTable.id, s.id),
-              eq(slabsTable.organizationId, quote.organizationId),
-            ),
-          );
 
-        await recordSlabMemo({
-          organizationId: quote.organizationId,
-          slabId: s.id,
-          slabRef: s.qbrSlabId,
-          fromDen: s.denCode,
-          toDen: targetDen,
-          fromStage: s.movementStage,
-          toStage: 16,
-          eventLabel: `Sales Quote ${quote.quoteCode} emailed to client — moved to ${targetDen}`,
-          performedBy,
-          notes,
-        });
-      }
-      await db
-        .update(salesQuotesTable)
-        .set({ stage: 1, quotedAt: new Date() })
-        .where(
-          and(
-            eq(salesQuotesTable.id, quote.id),
-            eq(salesQuotesTable.organizationId, quote.organizationId),
-          ),
-        );
-    } else if (action === "finalize_invoice") {
-      if (quote.stage !== 1) {
-        res.status(400).json({ error: "Only an active Sales Quote (Stage 1) can be finalized into a Sales Invoice." });
-        return;
-      }
-      const existingInvoices = await db
-        .select({ invoiceCode: salesInvoicesTable.invoiceCode })
-        .from(salesInvoicesTable)
-        .where(eq(salesInvoicesTable.organizationId, quote.organizationId));
-      const invoiceSeq = existingInvoices.length + 1;
-      const invoiceCode = buildInvoiceCode(quote.employeeInitials, invoiceSeq);
-      const quoteItems = await db
-        .select()
-        .from(quoteLineItemsTable)
-        .where(
-          and(
-            eq(quoteLineItemsTable.organizationId, quote.organizationId),
-            eq(quoteLineItemsTable.quoteId, quote.id),
-          ),
-        );
-      const taxLines = quoteItems.filter((item) => item.description.toLowerCase().startsWith("sales tax"));
-      const processingLines = quoteItems.filter((item) =>
-        item.description.toLowerCase().includes("processing fee"),
-      );
-      const salesTaxAmount = taxLines.reduce((sum, item) => sum + item.amount, 0);
-      const processingFeeAmount = processingLines.reduce((sum, item) => sum + item.amount, 0);
-      const clientId = await ensureQuoteClientLink(quote);
-      if (clientId == null) {
-        res.status(400).json({ error: "Select a saved client before finalizing this invoice." });
-        return;
-      }
-      const appSettings = await getOrCreateAppSettings(quote.organizationId);
-      const invoiceLines: FrozenInvoiceLine[] = quoteItems.map((item) => ({
-        sourceQuoteLineItemId: item.id,
-        lineNumber: item.lineNumber,
-        lineType: item.lineType,
-        slabId: item.slabId,
-        description: item.description,
-        amount: item.amount,
-      }));
-      await createSalesInvoiceSnapshot({
+    const handler = QUOTE_TRANSITION_HANDLERS[body.data.action];
+    if (handler) {
+      const transitionError = await handler({
         quote,
-        clientId,
-        invoiceCode,
-        pricingSnapshotVersion: taxLines.length || processingLines.length ? 1 : 0,
-        refundWindowHours: appSettings.refundWindowHours,
-        refundWindowConfigured: appSettings.refundWindowConfigured,
-        pricing: {
-          subtotal: quote.subtotal,
-          discountAmount: quote.discountTotal,
-          salesTaxRatePercent: rateFromLineDescription(taxLines[0]?.description),
-          salesTaxAmount,
-          paymentProcessingFeePercent: rateFromLineDescription(processingLines[0]?.description),
-          processingFeeAmount,
-          cashTotal: Math.round((quote.totalAmount - processingFeeAmount) * 100) / 100,
-          totalAmount: quote.totalAmount,
-        },
-        lines: invoiceLines,
+        heldSlabs,
+        performedBy: body.data.performedBy,
+        notes: body.data.notes,
+        tenant: req.tenant!,
       });
-      const { wh2ZoneCount } = await getFacilityZoneCounts(
-        req.tenant!.organizationId,
-        req.tenant!.organizationName,
-      );
-      const resolved = resolveDenForStage(17, {
-        invoiceCode,
-        zoneCount: wh2ZoneCount,
-      });
-      const targetDen = resolved.denCode;
-
-      for (const s of heldSlabs) {
-        await db
-          .update(slabsTable)
-          .set({
-            whId: 2,
-            whLocationId: resolved.whLocationId,
-            whSlot: null,
-            denCode: targetDen,
-            movementStage: 17,
-          })
-          .where(
-            and(
-              eq(slabsTable.id, s.id),
-              eq(slabsTable.organizationId, quote.organizationId),
-            ),
-          );
-
-        await recordSlabMemo({
-          organizationId: quote.organizationId,
-          slabId: s.id,
-          slabRef: s.qbrSlabId,
-          fromDen: s.denCode,
-          toDen: targetDen,
-          fromStage: s.movementStage,
-          toStage: 17,
-          eventLabel: `Sales Invoice ${invoiceCode} finalized for Square payment`,
-          performedBy,
-          notes,
-        });
-      }
-      await db
-        .update(salesQuotesTable)
-        .set({ stage: 2, invoiceCode, invoicedAt: new Date() })
-        .where(
-          and(
-            eq(salesQuotesTable.id, quote.id),
-            eq(salesQuotesTable.organizationId, quote.organizationId),
-          ),
-        );
-    } else if (action === "start_payment") {
-      if (quote.stage !== 2) {
-        res.status(400).json({ error: "Only a Sales Invoice (Stage 2) can enter payment processing." });
+      if (transitionError) {
+        res.status(400).json({ error: transitionError });
         return;
-      }
-      const { wh2ZoneCount } = await getFacilityZoneCounts(
-        req.tenant!.organizationId,
-        req.tenant!.organizationName,
-      );
-      const resolved = resolveDenForStage(18, { zoneCount: wh2ZoneCount });
-      for (const s of heldSlabs) {
-        await db
-          .update(slabsTable)
-          .set({
-            whId: 2,
-            whLocationId: resolved.whLocationId,
-            whSlot: null,
-            denCode: resolved.denCode,
-            movementStage: 18,
-          })
-          .where(
-            and(
-              eq(slabsTable.id, s.id),
-              eq(slabsTable.organizationId, quote.organizationId),
-            ),
-          );
-
-        await recordSlabMemo({
-          organizationId: quote.organizationId,
-          slabId: s.id,
-          slabRef: s.qbrSlabId,
-          fromDen: s.denCode,
-          toDen: resolved.denCode,
-          fromStage: s.movementStage,
-          toStage: 18,
-          eventLabel: `Sales Invoice ${quote.invoiceCode ?? quote.quoteCode} In Payment — Movement Memo appended to Client Packing List`,
-          performedBy,
-          notes,
-        });
-      }
-      await db
-        .update(salesQuotesTable)
-        .set({ stage: 3 })
-        .where(
-          and(
-            eq(salesQuotesTable.id, quote.id),
-            eq(salesQuotesTable.organizationId, quote.organizationId),
-          ),
-        );
-      if (!quote.paymentUrl) {
-        try {
-          await generateAndPersistPaymentLink(
-            quote.id,
-            req.tenant!.organizationId,
-            req.tenant!.organizationSlug,
-          );
-        } catch {
-          // Stage transition succeeds even if external payment provider is unavailable.
-        }
-      }
-    } else if (action === "mark_paid") {
-      if (quote.stage !== 2 && quote.stage !== 3) {
-        res.status(400).json({ error: "Invoice must be in Stage 2 or Stage 3 to be marked Paid In Full." });
-        return;
-      }
-      const now = new Date();
-      const txId = buildTransactionId(quote.invoiceCode ?? quote.quoteCode, now);
-      const [invoice] = await db
-        .select()
-        .from(salesInvoicesTable)
-        .where(
-          and(
-            eq(salesInvoicesTable.organizationId, quote.organizationId),
-            eq(salesInvoicesTable.sourceQuoteId, quote.id),
-          ),
-        )
-        .limit(1);
-      await db.insert(paymentTransactionsTable).values({
-        organizationId: quote.organizationId,
-        salesQuoteId: invoice ? null : quote.id,
-        salesInvoiceId: invoice?.id ?? null,
-        provider: "manual",
-        paymentMethod: "manual",
-        status: "paid",
-        amount: invoice?.totalAmount ?? quote.totalAmount,
-        currency: invoice?.currency ?? "USD",
-        externalReference: txId,
-        recordedBy: performedBy,
-        paidAt: now,
-      });
-      if (invoice) {
-        await db
-          .update(salesInvoicesTable)
-          .set({ status: "paid", paidAt: now })
-          .where(
-            and(
-              eq(salesInvoicesTable.id, invoice.id),
-              eq(salesInvoicesTable.organizationId, quote.organizationId),
-            ),
-          );
-      }
-      for (const s of heldSlabs) {
-        await db
-          .update(slabsTable)
-          .set({
-            whId: 3,
-            whLocationId: 0,
-            whSlot: 0,
-            denCode: "3.0.0",
-            movementStage: 19,
-          })
-          .where(
-            and(
-              eq(slabsTable.id, s.id),
-              eq(slabsTable.organizationId, quote.organizationId),
-            ),
-          );
-
-        await recordSlabMemo({
-          organizationId: quote.organizationId,
-          slabId: s.id,
-          slabRef: s.qbrSlabId,
-          fromDen: s.denCode,
-          toDen: "3.0.0",
-          fromStage: s.movementStage,
-          toStage: 19,
-          eventLabel: `SOLD: Paid in full (${txId}) — Client Packing List issued`,
-          performedBy,
-          notes,
-        });
-      }
-      await db
-        .update(salesQuotesTable)
-        .set({ stage: 4, transactionId: txId, paidAt: now })
-        .where(
-          and(
-            eq(salesQuotesTable.id, quote.id),
-            eq(salesQuotesTable.organizationId, quote.organizationId),
-          ),
-        );
-    } else if (action === "close_sale") {
-      if (quote.stage !== 4) {
-        res.status(400).json({ error: "Only a Paid In Full invoice (Stage 4) can be closed to final (3.0.1)." });
-        return;
-      }
-      for (const s of heldSlabs) {
-        await db
-          .update(slabsTable)
-          .set({
-            whId: 3,
-            whLocationId: 0,
-            whSlot: 1,
-            denCode: "3.0.1",
-            movementStage: 20,
-          })
-          .where(
-            and(
-              eq(slabsTable.id, s.id),
-              eq(slabsTable.organizationId, quote.organizationId),
-            ),
-          );
-
-        await recordSlabMemo({
-          organizationId: quote.organizationId,
-          slabId: s.id,
-          slabRef: s.qbrSlabId,
-          fromDen: s.denCode,
-          toDen: "3.0.1",
-          fromStage: s.movementStage,
-          toStage: 20,
-          eventLabel: "CLOSED: Sale manually moved to Final Den (AR / Finance)",
-          performedBy,
-          notes,
-        });
-      }
-      const [invoice] = await db
-        .select({ id: salesInvoicesTable.id })
-        .from(salesInvoicesTable)
-        .where(
-          and(
-            eq(salesInvoicesTable.organizationId, quote.organizationId),
-            eq(salesInvoicesTable.sourceQuoteId, quote.id),
-          ),
-        )
-        .limit(1);
-      if (invoice) {
-        await db
-          .update(salesInvoicesTable)
-          .set({ status: "closed" })
-          .where(
-            and(
-              eq(salesInvoicesTable.id, invoice.id),
-              eq(salesInvoicesTable.organizationId, quote.organizationId),
-            ),
-          );
-      }
-      await db
-        .update(salesQuotesTable)
-        .set({ stage: 5 })
-        .where(
-          and(
-            eq(salesQuotesTable.id, quote.id),
-            eq(salesQuotesTable.organizationId, quote.organizationId),
-          ),
-        );
-    } else if (action === "cancel_quote") {
-      if (quote.stage < 1 || quote.stage > 3) {
-        res.status(400).json({ error: "Only sent quotes or unpaid invoices (Stages 1–3) can be cancelled back to Den 2.0.2." });
-        return;
-      }
-      // Per NQT Standard: slabs on closed/cancelled sent quotes & invoices return to 2.0.2 for re-slotting
-      for (const s of heldSlabs) {
-        await db
-          .update(slabsTable)
-          .set({
-            whId: 2,
-            whLocationId: 0,
-            whSlot: 2,
-            denCode: "2.0.2",
-            movementStage: 14,
-            activeQuoteId: null,
-          })
-          .where(
-            and(
-              eq(slabsTable.id, s.id),
-              eq(slabsTable.organizationId, quote.organizationId),
-            ),
-          );
-
-        await recordSlabMemo({
-          organizationId: quote.organizationId,
-          slabId: s.id,
-          slabRef: s.qbrSlabId,
-          fromDen: s.denCode,
-          toDen: "2.0.2",
-          fromStage: s.movementStage,
-          toStage: 14,
-          eventLabel: `Quote/Invoice ${quote.invoiceCode ?? quote.quoteCode} cancelled — returned to 2.0.2 (TCF-HOLD-IN) for re-slotting`,
-          performedBy,
-          notes,
-        });
-      }
-      await db
-        .update(salesQuotesTable)
-        .set({ stage: 0, cancelledAt: new Date() })
-        .where(
-          and(
-            eq(salesQuotesTable.id, quote.id),
-            eq(salesQuotesTable.organizationId, quote.organizationId),
-          ),
-        );
-      const [invoice] = await db
-        .select({ id: salesInvoicesTable.id })
-        .from(salesInvoicesTable)
-        .where(
-          and(
-            eq(salesInvoicesTable.organizationId, quote.organizationId),
-            eq(salesInvoicesTable.sourceQuoteId, quote.id),
-          ),
-        )
-        .limit(1);
-      if (invoice) {
-        await db
-          .update(salesInvoicesTable)
-          .set({ status: "cancelled" })
-          .where(
-            and(
-              eq(salesInvoicesTable.id, invoice.id),
-              eq(salesInvoicesTable.organizationId, quote.organizationId),
-            ),
-          );
-        await db
-          .update(paymentTransactionsTable)
-          .set({ status: "voided" })
-          .where(
-            and(
-              eq(paymentTransactionsTable.organizationId, quote.organizationId),
-              eq(paymentTransactionsTable.salesInvoiceId, invoice.id),
-              eq(paymentTransactionsTable.status, "pending"),
-            ),
-          );
       }
     }
 
@@ -1143,6 +1060,21 @@ router.post("/quotes/:id/transition", async (req, res, next) => {
     next(err);
   }
 });
+
+function computeQuoteCashTotalUsd(
+  invoice: { cashTotal: number } | undefined,
+  items: Array<typeof quoteLineItemsTable.$inferSelect>,
+  quoteTotal: number,
+): number {
+  if (invoice) return invoice.cashTotal;
+  const feeItem = items.find(
+    (li) => li.lineType === "sales_metadata" && li.description.toLowerCase().includes("processing fee"),
+  );
+  if (feeItem && feeItem.amount > 0) {
+    return Math.round((quoteTotal - feeItem.amount) * 100) / 100;
+  }
+  return quoteTotal;
+}
 
 async function generateAndPersistPaymentLink(
   quoteId: number,
@@ -1165,9 +1097,6 @@ async function generateAndPersistPaymentLink(
     .from(quoteLineItemsTable)
     .where(and(eq(quoteLineItemsTable.quoteId, quote.id), eq(quoteLineItemsTable.organizationId, quote.organizationId)));
 
-  const feeItem = items.find(
-    (li) => li.lineType === "sales_metadata" && li.description.toLowerCase().includes("processing fee"),
-  );
   const slabCount = items.filter((li) => li.lineType === "inventory" && li.slabId != null).length;
   const [invoice] = await db
     .select()
@@ -1179,12 +1108,7 @@ async function generateAndPersistPaymentLink(
       ),
     )
     .limit(1);
-  const cashTotalUsd =
-    invoice
-      ? invoice.cashTotal
-      : feeItem && feeItem.amount > 0
-      ? Math.round((quote.totalAmount - feeItem.amount) * 100) / 100
-      : quote.totalAmount;
+  const cashTotalUsd = computeQuoteCashTotalUsd(invoice, items, quote.totalAmount);
 
   const providerConfig = await loadDecryptedPaymentProvider(organizationSlug, organizationId);
   const adapter = PAYMENT_PROVIDER_REGISTRY[providerConfig.provider];
@@ -1201,6 +1125,7 @@ async function generateAndPersistPaymentLink(
   }
 
   const refCode = invoice?.invoiceCode ?? quote.invoiceCode ?? quote.quoteCode;
+  const docLabel = invoice || quote.invoiceCode ? "Sales Invoice" : "Sales Quote";
   const result = await adapter.createInvoicePaymentLink(providerConfig, {
     invoiceCode: refCode,
     quoteCode: quote.quoteCode,
@@ -1208,7 +1133,7 @@ async function generateAndPersistPaymentLink(
     clientEmail: quote.clientEmail ?? null,
     totalAmountUsd: invoice?.totalAmount ?? quote.totalAmount,
     cashTotalUsd,
-    description: `${invoice || quote.invoiceCode ? "Sales Invoice" : "Sales Quote"} ${refCode} (${slabCount} slab(s))`,
+    description: `${docLabel} ${refCode} (${slabCount} slab(s))`,
   });
 
   if (result.paymentUrl) {

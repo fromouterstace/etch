@@ -105,6 +105,362 @@ type SeoAuditsPayload = {
   audits: SeoAuditRow[];
 };
 
+async function sendSuperAdminRequest<T>(path: string, method: "POST" | "DELETE", body: unknown, fallbackError: string): Promise<T> {
+  const res = await fetch(apiUrl(path), {
+    method,
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const json = (await res.json()) as T & { error?: string };
+  if (!res.ok) throw new Error(json.error || `${fallbackError} (HTTP ${res.status})`);
+  return json;
+}
+
+function SuperAdminOrgRow({
+  org,
+  busyOrgId,
+  auditingKey,
+  onToggleStatus,
+  onRunAudit,
+  onExport,
+  onRequestDelete,
+}: {
+  org: OrgHealthRow;
+  busyOrgId: number | null;
+  auditingKey: string | null;
+  onToggleStatus: (org: OrgHealthRow) => void;
+  onRunAudit: (orgId: number) => void;
+  onExport: (org: OrgHealthRow) => void;
+  onRequestDelete: (org: OrgHealthRow) => void;
+}) {
+  return (
+    <tr className={rowCls} data-testid={`super-admin-org-${org.slug}`}>
+      <td className={td}>
+        <div className="font-semibold">{org.name}</div>
+        <div className="text-xs font-mono text-muted-foreground">/{org.slug} · ID {org.id}</div>
+      </td>
+      <td className={td}>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span
+            className={cn(
+              "text-[11px] font-mono uppercase px-2 py-0.5 rounded-full border",
+              org.status === "suspended"
+                ? "bg-destructive/15 text-destructive border-destructive/30"
+                : "bg-emerald-500/10 text-emerald-700 border-emerald-500/30",
+            )}
+          >
+            {org.status}
+          </span>
+          <span className="text-xs text-muted-foreground">{org.planLabel}</span>
+        </div>
+        {org.trialExpired && (
+          <div className="text-[11px] text-destructive mt-0.5 font-medium">Trial expired</div>
+        )}
+      </td>
+      <td className={td}>
+        <span className="font-mono font-semibold">
+          {org.dau} / {org.wau} / {org.mau}
+        </span>
+      </td>
+      <td className={td}>
+        <div className="font-mono font-semibold">{org.abandonedCartsCount}</div>
+        <div className="text-xs text-muted-foreground">{usd(org.abandonedCartsValueUsd)}</div>
+      </td>
+      <td className={td}>
+        <div className="font-mono text-xs">
+          {org.seats} seats · {org.activeSlabs.toLocaleString()} slabs · {org.monthlyAiIngests} AI
+        </div>
+      </td>
+      <td className={td}>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <Button
+            size="sm"
+            variant={org.status === "suspended" ? "default" : "outline"}
+            disabled={busyOrgId === org.id}
+            onClick={() => onToggleStatus(org)}
+            data-testid={`button-toggle-status-${org.slug}`}
+          >
+            {org.status === "suspended" ? (
+              <>
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Reactivate
+              </>
+            ) : (
+              <>
+                <Ban className="w-3.5 h-3.5" />
+                Suspend
+              </>
+            )}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={auditingKey === `org-${org.id}`}
+            onClick={() => onRunAudit(org.id)}
+            data-testid={`button-seo-audit-${org.slug}`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            {auditingKey === `org-${org.id}` ? "Auditing..." : "SEO/GEO"}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => onExport(org)}
+            data-testid={`button-export-${org.slug}`}
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export
+          </Button>
+          {org.slug !== "tcf" && (
+            <Button
+              size="sm"
+              variant="destructive"
+              onClick={() => onRequestDelete(org)}
+              data-testid={`button-delete-${org.slug}`}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Delete
+            </Button>
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+function SuperAdminSeoPanel({
+  seoAudits,
+  customAuditUrl,
+  setCustomAuditUrl,
+  auditingKey,
+  onRunCustomAudit,
+}: {
+  seoAudits: SeoAuditsPayload | undefined;
+  customAuditUrl: string;
+  setCustomAuditUrl: (v: string) => void;
+  auditingKey: string | null;
+  onRunCustomAudit: () => void;
+}) {
+  const audits = seoAudits?.audits ?? [];
+  return (
+    <Panel title="SEO & AEO / GEO Monitoring (Claude-Powered)" icon={Globe}>
+      <div className="space-y-4" data-testid="panel-seo-aeo-geo">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-4 text-xs font-mono">
+            <span>Avg SEO: <strong>{seoAudits?.summary.averageSeoScore ?? "—"}</strong>/100</span>
+            <span>Avg AEO: <strong>{seoAudits?.summary.averageAeoScore ?? "—"}</strong>/100</span>
+            <span>Avg GEO: <strong>{seoAudits?.summary.averageGeoScore ?? "—"}</strong>/100</span>
+          </div>
+          <div className="flex items-center gap-2 flex-1 max-w-md justify-end">
+            <Input
+              value={customAuditUrl}
+              onChange={(e) => setCustomAuditUrl(e.target.value)}
+              placeholder="https://example.com (blank = platform root)"
+              className="h-8 text-xs"
+              data-testid="input-seo-audit-url"
+            />
+            <Button
+              size="sm"
+              disabled={auditingKey === "custom"}
+              onClick={onRunCustomAudit}
+              data-testid="button-run-seo-audit"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              {auditingKey === "custom" ? "Auditing..." : "Run Audit"}
+            </Button>
+          </div>
+        </div>
+
+        {audits.length === 0 ? (
+          <div className="text-xs text-muted-foreground rounded-md border border-dashed border-border p-4">
+            No SEO / AEO / GEO audits recorded yet. Click <strong>Run Audit</strong> above or{" "}
+            <strong>SEO/GEO</strong> on any organization row to run a live technical + Claude citation-readiness audit.
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {audits.slice(0, 8).map((audit) => (
+              <div
+                key={audit.id}
+                className="rounded-lg border border-border bg-secondary/15 p-4 space-y-2.5"
+                data-testid={`seo-audit-row-${audit.id}`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-mono text-xs font-semibold">{audit.targetUrl}</div>
+                    <div className="text-[11px] text-muted-foreground">
+                      Audited {new Date(audit.auditedAt).toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 font-mono text-xs">
+                    <span className="px-2 py-0.5 rounded border border-border bg-card">SEO <strong>{audit.seoScore}</strong></span>
+                    <span className="px-2 py-0.5 rounded border border-border bg-card">AEO <strong>{audit.aeoScore}</strong></span>
+                    <span className="px-2 py-0.5 rounded border border-border bg-card">GEO <strong>{audit.geoScore}</strong></span>
+                  </div>
+                </div>
+
+                {audit.claudeSummary && (
+                  <p className="text-xs text-foreground/90 bg-card border border-border rounded-md p-2.5">
+                    <span className="font-semibold text-primary">Claude Verdict: </span>
+                    {audit.claudeSummary}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap gap-1.5 text-[11px] font-mono">
+                  {[
+                    { label: "JSON-LD", ok: audit.checks?.hasJsonLd },
+                    { label: "llms.txt", ok: audit.checks?.hasLlmsTxt },
+                    { label: "robots.txt", ok: audit.checks?.hasRobotsTxt },
+                    { label: "sitemap.xml", ok: audit.checks?.hasSitemapXml },
+                    { label: "OpenGraph", ok: audit.checks?.hasOpenGraph },
+                    { label: "Canonical", ok: audit.checks?.hasCanonical },
+                  ].map((chk) => (
+                    <span
+                      key={chk.label}
+                      className={cn(
+                        "px-2 py-0.5 rounded-full border",
+                        chk.ok
+                          ? "bg-emerald-500/10 text-emerald-700 border-emerald-500/30"
+                          : "bg-amber-500/10 text-amber-700 border-amber-500/30",
+                      )}
+                    >
+                      {chk.ok ? "✓" : "✗"} {chk.label}
+                    </span>
+                  ))}
+                </div>
+
+                {Array.isArray(audit.recommendations) && audit.recommendations.length > 0 && (
+                  <ul className="space-y-1 text-xs">
+                    {audit.recommendations.slice(0, 4).map((rec, i) => (
+                      <li key={i} className="text-muted-foreground">
+                        <span className="font-mono font-semibold text-foreground">
+                          [{rec.category}/{rec.priority.toUpperCase()}]
+                        </span>{" "}
+                        <strong className="text-foreground">{rec.title}:</strong> {rec.action}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+function SuperAdminDeleteTenantDialog({
+  deleteTarget,
+  confirmSlug,
+  setConfirmSlug,
+  deleting,
+  onClose,
+  onConfirm,
+}: {
+  deleteTarget: OrgHealthRow | null;
+  confirmSlug: string;
+  setConfirmSlug: (v: string) => void;
+  deleting: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <Dialog open={Boolean(deleteTarget)} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Delete tenant permanently?</DialogTitle>
+          <DialogDescription>
+            This permanently removes <strong>{deleteTarget?.name}</strong> and all of its inventory, quotes,
+            clients, and usage records. Type <code className="font-mono">{deleteTarget?.slug}</code> to confirm.
+          </DialogDescription>
+        </DialogHeader>
+        <Input
+          value={confirmSlug}
+          onChange={(e) => setConfirmSlug(e.target.value)}
+          placeholder={deleteTarget?.slug ?? ""}
+          data-testid="input-confirm-delete-slug"
+        />
+        <div className="flex justify-end gap-2 mt-2">
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button
+            variant="destructive"
+            disabled={deleting || confirmSlug.trim() !== deleteTarget?.slug}
+            onClick={onConfirm}
+            data-testid="button-confirm-delete-tenant"
+          >
+            {deleting ? "Deleting..." : "Delete Permanently"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SuperAdminKpiGrid({ summary }: { summary: SuperAdminOverview["summary"] | undefined }) {
+  const s = summary ?? {
+    dau: 0,
+    wau: 0,
+    mau: 0,
+    totalOrganizations: 0,
+    activeOrganizations: 0,
+    suspendedOrganizations: 0,
+    incompleteOrganizations: 0,
+    totalActiveSlabs: 0,
+    totalMonthlyAiIngests: 0,
+    abandonedCartsCount: 0,
+    abandonedCartsValueUsd: 0,
+  };
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="rounded-xl border border-border bg-card p-4 space-y-1" data-testid="kpi-dau-wau-mau">
+        <div className="flex items-center justify-between text-xs text-muted-foreground">
+          <span>Platform DAU / WAU / MAU</span>
+          <Users className="w-4 h-4 text-primary" />
+        </div>
+        <div className="text-2xl font-bold font-mono">
+          {s.dau} <span className="text-muted-foreground font-normal">/</span> {s.wau}{" "}
+          <span className="text-muted-foreground font-normal">/</span> {s.mau}
+        </div>
+        <div className="text-xs text-muted-foreground">Distinct active users (1d / 7d / 30d)</div>
+      </div>
+
+      <div className="rounded-xl border border-border bg-card p-4 space-y-1" data-testid="kpi-abandoned-carts">
+        <div className="flex items-center justify-between text-xs text-muted-foreground">
+          <span>Abandoned Carts (24h+)</span>
+          <ShoppingCart className="w-4 h-4 text-amber-600" />
+        </div>
+        <div className="text-2xl font-bold font-mono">{s.abandonedCartsCount}</div>
+        <div className="text-xs text-muted-foreground">
+          {usd(s.abandonedCartsValueUsd)} stalled in open quotes
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-border bg-card p-4 space-y-1" data-testid="kpi-tenants">
+        <div className="flex items-center justify-between text-xs text-muted-foreground">
+          <span>Organizations</span>
+          <Building2 className="w-4 h-4 text-primary" />
+        </div>
+        <div className="text-2xl font-bold font-mono">{s.totalOrganizations}</div>
+        <div className="text-xs text-muted-foreground">
+          {s.activeOrganizations} active · {s.suspendedOrganizations} suspended · {s.incompleteOrganizations} incomplete
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-border bg-card p-4 space-y-1" data-testid="kpi-usage">
+        <div className="flex items-center justify-between text-xs text-muted-foreground">
+          <span>Platform Inventory &amp; AI</span>
+          <Layers className="w-4 h-4 text-primary" />
+        </div>
+        <div className="text-2xl font-bold font-mono">{s.totalActiveSlabs.toLocaleString()}</div>
+        <div className="text-xs text-muted-foreground">
+          active slabs · {s.totalMonthlyAiIngests.toLocaleString()} AI ingests this month
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function SuperAdminPage() {
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -127,18 +483,12 @@ export default function SuperAdminPage() {
   const runAudit = async (opts: { organizationId?: number | null; targetUrl?: string; key: string }) => {
     setAuditingKey(opts.key);
     try {
-      const res = await fetch(apiUrl("/api/super-admin/seo-audits/run"), {
-        method: "POST",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          organizationId: opts.organizationId ?? null,
-          targetUrl: opts.targetUrl?.trim() || undefined,
-          useClaude: true,
-        }),
-      });
-      const json = (await res.json()) as { error?: string; seoScore?: number; aeoScore?: number; geoScore?: number };
-      if (!res.ok) throw new Error(json.error || `Audit failed (HTTP ${res.status})`);
+      const json = await sendSuperAdminRequest<{ seoScore?: number; aeoScore?: number; geoScore?: number }>(
+        "/api/super-admin/seo-audits/run",
+        "POST",
+        { organizationId: opts.organizationId ?? null, targetUrl: opts.targetUrl?.trim() || undefined, useClaude: true },
+        "Audit failed",
+      );
       toast({
         title: "SEO / AEO / GEO audit completed",
         description: `SEO ${json.seoScore}/100 · AEO ${json.aeoScore}/100 · GEO ${json.geoScore}/100`,
@@ -168,14 +518,7 @@ export default function SuperAdminPage() {
     const nextStatus = org.status === "suspended" ? "active" : "suspended";
     setBusyOrgId(org.id);
     try {
-      const res = await fetch(apiUrl(`/api/super-admin/organizations/${org.id}/status`), {
-        method: "POST",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ status: nextStatus }),
-      });
-      const json = (await res.json()) as { error?: string };
-      if (!res.ok) throw new Error(json.error || `Status update failed (HTTP ${res.status})`);
+      await sendSuperAdminRequest(`/api/super-admin/organizations/${org.id}/status`, "POST", { status: nextStatus }, "Status update failed");
       toast({
         title: nextStatus === "suspended" ? "Organization suspended" : "Organization reactivated",
         description: `${org.name} is now ${nextStatus}.`,
@@ -196,14 +539,7 @@ export default function SuperAdminPage() {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      const res = await fetch(apiUrl(`/api/super-admin/organizations/${deleteTarget.id}`), {
-        method: "DELETE",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ confirmSlug: confirmSlug.trim() }),
-      });
-      const json = (await res.json()) as { error?: string };
-      if (!res.ok) throw new Error(json.error || `Delete failed (HTTP ${res.status})`);
+      await sendSuperAdminRequest(`/api/super-admin/organizations/${deleteTarget.id}`, "DELETE", { confirmSlug: confirmSlug.trim() }, "Delete failed");
       toast({
         title: "Tenant deleted",
         description: `${deleteTarget.name} and all associated records were permanently removed.`,
@@ -245,52 +581,7 @@ export default function SuperAdminPage() {
         <TableSkeleton rows={6} />
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-xl border border-border bg-card p-4 space-y-1" data-testid="kpi-dau-wau-mau">
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span>Platform DAU / WAU / MAU</span>
-                <Users className="w-4 h-4 text-primary" />
-              </div>
-              <div className="text-2xl font-bold font-mono">
-                {summary?.dau ?? 0} <span className="text-muted-foreground font-normal">/</span> {summary?.wau ?? 0}{" "}
-                <span className="text-muted-foreground font-normal">/</span> {summary?.mau ?? 0}
-              </div>
-              <div className="text-xs text-muted-foreground">Distinct active users (1d / 7d / 30d)</div>
-            </div>
-
-            <div className="rounded-xl border border-border bg-card p-4 space-y-1" data-testid="kpi-abandoned-carts">
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span>Abandoned Carts (24h+)</span>
-                <ShoppingCart className="w-4 h-4 text-amber-600" />
-              </div>
-              <div className="text-2xl font-bold font-mono">{summary?.abandonedCartsCount ?? 0}</div>
-              <div className="text-xs text-muted-foreground">
-                {usd(summary?.abandonedCartsValueUsd ?? 0)} stalled in open quotes
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-border bg-card p-4 space-y-1" data-testid="kpi-tenants">
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span>Organizations</span>
-                <Building2 className="w-4 h-4 text-primary" />
-              </div>
-              <div className="text-2xl font-bold font-mono">{summary?.totalOrganizations ?? 0}</div>
-              <div className="text-xs text-muted-foreground">
-                {summary?.activeOrganizations ?? 0} active · {summary?.suspendedOrganizations ?? 0} suspended · {summary?.incompleteOrganizations ?? 0} incomplete
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-border bg-card p-4 space-y-1" data-testid="kpi-usage">
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span>Platform Inventory &amp; AI</span>
-                <Layers className="w-4 h-4 text-primary" />
-              </div>
-              <div className="text-2xl font-bold font-mono">{(summary?.totalActiveSlabs ?? 0).toLocaleString()}</div>
-              <div className="text-xs text-muted-foreground">
-                active slabs · {(summary?.totalMonthlyAiIngests ?? 0).toLocaleString()} AI ingests this month
-              </div>
-            </div>
-          </div>
+          <SuperAdminKpiGrid summary={summary} />
 
           <Panel title="Completed Organizations — Health, Engagement & Support Actions" icon={ShieldAlert}>
             <div className="overflow-x-auto">
@@ -307,100 +598,19 @@ export default function SuperAdminPage() {
                 </thead>
                 <tbody>
                   {orgs.map((org) => (
-                    <tr key={org.id} className={rowCls} data-testid={`super-admin-org-${org.slug}`}>
-                      <td className={td}>
-                        <div className="font-semibold">{org.name}</div>
-                        <div className="text-xs font-mono text-muted-foreground">/{org.slug} · ID {org.id}</div>
-                      </td>
-                      <td className={td}>
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={cn(
-                              "text-[11px] font-mono uppercase px-2 py-0.5 rounded-full border",
-                              org.status === "suspended"
-                                ? "bg-destructive/15 text-destructive border-destructive/30"
-                                : "bg-emerald-500/10 text-emerald-700 border-emerald-500/30",
-                            )}
-                          >
-                            {org.status}
-                          </span>
-                          <span className="text-xs text-muted-foreground">{org.planLabel}</span>
-                        </div>
-                        {org.trialExpired && (
-                          <div className="text-[11px] text-destructive mt-0.5 font-medium">Trial expired</div>
-                        )}
-                      </td>
-                      <td className={td}>
-                        <span className="font-mono font-semibold">
-                          {org.dau} / {org.wau} / {org.mau}
-                        </span>
-                      </td>
-                      <td className={td}>
-                        <div className="font-mono font-semibold">{org.abandonedCartsCount}</div>
-                        <div className="text-xs text-muted-foreground">{usd(org.abandonedCartsValueUsd)}</div>
-                      </td>
-                      <td className={td}>
-                        <div className="font-mono text-xs">
-                          {org.seats} seats · {org.activeSlabs.toLocaleString()} slabs · {org.monthlyAiIngests} AI
-                        </div>
-                      </td>
-                      <td className={td}>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <Button
-                            size="sm"
-                            variant={org.status === "suspended" ? "default" : "outline"}
-                            disabled={busyOrgId === org.id}
-                            onClick={() => void toggleStatus(org)}
-                            data-testid={`button-toggle-status-${org.slug}`}
-                          >
-                            {org.status === "suspended" ? (
-                              <>
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                Reactivate
-                              </>
-                            ) : (
-                              <>
-                                <Ban className="w-3.5 h-3.5" />
-                                Suspend
-                              </>
-                            )}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={auditingKey === `org-${org.id}`}
-                            onClick={() => void runAudit({ organizationId: org.id, key: `org-${org.id}` })}
-                            data-testid={`button-seo-audit-${org.slug}`}
-                          >
-                            <Sparkles className="w-3.5 h-3.5" />
-                            {auditingKey === `org-${org.id}` ? "Auditing..." : "SEO/GEO"}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => exportTenant(org)}
-                            data-testid={`button-export-${org.slug}`}
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            Export
-                          </Button>
-                          {org.slug !== "tcf" && (
-                            <Button
-                              size="sm"
-                              variant="destructive"
-                              onClick={() => {
-                                setDeleteTarget(org);
-                                setConfirmSlug("");
-                              }}
-                              data-testid={`button-delete-${org.slug}`}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              Delete
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
+                    <SuperAdminOrgRow
+                      key={org.id}
+                      org={org}
+                      busyOrgId={busyOrgId}
+                      auditingKey={auditingKey}
+                      onToggleStatus={(target) => void toggleStatus(target)}
+                      onRunAudit={(organizationId) => void runAudit({ organizationId, key: `org-${organizationId}` })}
+                      onExport={exportTenant}
+                      onRequestDelete={(target) => {
+                        setDeleteTarget(target);
+                        setConfirmSlug("");
+                      }}
+                    />
                   ))}
                 </tbody>
               </table>
@@ -425,157 +635,24 @@ export default function SuperAdminPage() {
             </Panel>
           )}
 
-          <Panel title="SEO & AEO / GEO Monitoring (Claude-Powered)" icon={Globe}>
-            <div className="space-y-4" data-testid="panel-seo-aeo-geo">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-4 text-xs font-mono">
-                  <span>
-                    Avg SEO:{" "}
-                    <strong>{seoAudits.data?.summary.averageSeoScore ?? "—"}</strong>/100
-                  </span>
-                  <span>
-                    Avg AEO:{" "}
-                    <strong>{seoAudits.data?.summary.averageAeoScore ?? "—"}</strong>/100
-                  </span>
-                  <span>
-                    Avg GEO:{" "}
-                    <strong>{seoAudits.data?.summary.averageGeoScore ?? "—"}</strong>/100
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 flex-1 max-w-md justify-end">
-                  <Input
-                    value={customAuditUrl}
-                    onChange={(e) => setCustomAuditUrl(e.target.value)}
-                    placeholder="https://example.com (blank = platform root)"
-                    className="h-8 text-xs"
-                    data-testid="input-seo-audit-url"
-                  />
-                  <Button
-                    size="sm"
-                    disabled={auditingKey === "custom"}
-                    onClick={() => void runAudit({ targetUrl: customAuditUrl, key: "custom" })}
-                    data-testid="button-run-seo-audit"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    {auditingKey === "custom" ? "Auditing..." : "Run Audit"}
-                  </Button>
-                </div>
-              </div>
-
-              {(seoAudits.data?.audits ?? []).length === 0 ? (
-                <div className="text-xs text-muted-foreground rounded-md border border-dashed border-border p-4">
-                  No SEO / AEO / GEO audits recorded yet. Click <strong>Run Audit</strong> above or{" "}
-                  <strong>SEO/GEO</strong> on any organization row to run a live technical + Claude citation-readiness audit.
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {(seoAudits.data?.audits ?? []).slice(0, 8).map((audit) => (
-                    <div
-                      key={audit.id}
-                      className="rounded-lg border border-border bg-secondary/15 p-4 space-y-2.5"
-                      data-testid={`seo-audit-row-${audit.id}`}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <div className="font-mono text-xs font-semibold">{audit.targetUrl}</div>
-                          <div className="text-[11px] text-muted-foreground">
-                            Audited {new Date(audit.auditedAt).toLocaleString()}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 font-mono text-xs">
-                          <span className="px-2 py-0.5 rounded border border-border bg-card">
-                            SEO <strong>{audit.seoScore}</strong>
-                          </span>
-                          <span className="px-2 py-0.5 rounded border border-border bg-card">
-                            AEO <strong>{audit.aeoScore}</strong>
-                          </span>
-                          <span className="px-2 py-0.5 rounded border border-border bg-card">
-                            GEO <strong>{audit.geoScore}</strong>
-                          </span>
-                        </div>
-                      </div>
-
-                      {audit.claudeSummary && (
-                        <p className="text-xs text-foreground/90 bg-card border border-border rounded-md p-2.5">
-                          <span className="font-semibold text-primary">Claude Verdict: </span>
-                          {audit.claudeSummary}
-                        </p>
-                      )}
-
-                      <div className="flex flex-wrap gap-1.5 text-[11px] font-mono">
-                        {[
-                          { label: "JSON-LD", ok: audit.checks?.hasJsonLd },
-                          { label: "llms.txt", ok: audit.checks?.hasLlmsTxt },
-                          { label: "robots.txt", ok: audit.checks?.hasRobotsTxt },
-                          { label: "sitemap.xml", ok: audit.checks?.hasSitemapXml },
-                          { label: "OpenGraph", ok: audit.checks?.hasOpenGraph },
-                          { label: "Canonical", ok: audit.checks?.hasCanonical },
-                        ].map((chk) => (
-                          <span
-                            key={chk.label}
-                            className={cn(
-                              "px-2 py-0.5 rounded-full border",
-                              chk.ok
-                                ? "bg-emerald-500/10 text-emerald-700 border-emerald-500/30"
-                                : "bg-amber-500/10 text-amber-700 border-amber-500/30",
-                            )}
-                          >
-                            {chk.ok ? "✓" : "✗"} {chk.label}
-                          </span>
-                        ))}
-                      </div>
-
-                      {Array.isArray(audit.recommendations) && audit.recommendations.length > 0 && (
-                        <ul className="space-y-1 text-xs">
-                          {audit.recommendations.slice(0, 4).map((rec, i) => (
-                            <li key={i} className="text-muted-foreground">
-                              <span className="font-mono font-semibold text-foreground">
-                                [{rec.category}/{rec.priority.toUpperCase()}]
-                              </span>{" "}
-                              <strong className="text-foreground">{rec.title}:</strong> {rec.action}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </Panel>
+          <SuperAdminSeoPanel
+            seoAudits={seoAudits.data}
+            customAuditUrl={customAuditUrl}
+            setCustomAuditUrl={setCustomAuditUrl}
+            auditingKey={auditingKey}
+            onRunCustomAudit={() => void runAudit({ targetUrl: customAuditUrl, key: "custom" })}
+          />
         </>
       )}
 
-      <Dialog open={Boolean(deleteTarget)} onOpenChange={(o) => !o && setDeleteTarget(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete tenant permanently?</DialogTitle>
-            <DialogDescription>
-              This permanently removes <strong>{deleteTarget?.name}</strong> and all of its inventory, quotes,
-              clients, and usage records. Type <code className="font-mono">{deleteTarget?.slug}</code> to confirm.
-            </DialogDescription>
-          </DialogHeader>
-          <Input
-            value={confirmSlug}
-            onChange={(e) => setConfirmSlug(e.target.value)}
-            placeholder={deleteTarget?.slug ?? ""}
-            data-testid="input-confirm-delete-slug"
-          />
-          <div className="flex justify-end gap-2 mt-2">
-            <Button variant="outline" onClick={() => setDeleteTarget(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={deleting || confirmSlug.trim() !== deleteTarget?.slug}
-              onClick={() => void confirmDelete()}
-              data-testid="button-confirm-delete-tenant"
-            >
-              {deleting ? "Deleting..." : "Delete Permanently"}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <SuperAdminDeleteTenantDialog
+        deleteTarget={deleteTarget}
+        confirmSlug={confirmSlug}
+        setConfirmSlug={setConfirmSlug}
+        deleting={deleting}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => void confirmDelete()}
+      />
     </div>
   );
 }

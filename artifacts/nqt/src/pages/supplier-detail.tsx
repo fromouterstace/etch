@@ -25,6 +25,7 @@ import {
   useListSuppliers,
   useAddSupplierPoc,
   useRemoveSupplierPoc,
+  type SupplierPerformance,
   type SupplierPocInput,
 } from "@workspace/api-client-react";
 import {
@@ -69,6 +70,8 @@ import { cn } from "@/lib/utils";
 
 type Tab = "birthstones" | "containers" | "orderDetails" | "slabs";
 const blankPoc: SupplierPocInput = { name: "", title: "", email: "", phone: "" };
+type SupplierDetailData = SupplierPerformance;
+
 const apiUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
 
 function extractOrderNumber(supplierInvoiceRef?: string | null, fallbackContainer?: string | null): string {
@@ -80,6 +83,629 @@ function extractOrderNumber(supplierInvoiceRef?: string | null, fallbackContaine
     return supplierInvoiceRef;
   }
   return fallbackContainer?.replace(/[\s-]/g, "") || "Order";
+}
+
+type SupplierPerfData = SupplierPerformance;
+
+function buildSupplierOrderGroups(
+  invoices: SupplierPerfData["invoices"],
+  supplierShipmentDocs: ShipmentDocumentRecord[],
+) {
+  const byOrder = new Map<
+    string,
+    {
+      orderNumber: string;
+      containerNumber: string;
+      vendorInvoiceNumber: string;
+      invoiceDate: string | null;
+      etaDate: string | null;
+      totalAmount: number | null;
+      invoices: SupplierPerfData["invoices"];
+    }
+  >();
+  for (const inv of invoices) {
+    const normalizedContainer = inv.containerNumber.replace(/[\s-]/g, "").toUpperCase();
+    const orderNumber = extractOrderNumber(inv.supplierInvoiceRef, normalizedContainer);
+    const existing = byOrder.get(orderNumber);
+    if (existing) {
+      existing.invoices.push(inv);
+    } else {
+      byOrder.set(orderNumber, {
+        orderNumber,
+        containerNumber: normalizedContainer,
+        vendorInvoiceNumber: inv.vendorInvoiceNumber,
+        invoiceDate: inv.invoiceDate ?? null,
+        etaDate: inv.etaDate ?? null,
+        totalAmount: inv.totalAmount ?? null,
+        invoices: [inv],
+      });
+    }
+  }
+  return Array.from(byOrder.values()).map((grp) => {
+    const matchingDocs = supplierShipmentDocs.filter(
+      (d) => (d.containerNumber ?? "").replace(/[\s-]/g, "").toUpperCase() === grp.containerNumber,
+    );
+    return {
+      ...grp,
+      shipmentDocs: matchingDocs,
+      distinctDocTypes: new Set(matchingDocs.map((d) => d.docType)).size,
+      hasPackingList: grp.invoices.some((i) => Boolean(i.packingList)),
+    };
+  });
+}
+
+function SupplierPocsSection({
+  pocs,
+  pocFormOpen,
+  setPocFormOpen,
+  pocForm,
+  setPocField,
+  resetPocForm,
+  submitPoc,
+  isAdding,
+  onRequestRemove,
+}: {
+  pocs: SupplierPerfData["pocs"];
+  pocFormOpen: boolean;
+  setPocFormOpen: (fn: (open: boolean) => boolean) => void;
+  pocForm: SupplierPocInput;
+  setPocField: (field: keyof SupplierPocInput, value: string) => void;
+  resetPocForm: () => void;
+  submitPoc: (event: FormEvent<HTMLFormElement>) => void;
+  isAdding: boolean;
+  onRequestRemove: (target: { id: number; name: string }) => void;
+}) {
+  return (
+    <section className="bg-card border border-card-border rounded-xl p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold">Points of contact</h2>
+          <p className="text-xs text-muted-foreground mt-1">
+            Supplier contacts who can help with orders, shipping, or invoices.
+          </p>
+        </div>
+        <Button
+          type="button"
+          data-testid="button-add-supplier-poc"
+          onClick={() => setPocFormOpen((open) => !open)}
+          className="rounded-lg"
+          variant={pocFormOpen ? "outline" : "default"}
+        >
+          <Plus className="w-4 h-4" />
+          {pocFormOpen ? "Close form" : "Add POC"}
+        </Button>
+      </div>
+
+      {pocFormOpen && (
+        <form onSubmit={submitPoc} className="rounded-lg border border-border bg-secondary/30 p-4 space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="supplier-poc-name">Name *</Label>
+              <Input id="supplier-poc-name" data-testid="input-supplier-poc-name" required value={pocForm.name} onChange={(e) => setPocField("name", e.target.value)} placeholder="Contact name" />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="supplier-poc-title">Role or title</Label>
+              <Input id="supplier-poc-title" value={pocForm.title ?? ""} onChange={(e) => setPocField("title", e.target.value)} placeholder="Export coordinator" />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="supplier-poc-email">Email</Label>
+              <Input id="supplier-poc-email" type="email" value={pocForm.email ?? ""} onChange={(e) => setPocField("email", e.target.value)} placeholder="name@example.com" />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="supplier-poc-phone">Phone</Label>
+              <Input id="supplier-poc-phone" type="tel" value={pocForm.phone ?? ""} onChange={(e) => setPocField("phone", e.target.value)} placeholder="+1 555 010 1234" />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={resetPocForm}>Cancel</Button>
+            <Button type="submit" disabled={isAdding || !pocForm.name.trim()}>
+              {isAdding ? "Adding…" : "Add contact"}
+            </Button>
+          </div>
+        </form>
+      )}
+
+      {pocs.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
+          No points of contact have been added for this supplier yet.
+        </div>
+      ) : (
+        <div className="grid gap-3 md:grid-cols-2">
+          {pocs.map((poc) => (
+            <article key={poc.id} data-testid={`supplier-poc-${poc.id}`} className="rounded-lg border border-border p-4 flex items-start justify-between gap-3">
+              <div className="min-w-0 space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <User className="w-4 h-4 text-muted-foreground" />
+                  <span className="font-medium">{poc.name}</span>
+                  {poc.isPrimary && (
+                    <span className="rounded-full bg-blue-50 text-blue-700 px-2 py-0.5 text-[10px] font-medium">Primary</span>
+                  )}
+                </div>
+                {poc.title && <p className="text-xs text-muted-foreground pl-6">{poc.title}</p>}
+                <div className="pl-6 space-y-1 text-xs">
+                  {poc.email && (
+                    <a className="flex items-center gap-1.5 text-muted-foreground hover:text-foreground" href={`mailto:${poc.email}`}>
+                      <Mail className="w-3.5 h-3.5" />{poc.email}
+                    </a>
+                  )}
+                  {poc.phone && (
+                    <a className="flex items-center gap-1.5 text-muted-foreground hover:text-foreground" href={`tel:${poc.phone}`}>
+                      <Phone className="w-3.5 h-3.5" />{poc.phone}
+                    </a>
+                  )}
+                  {!poc.email && !poc.phone && <span className="text-muted-foreground">No email or phone listed</span>}
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`Remove ${poc.name}`}
+                title={`Remove ${poc.name}`}
+                data-testid={`button-remove-supplier-poc-${poc.id}`}
+                onClick={() => onRequestRemove({ id: poc.id, name: poc.name })}
+                className="text-muted-foreground hover:text-destructive shrink-0"
+              >
+                <Trash2 className="w-4 h-4" />
+              </Button>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+type OrderGroup = ReturnType<typeof buildSupplierOrderGroups>[number];
+
+function SupplierOrderDetailsDialog({
+  activeOrder,
+  supplier,
+  onClose,
+}: {
+  activeOrder: OrderGroup | null;
+  supplier: SupplierDetailData["supplier"];
+  onClose: () => void;
+}) {
+  return (
+    <Dialog open={Boolean(activeOrder)} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="sm:max-w-3xl max-h-[88vh] flex flex-col">
+        {activeOrder && (
+          <>
+            <DialogHeader>
+              <DialogTitle className="flex flex-wrap items-center gap-2 font-mono">
+                <span>Order {activeOrder.orderNumber}</span>
+                <Badge variant="outline" className="text-xs font-mono">{activeOrder.containerNumber}</Badge>
+              </DialogTitle>
+              <DialogDescription>
+                Unified order documentation packet for {supplier.name} · Vendor Invoice{" "}
+                {activeOrder.vendorInvoiceNumber}
+                {activeOrder.invoiceDate ? ` · ${activeOrder.invoiceDate}` : ""}
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-4 overflow-y-auto pr-1 py-1">
+              <div className="rounded-lg border border-border bg-card p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold">
+                    <FileText className="h-4 w-4 text-primary" />
+                    Supplier Invoice
+                  </div>
+                  <Badge variant="secondary" className="text-[10px] font-mono">Den 0.0.1 / 1.0.0</Badge>
+                </div>
+                <div className="divide-y divide-border/60">
+                  {activeOrder.invoices.map((invRow) => (
+                    <div key={invRow.id} className="py-2 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="space-y-0.5">
+                        <div className="font-mono font-semibold">{invRow.supplierInvoiceRef ?? invRow.vendorInvoiceNumber}</div>
+                        <div className="text-[11px] text-muted-foreground flex flex-wrap gap-2">
+                          <span>Vendor Inv: {invRow.vendorInvoiceNumber}</span>
+                          {invRow.invoiceDate && <span>Date: {invRow.invoiceDate}</span>}
+                          {invRow.etaDate && <span>ETA: {invRow.etaDate}</span>}
+                          {invRow.totalAmount != null && (
+                            <span className="font-mono font-medium text-foreground">FOB: {usd(invRow.totalAmount)}</span>
+                          )}
+                          <span>By: {invRow.ingestedBy}</span>
+                        </div>
+                      </div>
+                      {invRow.documentUrl ? (
+                        <a
+                          href={invRow.documentUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-testid={`link-invoice-document-${invRow.id}`}
+                          className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-muted"
+                        >
+                          View Invoice PDF
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      ) : (
+                        <span className="text-[11px] text-muted-foreground">No PDF attached</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-border bg-card p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold">
+                    <Package className="h-4 w-4 text-primary" />
+                    Supplier Packing List
+                  </div>
+                  <Badge variant="secondary" className="text-[10px] font-mono">Den 1.0.1</Badge>
+                </div>
+                {activeOrder.invoices.some((i) => Boolean(i.packingList)) ? (
+                  <div className="divide-y divide-border/60">
+                    {activeOrder.invoices.map((invRow) =>
+                      invRow.packingList ? (
+                        <div key={invRow.packingList.id} className="py-2 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="space-y-0.5">
+                            <div className="font-mono font-semibold">
+                              {invRow.packingList.supplierPackingListRef ?? invRow.packingList.documentFileName}
+                            </div>
+                            <div className="text-[11px] text-muted-foreground flex flex-wrap gap-2">
+                              <span>{invRow.packingList.totalBundleCount} crates · {invRow.packingList.totalSlabCount} slabs</span>
+                              {invRow.packingList.mappedSlabCount > 0 && (
+                                <span>Mapped: {invRow.packingList.mappedBundleCount} bundles / {invRow.packingList.mappedSlabCount} slabs</span>
+                              )}
+                              <span>By: {invRow.packingList.ingestedBy}</span>
+                            </div>
+                          </div>
+                          <a
+                            href={invRow.packingList.documentUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            data-testid={`link-packing-list-document-${invRow.packingList.id}`}
+                            className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-muted"
+                          >
+                            View Packing List PDF
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        </div>
+                      ) : null,
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    No packing list ingested for this order yet. Ingest with Claude at Warehouse Den 1.0.1.
+                  </p>
+                )}
+              </div>
+
+              <ShipmentDocumentPacket
+                mode="order"
+                containerNumber={activeOrder.containerNumber}
+                supplierId={supplier.id}
+                supplierCode={supplier.supplierCode}
+              />
+            </div>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SupplierLedgerTabContent({
+  tab,
+  birthstones,
+  groupedContainers,
+  orderGroups,
+  slabs,
+  onSelectOrder,
+  onNavigateSlab,
+}: {
+  tab: Tab;
+  birthstones: SupplierDetailData["birthstones"];
+  groupedContainers: ReturnType<typeof groupSupplierContainers>;
+  orderGroups: OrderGroup[];
+  slabs: SupplierDetailData["slabs"];
+  onSelectOrder: (orderNumber: string) => void;
+  onNavigateSlab: (slabId: number) => void;
+}) {
+  if (tab === "birthstones") {
+    if (birthstones.length === 0) return <Empty title="No Birthstones for this supplier yet" hint="Ingest an invoice or register a Birthstone to track materials." />;
+    return (
+      <div className="bg-card border border-card-border rounded-xl overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr>
+              <th className={th}>Birthstone Code</th><th className={th}>Class</th><th className={th}>Species</th>
+              <th className={th}>Finish</th><th className={th + " text-right"}>Default $/ft²</th><th className={th + " text-right"}>Slabs</th>
+            </tr>
+          </thead>
+          <tbody>
+            {birthstones.map((b) => (
+              <tr key={b.id} className={rowCls}>
+                <td className={td}><Birth code={b.birthstoneCode} /></td>
+                <td className={td}>{b.stoneClassName}</td>
+                <td className={td + " font-medium"}>{b.stoneSpeciesName}</td>
+                <td className={td}>{b.stoneFinishName}</td>
+                <td className={td + " text-right font-mono"}>{usd(b.defaultPricePerSqFt)}</td>
+                <td className={td + " text-right font-mono"}>{b.slabCount}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+  if (tab === "containers") {
+    if (groupedContainers.length === 0) return <Empty title="No containers recorded yet" hint="Upload a supplier invoice to create a container order at Den 0.0.1." />;
+    return (
+      <div className="bg-card border border-card-border rounded-xl overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr>
+              <th className={th}>Container</th><th className={th}>Vendor Invoice</th><th className={th}>Birthstones</th>
+              <th className={th}>Den</th><th className={th}>Stage</th><th className={th + " text-right"}>Bundles / Slabs</th><th className={th}>ETA</th>
+            </tr>
+          </thead>
+          <tbody>
+            {groupedContainers.map((c) => (
+              <tr key={c.id} className={rowCls}>
+                <td className={td + " font-mono font-semibold whitespace-nowrap"}>{c.containerNumber}</td>
+                <td className={td + " font-mono text-xs whitespace-nowrap"}>{c.vendorInvoiceNumber}</td>
+                <td className={td}><div className="flex flex-wrap gap-1">{c.birthstoneCodes.map((code) => <Birth key={code} code={code} />)}</div></td>
+                <td className={td}><Den code={c.denCode} /></td>
+                <td className={td}><Stage n={c.movementStage} label={c.stageLabel} /></td>
+                <td className={td + " text-right font-mono whitespace-nowrap"}>{c.bundleCount} / {c.slabCount}</td>
+                <td className={td + " font-mono text-xs text-muted-foreground whitespace-nowrap"}>{c.etaDate ?? "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+  if (tab === "orderDetails") {
+    if (orderGroups.length === 0) return <Empty title="No orders recorded yet" hint="Click Add Supplier Invoice to parse an invoice with Claude and start an Order Details packet." />;
+    return (
+      <div className="bg-card border border-card-border rounded-xl overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr>
+              <th className={th}>Order Number</th><th className={th}>Container</th><th className={th}>Vendor Invoice #</th>
+              <th className={th}>Documentation</th><th className={th}>Invoice Date</th><th className={th + " text-right"}>FOB Total</th><th className={th + " text-right"}>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {orderGroups.map((ord) => (
+              <tr key={ord.orderNumber} onClick={() => onSelectOrder(ord.orderNumber)} data-testid={`row-order-details-${ord.orderNumber}`} className={rowCls + " cursor-pointer"}>
+                <td className={td + " font-mono font-semibold text-primary whitespace-nowrap"}>{ord.orderNumber}</td>
+                <td className={td + " font-mono text-xs whitespace-nowrap"}>{ord.containerNumber}</td>
+                <td className={td + " font-mono text-xs whitespace-nowrap"}>{ord.vendorInvoiceNumber}</td>
+                <td className={td}>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant="secondary" className="text-[10px]">Invoice ({ord.invoices.length})</Badge>
+                    <Badge variant={ord.hasPackingList ? "secondary" : "outline"} className="text-[10px]">{ord.hasPackingList ? "Packing List ✓" : "Packing List pending"}</Badge>
+                    <Badge variant="outline" className="text-[10px] font-mono">{ord.distinctDocTypes}/7 Shipping Docs</Badge>
+                  </div>
+                </td>
+                <td className={td + " font-mono text-xs whitespace-nowrap"}>{ord.invoiceDate ?? "—"}</td>
+                <td className={td + " text-right font-mono whitespace-nowrap"}>{ord.totalAmount != null ? usd(ord.totalAmount) : "—"}</td>
+                <td className={td + " text-right whitespace-nowrap"}>
+                  <Button type="button" size="sm" variant="outline" className="h-7 text-xs gap-1.5" onClick={(e) => { e.stopPropagation(); onSelectOrder(ord.orderNumber); }}>
+                    <FolderOpen className="h-3.5 w-3.5" />View Documents
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+  if (slabs.length === 0) return <Empty title="No slabs for this supplier" hint="Slabs will appear here once containers are created." />;
+  return (
+    <div className="bg-card border border-card-border rounded-xl overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr>
+            <th className={th}>QBR Slab ID</th><th className={th}>Material</th><th className={th}>Den</th>
+            <th className={th}>Stage</th><th className={th + " text-right"}>Sq Ft</th><th className={th + " text-right"}>Quote Price</th>
+          </tr>
+        </thead>
+        <tbody>
+          {slabs.map((s) => (
+            <tr key={s.id} onClick={() => onNavigateSlab(s.id)} className={rowCls + " cursor-pointer"}>
+              <td className={td}><Qbr value={s.qbrSlabId} /></td>
+              <td className={td}>
+                <div className="font-medium">{s.speciesName}</div>
+                <div className="text-xs text-muted-foreground">{s.stoneClassName} · {s.finishName}</div>
+              </td>
+              <td className={td}><Den code={s.denCode} /></td>
+              <td className={td}><Stage n={s.movementStage} label={s.stageLabel} /></td>
+              <td className={td + " text-right font-mono"}>{s.sqFt.toFixed(2)}</td>
+              <td className={td + " text-right font-mono"}>{s.salesQuotePrice != null ? usd(s.salesQuotePrice) : "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function normalizePocPayload(pocForm: SupplierPocInput) {
+  return {
+    name: pocForm.name.trim(),
+    title: pocForm.title?.trim() || undefined,
+    email: pocForm.email?.trim() || undefined,
+    phone: pocForm.phone?.trim() || undefined,
+  };
+}
+
+function SupplierRemovePocDialog({
+  removeTarget,
+  isPending,
+  onClose,
+  onConfirm,
+}: {
+  removeTarget: { id: number; name: string } | null;
+  isPending: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <AlertDialog open={!!removeTarget} onOpenChange={(open) => !open && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Remove this point of contact?</AlertDialogTitle>
+          <AlertDialogDescription>
+            {removeTarget?.name} will no longer appear on this supplier page. Supplier history will remain intact.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={isPending}>Keep contact</AlertDialogCancel>
+          <AlertDialogAction disabled={isPending} onClick={(event) => { event.preventDefault(); onConfirm(); }}>
+            {isPending ? "Removing…" : "Remove contact"}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+type SupplierContainerRow = SupplierPerformance["containers"][number];
+type SupplierInvoiceRow = SupplierPerformance["invoices"][number];
+
+function groupSupplierContainers(containers: SupplierContainerRow[], invoices: SupplierInvoiceRow[]) {
+  const invoiceContainerByVendorInv = new Map(
+    invoices.map((inv) => [inv.vendorInvoiceNumber, inv.containerNumber.replace(/[\s-]/g, "")]),
+  );
+  const acc = new Map<string, {
+    id: number;
+    containerNumber: string;
+    vendorInvoiceNumber: string;
+    birthstoneCodes: string[];
+    denCode: string;
+    movementStage: number;
+    stageLabel: string;
+    bundleCount: number;
+    slabCount: number;
+    etaDate: string | null;
+  }>();
+  for (const c of containers) {
+    const physicalContainer =
+      invoiceContainerByVendorInv.get(c.vendorInvoiceNumber) ??
+      c.containerNumber.replace(/-\d+$/, "").replace(/[\s-]/g, "");
+    const key = `${physicalContainer}::${c.vendorInvoiceNumber}`;
+    const existing = acc.get(key);
+    if (existing) {
+      if (c.birthstoneCode && !existing.birthstoneCodes.includes(c.birthstoneCode)) {
+        existing.birthstoneCodes.push(c.birthstoneCode);
+      }
+      existing.bundleCount += c.bundleCount;
+      existing.slabCount += c.slabCount;
+      if (!existing.etaDate && c.etaDate) existing.etaDate = c.etaDate;
+    } else {
+      acc.set(key, {
+        id: c.id,
+        containerNumber: physicalContainer,
+        vendorInvoiceNumber: c.vendorInvoiceNumber,
+        birthstoneCodes: c.birthstoneCode ? [c.birthstoneCode] : [],
+        denCode: c.denCode,
+        movementStage: c.movementStage,
+        stageLabel: c.stageLabel,
+        bundleCount: c.bundleCount,
+        slabCount: c.slabCount,
+        etaDate: c.etaDate ?? null,
+      });
+    }
+  }
+  return Array.from(acc.values());
+}
+
+function buildSupplierPhaseCards(
+  metrics: SupplierPerformance["metrics"],
+  tcfSlabs: number,
+  tcfIntakeSlabs: number,
+) {
+  return [
+    { label: "Site OTW (Transit)", badge: "OTW", badgeCls: "bg-blue-500 text-white", count: metrics.inTransitSlabs },
+    { label: "Site 1 (Warehouse)", badge: "WH1", badgeCls: "bg-emerald-200 text-emerald-900", count: metrics.houstonSlabs },
+    {
+      label: "Site 2 (Showroom)",
+      badge: "SHW",
+      badgeCls: "bg-foreground text-background",
+      count: tcfSlabs,
+      sub: `${tcfIntakeSlabs > 0 ? `${tcfIntakeSlabs} intake · ` : ""}${metrics.availableShowroomSlabs} available · ${metrics.lockedInQuotesSlabs} quoted`,
+    },
+    { label: "Sold / Delivered", badge: "SOLD", badgeCls: "bg-rose-100 text-rose-800", count: metrics.soldSlabs },
+  ];
+}
+
+function SupplierDetailEmptyGuard({
+  isLoading,
+  error,
+  onRetry,
+}: {
+  isLoading: boolean;
+  error: unknown;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="space-y-4">
+      <Link href="/suppliers" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="w-3.5 h-3.5" />Back to Suppliers
+      </Link>
+      {isLoading ? <TableSkeleton /> : <ErrorState onRetry={onRetry} msg={errMsg(error)} />}
+    </div>
+  );
+}
+
+function extractSupplierPackingLists(invoices: SupplierInvoiceRow[]) {
+  return invoices.flatMap((inv) =>
+    inv.packingList
+      ? [
+          {
+            ...inv.packingList,
+            vendorInvoiceNumber: inv.vendorInvoiceNumber,
+            containerNumber: inv.containerNumber.replace(/[\s-]/g, ""),
+            supplierInvoiceRef: inv.supplierInvoiceRef,
+            invoiceDocumentUrl: inv.documentUrl,
+          },
+        ]
+      : [],
+  );
+}
+
+function SupplierHeroHeader({
+  supplier,
+  onAddInvoice,
+}: {
+  supplier: SupplierPerformance["supplier"];
+  onAddInvoice: () => void;
+}) {
+  return (
+    <div>
+      <Link href="/suppliers" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground mb-3">
+        <ArrowLeft className="w-3.5 h-3.5" />All Suppliers
+      </Link>
+      <div className="bg-card border border-card-border rounded-xl p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div className="space-y-2">
+          <div className="flex items-center gap-3 flex-wrap">
+            <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-foreground text-background font-mono text-sm font-bold">{supplier.supplierCode}</span>
+            <h1 className="text-2xl font-bold text-foreground tracking-tight">{supplier.name}</h1>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-muted-foreground">
+            {supplier.country && <span className="inline-flex items-center gap-1.5"><Globe className="w-3.5 h-3.5" />{supplier.country}</span>}
+          </div>
+          {supplier.notes && <p className="text-xs text-muted-foreground pt-1">{supplier.notes}</p>}
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <Button onClick={onAddInvoice} className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white">
+            <FileUp className="w-4 h-4" />Add Supplier Invoice
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function isSupplierDetailReady<T>(isLoading: boolean, isError: boolean, data: T | undefined): data is T {
+  return !isLoading && !isError && Boolean(data);
 }
 
 export default function SupplierDetail() {
@@ -125,12 +751,7 @@ export default function SupplierDetail() {
     addPoc.mutate(
       {
         supplierName: supplierParam,
-        data: {
-          name: pocForm.name.trim(),
-          title: pocForm.title?.trim() || undefined,
-          email: pocForm.email?.trim() || undefined,
-          phone: pocForm.phone?.trim() || undefined,
-        },
+        data: normalizePocPayload(pocForm),
       },
       {
         onSuccess: (created) => {
@@ -168,28 +789,8 @@ export default function SupplierDetail() {
     );
   };
 
-  if (isLoading) {
-    return (
-      <div className="space-y-4">
-        <Link href="/suppliers" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
-          <ArrowLeft className="w-3.5 h-3.5" />
-          Back to Suppliers
-        </Link>
-        <TableSkeleton />
-      </div>
-    );
-  }
-
-  if (isError || !data) {
-    return (
-      <div className="space-y-4">
-        <Link href="/suppliers" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
-          <ArrowLeft className="w-3.5 h-3.5" />
-          Back to Suppliers
-        </Link>
-        <ErrorState onRetry={() => refetch()} msg={errMsg(error)} />
-      </div>
-    );
+  if (!isSupplierDetailReady(isLoading, isError, data)) {
+    return <SupplierDetailEmptyGuard isLoading={isLoading} error={error} onRetry={() => refetch()} />;
   }
 
   const { supplier, metrics, birthstones, containers, invoices, pocs, slabs } = data;
@@ -199,328 +800,33 @@ export default function SupplierDetail() {
     0,
     tcfSlabs - metrics.availableShowroomSlabs - metrics.lockedInQuotesSlabs,
   );
-  const packingLists = invoices.flatMap((inv) =>
-    inv.packingList
-      ? [
-          {
-            ...inv.packingList,
-            vendorInvoiceNumber: inv.vendorInvoiceNumber,
-            containerNumber: inv.containerNumber.replace(/[\s-]/g, ""),
-            supplierInvoiceRef: inv.supplierInvoiceRef,
-            invoiceDocumentUrl: inv.documentUrl,
-          },
-        ]
-      : [],
-  );
+  const packingLists = extractSupplierPackingLists(invoices);
   const supplierShipmentDocs = supplierDocsData?.documents ?? [];
-  const orderGroups = Array.from(
-    invoices
-      .reduce((acc, inv) => {
-        const normalizedContainer = inv.containerNumber.replace(/[\s-]/g, "").toUpperCase();
-        const orderNumber = extractOrderNumber(inv.supplierInvoiceRef, normalizedContainer);
-        const existing = acc.get(orderNumber);
-        if (existing) {
-          existing.invoices.push(inv);
-        } else {
-          acc.set(orderNumber, {
-            orderNumber,
-            containerNumber: normalizedContainer,
-            vendorInvoiceNumber: inv.vendorInvoiceNumber,
-            invoiceDate: inv.invoiceDate ?? null,
-            etaDate: inv.etaDate ?? null,
-            totalAmount: inv.totalAmount ?? null,
-            invoices: [inv],
-          });
-        }
-        return acc;
-      }, new Map<string, {
-        orderNumber: string;
-        containerNumber: string;
-        vendorInvoiceNumber: string;
-        invoiceDate: string | null;
-        etaDate: string | null;
-        totalAmount: number | null;
-        invoices: typeof invoices;
-      }>())
-      .values(),
-  ).map((grp) => {
-    const matchingDocs = supplierShipmentDocs.filter(
-      (d) =>
-        (d.containerNumber ?? "").replace(/[\s-]/g, "").toUpperCase() === grp.containerNumber,
-    );
-    const distinctDocTypes = new Set(matchingDocs.map((d) => d.docType)).size;
-    const hasPackingList = grp.invoices.some((i) => Boolean(i.packingList));
-    return {
-      ...grp,
-      shipmentDocs: matchingDocs,
-      distinctDocTypes,
-      hasPackingList,
-    };
-  });
+  const orderGroups = buildSupplierOrderGroups(invoices, supplierShipmentDocs);
   const activeOrder = orderGroups.find((g) => g.orderNumber === selectedOrderNumber) ?? null;
 
-  const invoiceContainerByVendorInv = new Map(
-    invoices.map((inv) => [inv.vendorInvoiceNumber, inv.containerNumber.replace(/[\s-]/g, "")]),
-  );
-  const groupedContainers = Array.from(
-    containers
-      .reduce((acc, c) => {
-        const physicalContainer =
-          invoiceContainerByVendorInv.get(c.vendorInvoiceNumber) ??
-          c.containerNumber.replace(/-\d+$/, "").replace(/[\s-]/g, "");
-        const key = `${physicalContainer}::${c.vendorInvoiceNumber}`;
-        const existing = acc.get(key);
-        if (existing) {
-          if (c.birthstoneCode && !existing.birthstoneCodes.includes(c.birthstoneCode)) {
-            existing.birthstoneCodes.push(c.birthstoneCode);
-          }
-          existing.bundleCount += c.bundleCount;
-          existing.slabCount += c.slabCount;
-          if (!existing.etaDate && c.etaDate) existing.etaDate = c.etaDate;
-        } else {
-          acc.set(key, {
-            id: c.id,
-            containerNumber: physicalContainer,
-            vendorInvoiceNumber: c.vendorInvoiceNumber,
-            birthstoneCodes: c.birthstoneCode ? [c.birthstoneCode] : [],
-            denCode: c.denCode,
-            movementStage: c.movementStage,
-            stageLabel: c.stageLabel,
-            bundleCount: c.bundleCount,
-            slabCount: c.slabCount,
-            etaDate: c.etaDate ?? null,
-          });
-        }
-        return acc;
-      }, new Map<string, {
-        id: number;
-        containerNumber: string;
-        vendorInvoiceNumber: string;
-        birthstoneCodes: string[];
-        denCode: string;
-        movementStage: number;
-        stageLabel: string;
-        bundleCount: number;
-        slabCount: number;
-        etaDate: string | null;
-      }>())
-      .values(),
-  );
+  const groupedContainers = groupSupplierContainers(containers, invoices);
 
-  const phaseCards = [
-    {
-      label: "Site OTW (Transit)",
-      badge: "OTW",
-      badgeCls: "bg-blue-500 text-white",
-      count: metrics.inTransitSlabs,
-    },
-    {
-      label: "Site 1 (Warehouse)",
-      badge: "WH1",
-      badgeCls: "bg-emerald-200 text-emerald-900",
-      count: metrics.houstonSlabs,
-    },
-    {
-      label: "Site 2 (Showroom)",
-      badge: "SHW",
-      badgeCls: "bg-foreground text-background",
-      count: tcfSlabs,
-      sub: `${tcfIntakeSlabs > 0 ? `${tcfIntakeSlabs} intake · ` : ""}${metrics.availableShowroomSlabs} available · ${metrics.lockedInQuotesSlabs} quoted`,
-    },
-    {
-      label: "Sold / Delivered",
-      badge: "SOLD",
-      badgeCls: "bg-rose-100 text-rose-800",
-      count: metrics.soldSlabs,
-    },
-  ];
+  const phaseCards = buildSupplierPhaseCards(metrics, tcfSlabs, tcfIntakeSlabs);
 
   return (
     <div className="space-y-6">
-      {/* Top breadcrumb + Supplier Header */}
-      <div>
-        <Link
-          href="/suppliers"
-          className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground mb-3"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          All Suppliers
-        </Link>
+      <SupplierHeroHeader supplier={supplier} onAddInvoice={() => setInvoiceOpen(true)} />
 
-        <div className="bg-card border border-card-border rounded-xl p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div className="space-y-2">
-            <div className="flex items-center gap-3 flex-wrap">
-              <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-foreground text-background font-mono text-sm font-bold">
-                {supplier.supplierCode}
-              </span>
-              <h1 className="text-2xl font-bold text-foreground tracking-tight">
-                {supplier.name}
-              </h1>
-            </div>
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-muted-foreground">
-              {supplier.country && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Globe className="w-3.5 h-3.5" />
-                  {supplier.country}
-                </span>
-              )}
-            </div>
-            {supplier.notes && (
-              <p className="text-xs text-muted-foreground pt-1">{supplier.notes}</p>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <Button
-              onClick={() => setInvoiceOpen(true)}
-              className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white"
-            >
-              <FileUp className="w-4 h-4" />
-              Add Supplier Invoice
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      <section className="bg-card border border-card-border rounded-xl p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold">Points of contact</h2>
-            <p className="text-xs text-muted-foreground mt-1">
-              Supplier contacts who can help with orders, shipping, or invoices.
-            </p>
-          </div>
-          <Button
-            type="button"
-            data-testid="button-add-supplier-poc"
-            onClick={() => setPocFormOpen((open) => !open)}
-            className="rounded-lg"
-            variant={pocFormOpen ? "outline" : "default"}
-          >
-            <Plus className="w-4 h-4" />
-            {pocFormOpen ? "Close form" : "Add POC"}
-          </Button>
-        </div>
-
-        {pocFormOpen && (
-          <form
-            onSubmit={submitPoc}
-            className="rounded-lg border border-border bg-secondary/30 p-4 space-y-3"
-          >
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="supplier-poc-name">Name *</Label>
-                <Input
-                  id="supplier-poc-name"
-                  data-testid="input-supplier-poc-name"
-                  required
-                  value={pocForm.name}
-                  onChange={(event) => setPocField("name", event.target.value)}
-                  placeholder="Contact name"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="supplier-poc-title">Role or title</Label>
-                <Input
-                  id="supplier-poc-title"
-                  value={pocForm.title ?? ""}
-                  onChange={(event) => setPocField("title", event.target.value)}
-                  placeholder="Export coordinator"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="supplier-poc-email">Email</Label>
-                <Input
-                  id="supplier-poc-email"
-                  type="email"
-                  value={pocForm.email ?? ""}
-                  onChange={(event) => setPocField("email", event.target.value)}
-                  placeholder="name@example.com"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="supplier-poc-phone">Phone</Label>
-                <Input
-                  id="supplier-poc-phone"
-                  type="tel"
-                  value={pocForm.phone ?? ""}
-                  onChange={(event) => setPocField("phone", event.target.value)}
-                  placeholder="+1 555 010 1234"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setPocForm(blankPoc);
-                  setPocFormOpen(false);
-                }}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={addPoc.isPending || !pocForm.name.trim()}>
-                {addPoc.isPending ? "Adding…" : "Add contact"}
-              </Button>
-            </div>
-          </form>
-        )}
-
-        {pocs.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
-            No points of contact have been added for this supplier yet.
-          </div>
-        ) : (
-          <div className="grid gap-3 md:grid-cols-2">
-            {pocs.map((poc) => (
-              <article
-                key={poc.id}
-                data-testid={`supplier-poc-${poc.id}`}
-                className="rounded-lg border border-border p-4 flex items-start justify-between gap-3"
-              >
-                <div className="min-w-0 space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <User className="w-4 h-4 text-muted-foreground" />
-                    <span className="font-medium">{poc.name}</span>
-                    {poc.isPrimary && (
-                      <span className="rounded-full bg-blue-50 text-blue-700 px-2 py-0.5 text-[10px] font-medium">
-                        Primary
-                      </span>
-                    )}
-                  </div>
-                  {poc.title && <p className="text-xs text-muted-foreground pl-6">{poc.title}</p>}
-                  <div className="pl-6 space-y-1 text-xs">
-                    {poc.email && (
-                      <a className="flex items-center gap-1.5 text-muted-foreground hover:text-foreground" href={`mailto:${poc.email}`}>
-                        <Mail className="w-3.5 h-3.5" />{poc.email}
-                      </a>
-                    )}
-                    {poc.phone && (
-                      <a className="flex items-center gap-1.5 text-muted-foreground hover:text-foreground" href={`tel:${poc.phone}`}>
-                        <Phone className="w-3.5 h-3.5" />{poc.phone}
-                      </a>
-                    )}
-                    {!poc.email && !poc.phone && <span className="text-muted-foreground">No email or phone listed</span>}
-                  </div>
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Remove ${poc.name}`}
-                  title={`Remove ${poc.name}`}
-                  data-testid={`button-remove-supplier-poc-${poc.id}`}
-                  onClick={() => setRemoveTarget({ id: poc.id, name: poc.name })}
-                  className="text-muted-foreground hover:text-destructive shrink-0"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </Button>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
+      <SupplierPocsSection
+        pocs={pocs}
+        pocFormOpen={pocFormOpen}
+        setPocFormOpen={setPocFormOpen}
+        pocForm={pocForm}
+        setPocField={setPocField}
+        resetPocForm={() => {
+          setPocForm(blankPoc);
+          setPocFormOpen(false);
+        }}
+        submitPoc={submitPoc}
+        isAdding={addPoc.isPending}
+        onRequestRemove={setRemoveTarget}
+      />
 
       {/* Pastel Performance KPI Tiles (matching Payments / CRM aesthetic) */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -645,357 +951,21 @@ export default function SupplierDetail() {
           ))}
         </div>
 
-        {tab === "birthstones" && (
-          birthstones.length === 0 ? (
-            <Empty title="No Birthstones for this supplier yet" hint="Ingest an invoice or register a Birthstone to track materials." />
-          ) : (
-            <div className="bg-card border border-card-border rounded-xl overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr>
-                    <th className={th}>Birthstone Code</th>
-                    <th className={th}>Class</th>
-                    <th className={th}>Species</th>
-                    <th className={th}>Finish</th>
-                    <th className={th + " text-right"}>Default $/ft²</th>
-                    <th className={th + " text-right"}>Slabs</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {birthstones.map((b) => (
-                    <tr key={b.id} className={rowCls}>
-                      <td className={td}><Birth code={b.birthstoneCode} /></td>
-                      <td className={td}>{b.stoneClassName}</td>
-                      <td className={td + " font-medium"}>{b.stoneSpeciesName}</td>
-                      <td className={td}>{b.stoneFinishName}</td>
-                      <td className={td + " text-right font-mono"}>{usd(b.defaultPricePerSqFt)}</td>
-                      <td className={td + " text-right font-mono"}>{b.slabCount}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )
-        )}
+        <SupplierLedgerTabContent
+          tab={tab}
+          birthstones={birthstones}
+          groupedContainers={groupedContainers}
+          orderGroups={orderGroups}
+          slabs={slabs}
+          onSelectOrder={setSelectedOrderNumber}
+          onNavigateSlab={(id) => navigate(`/slabs/${id}`)}
+        />
 
-        {tab === "containers" && (
-          groupedContainers.length === 0 ? (
-            <Empty title="No containers recorded yet" hint="Upload a supplier invoice to create a container order at Den 0.0.1." />
-          ) : (
-            <div className="bg-card border border-card-border rounded-xl overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr>
-                    <th className={th}>Container</th>
-                    <th className={th}>Vendor Invoice</th>
-                    <th className={th}>Birthstones</th>
-                    <th className={th}>Den</th>
-                    <th className={th}>Stage</th>
-                    <th className={th + " text-right"}>Bundles / Slabs</th>
-                    <th className={th}>ETA</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {groupedContainers.map((c) => (
-                    <tr key={c.id} className={rowCls}>
-                      <td className={td + " font-mono font-semibold whitespace-nowrap"}>{c.containerNumber}</td>
-                      <td className={td + " font-mono text-xs whitespace-nowrap"}>{c.vendorInvoiceNumber}</td>
-                      <td className={td}>
-                        <div className="flex flex-wrap gap-1">
-                          {c.birthstoneCodes.map((code) => (
-                            <Birth key={code} code={code} />
-                          ))}
-                        </div>
-                      </td>
-                      <td className={td}><Den code={c.denCode} /></td>
-                      <td className={td}>
-                        <Stage n={c.movementStage} label={c.stageLabel} />
-                      </td>
-                      <td className={td + " text-right font-mono whitespace-nowrap"}>{c.bundleCount} / {c.slabCount}</td>
-                      <td className={td + " font-mono text-xs text-muted-foreground whitespace-nowrap"}>{c.etaDate ?? "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )
-        )}
-
-        {tab === "orderDetails" && (
-          orderGroups.length === 0 ? (
-            <Empty
-              title="No orders recorded yet"
-              hint="Click Add Supplier Invoice to parse an invoice with Claude and start an Order Details packet."
-            />
-          ) : (
-            <div className="bg-card border border-card-border rounded-xl overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr>
-                    <th className={th}>Order Number</th>
-                    <th className={th}>Container</th>
-                    <th className={th}>Vendor Invoice #</th>
-                    <th className={th}>Documentation</th>
-                    <th className={th}>Invoice Date</th>
-                    <th className={th + " text-right"}>FOB Total</th>
-                    <th className={th + " text-right"}>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {orderGroups.map((ord) => (
-                    <tr
-                      key={ord.orderNumber}
-                      onClick={() => setSelectedOrderNumber(ord.orderNumber)}
-                      data-testid={`row-order-details-${ord.orderNumber}`}
-                      className={rowCls + " cursor-pointer"}
-                    >
-                      <td className={td + " font-mono font-semibold text-primary whitespace-nowrap"}>
-                        {ord.orderNumber}
-                      </td>
-                      <td className={td + " font-mono text-xs whitespace-nowrap"}>
-                        {ord.containerNumber}
-                      </td>
-                      <td className={td + " font-mono text-xs whitespace-nowrap"}>
-                        {ord.vendorInvoiceNumber}
-                      </td>
-                      <td className={td}>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge variant="secondary" className="text-[10px]">
-                            Invoice ({ord.invoices.length})
-                          </Badge>
-                          <Badge
-                            variant={ord.hasPackingList ? "secondary" : "outline"}
-                            className="text-[10px]"
-                          >
-                            {ord.hasPackingList ? "Packing List ✓" : "Packing List pending"}
-                          </Badge>
-                          <Badge variant="outline" className="text-[10px] font-mono">
-                            {ord.distinctDocTypes}/7 Shipping Docs
-                          </Badge>
-                        </div>
-                      </td>
-                      <td className={td + " font-mono text-xs whitespace-nowrap"}>
-                        {ord.invoiceDate ?? "—"}
-                      </td>
-                      <td className={td + " text-right font-mono whitespace-nowrap"}>
-                        {ord.totalAmount != null ? usd(ord.totalAmount) : "—"}
-                      </td>
-                      <td className={td + " text-right whitespace-nowrap"}>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="h-7 text-xs gap-1.5"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedOrderNumber(ord.orderNumber);
-                          }}
-                        >
-                          <FolderOpen className="h-3.5 w-3.5" />
-                          View Documents
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )
-        )}
-
-        <Dialog
-          open={Boolean(activeOrder)}
-          onOpenChange={(open) => {
-            if (!open) setSelectedOrderNumber(null);
-          }}
-        >
-          <DialogContent className="sm:max-w-3xl max-h-[88vh] flex flex-col">
-            {activeOrder && (
-              <>
-                <DialogHeader>
-                  <DialogTitle className="flex flex-wrap items-center gap-2 font-mono">
-                    <span>Order {activeOrder.orderNumber}</span>
-                    <Badge variant="outline" className="text-xs font-mono">
-                      {activeOrder.containerNumber}
-                    </Badge>
-                  </DialogTitle>
-                  <DialogDescription>
-                    Unified order documentation packet for {supplier.name} · Vendor Invoice{" "}
-                    {activeOrder.vendorInvoiceNumber}
-                    {activeOrder.invoiceDate ? ` · ${activeOrder.invoiceDate}` : ""}
-                  </DialogDescription>
-                </DialogHeader>
-
-                <div className="space-y-4 overflow-y-auto pr-1 py-1">
-                  {/* 1. Supplier Invoice */}
-                  <div className="rounded-lg border border-border bg-card p-3.5 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs font-semibold">
-                        <FileText className="h-4 w-4 text-primary" />
-                        Supplier Invoice
-                      </div>
-                      <Badge variant="secondary" className="text-[10px] font-mono">
-                        Den 0.0.1 / 1.0.0
-                      </Badge>
-                    </div>
-                    <div className="divide-y divide-border/60">
-                      {activeOrder.invoices.map((invRow) => (
-                        <div
-                          key={invRow.id}
-                          className="py-2 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-2 text-xs"
-                        >
-                          <div className="space-y-0.5">
-                            <div className="font-mono font-semibold">
-                              {invRow.supplierInvoiceRef ?? invRow.vendorInvoiceNumber}
-                            </div>
-                            <div className="text-[11px] text-muted-foreground flex flex-wrap gap-2">
-                              <span>Vendor Inv: {invRow.vendorInvoiceNumber}</span>
-                              {invRow.invoiceDate && <span>Date: {invRow.invoiceDate}</span>}
-                              {invRow.etaDate && <span>ETA: {invRow.etaDate}</span>}
-                              {invRow.totalAmount != null && (
-                                <span className="font-mono font-medium text-foreground">
-                                  FOB: {usd(invRow.totalAmount)}
-                                </span>
-                              )}
-                              <span>By: {invRow.ingestedBy}</span>
-                            </div>
-                          </div>
-                          {invRow.documentUrl ? (
-                            <a
-                              href={invRow.documentUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              data-testid={`link-invoice-document-${invRow.id}`}
-                              className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-muted"
-                            >
-                              View Invoice PDF
-                              <ExternalLink className="h-3 w-3" />
-                            </a>
-                          ) : (
-                            <span className="text-[11px] text-muted-foreground">No PDF attached</span>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* 2. Supplier Packing List */}
-                  <div className="rounded-lg border border-border bg-card p-3.5 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs font-semibold">
-                        <Package className="h-4 w-4 text-primary" />
-                        Supplier Packing List
-                      </div>
-                      <Badge variant="secondary" className="text-[10px] font-mono">
-                        Den 1.0.1
-                      </Badge>
-                    </div>
-                    {activeOrder.invoices.some((i) => Boolean(i.packingList)) ? (
-                      <div className="divide-y divide-border/60">
-                        {activeOrder.invoices.map((invRow) =>
-                          invRow.packingList ? (
-                            <div
-                              key={invRow.packingList.id}
-                              className="py-2 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-2 text-xs"
-                            >
-                              <div className="space-y-0.5">
-                                <div className="font-mono font-semibold">
-                                  {invRow.packingList.supplierPackingListRef ??
-                                    invRow.packingList.documentFileName}
-                                </div>
-                                <div className="text-[11px] text-muted-foreground flex flex-wrap gap-2">
-                                  <span>
-                                    {invRow.packingList.totalBundleCount} crates ·{" "}
-                                    {invRow.packingList.totalSlabCount} slabs
-                                  </span>
-                                  {invRow.packingList.mappedSlabCount > 0 && (
-                                    <span>
-                                      Mapped: {invRow.packingList.mappedBundleCount} bundles /{" "}
-                                      {invRow.packingList.mappedSlabCount} slabs
-                                    </span>
-                                  )}
-                                  <span>By: {invRow.packingList.ingestedBy}</span>
-                                </div>
-                              </div>
-                              <a
-                                href={invRow.packingList.documentUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                data-testid={`link-packing-list-document-${invRow.packingList.id}`}
-                                className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-muted"
-                              >
-                                View Packing List PDF
-                                <ExternalLink className="h-3 w-3" />
-                              </a>
-                            </div>
-                          ) : null,
-                        )}
-                      </div>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">
-                        No packing list ingested for this order yet. Ingest with Claude at Warehouse Den 1.0.1.
-                      </p>
-                    )}
-                  </div>
-
-                  {/* 3. Subsequent Shipment, Customs & Freight Documentation */}
-                  <ShipmentDocumentPacket
-                    mode="order"
-                    containerNumber={activeOrder.containerNumber}
-                    supplierId={supplier.id}
-                    supplierCode={supplier.supplierCode}
-                  />
-                </div>
-              </>
-            )}
-          </DialogContent>
-        </Dialog>
-
-        {tab === "slabs" && (
-          slabs.length === 0 ? (
-            <Empty title="No slabs for this supplier" hint="Slabs will appear here once containers are created." />
-          ) : (
-            <div className="bg-card border border-card-border rounded-xl overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr>
-                    <th className={th}>QBR Slab ID</th>
-                    <th className={th}>Material</th>
-                    <th className={th}>Den</th>
-                    <th className={th}>Stage</th>
-                    <th className={th + " text-right"}>Sq Ft</th>
-                    <th className={th + " text-right"}>Quote Price</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {slabs.map((s) => (
-                    <tr
-                      key={s.id}
-                      onClick={() => navigate(`/slabs/${s.id}`)}
-                      className={rowCls + " cursor-pointer"}
-                    >
-                      <td className={td}><Qbr value={s.qbrSlabId} /></td>
-                      <td className={td}>
-                        <div className="font-medium">{s.speciesName}</div>
-                        <div className="text-xs text-muted-foreground">
-                          {s.stoneClassName} · {s.finishName}
-                        </div>
-                      </td>
-                      <td className={td}><Den code={s.denCode} /></td>
-                      <td className={td}>
-                        <Stage n={s.movementStage} label={s.stageLabel} />
-                      </td>
-                      <td className={td + " text-right font-mono"}>{s.sqFt.toFixed(2)}</td>
-                      <td className={td + " text-right font-mono"}>
-                        {s.salesQuotePrice != null ? usd(s.salesQuotePrice) : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )
-        )}
+        <SupplierOrderDetailsDialog
+          activeOrder={activeOrder ?? null}
+          supplier={supplier}
+          onClose={() => setSelectedOrderNumber(null)}
+        />
       </div>
 
       <SupplierInvoiceIngestDialog
@@ -1004,28 +974,12 @@ export default function SupplierDetail() {
         existingSuppliers={allSuppliers}
       />
 
-      <AlertDialog open={!!removeTarget} onOpenChange={(open) => !open && setRemoveTarget(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Remove this point of contact?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {removeTarget?.name} will no longer appear on this supplier page. Supplier history will remain intact.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={removePoc.isPending}>Keep contact</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={removePoc.isPending}
-              onClick={(event) => {
-                event.preventDefault();
-                confirmRemovePoc();
-              }}
-            >
-              {removePoc.isPending ? "Removing…" : "Remove contact"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <SupplierRemovePocDialog
+        removeTarget={removeTarget}
+        isPending={removePoc.isPending}
+        onClose={() => setRemoveTarget(null)}
+        onConfirm={confirmRemovePoc}
+      />
     </div>
   );
 }

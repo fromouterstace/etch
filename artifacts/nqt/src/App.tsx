@@ -34,7 +34,7 @@ import {
   initPostHog,
   resetPostHog,
 } from '@/lib/posthog';
-import { useGetCurrentAuthUser } from '@workspace/api-client-react';
+import { useGetCurrentAuthUser, type AuthUserEnvelope } from '@workspace/api-client-react';
 import { Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: false } } });
@@ -112,6 +112,31 @@ function RoutedErrorBoundary({ children }: { children: ReactNode }) {
   return <ErrorBoundary resetKey={location}>{children}</ErrorBoundary>;
 }
 
+function extractOrgIdentityFields(authData: AuthUserEnvelope | undefined) {
+  const org = authData?.organization;
+  return {
+    organizationId: org?.id ?? null,
+    organizationName: org?.name ?? null,
+    organizationSlug: org?.slug ?? null,
+    role: authData?.membership?.role ?? null,
+  };
+}
+
+function syncPostHogAuthIdentity(authData: AuthUserEnvelope | undefined) {
+  const user = authData?.user;
+  if (!user?.id) {
+    resetPostHog();
+    return;
+  }
+  const fullName = [user.firstName, user.lastName].filter(Boolean).join(' ').trim() || null;
+  identifyPostHogUser({
+    id: user.id,
+    email: user.email ?? null,
+    name: fullName,
+    ...extractOrgIdentityFields(authData),
+  });
+}
+
 function PostHogTracker() {
   const [location] = useLocation();
   const { data: authData, isFetched } = useGetCurrentAuthUser();
@@ -124,34 +149,23 @@ function PostHogTracker() {
     capturePageview(location);
   }, [location]);
 
+  const identityKey = authData?.user?.id
+    ? [
+        authData.user.id,
+        authData.user.email,
+        authData.user.firstName,
+        authData.user.lastName,
+        authData.organization?.id,
+        authData.organization?.name,
+        authData.organization?.slug,
+        authData.membership?.role,
+      ].join('|')
+    : '';
+
   useEffect(() => {
     if (!isFetched) return;
-    const user = authData?.user;
-    if (user?.id) {
-      const fullName = [user.firstName, user.lastName].filter(Boolean).join(' ').trim() || null;
-      identifyPostHogUser({
-        id: user.id,
-        email: user.email ?? null,
-        name: fullName,
-        organizationId: authData?.organization?.id ?? null,
-        organizationName: authData?.organization?.name ?? null,
-        organizationSlug: authData?.organization?.slug ?? null,
-        role: authData?.membership?.role ?? null,
-      });
-    } else {
-      resetPostHog();
-    }
-  }, [
-    isFetched,
-    authData?.user?.id,
-    authData?.user?.email,
-    authData?.user?.firstName,
-    authData?.user?.lastName,
-    authData?.organization?.id,
-    authData?.organization?.name,
-    authData?.organization?.slug,
-    authData?.membership?.role,
-  ]);
+    syncPostHogAuthIdentity(authData);
+  }, [isFetched, identityKey]);
 
   return null;
 }

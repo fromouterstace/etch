@@ -128,6 +128,518 @@ export interface ShipmentDocumentPacketProps {
   compact?: boolean;
 }
 
+function buildShipmentQueryParams(input: {
+  orderId?: number | null;
+  procurementPlanId?: number | null;
+  supplierId?: number | null;
+  supplierCode?: string | null;
+  containerNumber?: string | null;
+}): string {
+  const p = new URLSearchParams();
+  if (input.orderId) {
+    p.set("orderId", String(input.orderId));
+    return p.toString();
+  }
+  if (input.procurementPlanId) {
+    p.set("procurementPlanId", String(input.procurementPlanId));
+    return p.toString();
+  }
+  if (input.supplierId) {
+    p.set("supplierId", String(input.supplierId));
+    return p.toString();
+  }
+  if (input.supplierCode) p.set("supplierCode", input.supplierCode);
+  if (input.containerNumber) p.set("containerNumber", input.containerNumber);
+  return p.toString();
+}
+
+function parseNonNegNumber(s: string): number | null {
+  const t = s.trim();
+  if (!t) return null;
+  const n = Number(t);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+type ExtractedShipmentDoc = {
+  docType: ShipmentDocType;
+  denStage: string;
+  documentRef?: string | null;
+  documentDate?: string | null;
+  containerNumber?: string | null;
+  customsDutyUsd?: number | null;
+  freightLogisticsUsd?: number | null;
+  dutyPassThroughUsd?: number | null;
+  totalAmountUsd?: number | null;
+  notes?: string | null;
+  metadataJson?: Record<string, unknown> | null;
+};
+
+function mapExtractedToStagedPatch(
+  extracted: ExtractedShipmentDoc,
+  fallbackContainer: string | null | undefined,
+): Partial<StagedIngestItem> {
+  const toStr = (v: number | null | undefined) => (v != null ? String(v) : "");
+  return {
+    status: "ready",
+    docType: extracted.docType,
+    denStage: extracted.denStage,
+    documentRef: extracted.documentRef ?? "",
+    documentDate: extracted.documentDate ?? "",
+    containerNumber: extracted.containerNumber ?? fallbackContainer ?? "",
+    customsDutyUsd: toStr(extracted.customsDutyUsd),
+    freightLogisticsUsd: toStr(extracted.freightLogisticsUsd),
+    dutyPassThroughUsd: toStr(extracted.dutyPassThroughUsd),
+    totalAmountUsd: toStr(extracted.totalAmountUsd),
+    notes: extracted.notes ?? "",
+    metadataJson: extracted.metadataJson ?? null,
+  };
+}
+
+async function uploadFileForShipmentAnalysis(file: File): Promise<{ objectPath: string; mime: string }> {
+  const mime = file.type || "application/pdf";
+  const urlRes = await fetch(apiUrl("/api/storage/uploads/request-url"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ name: file.name, size: file.size, contentType: mime }),
+  });
+  if (!urlRes.ok) {
+    const err = (await urlRes.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || "Failed to request upload URL.");
+  }
+  const { uploadURL, objectPath } = (await urlRes.json()) as { uploadURL: string; objectPath: string };
+  const putRes = await fetch(uploadURL, { method: "PUT", headers: { "Content-Type": mime }, body: file });
+  if (!putRes.ok) throw new Error("Failed to upload file to storage.");
+  return { objectPath, mime };
+}
+
+async function analyzeUploadedShipmentFile(input: {
+  objectPath: string;
+  hint: ShipmentDocType | null;
+  fileName: string;
+  mime: string;
+}): Promise<ExtractedShipmentDoc> {
+  const analyzeRes = await fetch(apiUrl("/api/shipment-documents/analyze"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({
+      objectPath: input.objectPath,
+      docType: input.hint ?? "auto",
+      fileName: input.fileName,
+      contentType: input.mime,
+    }),
+  });
+  if (!analyzeRes.ok) {
+    const err = (await analyzeRes.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || "Claude analysis failed.");
+  }
+  return (await analyzeRes.json()) as ExtractedShipmentDoc;
+}
+
+function StagedItemStatusBadge({
+  item,
+  def,
+}: {
+  item: StagedIngestItem;
+  def: ShipmentDocDefinition | undefined;
+}) {
+  if (item.status === "uploading") {
+    return (
+      <Badge variant="outline" className="text-[10px] gap-1">
+        <Loader2 className="h-2.5 w-2.5 animate-spin" />Uploading...
+      </Badge>
+    );
+  }
+  if (item.status === "analyzing") {
+    return (
+      <Badge variant="secondary" className="text-[10px] gap-1">
+        <Sparkles className="h-2.5 w-2.5 animate-pulse text-primary" />Claude analyzing...
+      </Badge>
+    );
+  }
+  if (item.status === "ready") {
+    return (
+      <Badge className="text-[10px] bg-emerald-600 text-white font-mono">
+        Den {def?.denStage ?? item.denStage} · {def?.shortLabel ?? item.docType}
+      </Badge>
+    );
+  }
+  return <Badge variant="destructive" className="text-[10px]">Error</Badge>;
+}
+
+async function postShipmentDocumentItem(input: {
+  item: StagedIngestItem;
+  def: ShipmentDocDefinition | undefined;
+  effectiveOrderId: number | null;
+  procurementPlanId?: number | null;
+  supplierId?: number | null;
+  supplierCode?: string | null;
+  containerNumber?: string | null;
+}): Promise<void> {
+  const { item, def } = input;
+  const res = await fetch(apiUrl("/api/shipment-documents"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({
+      orderId: input.effectiveOrderId ?? null,
+      procurementPlanId: input.procurementPlanId ?? null,
+      supplierId: input.supplierId ?? null,
+      supplierCode: input.supplierCode ?? null,
+      containerNumber: item.containerNumber || input.containerNumber || null,
+      docType: item.docType,
+      denStage: def?.denStage ?? item.denStage ?? "0.0.2",
+      documentRef: item.documentRef.trim() || null,
+      documentDate: item.documentDate.trim() || null,
+      objectPath: item.objectPath,
+      fileName: item.fileName,
+      contentType: item.contentType,
+      fileSize: item.fileSize,
+      customsDutyUsd: parseNonNegNumber(item.customsDutyUsd),
+      freightLogisticsUsd: parseNonNegNumber(item.freightLogisticsUsd),
+      dutyPassThroughUsd: parseNonNegNumber(item.dutyPassThroughUsd),
+      totalAmountUsd: parseNonNegNumber(item.totalAmountUsd),
+      metadataJson: item.metadataJson,
+      notes: item.notes.trim() || null,
+    }),
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || `Failed to save ${item.fileName}.`);
+  }
+}
+
+function SupplierShipmentDocsList({
+  documents,
+  definitions,
+  onDelete,
+}: {
+  documents: ShipmentDocumentRecord[];
+  definitions: ShipmentDocDefinition[];
+  onDelete: (id: number) => void;
+}) {
+  if (documents.length === 0) {
+    return (
+      <p className="text-xs text-muted-foreground py-2">
+        No shipment compliance, customs, or freight documents ingested yet. Click{" "}
+        <span className="font-medium text-foreground">Ingest Shipping Docs with Claude</span> to drop one or multiple PDFs at once.
+      </p>
+    );
+  }
+  return (
+    <div className="divide-y divide-border/60 rounded-md border border-border/60 bg-background">
+      {documents.map((doc) => {
+        const def = definitions.find((d) => d.docType === doc.docType);
+        return (
+          <div key={doc.id} className="p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="space-y-0.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge variant="secondary" className="text-[10px] font-mono">Den {doc.denStage}</Badge>
+                <span className="font-semibold">{def?.label ?? doc.docType}</span>
+                {doc.containerNumber && <span className="font-mono text-[11px] text-muted-foreground">· {doc.containerNumber}</span>}
+              </div>
+              <div className="text-[11px] text-muted-foreground flex flex-wrap gap-2">
+                <span>{doc.fileName}</span>
+                {doc.documentRef && <span>Ref: {doc.documentRef}</span>}
+                {doc.documentDate && <span>Date: {doc.documentDate}</span>}
+                {doc.customsDutyUsd != null && <span>CBP Duty: {usd(doc.customsDutyUsd)}</span>}
+                {doc.freightLogisticsUsd != null && <span>Logistics: {usd(doc.freightLogisticsUsd)}</span>}
+                {doc.totalAmountUsd != null && <span>Total: {usd(doc.totalAmountUsd)}</span>}
+              </div>
+              {doc.notes && <div className="text-[11px] text-muted-foreground/90">{doc.notes}</div>}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <a href={apiUrl(doc.documentUrl)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium hover:bg-muted">
+                View PDF<ExternalLink className="h-3 w-3" />
+              </a>
+              <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" onClick={() => onDelete(doc.id)}>
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ShipmentDocChecklistGrid({
+  visibleDefinitions,
+  docsByType,
+  highlightDenStage,
+  onOpenIngest,
+  onDelete,
+}: {
+  visibleDefinitions: ShipmentDocDefinition[];
+  docsByType: Map<ShipmentDocType, ShipmentDocumentRecord[]>;
+  highlightDenStage?: string | null;
+  onOpenIngest: (docType?: ShipmentDocType) => void;
+  onDelete: (id: number) => void;
+}) {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+      {visibleDefinitions.map((def) => {
+        const attached = docsByType.get(def.docType) ?? [];
+        const isHighlighted = highlightDenStage === def.denStage;
+        return (
+          <div key={def.docType} className={cn("rounded-md border px-2.5 py-2 text-xs flex flex-col justify-between gap-1.5 bg-background", isHighlighted ? "border-primary/60 ring-1 ring-primary/20" : "border-border/60")}>
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-1.5 min-w-0">
+                {attached.length > 0 ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" /> : <Circle className="h-3.5 w-3.5 text-muted-foreground/60 shrink-0 mt-0.5" />}
+                <div className="min-w-0">
+                  <div className="font-medium leading-tight truncate">{def.shortLabel}</div>
+                  <div className="text-[10px] font-mono text-muted-foreground">Den {def.denStage}</div>
+                </div>
+              </div>
+              <Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 text-[11px] shrink-0" onClick={() => onOpenIngest(def.docType)}>
+                <Sparkles className="h-3 w-3 mr-1" />{attached.length > 0 ? "Add" : "Ingest"}
+              </Button>
+            </div>
+            {attached.length > 0 && (
+              <div className="space-y-1 pl-5">
+                {attached.map((doc) => (
+                  <div key={doc.id} className="flex items-center justify-between gap-1.5 text-[11px] text-muted-foreground">
+                    <a href={apiUrl(doc.documentUrl)} target="_blank" rel="noopener noreferrer" className="truncate text-primary hover:underline inline-flex items-center gap-1">
+                      <span className="truncate">{doc.documentRef || doc.fileName}</span><ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                    </a>
+                    <button type="button" onClick={() => onDelete(doc.id)} className="text-muted-foreground/70 hover:text-destructive shrink-0" title="Archive document">
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function LandedCostReconciliationCard({
+  landedCost,
+  effectiveOrderId,
+  applyingCost,
+  onApply,
+}: {
+  landedCost: NonNullable<ShipmentDocumentsResponse["landedCost"]>;
+  effectiveOrderId: number | null;
+  applyingCost: boolean;
+  onApply: () => void;
+}) {
+  return (
+    <div className="rounded-md border border-amber-300/70 bg-amber-50/70 dark:bg-amber-950/20 p-2.5 space-y-2 text-xs" data-testid="landed-cost-reconciliation-card">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 font-semibold text-amber-950 dark:text-amber-200">
+          <Scale className="h-3.5 w-3.5" />
+          Landed Cost Reconciliation
+          {landedCost.dutyDeduplicated && <Badge variant="outline" className="text-[10px] border-emerald-400 text-emerald-800">CBP Duty Deduplicated</Badge>}
+        </div>
+        {effectiveOrderId && (
+          <Button type="button" size="sm" className="h-7 text-[11px]" disabled={applyingCost} onClick={onApply}>
+            {applyingCost ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : null}
+            Apply Landed Cost to Slabs
+          </Button>
+        )}
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px]">
+        <div><div className="text-[10px] text-muted-foreground font-sans">FOB Total</div><div className="font-semibold">{usd(landedCost.fobTotalUsd)}</div></div>
+        <div><div className="text-[10px] text-muted-foreground font-sans">CBP Duty (7501)</div><div className="font-semibold">{usd(landedCost.customsDutyUsd)}</div></div>
+        <div><div className="text-[10px] text-muted-foreground font-sans">Freight &amp; Drayage</div><div className="font-semibold">{usd(landedCost.freightLogisticsUsd)}</div></div>
+        <div><div className="text-[10px] text-muted-foreground font-sans">Added Landed / ft²</div><div className="font-bold text-amber-900 dark:text-amber-200">+{usd(landedCost.addedCostPerSqft)}/ft²</div></div>
+      </div>
+    </div>
+  );
+}
+
+function ShipmentIngestDialog({
+  open,
+  onOpenChange,
+  fileInputRef,
+  stagedItems,
+  definitions,
+  readyCount,
+  processingCount,
+  committing,
+  onFilesSelected,
+  onRemoveStaged,
+  onUpdateStaged,
+  onCommitAll,
+}: {
+  open: boolean;
+  onOpenChange: (next: boolean) => void;
+  fileInputRef: React.RefObject<HTMLInputElement | null>;
+  stagedItems: StagedIngestItem[];
+  definitions: ShipmentDocDefinition[];
+  readyCount: number;
+  processingCount: number;
+  committing: boolean;
+  onFilesSelected: (files: FileList | null) => void;
+  onRemoveStaged: (localId: string) => void;
+  onUpdateStaged: (localId: string, patch: Partial<StagedIngestItem>) => void;
+  onCommitAll: () => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-2xl max-h-[85vh] flex flex-col">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-primary" />
+            Ingest Shipping Documents with Claude
+          </DialogTitle>
+          <DialogDescription>
+            Select one or multiple shipping PDFs (B/L, CBP Form 7501, Forwarder Invoice, Proforma, Inspection Report, Origin Declaration, Fumigation Cert). Claude will automatically classify each document, assign its Den stage, and extract references, dates, container numbers, and landed-cost figures.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4 overflow-y-auto pr-1 py-1">
+          <label className="flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-primary/40 bg-primary/5 hover:bg-primary/10 transition-colors p-6 cursor-pointer text-center" data-testid="dropzone-claude-shipping-docs">
+            <Upload className="h-6 w-6 text-primary" />
+            <div className="text-sm font-medium">Click to select shipping PDFs or images (multiple files supported)</div>
+            <div className="text-xs text-muted-foreground">PDF, JPG, PNG, or WEBP up to 20 MB each · Claude auto-detects document type &amp; Den stage</div>
+            <input ref={fileInputRef} type="file" multiple accept=".pdf,image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => onFilesSelected(e.target.files)} />
+          </label>
+
+          {stagedItems.length > 0 && (
+            <div className="space-y-3">
+              {stagedItems.map((item) => {
+                const def = definitions.find((d) => d.docType === item.docType);
+                const showCostFields = item.docType === "cbp_form_7501" || item.docType === "freight_forwarder_invoice" || item.docType === "proforma_invoice";
+                return (
+                  <div key={item.localId} className="rounded-lg border border-border bg-card p-3 space-y-2.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold truncate">{item.fileName}</span>
+                          <StagedItemStatusBadge item={item} def={def} />
+                        </div>
+                        {item.error && <div className="text-destructive text-[11px]">{item.error}</div>}
+                      </div>
+                      <button type="button" onClick={() => onRemoveStaged(item.localId)} className="text-muted-foreground hover:text-destructive p-0.5" title="Remove">
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    {item.status === "ready" && (
+                      <div className="space-y-2 pt-1 border-t border-border/60">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <div className="space-y-1">
+                            <Label className="text-[10px] uppercase text-muted-foreground">Detected Type</Label>
+                            <select
+                              value={item.docType}
+                              onChange={(e) => {
+                                const nextType = e.target.value as ShipmentDocType;
+                                const nextDef = definitions.find((d) => d.docType === nextType);
+                                onUpdateStaged(item.localId, { docType: nextType, denStage: nextDef?.denStage ?? item.denStage });
+                              }}
+                              className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
+                            >
+                              {definitions.map((d) => <option key={d.docType} value={d.docType}>[Den {d.denStage}] {d.shortLabel}</option>)}
+                            </select>
+                          </div>
+                          <div className="space-y-1">
+                            <Label className="text-[10px] uppercase text-muted-foreground">Document Ref #</Label>
+                            <Input className="h-8 text-xs font-mono" value={item.documentRef} onChange={(e) => onUpdateStaged(item.localId, { documentRef: e.target.value })} />
+                          </div>
+                          <div className="space-y-1">
+                            <Label className="text-[10px] uppercase text-muted-foreground">Date · Container #</Label>
+                            <div className="grid grid-cols-2 gap-1">
+                              <Input className="h-8 text-xs font-mono" value={item.documentDate} placeholder="YYYY-MM-DD" onChange={(e) => onUpdateStaged(item.localId, { documentDate: e.target.value })} />
+                              <Input className="h-8 text-xs font-mono" value={item.containerNumber} placeholder="FCIU..." onChange={(e) => onUpdateStaged(item.localId, { containerNumber: e.target.value })} />
+                            </div>
+                          </div>
+                        </div>
+
+                        {showCostFields && (
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            {item.docType === "cbp_form_7501" && (
+                              <div className="space-y-1">
+                                <Label className="text-[10px] uppercase text-muted-foreground">CBP Duty + Fees ($)</Label>
+                                <Input type="number" step="0.01" className="h-8 text-xs font-mono" value={item.customsDutyUsd} onChange={(e) => onUpdateStaged(item.localId, { customsDutyUsd: e.target.value })} />
+                              </div>
+                            )}
+                            {item.docType === "freight_forwarder_invoice" && (
+                              <>
+                                <div className="space-y-1">
+                                  <Label className="text-[10px] uppercase text-muted-foreground">Freight &amp; Logistics ($)</Label>
+                                  <Input type="number" step="0.01" className="h-8 text-xs font-mono" value={item.freightLogisticsUsd} onChange={(e) => onUpdateStaged(item.localId, { freightLogisticsUsd: e.target.value })} />
+                                </div>
+                                <div className="space-y-1">
+                                  <Label className="text-[10px] uppercase text-muted-foreground">CBP Duty Pass-Through ($)</Label>
+                                  <Input type="number" step="0.01" className="h-8 text-xs font-mono" value={item.dutyPassThroughUsd} onChange={(e) => onUpdateStaged(item.localId, { dutyPassThroughUsd: e.target.value })} />
+                                </div>
+                              </>
+                            )}
+                            <div className="space-y-1">
+                              <Label className="text-[10px] uppercase text-muted-foreground">Total ($)</Label>
+                              <Input type="number" step="0.01" className="h-8 text-xs font-mono" value={item.totalAmountUsd} onChange={(e) => onUpdateStaged(item.localId, { totalAmountUsd: e.target.value })} />
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="space-y-1">
+                          <Label className="text-[10px] uppercase text-muted-foreground">Claude Summary / Notes</Label>
+                          <Input className="h-8 text-xs" value={item.notes} onChange={(e) => onUpdateStaged(item.localId, { notes: e.target.value })} />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button type="button" disabled={readyCount === 0 || processingCount > 0 || committing} onClick={onCommitAll}>
+            {committing ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : <Sparkles className="h-3.5 w-3.5 mr-1.5" />}
+            Commit {readyCount > 0 ? `${readyCount} ` : ""}{readyCount === 1 ? "Document" : "Documents"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ShipmentPacketHeader({
+  mode,
+  uploadedCount,
+  totalSlots,
+  onOpenIngest,
+}: {
+  mode: "plan" | "order" | "supplier";
+  uploadedCount: number;
+  totalSlots: number;
+  onOpenIngest: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center gap-2">
+        <FileText className="h-4 w-4 text-primary" />
+        <span className="text-xs font-semibold tracking-tight">
+          {mode === "supplier" ? "Shipment Compliance & Customs Documents" : "Shipment Document Packet"}
+        </span>
+        <Badge variant="outline" className="text-[10px] font-mono">
+          {uploadedCount}/{totalSlots || (mode === "plan" ? 2 : 7)} attached
+        </Badge>
+      </div>
+      <Button type="button" size="sm" variant="default" className="h-7 text-xs gap-1.5" onClick={onOpenIngest}>
+        <Sparkles className="h-3 w-3" />
+        Ingest Shipping Docs with Claude
+      </Button>
+    </div>
+  );
+}
+
+function shouldShowLandedCostCard(
+  mode: "plan" | "order" | "supplier",
+  landedCost: ShipmentDocumentsResponse["landedCost"] | null,
+): landedCost is NonNullable<ShipmentDocumentsResponse["landedCost"]> {
+  return mode === "order" && Boolean(landedCost) && (landedCost?.totalAdditionalLandedUsd ?? 0) > 0;
+}
+
 export function ShipmentDocumentPacket({
   mode,
   orderId,
@@ -142,19 +654,10 @@ export function ShipmentDocumentPacket({
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const queryParams = useMemo(() => {
-    const p = new URLSearchParams();
-    if (orderId) p.set("orderId", String(orderId));
-    if (procurementPlanId && !orderId) p.set("procurementPlanId", String(procurementPlanId));
-    if (supplierId && !orderId && !procurementPlanId) p.set("supplierId", String(supplierId));
-    if (supplierCode && !orderId && !procurementPlanId && !supplierId) {
-      p.set("supplierCode", supplierCode);
-    }
-    if (containerNumber && !orderId && !procurementPlanId && !supplierId) {
-      p.set("containerNumber", containerNumber);
-    }
-    return p.toString();
-  }, [orderId, procurementPlanId, supplierId, supplierCode, containerNumber]);
+  const queryParams = useMemo(
+    () => buildShipmentQueryParams({ orderId, procurementPlanId, supplierId, supplierCode, containerNumber }),
+    [orderId, procurementPlanId, supplierId, supplierCode, containerNumber],
+  );
 
   const queryKey = ["shipment-documents", queryParams];
 
@@ -215,77 +718,10 @@ export function ShipmentDocumentPacket({
 
   const ingestSingleFile = async (file: File, localId: string, hint: ShipmentDocType | null) => {
     try {
-      const mime = file.type || "application/pdf";
-      const urlRes = await fetch(apiUrl("/api/storage/uploads/request-url"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ name: file.name, size: file.size, contentType: mime }),
-      });
-      if (!urlRes.ok) {
-        const err = (await urlRes.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error || "Failed to request upload URL.");
-      }
-      const { uploadURL, objectPath } = (await urlRes.json()) as {
-        uploadURL: string;
-        objectPath: string;
-      };
-
-      const putRes = await fetch(uploadURL, {
-        method: "PUT",
-        headers: { "Content-Type": mime },
-        body: file,
-      });
-      if (!putRes.ok) throw new Error("Failed to upload file to storage.");
-
+      const { objectPath, mime } = await uploadFileForShipmentAnalysis(file);
       updateStaged(localId, { objectPath, status: "analyzing" });
-
-      const analyzeRes = await fetch(apiUrl("/api/shipment-documents/analyze"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          objectPath,
-          docType: hint ?? "auto",
-          fileName: file.name,
-          contentType: mime,
-        }),
-      });
-      if (!analyzeRes.ok) {
-        const err = (await analyzeRes.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error || "Claude analysis failed.");
-      }
-
-      const extracted = (await analyzeRes.json()) as {
-        docType: ShipmentDocType;
-        denStage: string;
-        documentRef?: string | null;
-        documentDate?: string | null;
-        containerNumber?: string | null;
-        customsDutyUsd?: number | null;
-        freightLogisticsUsd?: number | null;
-        dutyPassThroughUsd?: number | null;
-        totalAmountUsd?: number | null;
-        notes?: string | null;
-        metadataJson?: Record<string, unknown> | null;
-      };
-
-      updateStaged(localId, {
-        status: "ready",
-        docType: extracted.docType,
-        denStage: extracted.denStage,
-        documentRef: extracted.documentRef ?? "",
-        documentDate: extracted.documentDate ?? "",
-        containerNumber: extracted.containerNumber ?? containerNumber ?? "",
-        customsDutyUsd: extracted.customsDutyUsd != null ? String(extracted.customsDutyUsd) : "",
-        freightLogisticsUsd:
-          extracted.freightLogisticsUsd != null ? String(extracted.freightLogisticsUsd) : "",
-        dutyPassThroughUsd:
-          extracted.dutyPassThroughUsd != null ? String(extracted.dutyPassThroughUsd) : "",
-        totalAmountUsd: extracted.totalAmountUsd != null ? String(extracted.totalAmountUsd) : "",
-        notes: extracted.notes ?? "",
-        metadataJson: extracted.metadataJson ?? null,
-      });
+      const extracted = await analyzeUploadedShipmentFile({ objectPath, hint, fileName: file.name, mime });
+      updateStaged(localId, mapExtractedToStagedPatch(extracted, containerNumber));
     } catch (err) {
       updateStaged(localId, {
         status: "error",
@@ -330,45 +766,17 @@ export function ShipmentDocumentPacket({
 
     setCommitting(true);
     try {
-      const parseNum = (s: string) => {
-        const t = s.trim();
-        if (!t) return null;
-        const n = Number(t);
-        return Number.isFinite(n) && n >= 0 ? n : null;
-      };
-
       for (const item of readyItems) {
         const def = definitions.find((d) => d.docType === item.docType);
-        const res = await fetch(apiUrl("/api/shipment-documents"), {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({
-            orderId: effectiveOrderId ?? null,
-            procurementPlanId: procurementPlanId ?? null,
-            supplierId: supplierId ?? null,
-            supplierCode: supplierCode ?? null,
-            containerNumber: item.containerNumber || containerNumber || null,
-            docType: item.docType,
-            denStage: def?.denStage ?? item.denStage ?? "0.0.2",
-            documentRef: item.documentRef.trim() || null,
-            documentDate: item.documentDate.trim() || null,
-            objectPath: item.objectPath,
-            fileName: item.fileName,
-            contentType: item.contentType,
-            fileSize: item.fileSize,
-            customsDutyUsd: parseNum(item.customsDutyUsd),
-            freightLogisticsUsd: parseNum(item.freightLogisticsUsd),
-            dutyPassThroughUsd: parseNum(item.dutyPassThroughUsd),
-            totalAmountUsd: parseNum(item.totalAmountUsd),
-            metadataJson: item.metadataJson,
-            notes: item.notes.trim() || null,
-          }),
+        await postShipmentDocumentItem({
+          item,
+          def,
+          effectiveOrderId,
+          procurementPlanId,
+          supplierId,
+          supplierCode,
+          containerNumber,
         });
-        if (!res.ok) {
-          const err = (await res.json().catch(() => ({}))) as { error?: string };
-          throw new Error(err.error || `Failed to save ${item.fileName}.`);
-        }
       }
 
       await queryClient.invalidateQueries({ queryKey: ["shipment-documents"] });
@@ -452,27 +860,12 @@ export function ShipmentDocumentPacket({
       )}
       data-testid={`shipment-document-packet-${mode}`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <FileText className="h-4 w-4 text-primary" />
-          <span className="text-xs font-semibold tracking-tight">
-            {mode === "supplier" ? "Shipment Compliance & Customs Documents" : "Shipment Document Packet"}
-          </span>
-          <Badge variant="outline" className="text-[10px] font-mono">
-            {uploadedCount}/{visibleDefinitions.length || (mode === "plan" ? 2 : 7)} attached
-          </Badge>
-        </div>
-        <Button
-          type="button"
-          size="sm"
-          variant="default"
-          className="h-7 text-xs gap-1.5"
-          onClick={() => openIngestDialog()}
-        >
-          <Sparkles className="h-3 w-3" />
-          Ingest Shipping Docs with Claude
-        </Button>
-      </div>
+      <ShipmentPacketHeader
+        mode={mode}
+        uploadedCount={uploadedCount}
+        totalSlots={visibleDefinitions.length}
+        onOpenIngest={() => openIngestDialog()}
+      />
 
       {isLoading ? (
         <div className="text-xs text-muted-foreground py-2 flex items-center gap-1.5">
@@ -480,439 +873,40 @@ export function ShipmentDocumentPacket({
           Loading shipment documents...
         </div>
       ) : mode === "supplier" ? (
-        documents.length === 0 ? (
-          <p className="text-xs text-muted-foreground py-2">
-            No shipment compliance, customs, or freight documents ingested yet. Click{" "}
-            <span className="font-medium text-foreground">Ingest Shipping Docs with Claude</span> to drop one or multiple PDFs at once.
-          </p>
-        ) : (
-          <div className="divide-y divide-border/60 rounded-md border border-border/60 bg-background">
-            {documents.map((doc) => {
-              const def = definitions.find((d) => d.docType === doc.docType);
-              return (
-                <div key={doc.id} className="p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="space-y-0.5 min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge variant="secondary" className="text-[10px] font-mono">
-                        Den {doc.denStage}
-                      </Badge>
-                      <span className="font-semibold">{def?.label ?? doc.docType}</span>
-                      {doc.containerNumber && (
-                        <span className="font-mono text-[11px] text-muted-foreground">
-                          · {doc.containerNumber}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-muted-foreground flex flex-wrap gap-2">
-                      <span>{doc.fileName}</span>
-                      {doc.documentRef && <span>Ref: {doc.documentRef}</span>}
-                      {doc.documentDate && <span>Date: {doc.documentDate}</span>}
-                      {doc.customsDutyUsd != null && <span>CBP Duty: {usd(doc.customsDutyUsd)}</span>}
-                      {doc.freightLogisticsUsd != null && (
-                        <span>Logistics: {usd(doc.freightLogisticsUsd)}</span>
-                      )}
-                      {doc.totalAmountUsd != null && <span>Total: {usd(doc.totalAmountUsd)}</span>}
-                    </div>
-                    {doc.notes && <div className="text-[11px] text-muted-foreground/90">{doc.notes}</div>}
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <a
-                      href={apiUrl(doc.documentUrl)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium hover:bg-muted"
-                    >
-                      View PDF
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                      onClick={() => void handleDelete(doc.id)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )
+        <SupplierShipmentDocsList documents={documents} definitions={definitions} onDelete={(id) => void handleDelete(id)} />
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-          {visibleDefinitions.map((def) => {
-            const attached = docsByType.get(def.docType) ?? [];
-            const isHighlighted = highlightDenStage === def.denStage;
-            return (
-              <div
-                key={def.docType}
-                className={cn(
-                  "rounded-md border px-2.5 py-2 text-xs flex flex-col justify-between gap-1.5 bg-background",
-                  isHighlighted ? "border-primary/60 ring-1 ring-primary/20" : "border-border/60",
-                )}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-start gap-1.5 min-w-0">
-                    {attached.length > 0 ? (
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                    ) : (
-                      <Circle className="h-3.5 w-3.5 text-muted-foreground/60 shrink-0 mt-0.5" />
-                    )}
-                    <div className="min-w-0">
-                      <div className="font-medium leading-tight truncate">{def.shortLabel}</div>
-                      <div className="text-[10px] font-mono text-muted-foreground">Den {def.denStage}</div>
-                    </div>
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-6 px-1.5 text-[11px] shrink-0"
-                    onClick={() => openIngestDialog(def.docType)}
-                  >
-                    <Sparkles className="h-3 w-3 mr-1" />
-                    {attached.length > 0 ? "Add" : "Ingest"}
-                  </Button>
-                </div>
-
-                {attached.length > 0 && (
-                  <div className="space-y-1 pl-5">
-                    {attached.map((doc) => (
-                      <div
-                        key={doc.id}
-                        className="flex items-center justify-between gap-1.5 text-[11px] text-muted-foreground"
-                      >
-                        <a
-                          href={apiUrl(doc.documentUrl)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="truncate text-primary hover:underline inline-flex items-center gap-1"
-                        >
-                          <span className="truncate">{doc.documentRef || doc.fileName}</span>
-                          <ExternalLink className="h-2.5 w-2.5 shrink-0" />
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() => void handleDelete(doc.id)}
-                          className="text-muted-foreground/70 hover:text-destructive shrink-0"
-                          title="Archive document"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+        <ShipmentDocChecklistGrid
+          visibleDefinitions={visibleDefinitions}
+          docsByType={docsByType}
+          highlightDenStage={highlightDenStage}
+          onOpenIngest={openIngestDialog}
+          onDelete={(id) => void handleDelete(id)}
+        />
       )}
 
-      {mode === "order" && landedCost && landedCost.totalAdditionalLandedUsd > 0 && (
-        <div
-          className="rounded-md border border-amber-300/70 bg-amber-50/70 dark:bg-amber-950/20 p-2.5 space-y-2 text-xs"
-          data-testid="landed-cost-reconciliation-card"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 font-semibold text-amber-950 dark:text-amber-200">
-              <Scale className="h-3.5 w-3.5" />
-              Landed Cost Reconciliation
-              {landedCost.dutyDeduplicated && (
-                <Badge variant="outline" className="text-[10px] border-emerald-400 text-emerald-800">
-                  CBP Duty Deduplicated
-                </Badge>
-              )}
-            </div>
-            {effectiveOrderId && (
-              <Button
-                type="button"
-                size="sm"
-                className="h-7 text-[11px]"
-                disabled={applyingCost}
-                onClick={() => void handleApplyLandedCost()}
-              >
-                {applyingCost ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : null}
-                Apply Landed Cost to Slabs
-              </Button>
-            )}
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px]">
-            <div>
-              <div className="text-[10px] text-muted-foreground font-sans">FOB Total</div>
-              <div className="font-semibold">{usd(landedCost.fobTotalUsd)}</div>
-            </div>
-            <div>
-              <div className="text-[10px] text-muted-foreground font-sans">CBP Duty (7501)</div>
-              <div className="font-semibold">{usd(landedCost.customsDutyUsd)}</div>
-            </div>
-            <div>
-              <div className="text-[10px] text-muted-foreground font-sans">Freight &amp; Drayage</div>
-              <div className="font-semibold">{usd(landedCost.freightLogisticsUsd)}</div>
-            </div>
-            <div>
-              <div className="text-[10px] text-muted-foreground font-sans">Added Landed / ft²</div>
-              <div className="font-bold text-amber-900 dark:text-amber-200">
-                +{usd(landedCost.addedCostPerSqft)}/ft²
-              </div>
-            </div>
-          </div>
-        </div>
+      {shouldShowLandedCostCard(mode, landedCost) && (
+        <LandedCostReconciliationCard
+          landedCost={landedCost}
+          effectiveOrderId={effectiveOrderId}
+          applyingCost={applyingCost}
+          onApply={() => void handleApplyLandedCost()}
+        />
       )}
 
-      <Dialog open={ingestOpen} onOpenChange={setIngestOpen}>
-        <DialogContent className="sm:max-w-2xl max-h-[85vh] flex flex-col">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-primary" />
-              Ingest Shipping Documents with Claude
-            </DialogTitle>
-            <DialogDescription>
-              Select one or multiple shipping PDFs (B/L, CBP Form 7501, Forwarder Invoice, Proforma, Inspection Report, Origin Declaration, Fumigation Cert). Claude will automatically classify each document, assign its Den stage, and extract references, dates, container numbers, and landed-cost figures.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 overflow-y-auto pr-1 py-1">
-            <label
-              className="flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-primary/40 bg-primary/5 hover:bg-primary/10 transition-colors p-6 cursor-pointer text-center"
-              data-testid="dropzone-claude-shipping-docs"
-            >
-              <Upload className="h-6 w-6 text-primary" />
-              <div className="text-sm font-medium">
-                Click to select shipping PDFs or images (multiple files supported)
-              </div>
-              <div className="text-xs text-muted-foreground">
-                PDF, JPG, PNG, or WEBP up to 20 MB each · Claude auto-detects document type &amp; Den stage
-              </div>
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                accept=".pdf,image/jpeg,image/png,image/webp"
-                className="hidden"
-                onChange={(e) => handleFilesSelected(e.target.files)}
-              />
-            </label>
-
-            {stagedItems.length > 0 && (
-              <div className="space-y-3">
-                {stagedItems.map((item) => {
-                  const def = definitions.find((d) => d.docType === item.docType);
-                  return (
-                    <div
-                      key={item.localId}
-                      className="rounded-lg border border-border bg-card p-3 space-y-2.5 text-xs"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 space-y-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-semibold truncate">{item.fileName}</span>
-                            {item.status === "uploading" && (
-                              <Badge variant="outline" className="text-[10px] gap-1">
-                                <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                                Uploading...
-                              </Badge>
-                            )}
-                            {item.status === "analyzing" && (
-                              <Badge variant="secondary" className="text-[10px] gap-1">
-                                <Sparkles className="h-2.5 w-2.5 animate-pulse text-primary" />
-                                Claude analyzing...
-                              </Badge>
-                            )}
-                            {item.status === "ready" && (
-                              <Badge className="text-[10px] bg-emerald-600 text-white font-mono">
-                                Den {def?.denStage ?? item.denStage} · {def?.shortLabel ?? item.docType}
-                              </Badge>
-                            )}
-                            {item.status === "error" && (
-                              <Badge variant="destructive" className="text-[10px]">
-                                Error
-                              </Badge>
-                            )}
-                          </div>
-                          {item.error && <div className="text-destructive text-[11px]">{item.error}</div>}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => removeStaged(item.localId)}
-                          className="text-muted-foreground hover:text-destructive p-0.5"
-                          title="Remove"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-
-                      {item.status === "ready" && (
-                        <div className="space-y-2 pt-1 border-t border-border/60">
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            <div className="space-y-1">
-                              <Label className="text-[10px] uppercase text-muted-foreground">
-                                Detected Type
-                              </Label>
-                              <select
-                                value={item.docType}
-                                onChange={(e) => {
-                                  const nextType = e.target.value as ShipmentDocType;
-                                  const nextDef = definitions.find((d) => d.docType === nextType);
-                                  updateStaged(item.localId, {
-                                    docType: nextType,
-                                    denStage: nextDef?.denStage ?? item.denStage,
-                                  });
-                                }}
-                                className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
-                              >
-                                {definitions.map((d) => (
-                                  <option key={d.docType} value={d.docType}>
-                                    [Den {d.denStage}] {d.shortLabel}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                            <div className="space-y-1">
-                              <Label className="text-[10px] uppercase text-muted-foreground">
-                                Document Ref #
-                              </Label>
-                              <Input
-                                className="h-8 text-xs font-mono"
-                                value={item.documentRef}
-                                onChange={(e) => updateStaged(item.localId, { documentRef: e.target.value })}
-                              />
-                            </div>
-                            <div className="space-y-1">
-                              <Label className="text-[10px] uppercase text-muted-foreground">
-                                Date · Container #
-                              </Label>
-                              <div className="grid grid-cols-2 gap-1">
-                                <Input
-                                  className="h-8 text-xs font-mono"
-                                  value={item.documentDate}
-                                  placeholder="YYYY-MM-DD"
-                                  onChange={(e) =>
-                                    updateStaged(item.localId, { documentDate: e.target.value })
-                                  }
-                                />
-                                <Input
-                                  className="h-8 text-xs font-mono"
-                                  value={item.containerNumber}
-                                  placeholder="FCIU..."
-                                  onChange={(e) =>
-                                    updateStaged(item.localId, { containerNumber: e.target.value })
-                                  }
-                                />
-                              </div>
-                            </div>
-                          </div>
-
-                          {(item.docType === "cbp_form_7501" ||
-                            item.docType === "freight_forwarder_invoice" ||
-                            item.docType === "proforma_invoice") && (
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                              {item.docType === "cbp_form_7501" && (
-                                <div className="space-y-1">
-                                  <Label className="text-[10px] uppercase text-muted-foreground">
-                                    CBP Duty + Fees ($)
-                                  </Label>
-                                  <Input
-                                    type="number"
-                                    step="0.01"
-                                    className="h-8 text-xs font-mono"
-                                    value={item.customsDutyUsd}
-                                    onChange={(e) =>
-                                      updateStaged(item.localId, { customsDutyUsd: e.target.value })
-                                    }
-                                  />
-                                </div>
-                              )}
-                              {item.docType === "freight_forwarder_invoice" && (
-                                <>
-                                  <div className="space-y-1">
-                                    <Label className="text-[10px] uppercase text-muted-foreground">
-                                      Freight &amp; Logistics ($)
-                                    </Label>
-                                    <Input
-                                      type="number"
-                                      step="0.01"
-                                      className="h-8 text-xs font-mono"
-                                      value={item.freightLogisticsUsd}
-                                      onChange={(e) =>
-                                        updateStaged(item.localId, { freightLogisticsUsd: e.target.value })
-                                      }
-                                    />
-                                  </div>
-                                  <div className="space-y-1">
-                                    <Label className="text-[10px] uppercase text-muted-foreground">
-                                      CBP Duty Pass-Through ($)
-                                    </Label>
-                                    <Input
-                                      type="number"
-                                      step="0.01"
-                                      className="h-8 text-xs font-mono"
-                                      value={item.dutyPassThroughUsd}
-                                      onChange={(e) =>
-                                        updateStaged(item.localId, { dutyPassThroughUsd: e.target.value })
-                                      }
-                                    />
-                                  </div>
-                                </>
-                              )}
-                              <div className="space-y-1">
-                                <Label className="text-[10px] uppercase text-muted-foreground">
-                                  Total ($)
-                                </Label>
-                                <Input
-                                  type="number"
-                                  step="0.01"
-                                  className="h-8 text-xs font-mono"
-                                  value={item.totalAmountUsd}
-                                  onChange={(e) =>
-                                    updateStaged(item.localId, { totalAmountUsd: e.target.value })
-                                  }
-                                />
-                              </div>
-                            </div>
-                          )}
-
-                          <div className="space-y-1">
-                            <Label className="text-[10px] uppercase text-muted-foreground">
-                              Claude Summary / Notes
-                            </Label>
-                            <Input
-                              className="h-8 text-xs"
-                              value={item.notes}
-                              onChange={(e) => updateStaged(item.localId, { notes: e.target.value })}
-                            />
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setIngestOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              disabled={readyCount === 0 || processingCount > 0 || committing}
-              onClick={() => void handleCommitAll()}
-            >
-              {committing ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
-              ) : (
-                <Sparkles className="h-3.5 w-3.5 mr-1.5" />
-              )}
-              Commit {readyCount > 0 ? `${readyCount} ` : ""}
-              {readyCount === 1 ? "Document" : "Documents"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ShipmentIngestDialog
+        open={ingestOpen}
+        onOpenChange={setIngestOpen}
+        fileInputRef={fileInputRef}
+        stagedItems={stagedItems}
+        definitions={definitions}
+        readyCount={readyCount}
+        processingCount={processingCount}
+        committing={committing}
+        onFilesSelected={handleFilesSelected}
+        onRemoveStaged={removeStaged}
+        onUpdateStaged={updateStaged}
+        onCommitAll={() => void handleCommitAll()}
+      />
     </div>
   );
 }

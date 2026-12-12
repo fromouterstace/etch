@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@workspace/replit-auth-web";
 import {
@@ -125,6 +125,108 @@ function Field({
   );
 }
 
+function validateOnboardingPolicy(input: {
+  salesTaxRatePercent: string;
+  paymentProcessingFeePercent: string;
+  refundWindowHours: string;
+  noRefundWindow: boolean;
+}): { salesTaxRatePercent: number; paymentProcessingFeePercent: number; refundWindowHours: number | null } {
+  const taxRate = Number(input.salesTaxRatePercent);
+  const feeRate = Number(input.paymentProcessingFeePercent);
+  const parsedRefundHours = Number(input.refundWindowHours);
+  if (!input.salesTaxRatePercent.trim() || !Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) {
+    throw new Error("Local sales tax must be a percentage between 0 and 100.");
+  }
+  if (!input.paymentProcessingFeePercent.trim() || !Number.isFinite(feeRate) || feeRate < 0 || feeRate > 100) {
+    throw new Error("Payment processing fee must be a percentage between 0 and 100.");
+  }
+  if (!input.noRefundWindow) {
+    const validHours = input.refundWindowHours.trim() && Number.isInteger(parsedRefundHours) && parsedRefundHours >= 0 && parsedRefundHours <= 8760;
+    if (!validHours) {
+      throw new Error("Enter a whole number from 0 to 8,760 hours, or choose no refund window.");
+    }
+  }
+  return {
+    salesTaxRatePercent: taxRate,
+    paymentProcessingFeePercent: feeRate,
+    refundWindowHours: input.noRefundWindow ? null : parsedRefundHours,
+  };
+}
+
+function buildManualPaymentCredentials(input: {
+  paymentProvider: "stripe_connect" | "square" | "manual_cash";
+  stripeSecretKey: string;
+  stripeWebhookSecret: string;
+  squareAccessToken: string;
+  squareLocationId: string;
+}): Record<string, string> {
+  const credentials: Record<string, string> = {};
+  if (input.paymentProvider === "stripe_connect") {
+    if (!input.stripeSecretKey.trim()) throw new Error("Add your Stripe Secret Key, or skip this for now.");
+    credentials.secretKey = input.stripeSecretKey.trim();
+    if (input.stripeWebhookSecret.trim()) credentials.webhookSecret = input.stripeWebhookSecret.trim();
+  } else if (input.paymentProvider === "square") {
+    if (!input.squareAccessToken.trim() || !input.squareLocationId.trim()) {
+      throw new Error("Add your Square Access Token and Location ID, or skip this for now.");
+    }
+    credentials.accessToken = input.squareAccessToken.trim();
+    credentials.locationId = input.squareLocationId.trim();
+  }
+  return credentials;
+}
+
+async function postOnboardingJson<T>(path: string, method: "POST" | "PUT" | "PATCH", body: unknown, fallbackError: string): Promise<T> {
+  const response = await fetch(apiUrl(path), {
+    method,
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const result = (await response.json()) as T & { error?: string };
+  if (!response.ok) throw new Error(result.error || `${fallbackError} (HTTP ${response.status})`);
+  return result;
+}
+
+function readInitialOnboardingSearchParams() {
+  if (typeof window === "undefined") {
+    return {
+      initialProvider: "stripe_connect" as const,
+      initialMode: "sandbox" as const,
+      squareResult: null as string | null,
+      stripeResult: null as string | null,
+      resumeStep: null as Step | null,
+    };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const resumeStepParam = Number(params.get("step"));
+  const resumeStep: Step | null =
+    resumeStepParam === 2 || resumeStepParam === 3 || resumeStepParam === 4 || resumeStepParam === 5
+      ? resumeStepParam
+      : null;
+  return {
+    initialProvider: (params.has("square_oauth") ? "square" : "stripe_connect") as "stripe_connect" | "square" | "manual_cash",
+    initialMode: (params.get("stripe_mode") === "live" ? "live" : "sandbox") as "sandbox" | "live",
+    squareResult: params.get("square_oauth"),
+    stripeResult: params.get("stripe_oauth"),
+    resumeStep,
+  };
+}
+
+function buildOnboardingShareUrls(input: {
+  createdOrg: { name: string; slug: string } | null;
+  slug: string;
+  companyName: string;
+  paymentProvider: string;
+}) {
+  const effectiveSlug = input.createdOrg?.slug || input.slug || "your-company";
+  const publicUrl = `${window.location.origin}/showroom/${encodeURIComponent(effectiveSlug)}`;
+  const embedUrl = `${publicUrl}?embed=1`;
+  const title = input.createdOrg?.name || input.companyName || "Stone showroom";
+  const embedCode = `<iframe src="${embedUrl}" title="${title}" loading="lazy" style="width:100%;min-height:720px;border:0"></iframe>`;
+  const paymentWebhookUrl = `${window.location.origin}${apiUrl(`/api/webhooks/payments/${input.paymentProvider}/${effectiveSlug}`)}`;
+  return { publicUrl, embedUrl, embedCode, paymentWebhookUrl };
+}
+
 export default function OnboardingPage() {
   const auth = useAuth();
   const { organization: existingOrganization, hasTenantAccess } = useOperator();
@@ -160,15 +262,11 @@ export default function OnboardingPage() {
   const [seeding, setSeeding] = useState(false);
   const [seedResult, setSeedResult] = useState<{ seededSlabs: number; seededBundles: number; denCode: string } | null>(null);
 
+  const initialSearch = useMemo(() => readInitialOnboardingSearchParams(), []);
   const [paymentProvider, setPaymentProvider] = useState<"stripe_connect" | "square" | "manual_cash">(
-    (() => {
-      const params = new URLSearchParams(window.location.search);
-      return params.has("square_oauth") ? "square" : "stripe_connect";
-    })(),
+    initialSearch.initialProvider,
   );
-  const [paymentMode, setPaymentMode] = useState<"sandbox" | "live">(
-    new URLSearchParams(window.location.search).get("stripe_mode") === "live" ? "live" : "sandbox",
-  );
+  const [paymentMode, setPaymentMode] = useState<"sandbox" | "live">(initialSearch.initialMode);
   const [stripeSecretKey, setStripeSecretKey] = useState("");
   const [stripeWebhookSecret, setStripeWebhookSecret] = useState("");
   const [squareAccessToken, setSquareAccessToken] = useState("");
@@ -212,8 +310,7 @@ export default function OnboardingPage() {
     },
     enabled: hasTenantAccess && step === 3,
   });
-  const squareResult = new URLSearchParams(window.location.search).get("square_oauth");
-  const stripeResult = new URLSearchParams(window.location.search).get("stripe_oauth");
+  const { squareResult, stripeResult, resumeStep } = initialSearch;
   const squareConnected = squareResult === "connected";
   const stripeConnected = stripeResult === "connected";
   const resumed = useRef<string | null>(null);
@@ -221,13 +318,14 @@ export default function OnboardingPage() {
   const [copied, setCopied] = useState<"url" | "embed" | null>(null);
 
   const restoreOnboardingDraft = (draft: OnboardingDraft | null) => {
-    if (draft?.companyName) setCompanyName(draft.companyName);
-    if (draft?.employeeCount) setEmployeeCount(draft.employeeCount);
-    if (draft?.companyAddress) setCompanyAddress(draft.companyAddress);
-    if (draft?.phoneNumber) setPhoneNumber(draft.phoneNumber);
-    if (draft?.websiteUrl) setWebsiteUrl(draft.websiteUrl);
-    if (draft?.warehouses?.length) setWarehouses(draft.warehouses);
-    if (draft?.storefronts?.length) setStorefronts(draft.storefronts);
+    if (!draft) return;
+    if (draft.companyName) setCompanyName(draft.companyName);
+    if (draft.employeeCount) setEmployeeCount(draft.employeeCount);
+    if (draft.companyAddress) setCompanyAddress(draft.companyAddress);
+    if (draft.phoneNumber) setPhoneNumber(draft.phoneNumber);
+    if (draft.websiteUrl) setWebsiteUrl(draft.websiteUrl);
+    if (draft.warehouses?.length) setWarehouses(draft.warehouses);
+    if (draft.storefronts?.length) setStorefronts(draft.storefronts);
   };
 
   useEffect(() => {
@@ -248,15 +346,6 @@ export default function OnboardingPage() {
       .catch(() => {})
       .finally(() => setProvidersLoaded(true));
   }, []);
-
-  const resumeStepParam =
-    typeof window !== "undefined"
-      ? Number(new URLSearchParams(window.location.search).get("step"))
-      : NaN;
-  const resumeStep: Step | null =
-    resumeStepParam === 2 || resumeStepParam === 3 || resumeStepParam === 4 || resumeStepParam === 5
-      ? resumeStepParam
-      : null;
 
   useEffect(() => {
     if (!auth.isLoading && auth.isAuthenticated) {
@@ -392,23 +481,22 @@ export default function OnboardingPage() {
     setAuditSummary(null);
     setAuditedItems([]);
     try {
-      const response = await fetch(apiUrl("/api/onboarding/audit-public-inventory"), {
-        method: "POST",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
+      const result = await postOnboardingJson<{ summary?: string; items?: AuditedItem[] }>(
+        "/api/onboarding/audit-public-inventory",
+        "POST",
+        {
           url: inventoryUrl.trim() || undefined,
           content: inventoryContent.trim() || undefined,
           sourceName: inventorySourceName.trim() || undefined,
-        }),
-      });
-      const result = (await response.json()) as { error?: string; summary?: string; items?: AuditedItem[] };
-      if (!response.ok) throw new Error(result.error || `Inventory review failed (HTTP ${response.status})`);
+        },
+        "Inventory review failed",
+      );
+      const items = result.items || [];
       setAuditSummary(result.summary || "Import review is complete. Check each row before adding it.");
-      setAuditedItems(result.items || []);
+      setAuditedItems(items);
       toast({
         title: "Import is ready for your review",
-        description: `${result.items?.length ?? 0} stone ${result.items?.length === 1 ? "item" : "items"} found.`,
+        description: `${items.length} stone ${items.length === 1 ? "item" : "items"} found.`,
       });
     } catch (error) {
       const message = errMsg(error);
@@ -453,33 +541,18 @@ export default function OnboardingPage() {
   };
 
   const saveOnboardingPolicy = async () => {
-    const taxRate = Number(salesTaxRatePercent);
-    const feeRate = Number(paymentProcessingFeePercent);
-    const parsedRefundHours = Number(refundWindowHours);
-    if (!salesTaxRatePercent.trim() || !Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) {
-      throw new Error("Local sales tax must be a percentage between 0 and 100.");
-    }
-    if (!paymentProcessingFeePercent.trim() || !Number.isFinite(feeRate) || feeRate < 0 || feeRate > 100) {
-      throw new Error("Payment processing fee must be a percentage between 0 and 100.");
-    }
-    if (
-      !noRefundWindow &&
-      (!refundWindowHours.trim() || !Number.isInteger(parsedRefundHours) || parsedRefundHours < 0 || parsedRefundHours > 8760)
-    ) {
-      throw new Error("Enter a whole number from 0 to 8,760 hours, or choose no refund window.");
-    }
-    const response = await fetch(apiUrl("/api/settings"), {
-      method: "PATCH",
-      credentials: "include",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        salesTaxRatePercent: taxRate,
-        paymentProcessingFeePercent: feeRate,
-        refundWindowHours: noRefundWindow ? null : parsedRefundHours,
-      }),
+    const payload = validateOnboardingPolicy({
+      salesTaxRatePercent,
+      paymentProcessingFeePercent,
+      refundWindowHours,
+      noRefundWindow,
     });
-    const result = (await response.json()) as OnboardingSettings & { error?: string };
-    if (!response.ok) throw new Error(result.error || `Could not save payment policy (HTTP ${response.status})`);
+    const result = await postOnboardingJson<OnboardingSettings>(
+      "/api/settings",
+      "PATCH",
+      payload,
+      "Could not save payment policy",
+    );
     qc.setQueryData(["app-settings"], result);
   };
 
@@ -493,32 +566,25 @@ export default function OnboardingPage() {
         setStep(4);
         return;
       }
-      const credentials: Record<string, string> = {};
-      if (paymentProvider === "stripe_connect") {
-        if (!stripeSecretKey.trim()) throw new Error("Add your Stripe Secret Key, or skip this for now.");
-        credentials.secretKey = stripeSecretKey.trim();
-        if (stripeWebhookSecret.trim()) credentials.webhookSecret = stripeWebhookSecret.trim();
-      } else if (paymentProvider === "square") {
-        if (!squareAccessToken.trim() || !squareLocationId.trim()) {
-          throw new Error("Add your Square Access Token and Location ID, or skip this for now.");
-        }
-        credentials.accessToken = squareAccessToken.trim();
-        credentials.locationId = squareLocationId.trim();
-      }
-      const response = await fetch(apiUrl("/api/settings/payment-provider"), {
-        method: "PUT",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
+      const credentials = buildManualPaymentCredentials({
+        paymentProvider,
+        stripeSecretKey,
+        stripeWebhookSecret,
+        squareAccessToken,
+        squareLocationId,
+      });
+      const result = await postOnboardingJson<{ config?: { displayName?: string } }>(
+        "/api/settings/payment-provider",
+        "PUT",
+        {
           provider: paymentProvider,
           mode: paymentMode,
           credentials,
           accountId: paymentProvider === "square" ? squareLocationId.trim() : undefined,
           enabled: true,
-        }),
-      });
-      const result = (await response.json()) as { error?: string; config?: { displayName?: string } };
-      if (!response.ok) throw new Error(result.error || `Could not save payment settings (HTTP ${response.status})`);
+        },
+        "Could not save payment settings",
+      );
       const label = result.config?.displayName || (paymentProvider === "manual_cash" ? "Manual payments" : paymentProvider);
       setPaymentConnected(label);
       setStripeSecretKey("");
@@ -617,10 +683,12 @@ export default function OnboardingPage() {
     setter((current) => current.map((facility, i) => (i === index ? { ...facility, ...patch } : facility)));
   };
 
-  const publicUrl = `${window.location.origin}/showroom/${encodeURIComponent(createdOrg?.slug || slug || "your-company")}`;
-  const embedUrl = `${publicUrl}?embed=1`;
-  const embedCode = `<iframe src="${embedUrl}" title="${createdOrg?.name || companyName || "Stone showroom"}" loading="lazy" style="width:100%;min-height:720px;border:0"></iframe>`;
-  const paymentWebhookUrl = `${window.location.origin}${apiUrl(`/api/webhooks/payments/${paymentProvider}/${createdOrg?.slug || "your-company"}`)}`;
+  const { publicUrl, embedCode, paymentWebhookUrl } = buildOnboardingShareUrls({
+    createdOrg,
+    slug,
+    companyName,
+    paymentProvider,
+  });
   const totalSlabs = auditedItems.reduce((total, item) => total + Math.max(1, Number(item.slabCount) || 1), 0);
 
   const copyValue = async (value: string, type: "url" | "embed") => {

@@ -158,6 +158,30 @@ router.get("/suppliers", async (req, res, next) => {
   }
 });
 
+function trimOrNull(value: string | null | undefined): string | null {
+  return value?.trim() || null;
+}
+
+function formatSupplierSummary(
+  sup: typeof suppliersTable.$inferSelect,
+  birthstoneCount: number,
+  slabCount: number,
+) {
+  return {
+    id: sup.id,
+    supplierCode: sup.supplierCode,
+    name: sup.name,
+    country: sup.country ?? null,
+    contactName: sup.contactName ?? null,
+    contactEmail: sup.contactEmail ?? null,
+    contactPhone: sup.contactPhone ?? null,
+    notes: sup.notes ?? null,
+    birthstoneCount,
+    slabCount,
+    createdAt: sup.createdAt.toISOString(),
+  };
+}
+
 router.post("/suppliers", async (req, res, next) => {
   try {
     const parsed = CreateSupplierBody.safeParse(req.body);
@@ -184,44 +208,36 @@ router.post("/suppliers", async (req, res, next) => {
       return;
     }
 
+    const contactName = trimOrNull(d.contactName);
+    const contactEmail = trimOrNull(d.contactEmail);
+    const contactPhone = trimOrNull(d.contactPhone);
+
     const [created] = await db
       .insert(suppliersTable)
       .values({
         organizationId: orgId,
         supplierCode: code,
         name: d.name.trim(),
-        country: d.country?.trim() || null,
-        contactName: d.contactName?.trim() || null,
-        contactEmail: d.contactEmail?.trim() || null,
-        contactPhone: d.contactPhone?.trim() || null,
-        notes: d.notes?.trim() || null,
+        country: trimOrNull(d.country),
+        contactName,
+        contactEmail,
+        contactPhone,
+        notes: trimOrNull(d.notes),
       })
       .returning();
 
-    if (d.contactName?.trim()) {
+    if (contactName) {
       await db.insert(supplierContactsTable).values({
         organizationId: orgId,
         supplierId: created!.id,
-        name: d.contactName.trim(),
-        email: d.contactEmail?.trim() || null,
-        phone: d.contactPhone?.trim() || null,
+        name: contactName,
+        email: contactEmail,
+        phone: contactPhone,
         isPrimary: true,
       });
     }
 
-    res.status(201).json({
-      id: created!.id,
-      supplierCode: created!.supplierCode,
-      name: created!.name,
-      country: created!.country ?? null,
-      contactName: created!.contactName ?? null,
-      contactEmail: created!.contactEmail ?? null,
-      contactPhone: created!.contactPhone ?? null,
-      notes: created!.notes ?? null,
-      birthstoneCount: 0,
-      slabCount: 0,
-      createdAt: created!.createdAt.toISOString(),
-    });
+    res.status(201).json(formatSupplierSummary(created!, 0, 0));
   } catch (err) {
     next(err);
   }
@@ -649,6 +665,186 @@ router.delete("/suppliers/:supplierName/pocs/:pocId", async (req, res, next) => 
   }
 });
 
+function computeSupplierSlabFinancials(
+  supSlabs: Array<typeof slabsTable.$inferSelect>,
+  bsMap: Map<number, typeof birthstonesTable.$inferSelect>,
+  birthstones: Array<typeof birthstonesTable.$inferSelect>,
+) {
+  let inventoryValue = 0;
+  let quotedPipelineValue = 0;
+  let realizedRevenue = 0;
+  let pricePerSqFtSum = 0;
+
+  for (const s of supSlabs) {
+    const unitRate = bsMap.get(s.birthstoneId)?.defaultPricePerSqFt ?? 100;
+    pricePerSqFtSum += unitRate;
+    const val = s.salesQuotePrice ?? Math.round(unitRate * s.sqFt);
+    if (s.whId === 3) {
+      realizedRevenue += val;
+    } else if (s.activeQuoteId != null) {
+      quotedPipelineValue += val;
+    } else {
+      inventoryValue += val;
+    }
+  }
+
+  let avgPricePerSqFt = 0;
+  if (supSlabs.length > 0) {
+    avgPricePerSqFt = Math.round((pricePerSqFtSum / supSlabs.length) * 100) / 100;
+  } else if (birthstones.length > 0) {
+    const sum = birthstones.reduce((a, b) => a + b.defaultPricePerSqFt, 0);
+    avgPricePerSqFt = Math.round((sum / birthstones.length) * 100) / 100;
+  }
+
+  return {
+    inventoryValue: Math.round(inventoryValue * 100) / 100,
+    quotedPipelineValue: Math.round(quotedPipelineValue * 100) / 100,
+    realizedRevenue: Math.round(realizedRevenue * 100) / 100,
+    avgPricePerSqFt,
+  };
+}
+
+function buildSupplierPackingListRef(containerNumber: string, orderCode: string | null): string | null {
+  if (!orderCode) return null;
+  const normalizedContainer = containerNumber.replace(/[\s-]/g, "");
+  const orderMatch = orderCode.match(/^(\d+)\.(\d+)\.(.+)$/);
+  return orderMatch
+    ? `${normalizedContainer}_${orderMatch[1]}.${Number(orderMatch[2]) + 1}.${orderMatch[3]}`
+    : `${normalizedContainer}_${orderCode}`;
+}
+
+function buildMappedPackingListCounts(
+  items: Array<{ supplierPackingListId: number; bundleId: number; slabId: number }>,
+) {
+  const mapped = new Map<number, { bundles: Set<number>; slabs: Set<number> }>();
+  for (const item of items) {
+    const counts = mapped.get(item.supplierPackingListId) ?? {
+      bundles: new Set<number>(),
+      slabs: new Set<number>(),
+    };
+    counts.bundles.add(item.bundleId);
+    counts.slabs.add(item.slabId);
+    mapped.set(item.supplierPackingListId, counts);
+  }
+  return mapped;
+}
+
+function formatIngestedInvoicePackingList(
+  invoice: typeof supplierInvoicesTable.$inferSelect,
+  packingList: typeof supplierPackingListsTable.$inferSelect | undefined,
+  mappedCountsByPackingListId: Map<number, { bundles: Set<number>; slabs: Set<number> }>,
+) {
+  if (!packingList) return null;
+  const mappedCounts = mappedCountsByPackingListId.get(packingList.id);
+  return {
+    id: packingList.id,
+    supplierPackingListRef: buildSupplierPackingListRef(invoice.containerNumber, invoice.orderCode ?? null),
+    packingListNumber: packingList.packingListNumber ?? null,
+    documentUrl: `/api/storage/packing-lists/${packingList.id}/document`,
+    documentFileName: packingList.documentFileName,
+    totalBundleCount: packingList.totalBundleCount,
+    totalSlabCount: packingList.totalSlabCount,
+    mappedBundleCount: mappedCounts?.bundles.size ?? 0,
+    mappedSlabCount: mappedCounts?.slabs.size ?? 0,
+    summary: packingList.summary,
+    ingestedBy: packingList.ingestedBy,
+    createdAt: packingList.createdAt.toISOString(),
+  };
+}
+
+function formatPerformanceInvoices(input: {
+  ingestedInvoices: Array<typeof supplierInvoicesTable.$inferSelect>;
+  supContainers: Array<typeof containersTable.$inferSelect>;
+  packingListByInvoiceId: Map<number, typeof supplierPackingListsTable.$inferSelect>;
+  mappedCountsByPackingListId: Map<number, { bundles: Set<number>; slabs: Set<number> }>;
+}) {
+  const seenInvoiceNums = new Set(input.ingestedInvoices.map((i) => i.vendorInvoiceNumber));
+  const derivedContainerInvoices = input.supContainers
+    .filter((c) => !seenInvoiceNums.has(c.vendorInvoiceNumber))
+    .map((c) => ({
+      id: -c.id,
+      orderCode: null,
+      supplierInvoiceRef: null,
+      vendorInvoiceNumber: c.vendorInvoiceNumber,
+      containerNumber: c.containerNumber,
+      documentUrl: null,
+      documentFileName: null,
+      invoiceDate: c.createdAt.toISOString().slice(0, 10),
+      etaDate: c.etaDate ?? null,
+      currency: "USD",
+      totalAmount: null,
+      ingestedBy: "OPS_KD_MGR",
+      createdAt: c.createdAt.toISOString(),
+      packingList: null,
+    }));
+
+  const formattedIngested = input.ingestedInvoices.map((i) => ({
+    id: i.id,
+    orderCode: i.orderCode ?? null,
+    supplierInvoiceRef: i.orderCode
+      ? `${i.containerNumber.replace(/[\s-]/g, "")}_${i.orderCode}`
+      : null,
+    vendorInvoiceNumber: i.vendorInvoiceNumber,
+    containerNumber: i.containerNumber,
+    documentUrl: i.documentObjectPath ? `/api/storage/invoices/${i.id}/document` : null,
+    documentFileName: i.documentFileName ?? null,
+    invoiceDate: i.invoiceDate ?? null,
+    etaDate: i.etaDate ?? null,
+    currency: i.currency,
+    totalAmount: i.totalAmount ?? null,
+    ingestedBy: i.ingestedBy,
+    createdAt: i.createdAt.toISOString(),
+    packingList: formatIngestedInvoicePackingList(
+      i,
+      input.packingListByInvoiceId.get(i.id),
+      input.mappedCountsByPackingListId,
+    ),
+  }));
+
+  return [...formattedIngested, ...derivedContainerInvoices];
+}
+
+function formatPerformanceSlabBirthstone(bs: typeof birthstonesTable.$inferSelect | undefined) {
+  return {
+    birthstoneCode: bs?.birthstoneCode ?? "",
+    speciesName: bs?.stoneSpeciesName ?? "",
+    stoneClassName: bs?.stoneClassName ?? "",
+    finishName: bs?.stoneFinishName ?? "",
+    supplierName: bs?.supplierName ?? "",
+  };
+}
+
+function formatPerformanceSlab(
+  s: typeof slabsTable.$inferSelect,
+  bsMap: Map<number, typeof birthstonesTable.$inferSelect>,
+  quoteMap: Map<number, typeof salesQuotesTable.$inferSelect>,
+) {
+  const q = s.activeQuoteId ? quoteMap.get(s.activeQuoteId) : null;
+  return {
+    id: s.id,
+    bundleId: s.bundleId,
+    containerId: s.containerId,
+    slabSeq: s.slabSeq,
+    qbrSlabId: s.qbrSlabId,
+    qbrRightRef: s.qbrRightRef,
+    ...formatPerformanceSlabBirthstone(bsMap.get(s.birthstoneId)),
+    lengthIn: s.lengthIn,
+    widthIn: s.widthIn,
+    sqFt: s.sqFt,
+    salesQuotePrice: s.salesQuotePrice ?? null,
+    whId: s.whId,
+    whLocationId: s.whLocationId ?? null,
+    whSlot: s.whSlot ?? null,
+    denCode: s.denCode,
+    originalDenCode: s.originalDenCode ?? null,
+    movementStage: s.movementStage,
+    stageLabel: getStageDef(s.movementStage).warehouseEvent,
+    activeQuoteId: s.activeQuoteId ?? null,
+    activeQuoteCode: q?.quoteCode ?? null,
+    status: s.status,
+  };
+}
+
 router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
   try {
     const orgId = getTenantOrgId(req);
@@ -710,16 +906,7 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
             ingestedPackingLists.map((packingList) => packingList.id),
           ))
       : [];
-    const mappedCountsByPackingListId = new Map<number, { bundles: Set<number>; slabs: Set<number> }>();
-    for (const item of packingListItems) {
-      const counts = mappedCountsByPackingListId.get(item.supplierPackingListId) ?? {
-        bundles: new Set<number>(),
-        slabs: new Set<number>(),
-      };
-      counts.bundles.add(item.bundleId);
-      counts.slabs.add(item.slabId);
-      mappedCountsByPackingListId.set(item.supplierPackingListId, counts);
-    }
+    const mappedCountsByPackingListId = buildMappedPackingListCounts(packingListItems);
     const packingListByInvoiceId = new Map(
       ingestedPackingLists.map((packingList) => [packingList.supplierInvoiceId, packingList]),
     );
@@ -794,121 +981,16 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
         ? Math.round(((soldSlabs + lockedInQuotesSlabs) / totalSlabs) * 1000) / 10
         : 0;
 
-    let inventoryValue = 0;
-    let quotedPipelineValue = 0;
-    let realizedRevenue = 0;
-    let pricePerSqFtSum = 0;
-
-    for (const s of supSlabs) {
-      const bs = bsMap.get(s.birthstoneId);
-      const unitRate = bs?.defaultPricePerSqFt ?? 100;
-      pricePerSqFtSum += unitRate;
-      const val = s.salesQuotePrice ?? Math.round(unitRate * s.sqFt);
-      if (s.whId === 3) {
-        realizedRevenue += val;
-      } else if (s.activeQuoteId != null) {
-        quotedPipelineValue += val;
-      } else {
-        inventoryValue += val;
-      }
-    }
-
-    const avgPricePerSqFt =
-      totalSlabs > 0
-        ? Math.round((pricePerSqFtSum / totalSlabs) * 100) / 100
-        : birthstones.length > 0
-          ? Math.round(
-              (birthstones.reduce((a, b) => a + b.defaultPricePerSqFt, 0) /
-                birthstones.length) *
-                100,
-            ) / 100
-          : 0;
-
-    // Combine explicit ingested invoices with container vendor invoice records not yet in supplier_invoices
-    const seenInvoiceNums = new Set(ingestedInvoices.map((i) => i.vendorInvoiceNumber));
-    const derivedContainerInvoices = supContainers
-      .filter((c) => !seenInvoiceNums.has(c.vendorInvoiceNumber))
-      .map((c) => ({
-        id: -c.id,
-        orderCode: null,
-        supplierInvoiceRef: null,
-        vendorInvoiceNumber: c.vendorInvoiceNumber,
-        containerNumber: c.containerNumber,
-        documentUrl: null,
-        documentFileName: null,
-        invoiceDate: c.createdAt.toISOString().slice(0, 10),
-        etaDate: c.etaDate ?? null,
-        currency: "USD",
-        totalAmount: null,
-        ingestedBy: "OPS_KD_MGR",
-        createdAt: c.createdAt.toISOString(),
-        packingList: null,
-      }));
-
-    const invoices = [
-      ...ingestedInvoices.map((i) => ({
-        id: i.id,
-        orderCode: i.orderCode ?? null,
-        supplierInvoiceRef: i.orderCode
-          ? `${i.containerNumber.replace(/[\s-]/g, "")}_${i.orderCode}`
-          : null,
-        vendorInvoiceNumber: i.vendorInvoiceNumber,
-        containerNumber: i.containerNumber,
-        documentUrl: i.documentObjectPath
-          ? `/api/storage/invoices/${i.id}/document`
-          : null,
-        documentFileName: i.documentFileName ?? null,
-        invoiceDate: i.invoiceDate ?? null,
-        etaDate: i.etaDate ?? null,
-        currency: i.currency,
-        totalAmount: i.totalAmount ?? null,
-        ingestedBy: i.ingestedBy,
-        createdAt: i.createdAt.toISOString(),
-        packingList: (() => {
-          const packingList = packingListByInvoiceId.get(i.id);
-          const mappedCounts = packingList ? mappedCountsByPackingListId.get(packingList.id) : undefined;
-          const normalizedContainer = i.containerNumber.replace(/[\s-]/g, "");
-          const orderMatch = i.orderCode?.match(/^(\d+)\.(\d+)\.(.+)$/);
-          const supplierPackingListRef = i.orderCode
-            ? orderMatch
-              ? `${normalizedContainer}_${orderMatch[1]}.${Number(orderMatch[2]) + 1}.${orderMatch[3]}`
-              : `${normalizedContainer}_${i.orderCode}`
-            : null;
-          return packingList
-            ? {
-                id: packingList.id,
-                supplierPackingListRef,
-                packingListNumber: packingList.packingListNumber ?? null,
-                documentUrl: `/api/storage/packing-lists/${packingList.id}/document`,
-                documentFileName: packingList.documentFileName,
-                totalBundleCount: packingList.totalBundleCount,
-                totalSlabCount: packingList.totalSlabCount,
-                mappedBundleCount: mappedCounts?.bundles.size ?? 0,
-                mappedSlabCount: mappedCounts?.slabs.size ?? 0,
-                summary: packingList.summary,
-                ingestedBy: packingList.ingestedBy,
-                createdAt: packingList.createdAt.toISOString(),
-              }
-            : null;
-        })(),
-      })),
-      ...derivedContainerInvoices,
-    ];
+    const financials = computeSupplierSlabFinancials(supSlabs, bsMap, birthstones);
+    const invoices = formatPerformanceInvoices({
+      ingestedInvoices,
+      supContainers,
+      packingListByInvoiceId,
+      mappedCountsByPackingListId,
+    });
 
     res.json({
-      supplier: {
-        id: sup.id,
-        supplierCode: sup.supplierCode,
-        name: sup.name,
-        country: sup.country ?? null,
-        contactName: sup.contactName ?? null,
-        contactEmail: sup.contactEmail ?? null,
-        contactPhone: sup.contactPhone ?? null,
-        notes: sup.notes ?? null,
-        birthstoneCount: birthstones.length,
-        slabCount: totalSlabs,
-        createdAt: sup.createdAt.toISOString(),
-      },
+      supplier: formatSupplierSummary(sup, birthstones.length, totalSlabs),
       pocs: pocs.map((poc) => ({
         id: poc.id,
         name: poc.name,
@@ -933,10 +1015,10 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
         inTransitSlabs,
         houstonSlabs,
         sellThroughRate,
-        inventoryValue: Math.round(inventoryValue * 100) / 100,
-        quotedPipelineValue: Math.round(quotedPipelineValue * 100) / 100,
-        realizedRevenue: Math.round(realizedRevenue * 100) / 100,
-        avgPricePerSqFt,
+        inventoryValue: financials.inventoryValue,
+        quotedPipelineValue: financials.quotedPipelineValue,
+        realizedRevenue: financials.realizedRevenue,
+        avgPricePerSqFt: financials.avgPricePerSqFt,
         invoiceCount: invoices.length,
       },
       birthstones: birthstones.map((b) => ({
@@ -974,37 +1056,7 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
         };
       }),
       invoices,
-      slabs: supSlabs.map((s) => {
-        const bs = bsMap.get(s.birthstoneId);
-        const q = s.activeQuoteId ? quoteMap.get(s.activeQuoteId) : null;
-        return {
-          id: s.id,
-          bundleId: s.bundleId,
-          containerId: s.containerId,
-          slabSeq: s.slabSeq,
-          qbrSlabId: s.qbrSlabId,
-          qbrRightRef: s.qbrRightRef,
-          birthstoneCode: bs?.birthstoneCode ?? "",
-          speciesName: bs?.stoneSpeciesName ?? "",
-          stoneClassName: bs?.stoneClassName ?? "",
-          finishName: bs?.stoneFinishName ?? "",
-          supplierName: bs?.supplierName ?? "",
-          lengthIn: s.lengthIn,
-          widthIn: s.widthIn,
-          sqFt: s.sqFt,
-          salesQuotePrice: s.salesQuotePrice ?? null,
-          whId: s.whId,
-          whLocationId: s.whLocationId ?? null,
-          whSlot: s.whSlot ?? null,
-          denCode: s.denCode,
-          originalDenCode: s.originalDenCode ?? null,
-          movementStage: s.movementStage,
-          stageLabel: getStageDef(s.movementStage).warehouseEvent,
-          activeQuoteId: s.activeQuoteId ?? null,
-          activeQuoteCode: q?.quoteCode ?? null,
-          status: s.status,
-        };
-      }),
+      slabs: supSlabs.map((s) => formatPerformanceSlab(s, bsMap, quoteMap)),
     });
   } catch (err) {
     next(err);

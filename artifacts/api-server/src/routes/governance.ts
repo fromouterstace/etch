@@ -216,24 +216,124 @@ router.post("/governance/users", async (req, res, next): Promise<void> => {
   }
 });
 
+async function hasConflictingSeatEmail(email: string | null, excludeId: number): Promise<boolean> {
+  if (!email) return false;
+  const [owner] = await db
+    .select({ id: systemUsersTable.id })
+    .from(systemUsersTable)
+    .where(and(eq(systemUsersTable.email, email), ne(systemUsersTable.id, excludeId)))
+    .limit(1);
+  return Boolean(owner);
+}
+
+async function findSystemUserReferences(seat: { id: number; userCode: string }): Promise<string[]> {
+  const checks: Array<[string, Promise<Array<{ id: number }>>]> = [
+    [
+      "sales quotes",
+      db.select({ id: salesQuotesTable.id }).from(salesQuotesTable)
+        .where(eq(salesQuotesTable.salesRepUserId, seat.userCode)).limit(1),
+    ],
+    [
+      "sales goals",
+      db.select({ id: salesGoalsTable.id }).from(salesGoalsTable)
+        .where(or(eq(salesGoalsTable.salesRepUserId, seat.userCode), eq(salesGoalsTable.setBy, seat.userCode))).limit(1),
+    ],
+    [
+      "movement audit records",
+      db.select({ id: movementMemosTable.id }).from(movementMemosTable)
+        .where(or(eq(movementMemosTable.performedBy, seat.userCode), eq(movementMemosTable.managerApprovedBy, seat.userCode))).limit(1),
+    ],
+    [
+      "supplier invoices",
+      db.select({ id: supplierInvoicesTable.id }).from(supplierInvoicesTable)
+        .where(eq(supplierInvoicesTable.ingestedBy, seat.userCode)).limit(1),
+    ],
+    [
+      "packing lists",
+      db.select({ id: supplierPackingListsTable.id }).from(supplierPackingListsTable)
+        .where(eq(supplierPackingListsTable.ingestedBy, seat.userCode)).limit(1),
+    ],
+    [
+      "packing-list audit records",
+      db.select({ id: supplierPackingListItemsTable.id }).from(supplierPackingListItemsTable)
+        .where(eq(supplierPackingListItemsTable.performedBy, seat.userCode)).limit(1),
+    ],
+    [
+      "governance approvals",
+      db.select({ id: deletionRequestsTable.id }).from(deletionRequestsTable)
+        .where(or(
+          eq(deletionRequestsTable.requestedBy, seat.userCode),
+          eq(deletionRequestsTable.financeAdminApprovedBy, seat.userCode),
+          eq(deletionRequestsTable.ownerApprovedBy, seat.userCode),
+        )).limit(1),
+    ],
+    [
+      "other profile records",
+      db.select({ id: systemUsersTable.id }).from(systemUsersTable)
+        .where(and(
+          ne(systemUsersTable.id, seat.id),
+          or(
+            eq(systemUsersTable.createdBy, seat.userCode),
+            eq(systemUsersTable.updatedBy, seat.userCode),
+            eq(systemUsersTable.deactivatedBy, seat.userCode),
+          ),
+        )).limit(1),
+    ],
+    [
+      "sales settings",
+      db.select({ id: appSettingsTable.id }).from(appSettingsTable)
+        .where(eq(appSettingsTable.updatedBy, seat.userCode)).limit(1),
+    ],
+    [
+      "payment settings",
+      db.select({ id: paymentProviderConfigsTable.id }).from(paymentProviderConfigsTable)
+        .where(eq(paymentProviderConfigsTable.updatedBy, seat.userCode)).limit(1),
+    ],
+  ];
+  const results = await Promise.all(checks.map(([, q]) => q));
+  return checks.filter((_, i) => results[i]!.length > 0).map(([label]) => label);
+}
+
+function parseSeatUpdateFields(input: {
+  firstName: string;
+  middleName?: string | null;
+  lastName: string;
+  email?: string | null;
+  team: string;
+  role: string;
+}) {
+  const firstName = input.firstName.trim();
+  const middleName = input.middleName?.trim() || null;
+  const lastName = input.lastName.trim();
+  const email = input.email?.trim().toLowerCase() || null;
+  if (!firstName || !lastName || !SYSTEM_USER_ASSIGNMENTS.has(`${input.team}:${input.role}`)) {
+    return null;
+  }
+  const initials = `${firstName[0]}${lastName[0]}`
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase();
+  return {
+    firstName,
+    middleName,
+    lastName,
+    fullName: [firstName, middleName, lastName].filter(Boolean).join(" "),
+    email,
+    initials,
+  };
+}
+
 router.patch("/governance/users/:id", async (req, res, next): Promise<void> => {
   try {
     const params = UpdateSystemUserParams.safeParse(req.params);
     const parsed = UpdateSystemUserBody.safeParse(req.body);
-    if (!params.success) {
-      res.status(400).json({ error: params.error.message });
-      return;
-    }
-    if (!parsed.success) {
-      res.status(400).json({ error: parsed.error.message });
+    if (!params.success || !parsed.success) {
+      res.status(400).json({ error: params.success ? parsed.error!.message : params.error.message });
       return;
     }
     const input = parsed.data;
-    const firstName = input.firstName.trim();
-    const middleName = input.middleName?.trim() || null;
-    const lastName = input.lastName.trim();
-    const email = input.email?.trim().toLowerCase() || null;
-    if (!firstName || !lastName || !SYSTEM_USER_ASSIGNMENTS.has(`${input.team}:${input.role}`)) {
+    const fields = parseSeatUpdateFields(input);
+    if (!fields) {
       res.status(400).json({ error: "Provide a valid name and supported team/role assignment." });
       return;
     }
@@ -261,33 +361,17 @@ router.patch("/governance/users/:id", async (req, res, next): Promise<void> => {
       return;
     }
 
-    const [emailOwner] = email
-      ? await db
-          .select({ id: systemUsersTable.id })
-          .from(systemUsersTable)
-          .where(and(eq(systemUsersTable.email, email), ne(systemUsersTable.id, seat.id)))
-          .limit(1)
-      : [];
-    if (emailOwner) {
+    if (await hasConflictingSeatEmail(fields.email, seat.id)) {
       res.status(409).json({ error: "That email already belongs to another system-user profile." });
       return;
     }
 
-    const initials = `${firstName[0]}${lastName[0]}`
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toUpperCase();
     const [updated] = await db
       .update(systemUsersTable)
       .set({
-        firstName,
-        middleName,
-        lastName,
-        fullName: [firstName, middleName, lastName].filter(Boolean).join(" "),
-        email,
+        ...fields,
         team: input.team,
         role: input.role,
-        initials,
         canApproveDeletionKey: deletionKeyForAssignment(input.team, input.role),
         updatedBy: actor.userCode,
         updatedAt: new Date(),
@@ -305,12 +389,8 @@ router.delete("/governance/users/:id", async (req, res, next): Promise<void> => 
   try {
     const params = PermanentlyDeleteSystemUserParams.safeParse(req.params);
     const parsed = PermanentlyDeleteSystemUserBody.safeParse(req.body);
-    if (!params.success) {
-      res.status(400).json({ error: params.error.message });
-      return;
-    }
-    if (!parsed.success) {
-      res.status(400).json({ error: parsed.error.message });
+    if (!params.success || !parsed.success) {
+      res.status(400).json({ error: params.success ? parsed.error!.message : params.error.message });
       return;
     }
 
@@ -346,63 +426,7 @@ router.delete("/governance/users/:id", async (req, res, next): Promise<void> => 
       return;
     }
 
-    const [
-      quoteReferences,
-      goalReferences,
-      movementReferences,
-      supplierInvoiceReferences,
-      packingListReferences,
-      packingListItemReferences,
-      deletionRequestReferences,
-      profileAuditReferences,
-      appSettingsReferences,
-      paymentSettingsReferences,
-    ] = await Promise.all([
-      db.select({ id: salesQuotesTable.id }).from(salesQuotesTable)
-        .where(eq(salesQuotesTable.salesRepUserId, seat.userCode)).limit(1),
-      db.select({ id: salesGoalsTable.id }).from(salesGoalsTable)
-        .where(or(eq(salesGoalsTable.salesRepUserId, seat.userCode), eq(salesGoalsTable.setBy, seat.userCode))).limit(1),
-      db.select({ id: movementMemosTable.id }).from(movementMemosTable)
-        .where(or(eq(movementMemosTable.performedBy, seat.userCode), eq(movementMemosTable.managerApprovedBy, seat.userCode))).limit(1),
-      db.select({ id: supplierInvoicesTable.id }).from(supplierInvoicesTable)
-        .where(eq(supplierInvoicesTable.ingestedBy, seat.userCode)).limit(1),
-      db.select({ id: supplierPackingListsTable.id }).from(supplierPackingListsTable)
-        .where(eq(supplierPackingListsTable.ingestedBy, seat.userCode)).limit(1),
-      db.select({ id: supplierPackingListItemsTable.id }).from(supplierPackingListItemsTable)
-        .where(eq(supplierPackingListItemsTable.performedBy, seat.userCode)).limit(1),
-      db.select({ id: deletionRequestsTable.id }).from(deletionRequestsTable)
-        .where(or(
-          eq(deletionRequestsTable.requestedBy, seat.userCode),
-          eq(deletionRequestsTable.financeAdminApprovedBy, seat.userCode),
-          eq(deletionRequestsTable.ownerApprovedBy, seat.userCode),
-        )).limit(1),
-      db.select({ id: systemUsersTable.id }).from(systemUsersTable)
-        .where(and(
-          ne(systemUsersTable.id, seat.id),
-          or(
-            eq(systemUsersTable.createdBy, seat.userCode),
-            eq(systemUsersTable.updatedBy, seat.userCode),
-            eq(systemUsersTable.deactivatedBy, seat.userCode),
-          ),
-        )).limit(1),
-      db.select({ id: appSettingsTable.id }).from(appSettingsTable)
-        .where(eq(appSettingsTable.updatedBy, seat.userCode)).limit(1),
-      db.select({ id: paymentProviderConfigsTable.id }).from(paymentProviderConfigsTable)
-        .where(eq(paymentProviderConfigsTable.updatedBy, seat.userCode)).limit(1),
-    ]);
-
-    const referencedBy = [
-      quoteReferences.length && "sales quotes",
-      goalReferences.length && "sales goals",
-      movementReferences.length && "movement audit records",
-      supplierInvoiceReferences.length && "supplier invoices",
-      packingListReferences.length && "packing lists",
-      packingListItemReferences.length && "packing-list audit records",
-      deletionRequestReferences.length && "governance approvals",
-      profileAuditReferences.length && "other profile records",
-      appSettingsReferences.length && "sales settings",
-      paymentSettingsReferences.length && "payment settings",
-    ].filter(Boolean);
+    const referencedBy = await findSystemUserReferences(seat);
     if (referencedBy.length) {
       res.status(409).json({
         error: `This profile is referenced by ${referencedBy.join(", ")}. Deactivate it instead to preserve history.`,
@@ -535,6 +559,133 @@ router.get("/governance/deletions", async (req, res, next) => {
   }
 });
 
+type DeletionPrepareResult =
+  | { ok: true; entityRef: string }
+  | { ok: false; status: number; error: string };
+
+async function preparePaidSaleVoid(entityId: number): Promise<DeletionPrepareResult> {
+  const [quote] = await db.select().from(salesQuotesTable).where(eq(salesQuotesTable.id, entityId));
+  if (!quote) return { ok: false, status: 404, error: "Sales quote not found" };
+  if (quote.status !== 1 || quote.stage !== 4 || !quote.transactionId || !quote.paidAt) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Only an active Paid In Full sale with a recorded transaction can be voided.",
+    };
+  }
+  const linkedSlabs = await db
+    .select()
+    .from(slabsTable)
+    .where(and(eq(slabsTable.activeQuoteId, quote.id), eq(slabsTable.status, 1)));
+  if (linkedSlabs.length === 0 || linkedSlabs.some((slab) => slab.movementStage !== 19)) {
+    return {
+      ok: false,
+      status: 400,
+      error: "The paid sale must still hold active stage-19 slabs to request a void.",
+    };
+  }
+  const [existingRequest] = await db
+    .select()
+    .from(deletionRequestsTable)
+    .where(
+      and(
+        eq(deletionRequestsTable.entityType, "paid_sale_void"),
+        eq(deletionRequestsTable.entityId, quote.id),
+        ne(deletionRequestsTable.status, "rejected"),
+      ),
+    )
+    .limit(1);
+  if (existingRequest) {
+    return { ok: false, status: 409, error: "A paid-sale void request already exists for this quote." };
+  }
+  return { ok: true, entityRef: quote.quoteCode };
+}
+
+async function prepareContainerDeletion(entityId: number): Promise<DeletionPrepareResult> {
+  const [c] = await db.select().from(containersTable).where(eq(containersTable.id, entityId));
+  if (!c) return { ok: false, status: 404, error: "Container not found" };
+  const activeBundles = await db
+    .select()
+    .from(bundlesTable)
+    .where(and(eq(bundlesTable.containerId, entityId), eq(bundlesTable.status, 1)));
+  if (activeBundles.length > 0) {
+    return {
+      ok: false,
+      status: 400,
+      error: `No-Orphan Safeguard: Container ${c.containerNumber} still has ${activeBundles.length} active bundle(s). Delete or reassign children first.`,
+    };
+  }
+  await db.update(containersTable).set({ status: -1 }).where(eq(containersTable.id, entityId));
+  return { ok: true, entityRef: c.containerNumber };
+}
+
+async function prepareBundleDeletion(entityId: number): Promise<DeletionPrepareResult> {
+  const [b] = await db.select().from(bundlesTable).where(eq(bundlesTable.id, entityId));
+  if (!b) return { ok: false, status: 404, error: "Bundle not found" };
+  const activeSlabs = await db
+    .select()
+    .from(slabsTable)
+    .where(and(eq(slabsTable.bundleId, entityId), eq(slabsTable.status, 1)));
+  if (activeSlabs.length > 0) {
+    return {
+      ok: false,
+      status: 400,
+      error: `No-Orphan Safeguard: Bundle ${b.qbrBundleId} still has ${activeSlabs.length} active slab(s). Delete children first.`,
+    };
+  }
+  await db.update(bundlesTable).set({ status: -1 }).where(eq(bundlesTable.id, entityId));
+  return { ok: true, entityRef: b.qbrBundleId };
+}
+
+async function prepareSlabDeletion(entityId: number): Promise<DeletionPrepareResult> {
+  const [s] = await db.select().from(slabsTable).where(eq(slabsTable.id, entityId));
+  if (!s) return { ok: false, status: 404, error: "Slab not found" };
+  if (s.activeQuoteId != null) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Slab ${s.qbrSlabId} is currently linked to an active quote/invoice and cannot be deleted.`,
+    };
+  }
+  await db.update(slabsTable).set({ status: -1 }).where(eq(slabsTable.id, entityId));
+  return { ok: true, entityRef: s.qbrSlabId };
+}
+
+async function prepareQuoteDeletion(entityId: number): Promise<DeletionPrepareResult> {
+  const [q] = await db.select().from(salesQuotesTable).where(eq(salesQuotesTable.id, entityId));
+  if (!q) return { ok: false, status: 404, error: "Sales Quote not found" };
+  const linkedSlabs = await db.select().from(slabsTable).where(eq(slabsTable.activeQuoteId, entityId));
+  if (linkedSlabs.length > 0) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Quote ${q.quoteCode} still holds ${linkedSlabs.length} slab(s). Close or cancel the quote first.`,
+    };
+  }
+  await db.update(salesQuotesTable).set({ status: -1 }).where(eq(salesQuotesTable.id, entityId));
+  return { ok: true, entityRef: q.quoteCode };
+}
+
+async function prepareDeletionEntity(
+  entityType: string,
+  entityId: number,
+): Promise<DeletionPrepareResult> {
+  switch (entityType) {
+    case "paid_sale_void":
+      return preparePaidSaleVoid(entityId);
+    case "container":
+      return prepareContainerDeletion(entityId);
+    case "bundle":
+      return prepareBundleDeletion(entityId);
+    case "slab":
+      return prepareSlabDeletion(entityId);
+    case "quote":
+      return prepareQuoteDeletion(entityId);
+    default:
+      return { ok: true, entityRef: "" };
+  }
+}
+
 router.post("/governance/deletions", async (req, res, next) => {
   try {
     const orgId = getTenantOrgId(req);
@@ -545,123 +696,10 @@ router.post("/governance/deletions", async (req, res, next) => {
     }
 
     const { entityType, entityId, requestedBy, reason } = parsed.data;
-    let entityRef = "";
-
-    if (entityType === "paid_sale_void") {
-      const [quote] = await db
-        .select()
-        .from(salesQuotesTable)
-        .where(eq(salesQuotesTable.id, entityId));
-      if (!quote) {
-        res.status(404).json({ error: "Sales quote not found" });
-        return;
-      }
-      if (
-        quote.status !== 1 ||
-        quote.stage !== 4 ||
-        !quote.transactionId ||
-        !quote.paidAt
-      ) {
-        res.status(400).json({
-          error: "Only an active Paid In Full sale with a recorded transaction can be voided.",
-        });
-        return;
-      }
-      const linkedSlabs = await db
-        .select()
-        .from(slabsTable)
-        .where(and(eq(slabsTable.activeQuoteId, quote.id), eq(slabsTable.status, 1)));
-      if (linkedSlabs.length === 0 || linkedSlabs.some((slab) => slab.movementStage !== 19)) {
-        res.status(400).json({
-          error: "The paid sale must still hold active stage-19 slabs to request a void.",
-        });
-        return;
-      }
-      const [existingRequest] = await db
-        .select()
-        .from(deletionRequestsTable)
-        .where(
-          and(
-            eq(deletionRequestsTable.entityType, "paid_sale_void"),
-            eq(deletionRequestsTable.entityId, quote.id),
-            ne(deletionRequestsTable.status, "rejected"),
-          ),
-        )
-        .limit(1);
-      if (existingRequest) {
-        res.status(409).json({ error: "A paid-sale void request already exists for this quote." });
-        return;
-      }
-      entityRef = quote.quoteCode;
-    } else if (entityType === "container") {
-      const [c] = await db.select().from(containersTable).where(eq(containersTable.id, entityId));
-      if (!c) {
-        res.status(404).json({ error: "Container not found" });
-        return;
-      }
-      // No-Orphan Parent Deletion Rule
-      const activeBundles = await db
-        .select()
-        .from(bundlesTable)
-        .where(and(eq(bundlesTable.containerId, entityId), eq(bundlesTable.status, 1)));
-      if (activeBundles.length > 0) {
-        res.status(400).json({
-          error: `No-Orphan Safeguard: Container ${c.containerNumber} still has ${activeBundles.length} active bundle(s). Delete or reassign children first.`,
-        });
-        return;
-      }
-      entityRef = c.containerNumber;
-      await db.update(containersTable).set({ status: -1 }).where(eq(containersTable.id, entityId));
-    } else if (entityType === "bundle") {
-      const [b] = await db.select().from(bundlesTable).where(eq(bundlesTable.id, entityId));
-      if (!b) {
-        res.status(404).json({ error: "Bundle not found" });
-        return;
-      }
-      const activeSlabs = await db
-        .select()
-        .from(slabsTable)
-        .where(and(eq(slabsTable.bundleId, entityId), eq(slabsTable.status, 1)));
-      if (activeSlabs.length > 0) {
-        res.status(400).json({
-          error: `No-Orphan Safeguard: Bundle ${b.qbrBundleId} still has ${activeSlabs.length} active slab(s). Delete children first.`,
-        });
-        return;
-      }
-      entityRef = b.qbrBundleId;
-      await db.update(bundlesTable).set({ status: -1 }).where(eq(bundlesTable.id, entityId));
-    } else if (entityType === "slab") {
-      const [s] = await db.select().from(slabsTable).where(eq(slabsTable.id, entityId));
-      if (!s) {
-        res.status(404).json({ error: "Slab not found" });
-        return;
-      }
-      if (s.activeQuoteId != null) {
-        res.status(400).json({
-          error: `Slab ${s.qbrSlabId} is currently linked to an active quote/invoice and cannot be deleted.`,
-        });
-        return;
-      }
-      entityRef = s.qbrSlabId;
-      await db.update(slabsTable).set({ status: -1 }).where(eq(slabsTable.id, entityId));
-    } else if (entityType === "quote") {
-      const [q] = await db.select().from(salesQuotesTable).where(eq(salesQuotesTable.id, entityId));
-      if (!q) {
-        res.status(404).json({ error: "Sales Quote not found" });
-        return;
-      }
-      const linkedSlabs = await db
-        .select()
-        .from(slabsTable)
-        .where(eq(slabsTable.activeQuoteId, entityId));
-      if (linkedSlabs.length > 0) {
-        res.status(400).json({
-          error: `Quote ${q.quoteCode} still holds ${linkedSlabs.length} slab(s). Close or cancel the quote first.`,
-        });
-        return;
-      }
-      entityRef = q.quoteCode;
-      await db.update(salesQuotesTable).set({ status: -1 }).where(eq(salesQuotesTable.id, entityId));
+    const prepared = await prepareDeletionEntity(entityType, entityId);
+    if (!prepared.ok) {
+      res.status(prepared.status).json({ error: prepared.error });
+      return;
     }
 
     const [created] = await db
@@ -670,7 +708,7 @@ router.post("/governance/deletions", async (req, res, next) => {
         organizationId: orgId,
         entityType,
         entityId,
-        entityRef,
+        entityRef: prepared.entityRef,
         requestedBy,
         reason,
         status: "pending_keys",
@@ -682,6 +720,108 @@ router.post("/governance/deletions", async (req, res, next) => {
     next(err);
   }
 });
+
+function resolveNextDualApprovalKeys(
+  lockedRequest: typeof deletionRequestsTable.$inferSelect,
+  user: { userCode: string; canApproveDeletionKey: string | null },
+):
+  | { ok: true; financeAdminApprovedBy: string | null; ownerApprovedBy: string | null; bothKeysPresent: boolean }
+  | { ok: false; status: 400 | 409; error: string } {
+  let financeAdminApprovedBy = lockedRequest.financeAdminApprovedBy;
+  let ownerApprovedBy = lockedRequest.ownerApprovedBy;
+  if (user.canApproveDeletionKey === "finance_admin") {
+    if (financeAdminApprovedBy && financeAdminApprovedBy !== user.userCode) {
+      return { ok: false, status: 409, error: "The Finance/Admin key has already been applied." };
+    }
+    financeAdminApprovedBy ??= user.userCode;
+  } else if (user.canApproveDeletionKey === "owner") {
+    if (ownerApprovedBy && ownerApprovedBy !== user.userCode) {
+      return { ok: false, status: 409, error: "The Owner key has already been applied." };
+    }
+    ownerApprovedBy ??= user.userCode;
+  }
+  const bothKeysPresent = Boolean(financeAdminApprovedBy && ownerApprovedBy);
+  if (bothKeysPresent && financeAdminApprovedBy === ownerApprovedBy) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Two distinct approvers must apply the Finance/Admin and Owner keys.",
+    };
+  }
+  return { ok: true, financeAdminApprovedBy, ownerApprovedBy, bothKeysPresent };
+}
+
+type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function executePaidSaleVoidInTx(
+  tx: DbTx,
+  orgId: number,
+  lockedRequest: typeof deletionRequestsTable.$inferSelect,
+  financeAdminApprovedBy: string,
+  ownerApprovedBy: string,
+): Promise<{ error: string; status: 409 } | null> {
+  const [quote] = await tx
+    .select()
+    .from(salesQuotesTable)
+    .where(eq(salesQuotesTable.id, lockedRequest.entityId))
+    .for("update");
+  if (!quote || quote.status !== 1 || quote.stage !== 4 || !quote.transactionId || !quote.paidAt) {
+    return {
+      error: "The paid sale changed after this request was opened; no records were changed.",
+      status: 409,
+    };
+  }
+  const linkedSlabs = await tx
+    .select()
+    .from(slabsTable)
+    .where(and(eq(slabsTable.activeQuoteId, quote.id), eq(slabsTable.status, 1)))
+    .for("update");
+  if (linkedSlabs.length === 0 || linkedSlabs.some((slab) => slab.movementStage !== 19)) {
+    return {
+      error: "The paid sale no longer has eligible stage-19 slabs; no records were changed.",
+      status: 409,
+    };
+  }
+
+  await tx.update(salesQuotesTable).set({ status: -1 }).where(eq(salesQuotesTable.id, quote.id));
+
+  for (const slab of linkedSlabs) {
+    const [lastMemo] = await tx
+      .select({ version: movementMemosTable.version })
+      .from(movementMemosTable)
+      .where(
+        and(
+          eq(movementMemosTable.organizationId, orgId),
+          eq(movementMemosTable.entityType, "slab"),
+          eq(movementMemosTable.entityId, slab.id),
+        ),
+      )
+      .orderBy(desc(movementMemosTable.version))
+      .limit(1);
+    await tx
+      .update(slabsTable)
+      .set({ status: -1 })
+      .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.status, 1)));
+    await tx.insert(movementMemosTable).values({
+      organizationId: orgId,
+      entityType: "slab",
+      entityId: slab.id,
+      entityRef: slab.qbrSlabId,
+      version: (lastMemo?.version ?? 0) + 1,
+      fromDen: slab.denCode,
+      toDen: slab.denCode,
+      fromStage: slab.movementStage,
+      toStage: slab.movementStage,
+      eventLabel: `VOIDED: Paid sale ${quote.quoteCode} after dual-key approval`,
+      performedBy: financeAdminApprovedBy,
+      managerApprovedBy: ownerApprovedBy,
+      isRollback: false,
+      qaConfirmed: false,
+      notes: lockedRequest.reason,
+    });
+  }
+  return null;
+}
 
 router.post("/governance/deletions/:id/approve", async (req, res, next) => {
   try {
@@ -734,98 +874,26 @@ router.post("/governance/deletions/:id/approve", async (req, res, next) => {
           return { error: "This request is no longer pending approval.", status: 409 as const };
         }
 
-        let financeAdminApprovedBy = lockedRequest.financeAdminApprovedBy;
-        let ownerApprovedBy = lockedRequest.ownerApprovedBy;
-        if (user.canApproveDeletionKey === "finance_admin") {
-          if (financeAdminApprovedBy && financeAdminApprovedBy !== user.userCode) {
-            return { error: "The Finance/Admin key has already been applied.", status: 409 as const };
-          }
-          financeAdminApprovedBy ??= user.userCode;
-        } else if (user.canApproveDeletionKey === "owner") {
-          if (ownerApprovedBy && ownerApprovedBy !== user.userCode) {
-            return { error: "The Owner key has already been applied.", status: 409 as const };
-          }
-          ownerApprovedBy ??= user.userCode;
-        }
+        const keys = resolveNextDualApprovalKeys(lockedRequest, user);
+        if (!keys.ok) return { error: keys.error, status: keys.status };
 
-        const bothKeysPresent = Boolean(financeAdminApprovedBy && ownerApprovedBy);
-        if (bothKeysPresent && financeAdminApprovedBy === ownerApprovedBy) {
-          return { error: "Two distinct approvers must apply the Finance/Admin and Owner keys.", status: 400 as const };
-        }
-
-        if (bothKeysPresent) {
-          const [quote] = await tx
-            .select()
-            .from(salesQuotesTable)
-            .where(eq(salesQuotesTable.id, lockedRequest.entityId))
-            .for("update");
-          if (
-            !quote ||
-            quote.status !== 1 ||
-            quote.stage !== 4 ||
-            !quote.transactionId ||
-            !quote.paidAt
-          ) {
-            return { error: "The paid sale changed after this request was opened; no records were changed.", status: 409 as const };
-          }
-
-          const linkedSlabs = await tx
-            .select()
-            .from(slabsTable)
-            .where(and(eq(slabsTable.activeQuoteId, quote.id), eq(slabsTable.status, 1)))
-            .for("update");
-          if (linkedSlabs.length === 0 || linkedSlabs.some((slab) => slab.movementStage !== 19)) {
-            return { error: "The paid sale no longer has eligible stage-19 slabs; no records were changed.", status: 409 as const };
-          }
-
-          await tx
-            .update(salesQuotesTable)
-            .set({ status: -1 })
-            .where(eq(salesQuotesTable.id, quote.id));
-
-          for (const slab of linkedSlabs) {
-            const [lastMemo] = await tx
-              .select({ version: movementMemosTable.version })
-              .from(movementMemosTable)
-              .where(
-                and(
-                  eq(movementMemosTable.organizationId, orgId),
-                  eq(movementMemosTable.entityType, "slab"),
-                  eq(movementMemosTable.entityId, slab.id),
-                ),
-              )
-              .orderBy(desc(movementMemosTable.version))
-              .limit(1);
-            await tx
-              .update(slabsTable)
-              .set({ status: -1 })
-              .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.status, 1)));
-            await tx.insert(movementMemosTable).values({
-              organizationId: orgId,
-              entityType: "slab",
-              entityId: slab.id,
-              entityRef: slab.qbrSlabId,
-              version: (lastMemo?.version ?? 0) + 1,
-              fromDen: slab.denCode,
-              toDen: slab.denCode,
-              fromStage: slab.movementStage,
-              toStage: slab.movementStage,
-              eventLabel: `VOIDED: Paid sale ${quote.quoteCode} after dual-key approval`,
-              performedBy: financeAdminApprovedBy!,
-              managerApprovedBy: ownerApprovedBy!,
-              isRollback: false,
-              qaConfirmed: false,
-              notes: lockedRequest.reason,
-            });
-          }
+        if (keys.bothKeysPresent) {
+          const voidErr = await executePaidSaleVoidInTx(
+            tx,
+            orgId,
+            lockedRequest,
+            keys.financeAdminApprovedBy!,
+            keys.ownerApprovedBy!,
+          );
+          if (voidErr) return voidErr;
         }
 
         const [updated] = await tx
           .update(deletionRequestsTable)
           .set({
-            financeAdminApprovedBy,
-            ownerApprovedBy,
-            status: bothKeysPresent ? "completed" : "pending_keys",
+            financeAdminApprovedBy: keys.financeAdminApprovedBy,
+            ownerApprovedBy: keys.ownerApprovedBy,
+            status: keys.bothKeysPresent ? "completed" : "pending_keys",
           })
           .where(eq(deletionRequestsTable.id, lockedRequest.id))
           .returning();

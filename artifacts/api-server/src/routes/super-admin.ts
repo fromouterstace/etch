@@ -428,18 +428,36 @@ router.get("/super-admin/seo-audits", async (_req, res, next) => {
   }
 });
 
+function parsePositiveOrgId(raw: unknown): number | null {
+  const num = Number(raw);
+  return raw != null && Number.isInteger(num) && num > 0 ? num : null;
+}
+
+function validateHttpUrl(rawUrl: string): string | null {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== "http:" && u.protocol !== "https:") {
+      return "targetUrl must use http:// or https://.";
+    }
+    return null;
+  } catch {
+    return "Enter a valid targetUrl.";
+  }
+}
+
+function getRequestOrigin(req: { headers: Record<string, unknown>; protocol?: string }): string {
+  const proto = req.headers["x-forwarded-proto"] || req.protocol || "http";
+  const host = req.headers["x-forwarded-host"] || req.headers.host || "127.0.0.1:8080";
+  const p = Array.isArray(proto) ? proto[0] : proto;
+  const h = Array.isArray(host) ? host[0] : host;
+  return `${String(p)}://${String(h)}`;
+}
+
 router.post("/super-admin/seo-audits/run", async (req, res, next) => {
   try {
-    const rawOrgId = req.body?.organizationId;
-    const organizationId =
-      rawOrgId != null && Number.isInteger(Number(rawOrgId)) && Number(rawOrgId) > 0
-        ? Number(rawOrgId)
-        : null;
+    const organizationId = parsePositiveOrgId(req.body?.organizationId);
     const useClaude = req.body?.useClaude !== false;
-
-    const proto = req.headers["x-forwarded-proto"] || req.protocol || "http";
-    const host = req.headers["x-forwarded-host"] || req.headers.host || "127.0.0.1:8080";
-    const origin = `${Array.isArray(proto) ? proto[0] : proto}://${Array.isArray(host) ? host[0] : host}`;
+    const origin = getRequestOrigin(req);
 
     let targetUrl = typeof req.body?.targetUrl === "string" ? req.body.targetUrl.trim() : "";
     let orgName: string | null = null;
@@ -455,23 +473,13 @@ router.post("/super-admin/seo-audits/run", async (req, res, next) => {
         return;
       }
       orgName = org.name;
-      if (!targetUrl) {
-        targetUrl = org.websiteUrl || `${origin}/showroom/${org.slug}`;
-      }
+      targetUrl = targetUrl || org.websiteUrl || `${origin}/showroom/${org.slug}`;
     }
 
-    if (!targetUrl) {
-      targetUrl = `${origin}/`;
-    }
-
-    try {
-      const u = new URL(targetUrl);
-      if (u.protocol !== "http:" && u.protocol !== "https:") {
-        res.status(400).json({ error: "targetUrl must use http:// or https://." });
-        return;
-      }
-    } catch {
-      res.status(400).json({ error: "Enter a valid targetUrl." });
+    targetUrl = targetUrl || `${origin}/`;
+    const urlError = validateHttpUrl(targetUrl);
+    if (urlError) {
+      res.status(400).json({ error: urlError });
       return;
     }
 

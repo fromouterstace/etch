@@ -125,90 +125,150 @@ export function buildDocumentRefs(containerNumber: string, orderCode: string | n
   return { supplierInvoiceRef, supplierPackingListRef };
 }
 
+function checkPackingListMatch(
+  input: BundleVerificationInput,
+  discrepancies: string[],
+): boolean {
+  const { bundle, slabs, packingList, packingListItems } = input;
+  if (!packingList) {
+    discrepancies.push("No committed supplier packing list is linked to this bundle's supplier invoice.");
+    return false;
+  }
+  let matches = true;
+  if (packingListItems.length !== slabs.length) {
+    matches = false;
+    discrepancies.push(
+      `Packing list maps ${packingListItems.length} slab(s) to ${bundle.qbrBundleId}, but ${slabs.length} active slab(s) exist in the bundle.`,
+    );
+  }
+  const itemBySlabId = new Map(packingListItems.map((item) => [item.slabId, item]));
+  for (const slab of slabs) {
+    if (!verifySlabPackingListRow(slab, itemBySlabId.get(slab.id), bundle, discrepancies)) {
+      matches = false;
+    }
+  }
+  return matches;
+}
+
+function verifySlabPackingListRow(
+  slab: BundleVerificationInput["slabs"][number],
+  item: BundleVerificationInput["packingListItems"][number] | undefined,
+  bundle: BundleVerificationInput["bundle"],
+  discrepancies: string[],
+): boolean {
+  if (!item) {
+    discrepancies.push(`Slab ${slab.qbrSlabId} is missing a packing-list assignment row.`);
+    return false;
+  }
+  let ok = true;
+  if (item.bundleId !== bundle.id) {
+    ok = false;
+    discrepancies.push(`Packing-list row #${item.rowNumber} maps slab ${slab.qbrSlabId} to a different bundle.`);
+  }
+  if (bundle.supplierBundleCode && norm(item.supplierBundleCode) !== norm(bundle.supplierBundleCode)) {
+    ok = false;
+    discrepancies.push(
+      `Crate code mismatch on slab ${slab.qbrSlabId}: bundle has "${bundle.supplierBundleCode}" vs packing list "${item.supplierBundleCode}".`,
+    );
+  }
+  if (
+    bundle.supplierBlockCode &&
+    item.supplierBlockCode &&
+    norm(item.supplierBlockCode) !== norm(bundle.supplierBlockCode)
+  ) {
+    ok = false;
+    discrepancies.push(
+      `Block code mismatch on slab ${slab.qbrSlabId}: bundle has "${bundle.supplierBlockCode}" vs packing list "${item.supplierBlockCode}".`,
+    );
+  }
+  return ok;
+}
+
+function checkInvoiceMatch(
+  input: BundleVerificationInput,
+  discrepancies: string[],
+): boolean {
+  const { invoice, packingList, invoiceTotals } = input;
+  if (!invoice) {
+    discrepancies.push("No supplier invoice is linked to this bundle's material order.");
+    return false;
+  }
+  if (!packingList) return true;
+  let matches = true;
+  if (packingList.supplierInvoiceId !== invoice.id) {
+    matches = false;
+    discrepancies.push("Supplier packing list is not linked to the bundle's supplier invoice.");
+  }
+  if (norm(packingList.vendorInvoiceNumber) !== norm(invoice.vendorInvoiceNumber)) {
+    matches = false;
+    discrepancies.push(
+      `Vendor invoice mismatch: packing list "${packingList.vendorInvoiceNumber}" vs supplier invoice "${invoice.vendorInvoiceNumber}".`,
+    );
+  }
+  if (norm(packingList.containerNumber) !== norm(invoice.containerNumber)) {
+    matches = false;
+    discrepancies.push(
+      `Container number mismatch: packing list "${packingList.containerNumber}" vs supplier invoice "${invoice.containerNumber}".`,
+    );
+  }
+  if (packingList.totalBundleCount !== invoiceTotals.bundleCount) {
+    matches = false;
+    discrepancies.push(
+      `Invoice bundle total mismatch: packing list reports ${packingList.totalBundleCount} crate(s) vs invoice ${invoiceTotals.bundleCount}.`,
+    );
+  }
+  if (packingList.totalSlabCount !== invoiceTotals.slabCount) {
+    matches = false;
+    discrepancies.push(
+      `Invoice slab total mismatch: packing list reports ${packingList.totalSlabCount} slab(s) vs invoice ${invoiceTotals.slabCount}.`,
+    );
+  }
+  return matches;
+}
+
+function isVerifiedSlabMatched(
+  item: BundleVerificationInput["packingListItems"][number] | null,
+  bundle: BundleVerificationInput["bundle"],
+): boolean {
+  if (!item || item.bundleId !== bundle.id) return false;
+  return !bundle.supplierBundleCode || norm(item.supplierBundleCode) === norm(bundle.supplierBundleCode);
+}
+
+function formatVerifiedSlabDetail(
+  slab: BundleVerificationInput["slabs"][number],
+  item: BundleVerificationInput["packingListItems"][number] | null,
+  bundle: BundleVerificationInput["bundle"],
+  birthstone: BundleVerificationInput["birthstone"],
+  costPerSqFt: number,
+) {
+  const slabCost = Math.round((birthstone.defaultPricePerSqFt || 0) * slab.sqFt * 100) / 100;
+  const defaultPrice = Math.round((birthstone.defaultPricePerSqFt || 95) * slab.sqFt);
+  return {
+    slabId: slab.id,
+    slabSeq: slab.slabSeq,
+    qbrSlabId: slab.qbrSlabId,
+    supplierSlabNumber: item?.supplierSlabNumber ?? null,
+    supplierBundleCode: item?.supplierBundleCode ?? bundle.supplierBundleCode,
+    supplierBlockCode: item?.supplierBlockCode ?? bundle.supplierBlockCode,
+    productDescription: item?.productDescription ?? `${birthstone.stoneSpeciesName} ${birthstone.stoneFinishName}`,
+    sqFt: slab.sqFt,
+    costPerSqFt,
+    slabCost,
+    salesQuotePrice: slab.salesQuotePrice ?? defaultPrice,
+    matched: isVerifiedSlabMatched(item, bundle),
+  };
+}
+
 export function verifyBundleAgainstDocuments(input: BundleVerificationInput) {
   const discrepancies: string[] = [];
-  const { bundle, container, birthstone, slabs, invoice, packingList, packingListItems, invoiceTotals } = input;
+  const { bundle, container, birthstone, slabs, invoice, packingListItems } = input;
 
   if (slabs.length === 0) {
     discrepancies.push(`Bundle ${bundle.qbrBundleId} has no active slabs.`);
   }
 
-  let packingListMatches = true;
-  if (!packingList) {
-    packingListMatches = false;
-    discrepancies.push("No committed supplier packing list is linked to this bundle's supplier invoice.");
-  } else {
-    if (packingListItems.length !== slabs.length) {
-      packingListMatches = false;
-      discrepancies.push(
-        `Packing list maps ${packingListItems.length} slab(s) to ${bundle.qbrBundleId}, but ${slabs.length} active slab(s) exist in the bundle.`,
-      );
-    }
-    const itemBySlabId = new Map(packingListItems.map((item) => [item.slabId, item]));
-    for (const slab of slabs) {
-      const item = itemBySlabId.get(slab.id);
-      if (!item) {
-        packingListMatches = false;
-        discrepancies.push(`Slab ${slab.qbrSlabId} is missing a packing-list assignment row.`);
-        continue;
-      }
-      if (item.bundleId !== bundle.id) {
-        packingListMatches = false;
-        discrepancies.push(`Packing-list row #${item.rowNumber} maps slab ${slab.qbrSlabId} to a different bundle.`);
-      }
-      if (bundle.supplierBundleCode && norm(item.supplierBundleCode) !== norm(bundle.supplierBundleCode)) {
-        packingListMatches = false;
-        discrepancies.push(
-          `Crate code mismatch on slab ${slab.qbrSlabId}: bundle has "${bundle.supplierBundleCode}" vs packing list "${item.supplierBundleCode}".`,
-        );
-      }
-      if (
-        bundle.supplierBlockCode &&
-        item.supplierBlockCode &&
-        norm(item.supplierBlockCode) !== norm(bundle.supplierBlockCode)
-      ) {
-        packingListMatches = false;
-        discrepancies.push(
-          `Block code mismatch on slab ${slab.qbrSlabId}: bundle has "${bundle.supplierBlockCode}" vs packing list "${item.supplierBlockCode}".`,
-        );
-      }
-    }
-  }
-
-  let invoiceMatches = true;
-  if (!invoice) {
-    invoiceMatches = false;
-    discrepancies.push("No supplier invoice is linked to this bundle's material order.");
-  } else if (packingList) {
-    if (packingList.supplierInvoiceId !== invoice.id) {
-      invoiceMatches = false;
-      discrepancies.push("Supplier packing list is not linked to the bundle's supplier invoice.");
-    }
-    if (norm(packingList.vendorInvoiceNumber) !== norm(invoice.vendorInvoiceNumber)) {
-      invoiceMatches = false;
-      discrepancies.push(
-        `Vendor invoice mismatch: packing list "${packingList.vendorInvoiceNumber}" vs supplier invoice "${invoice.vendorInvoiceNumber}".`,
-      );
-    }
-    if (norm(packingList.containerNumber) !== norm(invoice.containerNumber)) {
-      invoiceMatches = false;
-      discrepancies.push(
-        `Container number mismatch: packing list "${packingList.containerNumber}" vs supplier invoice "${invoice.containerNumber}".`,
-      );
-    }
-    if (packingList.totalBundleCount !== invoiceTotals.bundleCount) {
-      invoiceMatches = false;
-      discrepancies.push(
-        `Invoice bundle total mismatch: packing list reports ${packingList.totalBundleCount} crate(s) vs invoice ${invoiceTotals.bundleCount}.`,
-      );
-    }
-    if (packingList.totalSlabCount !== invoiceTotals.slabCount) {
-      invoiceMatches = false;
-      discrepancies.push(
-        `Invoice slab total mismatch: packing list reports ${packingList.totalSlabCount} slab(s) vs invoice ${invoiceTotals.slabCount}.`,
-      );
-    }
-  }
+  const packingListMatches = checkPackingListMatch(input, discrepancies);
+  const invoiceMatches = checkInvoiceMatch(input, discrepancies);
 
   if (!bundle.qbrBundleId.startsWith(`${container.qbrContainerId}.`)) {
     discrepancies.push(
@@ -218,31 +278,9 @@ export function verifyBundleAgainstDocuments(input: BundleVerificationInput) {
 
   const itemBySlabId = new Map(packingListItems.map((item) => [item.slabId, item]));
   const costPerSqFt = Math.round((birthstone.defaultPricePerSqFt || 0) * 100) / 100;
-  const slabDetails = slabs.map((slab) => {
-    const item = itemBySlabId.get(slab.id) ?? null;
-    const slabCost = Math.round((birthstone.defaultPricePerSqFt || 0) * slab.sqFt * 100) / 100;
-    const defaultPrice = Math.round((birthstone.defaultPricePerSqFt || 95) * slab.sqFt);
-    const salesQuotePrice = slab.salesQuotePrice ?? defaultPrice;
-    const matched = Boolean(
-      item &&
-        item.bundleId === bundle.id &&
-        (!bundle.supplierBundleCode || norm(item.supplierBundleCode) === norm(bundle.supplierBundleCode)),
-    );
-    return {
-      slabId: slab.id,
-      slabSeq: slab.slabSeq,
-      qbrSlabId: slab.qbrSlabId,
-      supplierSlabNumber: item?.supplierSlabNumber ?? null,
-      supplierBundleCode: item?.supplierBundleCode ?? bundle.supplierBundleCode,
-      supplierBlockCode: item?.supplierBlockCode ?? bundle.supplierBlockCode,
-      productDescription: item?.productDescription ?? `${birthstone.stoneSpeciesName} ${birthstone.stoneFinishName}`,
-      sqFt: slab.sqFt,
-      costPerSqFt,
-      slabCost,
-      salesQuotePrice,
-      matched,
-    };
-  });
+  const slabDetails = slabs.map((slab) =>
+    formatVerifiedSlabDetail(slab, itemBySlabId.get(slab.id) ?? null, bundle, birthstone, costPerSqFt),
+  );
 
   const totalBundleCost = Math.round(slabDetails.reduce((sum, s) => sum + s.slabCost, 0) * 100) / 100;
   const allSlabsAccountedFor = slabs.length > 0 && slabDetails.every((s) => s.matched);
@@ -418,6 +456,163 @@ function buildDigest(ctx: BundleVerificationInput, slabDetails: ReturnType<typeo
   });
 }
 
+function buildVerifyPromptPayload(
+  ctx: BundleVerificationInput,
+  check: ReturnType<typeof verifyBundleAgainstDocuments>,
+) {
+  return {
+    bundle: {
+      qbrBundleId: ctx.bundle.qbrBundleId,
+      supplierBundleCode: ctx.bundle.supplierBundleCode,
+      supplierBlockCode: ctx.bundle.supplierBlockCode,
+      materialOrderCode: ctx.container.qbrContainerId,
+      birthstoneCode: ctx.birthstone.birthstoneCode,
+      material: `${ctx.birthstone.stoneSpeciesName} (${ctx.birthstone.stoneFinishName})`,
+    },
+    slabs: check.slabDetails,
+    supplierPackingList: ctx.packingList
+      ? {
+          ref: check.supplierPackingListRef,
+          documentFileName: ctx.packingList.documentFileName,
+          vendorInvoiceNumber: ctx.packingList.vendorInvoiceNumber,
+          containerNumber: ctx.packingList.containerNumber,
+          totalBundleCount: ctx.packingList.totalBundleCount,
+          totalSlabCount: ctx.packingList.totalSlabCount,
+          mappedRowsForBundle: ctx.packingListItems.length,
+        }
+      : null,
+    supplierInvoice: ctx.invoice
+      ? {
+          ref: check.supplierInvoiceRef,
+          orderCode: ctx.invoice.orderCode,
+          supplierName: ctx.invoice.supplierName,
+          vendorInvoiceNumber: ctx.invoice.vendorInvoiceNumber,
+          containerNumber: ctx.invoice.containerNumber,
+          invoiceBundleCount: ctx.invoiceTotals.bundleCount,
+          invoiceSlabCount: ctx.invoiceTotals.slabCount,
+          totalAmount: ctx.invoice.totalAmount,
+          currency: ctx.invoice.currency,
+        }
+      : null,
+    deterministicCheck: {
+      packingListMatches: check.packingListMatches,
+      invoiceMatches: check.invoiceMatches,
+      allSlabsAccountedFor: check.allSlabsAccountedFor,
+      discrepancies: check.discrepancies,
+    },
+  };
+}
+
+function parseClaudeBundleVerdict(rawText: string): {
+  summary: string;
+  discrepancies: string[];
+} {
+  const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) return { summary: rawText, discrepancies: [] };
+  try {
+    const parsed = JSON.parse(jsonMatch[0]) as { summary?: unknown; discrepancies?: unknown };
+    const summary = typeof parsed.summary === "string" && parsed.summary.trim() ? parsed.summary.trim() : "";
+    const discrepancies = Array.isArray(parsed.discrepancies)
+      ? parsed.discrepancies.map((d) => String(d ?? "").trim()).filter(Boolean)
+      : [];
+    return { summary, discrepancies };
+  } catch {
+    return { summary: rawText, discrepancies: [] };
+  }
+}
+
+function formatVerifyDetailsResponse(input: {
+  ctx: BundleVerificationInput;
+  check: ReturnType<typeof verifyBundleAgainstDocuments>;
+  claudeSummary: string;
+  allDiscrepancies: string[];
+  verified: boolean;
+  verificationToken: string | null;
+}) {
+  const { ctx, check, verified } = input;
+  const fallbackSummary = verified
+    ? `Verified ${ctx.bundle.qbrBundleId} (${check.slabDetails.length} slabs) against packing list ${check.supplierPackingListRef ?? ""} and supplier invoice ${check.supplierInvoiceRef ?? ""}.`
+    : "Discrepancies were detected between the bundle, packing list, and supplier invoice.";
+  return {
+    bundleId: ctx.bundle.id,
+    qbrBundleId: ctx.bundle.qbrBundleId,
+    supplierBundleCode: ctx.bundle.supplierBundleCode,
+    supplierBlockCode: ctx.bundle.supplierBlockCode,
+    materialOrderCode: ctx.container.qbrContainerId,
+    birthstoneCode: ctx.birthstone.birthstoneCode,
+    speciesName: ctx.birthstone.stoneSpeciesName,
+    finishName: ctx.birthstone.stoneFinishName,
+    costPerSqFt: check.costPerSqFt,
+    totalBundleCost: check.totalBundleCost,
+    supplierPackingListRef: check.supplierPackingListRef,
+    supplierInvoiceRef: check.supplierInvoiceRef,
+    packingListDocumentUrl: ctx.packingList ? `/api/storage/packing-lists/${ctx.packingList.id}/document` : null,
+    invoiceDocumentUrl: ctx.invoice ? `/api/storage/invoices/${ctx.invoice.id}/document` : null,
+    vendorInvoiceNumber: ctx.invoice?.vendorInvoiceNumber ?? ctx.container.vendorInvoiceNumber,
+    containerNumber: (ctx.invoice?.containerNumber ?? ctx.container.containerNumber).replace(/[\s-]/g, ""),
+    packingListMatches: check.packingListMatches,
+    invoiceMatches: check.invoiceMatches,
+    allSlabsAccountedFor: check.allSlabsAccountedFor,
+    verified,
+    claudeSummary: input.claudeSummary || fallbackSummary,
+    discrepancies: input.allDiscrepancies,
+    slabs: check.slabDetails,
+    verificationToken: input.verificationToken,
+  };
+}
+
+function isConfirmedBundleCheckValid(
+  check: ReturnType<typeof verifyBundleAgainstDocuments>,
+  verificationToken: string,
+  bundleId: number,
+  digest: string,
+): boolean {
+  return (
+    check.packingListMatches &&
+    check.invoiceMatches &&
+    check.allSlabsAccountedFor &&
+    verifyBundleVerification(verificationToken, bundleId, digest)
+  );
+}
+
+async function runClaudeBundleVerification(input: {
+  storefrontName: string;
+  storefrontCode: string;
+  promptPayload: ReturnType<typeof buildVerifyPromptPayload>;
+}) {
+  const message = await anthropic.messages.create({
+    model: "claude-sonnet-5-5",
+    max_tokens: 1024,
+    messages: [
+      {
+        role: "user",
+        content: [
+          `You are the ${input.storefrontName} (${input.storefrontCode}, public-facing retail storefront) intake auditor verifying a stone bundle at Den 2.0.1 (${input.storefrontCode}-DELTA) before unpacking its slabs into Den 2.0.2.`,
+          "Compare the bundle and every nested slab against the linked supplier packing list, and then verify the packing list against the linked supplier invoice.",
+          "IMPORTANT etch naming canon: A linked supplier packing list ref ALWAYS increments the middle integer of the supplier invoice's orderCode by +1 (for example, invoice ref FCIU6384095_126.7.THR corresponds to packing list ref FCIU6384095_126.8.THR). That +1 increment is the expected canonical linkage — NEVER flag it as a discrepancy.",
+          "Return ONLY valid JSON with keys:",
+          '- "summary": concise 2-sentence audit verdict citing the bundle ID, crate/block code, unit/bundle cost, packing list ID, and supplier invoice ID.',
+          '- "discrepancies": array of strings (empty array [] if everything matches cleanly).',
+          "",
+          JSON.stringify(input.promptPayload, null, 2),
+        ].join("\n"),
+      },
+    ],
+  });
+  const textBlock = message.content.find((block) => block.type === "text");
+  const rawText = textBlock && textBlock.type === "text" ? textBlock.text.trim() : "";
+  return parseClaudeBundleVerdict(rawText);
+}
+
+async function resolveStorefrontLabel(orgId: number, orgName: string | undefined) {
+  const facilities = await getOrCreateOrganizationFacilities(orgId, orgName);
+  const storefront = facilities.find((f) => f.whId === 2);
+  return {
+    code: storefront?.code ?? "SHW",
+    name: storefront?.name ?? orgName ?? "Retail Storefront",
+  };
+}
+
 router.post("/bundles/:id/verify-details", async (req, res, next) => {
   try {
     const bundleId = Number(req.params.id);
@@ -426,121 +621,35 @@ router.post("/bundles/:id/verify-details", async (req, res, next) => {
       return;
     }
 
-    const ctx = await loadBundleContext(bundleId, getTenantOrgId(req));
+    const orgId = getTenantOrgId(req);
+    const ctx = await loadBundleContext(bundleId, orgId);
     if (!ctx) {
       res.status(404).json({ error: "Bundle not found." });
       return;
     }
-    const orgId = getTenantOrgId(req);
     const aiQuota = await checkAiIngestQuota(orgId, 1);
     if (!aiQuota.allowed) {
       res.status(402).json({ code: aiQuota.code, error: aiQuota.error });
       return;
     }
-    const facilities = await getOrCreateOrganizationFacilities(
-      orgId,
-      req.tenant?.organizationName,
-    );
-    const storefront = facilities.find((f) => f.whId === 2);
-    const storefrontCode = storefront?.code ?? "SHW";
-    const storefrontName = storefront?.name ?? req.tenant?.organizationName ?? "Retail Storefront";
+    const storefront = await resolveStorefrontLabel(orgId, req.tenant?.organizationName);
 
     if (ctx.bundle.movementStage !== 13 || ctx.bundle.denCode !== "2.0.1") {
       res.status(400).json({
-        error: `Bundle ${ctx.bundle.qbrBundleId} is at Den ${ctx.bundle.denCode} (stage ${ctx.bundle.movementStage}). Only bundles in Den 2.0.1 (${storefrontCode}-DELTA) can be verified and unpacked to 2.0.2.`,
+        error: `Bundle ${ctx.bundle.qbrBundleId} is at Den ${ctx.bundle.denCode} (stage ${ctx.bundle.movementStage}). Only bundles in Den 2.0.1 (${storefront.code}-DELTA) can be verified and unpacked to 2.0.2.`,
       });
       return;
     }
 
     const check = verifyBundleAgainstDocuments(ctx);
-
-    let claudeSummary = "";
-    let claudeDiscrepancies: string[] = [];
-    const promptPayload = {
-      bundle: {
-        qbrBundleId: ctx.bundle.qbrBundleId,
-        supplierBundleCode: ctx.bundle.supplierBundleCode,
-        supplierBlockCode: ctx.bundle.supplierBlockCode,
-        materialOrderCode: ctx.container.qbrContainerId,
-        birthstoneCode: ctx.birthstone.birthstoneCode,
-        material: `${ctx.birthstone.stoneSpeciesName} (${ctx.birthstone.stoneFinishName})`,
-      },
-      slabs: check.slabDetails,
-      supplierPackingList: ctx.packingList
-        ? {
-            ref: check.supplierPackingListRef,
-            documentFileName: ctx.packingList.documentFileName,
-            vendorInvoiceNumber: ctx.packingList.vendorInvoiceNumber,
-            containerNumber: ctx.packingList.containerNumber,
-            totalBundleCount: ctx.packingList.totalBundleCount,
-            totalSlabCount: ctx.packingList.totalSlabCount,
-            mappedRowsForBundle: ctx.packingListItems.length,
-          }
-        : null,
-      supplierInvoice: ctx.invoice
-        ? {
-            ref: check.supplierInvoiceRef,
-            orderCode: ctx.invoice.orderCode,
-            supplierName: ctx.invoice.supplierName,
-            vendorInvoiceNumber: ctx.invoice.vendorInvoiceNumber,
-            containerNumber: ctx.invoice.containerNumber,
-            invoiceBundleCount: ctx.invoiceTotals.bundleCount,
-            invoiceSlabCount: ctx.invoiceTotals.slabCount,
-            totalAmount: ctx.invoice.totalAmount,
-            currency: ctx.invoice.currency,
-          }
-        : null,
-      deterministicCheck: {
-        packingListMatches: check.packingListMatches,
-        invoiceMatches: check.invoiceMatches,
-        allSlabsAccountedFor: check.allSlabsAccountedFor,
-        discrepancies: check.discrepancies,
-      },
-    };
-
-    const message = await anthropic.messages.create({
-      model: "claude-sonnet-5-5",
-      max_tokens: 1024,
-      messages: [
-        {
-          role: "user",
-          content: [
-            `You are the ${storefrontName} (${storefrontCode}, public-facing retail storefront) intake auditor verifying a stone bundle at Den 2.0.1 (${storefrontCode}-DELTA) before unpacking its slabs into Den 2.0.2.`,
-            "Compare the bundle and every nested slab against the linked supplier packing list, and then verify the packing list against the linked supplier invoice.",
-            "IMPORTANT etch naming canon: A linked supplier packing list ref ALWAYS increments the middle integer of the supplier invoice's orderCode by +1 (for example, invoice ref FCIU6384095_126.7.THR corresponds to packing list ref FCIU6384095_126.8.THR). That +1 increment is the expected canonical linkage — NEVER flag it as a discrepancy.",
-            "Return ONLY valid JSON with keys:",
-            '- "summary": concise 2-sentence audit verdict citing the bundle ID, crate/block code, unit/bundle cost, packing list ID, and supplier invoice ID.',
-            '- "discrepancies": array of strings (empty array [] if everything matches cleanly).',
-            "",
-            JSON.stringify(promptPayload, null, 2),
-          ].join("\n"),
-        },
-      ],
+    const verdict = await runClaudeBundleVerification({
+      storefrontName: storefront.name,
+      storefrontCode: storefront.code,
+      promptPayload: buildVerifyPromptPayload(ctx, check),
     });
 
-    const textBlock = message.content.find((block) => block.type === "text");
-    const rawText = textBlock && textBlock.type === "text" ? textBlock.text.trim() : "";
-    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-    if (jsonMatch) {
-      try {
-        const parsed = JSON.parse(jsonMatch[0]) as { summary?: unknown; discrepancies?: unknown };
-        if (typeof parsed.summary === "string" && parsed.summary.trim()) {
-          claudeSummary = parsed.summary.trim();
-        }
-        if (Array.isArray(parsed.discrepancies)) {
-          claudeDiscrepancies = parsed.discrepancies
-            .map((d) => String(d ?? "").trim())
-            .filter(Boolean);
-        }
-      } catch {
-        claudeSummary = rawText;
-      }
-    } else {
-      claudeSummary = rawText;
-    }
-
     await recordUsageEvent(orgId, "ai_bundle_audit", 1, ctx.bundle.qbrBundleId);
-    const allDiscrepancies = Array.from(new Set([...check.discrepancies, ...claudeDiscrepancies]));
+    const allDiscrepancies = Array.from(new Set([...check.discrepancies, ...verdict.discrepancies]));
     const verified =
       check.packingListMatches &&
       check.invoiceMatches &&
@@ -550,36 +659,16 @@ router.post("/bundles/:id/verify-details", async (req, res, next) => {
     const digest = buildDigest(ctx, check.slabDetails);
     const verificationToken = verified ? signBundleVerification(ctx.bundle.id, digest) : null;
 
-    res.json({
-      bundleId: ctx.bundle.id,
-      qbrBundleId: ctx.bundle.qbrBundleId,
-      supplierBundleCode: ctx.bundle.supplierBundleCode,
-      supplierBlockCode: ctx.bundle.supplierBlockCode,
-      materialOrderCode: ctx.container.qbrContainerId,
-      birthstoneCode: ctx.birthstone.birthstoneCode,
-      speciesName: ctx.birthstone.stoneSpeciesName,
-      finishName: ctx.birthstone.stoneFinishName,
-      costPerSqFt: check.costPerSqFt,
-      totalBundleCost: check.totalBundleCost,
-      supplierPackingListRef: check.supplierPackingListRef,
-      supplierInvoiceRef: check.supplierInvoiceRef,
-      packingListDocumentUrl: ctx.packingList ? `/api/storage/packing-lists/${ctx.packingList.id}/document` : null,
-      invoiceDocumentUrl: ctx.invoice ? `/api/storage/invoices/${ctx.invoice.id}/document` : null,
-      vendorInvoiceNumber: ctx.invoice?.vendorInvoiceNumber ?? ctx.container.vendorInvoiceNumber,
-      containerNumber: (ctx.invoice?.containerNumber ?? ctx.container.containerNumber).replace(/[\s-]/g, ""),
-      packingListMatches: check.packingListMatches,
-      invoiceMatches: check.invoiceMatches,
-      allSlabsAccountedFor: check.allSlabsAccountedFor,
-      verified,
-      claudeSummary:
-        claudeSummary ||
-        (verified
-          ? `Verified ${ctx.bundle.qbrBundleId} (${check.slabDetails.length} slabs) against packing list ${check.supplierPackingListRef ?? ""} and supplier invoice ${check.supplierInvoiceRef ?? ""}.`
-          : "Discrepancies were detected between the bundle, packing list, and supplier invoice."),
-      discrepancies: allDiscrepancies,
-      slabs: check.slabDetails,
-      verificationToken,
-    });
+    res.json(
+      formatVerifyDetailsResponse({
+        ctx,
+        check,
+        claudeSummary: verdict.summary,
+        allDiscrepancies,
+        verified,
+        verificationToken,
+      }),
+    );
   } catch (err) {
     next(err);
   }
@@ -598,9 +687,7 @@ router.post("/bundles/:id/confirm-unpack", async (req, res, next) => {
       verificationToken?: unknown;
       slabPrices?: unknown;
     };
-    const performedBy = typeof body.performedBy === "string" && body.performedBy.trim()
-      ? body.performedBy.trim()
-      : "";
+    const performedBy = typeof body.performedBy === "string" ? body.performedBy.trim() : "";
     const verificationToken = typeof body.verificationToken === "string" ? body.verificationToken.trim() : "";
 
     if (!performedBy || !verificationToken) {
@@ -622,12 +709,7 @@ router.post("/bundles/:id/confirm-unpack", async (req, res, next) => {
 
     const check = verifyBundleAgainstDocuments(ctx);
     const digest = buildDigest(ctx, check.slabDetails);
-    if (
-      !check.packingListMatches ||
-      !check.invoiceMatches ||
-      !check.allSlabsAccountedFor ||
-      !verifyBundleVerification(verificationToken, ctx.bundle.id, digest)
-    ) {
+    if (!isConfirmedBundleCheckValid(check, verificationToken, ctx.bundle.id, digest)) {
       res.status(409).json({
         error: "Bundle verification token is invalid, expired, or the bundle details no longer match the packing list and supplier invoice. Run Claude verification again.",
       });

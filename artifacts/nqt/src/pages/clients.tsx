@@ -10,6 +10,7 @@ import {
   useCreateClient,
   useUpdateClient,
   useArchiveClient,
+  type ClientDirectoryResponse,
   type ClientTag,
   type SalesQuote,
 } from "@workspace/api-client-react";
@@ -112,6 +113,253 @@ function TagPicker({
   );
 }
 
+function accumulateQuoteClients(
+  quotes: SalesQuote[],
+  archivedKeys: Set<string>,
+): Map<string, ClientRow> {
+  const map = new Map<string, ClientRow>();
+  for (const quote of quotes) {
+    const nameKey = clientNameKey(quote.clientName);
+    if (archivedKeys.has(nameKey)) continue;
+    const client = map.get(nameKey) ?? {
+      id: null,
+      name: quote.clientName,
+      nameKey,
+      email: quote.clientEmail,
+      phone: quote.clientPhone,
+      tags: [],
+      quotes: [],
+      total: 0,
+      paid: 0,
+      last: quote.createdAt,
+    };
+    client.quotes.push(quote);
+    client.total += quote.totalAmount;
+    if (quote.paidAt) client.paid += quote.totalAmount;
+    if (quote.createdAt > client.last) client.last = quote.createdAt;
+    client.email ||= quote.clientEmail;
+    client.phone ||= quote.clientPhone;
+    map.set(nameKey, client);
+  }
+  return map;
+}
+
+function buildMergedClientRows(
+  quotes: SalesQuote[],
+  directoryData: ClientDirectoryResponse | undefined,
+): ClientRow[] {
+  const archivedKeys = new Set(directoryData?.archivedNameKeys ?? []);
+  const map = accumulateQuoteClients(quotes, archivedKeys);
+  for (const profile of directoryData?.clients ?? []) {
+    const existing = map.get(profile.nameKey);
+    if (existing) {
+      existing.id = profile.id;
+      existing.name = profile.name;
+      existing.email = profile.email;
+      existing.phone = profile.phone;
+      existing.tags = profile.tags ?? [];
+      continue;
+    }
+    map.set(profile.nameKey, {
+      id: profile.id,
+      name: profile.name,
+      nameKey: profile.nameKey,
+      email: profile.email,
+      phone: profile.phone,
+      tags: profile.tags ?? [],
+      quotes: [],
+      total: 0,
+      paid: 0,
+      last: profile.createdAt,
+    });
+  }
+  return Array.from(map.values()).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+}
+
+function ClientDirectoryRow({
+  client,
+  isOpen,
+  onToggle,
+  onEdit,
+  onRemove,
+}: {
+  client: ClientRow;
+  isOpen: boolean;
+  onToggle: () => void;
+  onEdit: () => void;
+  onRemove: () => void;
+}) {
+  return (
+    <Fragment>
+      <tr
+        className={rowCls + " cursor-pointer"}
+        onClick={onToggle}
+        data-testid={"row-client-" + client.nameKey}
+      >
+        <td className={td}>
+          <div className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-full bg-sky-100 text-sky-700 grid place-items-center text-[11px] font-semibold shrink-0">
+              {client.name.split(" ").map((word) => word[0]).join("").slice(0, 2)}
+            </span>
+            <span className="font-medium" data-testid={"text-client-name-" + client.nameKey}>{client.name}</span>
+          </div>
+        </td>
+        <td className={td + " text-xs text-muted-foreground"}>
+          {client.email && <div className="flex items-center gap-1"><Mail className="w-3 h-3" />{client.email}</div>}
+          {client.phone && <div className="flex items-center gap-1"><Phone className="w-3 h-3" />{client.phone}</div>}
+          {!client.email && !client.phone && "—"}
+        </td>
+        <td className={td} data-testid={"tags-client-" + client.nameKey}>
+          {client.tags.length > 0 ? (
+            <div className="flex flex-wrap gap-1">
+              {client.tags.map((tag) => {
+                const meta = TAG_META.get(tag);
+                return (
+                  <span
+                    key={tag}
+                    className={cn(
+                      "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                      meta?.pillCls ?? "bg-secondary text-foreground border-border",
+                    )}
+                  >
+                    {meta?.label ?? tag}
+                  </span>
+                );
+              })}
+            </div>
+          ) : (
+            <span className="text-xs text-muted-foreground">—</span>
+          )}
+        </td>
+        <td className={td + " text-right tnum"}>{client.quotes.length}</td>
+        <td className={td + " text-right tnum"}>{usd(client.total)}</td>
+        <td className={td + " text-right tnum text-green-700"}>{usd(client.paid)}</td>
+        <td className={td + " text-xs"}>{day(client.last)}</td>
+        <td className={td}>
+          <div className="flex items-center justify-end gap-3">
+            <button
+              type="button"
+              aria-label={`Edit ${client.name}`}
+              title="Edit client"
+              className="text-muted-foreground hover:text-foreground"
+              data-testid={"button-edit-client-" + client.nameKey}
+              onClick={(event) => { event.stopPropagation(); onEdit(); }}
+            >
+              <Pencil className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              aria-label={`Remove ${client.name}`}
+              title="Remove client"
+              className="text-muted-foreground hover:text-destructive"
+              data-testid={"button-remove-client-" + client.nameKey}
+              onClick={(event) => { event.stopPropagation(); onRemove(); }}
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+            <ChevronDown className={cn("w-4 h-4 transition-transform", isOpen && "rotate-180")} />
+          </div>
+        </td>
+      </tr>
+      {isOpen && (
+        <tr>
+          <td colSpan={8} className="bg-secondary/50 px-4 py-3">
+            {client.quotes.length ? (
+              <div className="flex flex-wrap gap-2">
+                {client.quotes.map((quote) => (
+                  <Link key={quote.id} href={"/quotes/" + quote.id} className="bg-card border border-border rounded-lg px-3 py-2 text-xs hover:border-foreground/30">
+                    <div className="font-mono font-semibold">{quote.quoteCode}</div>
+                    <div className="text-muted-foreground">{quote.stageLabel} · {usd(quote.totalAmount)}</div>
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">No quotes have been created for this client yet.</p>
+            )}
+          </td>
+        </tr>
+      )}
+    </Fragment>
+  );
+}
+
+function ClientsDirectoryTable({
+  isError,
+  error,
+  isLoading,
+  clientsCount,
+  list,
+  openKey,
+  onRetry,
+  onClearFilters,
+  onAddOpen,
+  onToggleRow,
+  onEdit,
+  onRemove,
+}: {
+  isError: boolean;
+  error: unknown;
+  isLoading: boolean;
+  clientsCount: number;
+  list: ClientRow[];
+  openKey: string | null;
+  onRetry: () => void;
+  onClearFilters: () => void;
+  onAddOpen: () => void;
+  onToggleRow: (key: string) => void;
+  onEdit: (client: ClientRow) => void;
+  onRemove: (name: string) => void;
+}) {
+  if (isError) return <ErrorState onRetry={onRetry} msg={errMsg(error)} />;
+  if (isLoading) return <TableSkeleton />;
+  if (!list.length) {
+    return (
+      <Empty
+        title={clientsCount ? "No clients match that filter" : "No clients yet"}
+        hint={clientsCount ? "Try clearing the search or tag filter." : "Add a client here or create a quote in the Quote Builder."}
+      >
+        {clientsCount ? (
+          <Button variant="outline" onClick={onClearFilters}>Clear filters</Button>
+        ) : (
+          <Button onClick={onAddOpen} data-testid="button-add-first-client">
+            <Plus className="w-4 h-4" /> Add Client
+          </Button>
+        )}
+      </Empty>
+    );
+  }
+  return (
+    <div className="bg-card border border-border rounded-xl overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr>
+            <th className={th}>Client</th>
+            <th className={th}>Contact</th>
+            <th className={th}>Tags</th>
+            <th className={th + " text-right"}>Quotes</th>
+            <th className={th + " text-right"}>Quoted</th>
+            <th className={th + " text-right"}>Paid</th>
+            <th className={th}>Last activity</th>
+            <th className={th}></th>
+          </tr>
+        </thead>
+        <tbody>
+          {list.map((client) => (
+            <ClientDirectoryRow
+              key={client.nameKey}
+              client={client}
+              isOpen={openKey === client.nameKey}
+              onToggle={() => onToggleRow(client.nameKey)}
+              onEdit={() => onEdit(client)}
+              onRemove={() => onRemove(client.name)}
+            />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function Clients() {
   const quotesQuery = useListQuotes();
   const directoryQuery = useListClients();
@@ -138,58 +386,10 @@ export default function Clients() {
     defaultValues: { name: "", email: "", phone: "", tags: [] },
   });
 
-  const clients = useMemo(() => {
-    const archivedKeys = new Set(directoryQuery.data?.archivedNameKeys ?? []);
-    const map = new Map<string, ClientRow>();
-    data.forEach((quote) => {
-      const nameKey = clientNameKey(quote.clientName);
-      if (archivedKeys.has(nameKey)) return;
-      const client = map.get(nameKey) ?? {
-        id: null,
-        name: quote.clientName,
-        nameKey,
-        email: quote.clientEmail,
-        phone: quote.clientPhone,
-        tags: [],
-        quotes: [],
-        total: 0,
-        paid: 0,
-        last: quote.createdAt,
-      };
-      client.quotes.push(quote);
-      client.total += quote.totalAmount;
-      if (quote.paidAt) client.paid += quote.totalAmount;
-      if (quote.createdAt > client.last) client.last = quote.createdAt;
-      client.email ||= quote.clientEmail;
-      client.phone ||= quote.clientPhone;
-      map.set(nameKey, client);
-    });
-
-    (directoryQuery.data?.clients ?? []).forEach((profile) => {
-      const client = map.get(profile.nameKey);
-      if (client) {
-        client.id = profile.id;
-        client.name = profile.name;
-        client.email = profile.email;
-        client.phone = profile.phone;
-        client.tags = profile.tags ?? [];
-        return;
-      }
-      map.set(profile.nameKey, {
-        id: profile.id,
-        name: profile.name,
-        nameKey: profile.nameKey,
-        email: profile.email,
-        phone: profile.phone,
-        tags: profile.tags ?? [],
-        quotes: [],
-        total: 0,
-        paid: 0,
-        last: profile.createdAt,
-      });
-    });
-    return Array.from(map.values()).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
-  }, [data, directoryQuery.data]);
+  const clients = useMemo(
+    () => buildMergedClientRows(data, directoryQuery.data),
+    [data, directoryQuery.data],
+  );
 
   const list = clients.filter((client) => {
     if (tagFilter !== "all" && !client.tags.includes(tagFilter)) return false;
@@ -352,137 +552,20 @@ export default function Clients() {
           ))}
         </div>
       </div>
-      {isError ? (
-        <ErrorState onRetry={() => { void quotesQuery.refetch(); void directoryQuery.refetch(); }} msg={errMsg(error)} />
-      ) : isLoading ? (
-        <TableSkeleton />
-      ) : !list.length ? (
-        <Empty
-          title={clients.length ? "No clients match that filter" : "No clients yet"}
-          hint={clients.length ? "Try clearing the search or tag filter." : "Add a client here or create a quote in the Quote Builder."}
-        >
-          {clients.length ? (
-            <Button variant="outline" onClick={() => { setQ(""); setTagFilter("all"); }}>
-              Clear filters
-            </Button>
-          ) : (
-            <Button onClick={() => setAddOpen(true)} data-testid="button-add-first-client">
-              <Plus className="w-4 h-4" /> Add Client
-            </Button>
-          )}
-        </Empty>
-      ) : (
-        <div className="bg-card border border-border rounded-xl overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr>
-                <th className={th}>Client</th>
-                <th className={th}>Contact</th>
-                <th className={th}>Tags</th>
-                <th className={th + " text-right"}>Quotes</th>
-                <th className={th + " text-right"}>Quoted</th>
-                <th className={th + " text-right"}>Paid</th>
-                <th className={th}>Last activity</th>
-                <th className={th}></th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((client) => (
-                <Fragment key={client.nameKey}>
-                  <tr
-                    className={rowCls + " cursor-pointer"}
-                    onClick={() => setOpen(open === client.nameKey ? null : client.nameKey)}
-                    data-testid={"row-client-" + client.nameKey}
-                  >
-                    <td className={td}>
-                      <div className="flex items-center gap-2.5">
-                        <span className="w-8 h-8 rounded-full bg-sky-100 text-sky-700 grid place-items-center text-[11px] font-semibold shrink-0">
-                          {client.name.split(" ").map((word) => word[0]).join("").slice(0, 2)}
-                        </span>
-                        <span className="font-medium" data-testid={"text-client-name-" + client.nameKey}>{client.name}</span>
-                      </div>
-                    </td>
-                    <td className={td + " text-xs text-muted-foreground"}>
-                      {client.email && <div className="flex items-center gap-1"><Mail className="w-3 h-3" />{client.email}</div>}
-                      {client.phone && <div className="flex items-center gap-1"><Phone className="w-3 h-3" />{client.phone}</div>}
-                      {!client.email && !client.phone && "—"}
-                    </td>
-                    <td className={td} data-testid={"tags-client-" + client.nameKey}>
-                      {client.tags.length > 0 ? (
-                        <div className="flex flex-wrap gap-1">
-                          {client.tags.map((tag) => {
-                            const meta = TAG_META.get(tag);
-                            return (
-                              <span
-                                key={tag}
-                                className={cn(
-                                  "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium",
-                                  meta?.pillCls ?? "bg-secondary text-foreground border-border",
-                                )}
-                              >
-                                {meta?.label ?? tag}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">—</span>
-                      )}
-                    </td>
-                    <td className={td + " text-right tnum"}>{client.quotes.length}</td>
-                    <td className={td + " text-right tnum"}>{usd(client.total)}</td>
-                    <td className={td + " text-right tnum text-green-700"}>{usd(client.paid)}</td>
-                    <td className={td + " text-xs"}>{day(client.last)}</td>
-                    <td className={td}>
-                      <div className="flex items-center justify-end gap-3">
-                        <button
-                          type="button"
-                          aria-label={`Edit ${client.name}`}
-                          title="Edit client"
-                          className="text-muted-foreground hover:text-foreground"
-                          data-testid={"button-edit-client-" + client.nameKey}
-                          onClick={(event) => { event.stopPropagation(); openEditDialog(client); }}
-                        >
-                          <Pencil className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Remove ${client.name}`}
-                          title="Remove client"
-                          className="text-muted-foreground hover:text-destructive"
-                          data-testid={"button-remove-client-" + client.nameKey}
-                          onClick={(event) => { event.stopPropagation(); setClientToRemove(client.name); }}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                        <ChevronDown className={cn("w-4 h-4 transition-transform", open === client.nameKey && "rotate-180")} />
-                      </div>
-                    </td>
-                  </tr>
-                  {open === client.nameKey && (
-                    <tr key={client.nameKey + "-quotes"}>
-                      <td colSpan={8} className="bg-secondary/50 px-4 py-3">
-                        {client.quotes.length ? (
-                          <div className="flex flex-wrap gap-2">
-                            {client.quotes.map((quote) => (
-                              <Link key={quote.id} href={"/quotes/" + quote.id} className="bg-card border border-border rounded-lg px-3 py-2 text-xs hover:border-foreground/30">
-                                <div className="font-mono font-semibold">{quote.quoteCode}</div>
-                                <div className="text-muted-foreground">{quote.stageLabel} · {usd(quote.totalAmount)}</div>
-                              </Link>
-                            ))}
-                          </div>
-                        ) : (
-                          <p className="text-xs text-muted-foreground">No quotes have been created for this client yet.</p>
-                        )}
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <ClientsDirectoryTable
+        isError={isError}
+        error={error}
+        isLoading={isLoading}
+        clientsCount={clients.length}
+        list={list}
+        openKey={open}
+        onRetry={() => { void quotesQuery.refetch(); void directoryQuery.refetch(); }}
+        onClearFilters={() => { setQ(""); setTagFilter("all"); }}
+        onAddOpen={() => setAddOpen(true)}
+        onToggleRow={(key) => setOpen(open === key ? null : key)}
+        onEdit={openEditDialog}
+        onRemove={setClientToRemove}
+      />
 
       <Dialog open={addOpen} onOpenChange={(nextOpen) => { if (!createClient.isPending) { setAddOpen(nextOpen); if (!nextOpen) addForm.reset({ name: "", email: "", phone: "", tags: [] }); } }}>
         <DialogContent className="rounded-xl max-w-lg">

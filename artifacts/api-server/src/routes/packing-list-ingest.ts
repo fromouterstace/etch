@@ -254,41 +254,65 @@ async function loadInvoiceMaterials(supplierInvoiceId: number, orgId: number) {
   return { invoice, materials, expectedMaterials };
 }
 
-export function comparePackingList(
-  invoice: NonNullable<Awaited<ReturnType<typeof loadInvoiceMaterials>>>["invoice"],
-  expectedMaterials: ExpectedMaterial[],
-  extracted: Record<string, unknown>,
-) {
-  const rawSlabItems = Array.isArray(extracted["slabItems"])
-    ? extracted["slabItems"] as Record<string, unknown>[]
-    : [];
-  const mismatchSet = new Set<string>();
-  const rows = rawSlabItems.map((raw, index) => {
-    const parsedRow = parseCount(raw["rowNumber"]);
-    const parsedQty = parseCount(raw["slabQuantity"]);
-    return {
-      rowNumber: parsedRow && parsedRow > 0 ? parsedRow : index + 1,
-      supplierSlabNumber: String(raw["supplierSlabNumber"] ?? "").trim() || null,
-      materialOrderCode: String(raw["materialOrderCode"] ?? "").trim().toUpperCase(),
-      supplierBundleCode: String(raw["supplierBundleCode"] ?? "").trim(),
-      supplierBlockCode: String(raw["supplierBlockCode"] ?? "").trim() || null,
-      productDescription: String(raw["productDescription"] ?? "").trim(),
-      slabWidth: parseDecimal(raw["slabWidth"]),
-      slabHeight: parseDecimal(raw["slabHeight"]),
-      slabCm: parseDecimal(raw["slabCm"]),
-      slabSqft: parseDecimal(raw["slabSqft"]),
-      slabSqm: parseDecimal(raw["slabSqm"]),
-      slabQuantity: parsedQty && parsedQty > 0 ? parsedQty : null,
-      slabNetKg: parseDecimal(raw["slabNetKg"]),
-      slabGrossKg: parseDecimal(raw["slabGrossKg"]),
-    };
-  });
-  if (rows.length === 0) mismatchSet.add("Claude did not return any individual slab rows.");
+type ParsedPackingListRow = {
+  rowNumber: number;
+  supplierSlabNumber: string | null;
+  materialOrderCode: string;
+  supplierBundleCode: string;
+  supplierBlockCode: string | null;
+  productDescription: string;
+  slabWidth: number | null;
+  slabHeight: number | null;
+  slabCm: number | null;
+  slabSqft: number | null;
+  slabSqm: number | null;
+  slabQuantity: number | null;
+  slabNetKg: number | null;
+  slabGrossKg: number | null;
+};
 
-  const expectedByCode = new Map(
-    expectedMaterials.map((material) => [material.materialOrderCode.toUpperCase(), material]),
-  );
-  const rowsByMaterial = new Map<string, typeof rows>();
+type AssignedPackingListSlab = ParsedPackingListRow & {
+  bundleId: number;
+  bundleQbrId: string;
+  slabId: number;
+  slabQbrId: string;
+};
+
+type PackingListLineSummary = {
+  materialOrderCode: string;
+  materialDescription: string;
+  bundleCount: number;
+  slabCount: number;
+  supplierBundleCodes: string[];
+};
+
+function parseExtractedSlabRow(raw: Record<string, unknown>, index: number): ParsedPackingListRow {
+  const parsedRow = parseCount(raw["rowNumber"]);
+  const parsedQty = parseCount(raw["slabQuantity"]);
+  return {
+    rowNumber: parsedRow && parsedRow > 0 ? parsedRow : index + 1,
+    supplierSlabNumber: String(raw["supplierSlabNumber"] ?? "").trim() || null,
+    materialOrderCode: String(raw["materialOrderCode"] ?? "").trim().toUpperCase(),
+    supplierBundleCode: String(raw["supplierBundleCode"] ?? "").trim(),
+    supplierBlockCode: String(raw["supplierBlockCode"] ?? "").trim() || null,
+    productDescription: String(raw["productDescription"] ?? "").trim(),
+    slabWidth: parseDecimal(raw["slabWidth"]),
+    slabHeight: parseDecimal(raw["slabHeight"]),
+    slabCm: parseDecimal(raw["slabCm"]),
+    slabSqft: parseDecimal(raw["slabSqft"]),
+    slabSqm: parseDecimal(raw["slabSqm"]),
+    slabQuantity: parsedQty && parsedQty > 0 ? parsedQty : null,
+    slabNetKg: parseDecimal(raw["slabNetKg"]),
+    slabGrossKg: parseDecimal(raw["slabGrossKg"]),
+  };
+}
+
+function groupValidatedRowsByMaterial(
+  rows: ParsedPackingListRow[],
+  expectedByCode: Map<string, ExpectedMaterial>,
+  mismatchSet: Set<string>,
+): Map<string, ParsedPackingListRow[]> {
+  const rowsByMaterial = new Map<string, ParsedPackingListRow[]>();
   for (const row of rows) {
     if (!row.materialOrderCode || !expectedByCode.has(row.materialOrderCode)) {
       mismatchSet.add(
@@ -306,160 +330,231 @@ export function comparePackingList(
     materialRows.push(row);
     rowsByMaterial.set(row.materialOrderCode, materialRows);
   }
+  return rowsByMaterial;
+}
 
-  const lineItems: Array<{
-    materialOrderCode: string;
-    materialDescription: string;
-    bundleCount: number;
-    slabCount: number;
-    supplierBundleCodes: string[];
-  }> = [];
-  const slabItems: Array<{
-    rowNumber: number;
-    supplierSlabNumber: string | null;
-    materialOrderCode: string;
-    supplierBundleCode: string;
-    supplierBlockCode: string | null;
-    productDescription: string;
-    slabWidth: number | null;
-    slabHeight: number | null;
-    slabCm: number | null;
-    slabSqft: number | null;
-    slabSqm: number | null;
-    slabQuantity: number | null;
-    slabNetKg: number | null;
-    slabGrossKg: number | null;
-    bundleId: number;
-    bundleQbrId: string;
-    slabId: number;
-    slabQbrId: string;
-  }> = [];
-
-  for (const expected of expectedMaterials) {
-    const code = expected.materialOrderCode.toUpperCase();
-    // Supplier packing lists are always read from the last page up (bottom-to-top).
-    const materialRows = (rowsByMaterial.get(code) ?? []).slice().sort((a, b) => b.rowNumber - a.rowNumber);
-    if (materialRows.length !== expected.slabCount) {
-      mismatchSet.add(
-        `${expected.materialOrderCode}: expected ${expected.slabCount} individual slabs; Claude read ${materialRows.length}.`,
-      );
+function validateMaterialBundleGroups(
+  materialOrderCode: string,
+  groups: Array<{ key: string; supplierBundleCode: string; rows: ParsedPackingListRow[] }>,
+  mismatchSet: Set<string>,
+): void {
+  for (const group of groups) {
+    const seenSlabNumbers = new Set<string>();
+    const blockCodes = new Set(
+      group.rows.map((row) => normalizeIdentifier(row.supplierBlockCode ?? "")).filter(Boolean),
+    );
+    if (blockCodes.size > 1) {
+      mismatchSet.add(`${materialOrderCode} bundle ${group.supplierBundleCode} has conflicting block codes.`);
     }
-
-    const groupsByCode = new Map<string, typeof rows>();
-    for (const row of materialRows) {
-      const groupCode = row.supplierBundleCode.trim().toUpperCase();
-      if (!groupCode) continue;
-      const groupRows = groupsByCode.get(groupCode) ?? [];
-      groupRows.push(row);
-      groupsByCode.set(groupCode, groupRows);
-    }
-    const groups = [...groupsByCode.entries()].map(([key, groupRows]) => ({
-      key,
-      supplierBundleCode: groupRows[0]!.supplierBundleCode,
-      rows: groupRows,
-    }));
-    if (groups.length !== expected.bundleCount) {
-      mismatchSet.add(
-        `${expected.materialOrderCode}: expected ${expected.bundleCount} distinct supplier bundle codes; Claude read ${groups.length}.`,
-      );
-    }
-
-    for (const group of groups) {
-      const seenSlabNumbers = new Set<string>();
-      const blockCodes = new Set(
-        group.rows.map((row) => normalizeIdentifier(row.supplierBlockCode ?? "")).filter(Boolean),
-      );
-      if (blockCodes.size > 1) {
-        mismatchSet.add(`${expected.materialOrderCode} bundle ${group.supplierBundleCode} has conflicting block codes.`);
+    for (const row of group.rows) {
+      const slabKey = normalizeIdentifier(row.supplierSlabNumber ?? "");
+      if (slabKey && seenSlabNumbers.has(slabKey)) {
+        mismatchSet.add(`${materialOrderCode}: supplier slab number "${row.supplierSlabNumber}" is repeated.`);
       }
-      for (const row of group.rows) {
-        const slabKey = normalizeIdentifier(row.supplierSlabNumber ?? "");
-        if (slabKey && seenSlabNumbers.has(slabKey)) {
-          mismatchSet.add(`${expected.materialOrderCode}: supplier slab number "${row.supplierSlabNumber}" is repeated.`);
-        }
-        if (slabKey) seenSlabNumbers.add(slabKey);
-      }
+      if (slabKey) seenSlabNumbers.add(slabKey);
     }
+  }
+}
 
-    const unusedBundles = new Set(expected.bundles.map((bundle) => bundle.id));
-    for (const group of groups) {
-      const existingMatch = expected.bundles.find(
-        (bundle) =>
-          bundle.supplierBundleCode &&
-          normalizeIdentifier(bundle.supplierBundleCode) === normalizeIdentifier(group.supplierBundleCode),
-      );
-      const bundle = existingMatch && unusedBundles.has(existingMatch.id)
-        ? existingMatch
-        : expected.bundles.find(
-            (candidate) => unusedBundles.has(candidate.id) && candidate.slabs.length === group.rows.length,
-          ) ?? expected.bundles.find((candidate) => unusedBundles.has(candidate.id));
-      if (!bundle) {
-        mismatchSet.add(`${expected.materialOrderCode}: supplier bundle "${group.supplierBundleCode}" has no unassigned invoice bundle.`);
-        continue;
-      }
-      unusedBundles.delete(bundle.id);
-      if (
-        bundle.supplierBundleCode &&
-        normalizeIdentifier(bundle.supplierBundleCode) !== normalizeIdentifier(group.supplierBundleCode)
-      ) {
-        mismatchSet.add(
-          `${expected.materialOrderCode}: supplier bundle "${group.supplierBundleCode}" conflicts with the saved bundle code "${bundle.supplierBundleCode}".`,
-        );
-      }
-      if (group.rows.length !== bundle.slabs.length) {
-        mismatchSet.add(
-          `${expected.materialOrderCode} bundle ${group.supplierBundleCode}: expected ${bundle.slabs.length} slabs; Claude read ${group.rows.length}.`,
-        );
-      }
+function pickBundleForGroup(
+  expected: ExpectedMaterial,
+  group: { supplierBundleCode: string; rows: ParsedPackingListRow[] },
+  unusedBundles: Set<number>,
+) {
+  const existingMatch = expected.bundles.find(
+    (bundle) =>
+      bundle.supplierBundleCode &&
+      normalizeIdentifier(bundle.supplierBundleCode) === normalizeIdentifier(group.supplierBundleCode),
+  );
+  if (existingMatch && unusedBundles.has(existingMatch.id)) return existingMatch;
+  return (
+    expected.bundles.find(
+      (candidate) => unusedBundles.has(candidate.id) && candidate.slabs.length === group.rows.length,
+    ) ?? expected.bundles.find((candidate) => unusedBundles.has(candidate.id))
+  );
+}
 
-      // Preserve last-page-up (bottom-to-top) printed order within each bundle.
-      const orderedRows = group.rows.slice().sort((left, right) => right.rowNumber - left.rowNumber);
-      const orderedSlabs = bundle.slabs.slice().sort((left, right) => left.slabSeq - right.slabSeq);
-      orderedRows.forEach((row, index) => {
-        const slab = orderedSlabs[index];
-        if (!slab) return;
-        slabItems.push({
-          ...row,
-          supplierBundleCode: group.supplierBundleCode,
-          productDescription: row.productDescription || expected.materialDescription,
-          bundleId: bundle.id,
-          bundleQbrId: bundle.qbrBundleId,
-          slabId: slab.id,
-          slabQbrId: slab.qbrSlabId,
-        });
-      });
-    }
-    if (unusedBundles.size > 0) {
-      mismatchSet.add(`${expected.materialOrderCode}: one or more invoice bundles have no supplier bundle code in the packing list.`);
-    }
-
-    lineItems.push({
-      materialOrderCode: expected.materialOrderCode,
-      materialDescription: materialRows.find((row) => row.productDescription)?.productDescription
-        ?? expected.materialDescription,
-      bundleCount: groups.length,
-      slabCount: materialRows.length,
-      supplierBundleCodes: groups.map((group) => group.supplierBundleCode),
-    });
+function matchExpectedMaterialRows(
+  expected: ExpectedMaterial,
+  rawMaterialRows: ParsedPackingListRow[],
+  mismatchSet: Set<string>,
+  slabItems: AssignedPackingListSlab[],
+): PackingListLineSummary {
+  // Supplier packing lists are always read from the last page up (bottom-to-top).
+  const materialRows = rawMaterialRows.slice().sort((a, b) => b.rowNumber - a.rowNumber);
+  if (materialRows.length !== expected.slabCount) {
+    mismatchSet.add(
+      `${expected.materialOrderCode}: expected ${expected.slabCount} individual slabs; Claude read ${materialRows.length}.`,
+    );
   }
 
-  const unknownRows = rows.filter((row) => !expectedByCode.has(row.materialOrderCode));
-  const unknownByCode = new Map<string, typeof rows>();
+  const groupsByCode = new Map<string, ParsedPackingListRow[]>();
+  for (const row of materialRows) {
+    const groupCode = row.supplierBundleCode.trim().toUpperCase();
+    if (!groupCode) continue;
+    const groupRows = groupsByCode.get(groupCode) ?? [];
+    groupRows.push(row);
+    groupsByCode.set(groupCode, groupRows);
+  }
+  const groups = [...groupsByCode.entries()].map(([key, groupRows]) => ({
+    key,
+    supplierBundleCode: groupRows[0]!.supplierBundleCode,
+    rows: groupRows,
+  }));
+  if (groups.length !== expected.bundleCount) {
+    mismatchSet.add(
+      `${expected.materialOrderCode}: expected ${expected.bundleCount} distinct supplier bundle codes; Claude read ${groups.length}.`,
+    );
+  }
+
+  validateMaterialBundleGroups(expected.materialOrderCode, groups, mismatchSet);
+
+  const unusedBundles = new Set(expected.bundles.map((bundle) => bundle.id));
+  for (const group of groups) {
+    const bundle = pickBundleForGroup(expected, group, unusedBundles);
+    if (!bundle) {
+      mismatchSet.add(`${expected.materialOrderCode}: supplier bundle "${group.supplierBundleCode}" has no unassigned invoice bundle.`);
+      continue;
+    }
+    unusedBundles.delete(bundle.id);
+    if (
+      bundle.supplierBundleCode &&
+      normalizeIdentifier(bundle.supplierBundleCode) !== normalizeIdentifier(group.supplierBundleCode)
+    ) {
+      mismatchSet.add(
+        `${expected.materialOrderCode}: supplier bundle "${group.supplierBundleCode}" conflicts with the saved bundle code "${bundle.supplierBundleCode}".`,
+      );
+    }
+    if (group.rows.length !== bundle.slabs.length) {
+      mismatchSet.add(
+        `${expected.materialOrderCode} bundle ${group.supplierBundleCode}: expected ${bundle.slabs.length} slabs; Claude read ${group.rows.length}.`,
+      );
+    }
+    // Preserve last-page-up (bottom-to-top) printed order within each bundle.
+    const orderedRows = group.rows.slice().sort((left, right) => right.rowNumber - left.rowNumber);
+    const orderedSlabs = bundle.slabs.slice().sort((left, right) => left.slabSeq - right.slabSeq);
+    orderedRows.forEach((row, index) => {
+      const slab = orderedSlabs[index];
+      if (!slab) return;
+      slabItems.push({
+        ...row,
+        supplierBundleCode: group.supplierBundleCode,
+        productDescription: row.productDescription || expected.materialDescription,
+        bundleId: bundle.id,
+        bundleQbrId: bundle.qbrBundleId,
+        slabId: slab.id,
+        slabQbrId: slab.qbrSlabId,
+      });
+    });
+  }
+  if (unusedBundles.size > 0) {
+    mismatchSet.add(`${expected.materialOrderCode}: one or more invoice bundles have no supplier bundle code in the packing list.`);
+  }
+
+  return {
+    materialOrderCode: expected.materialOrderCode,
+    materialDescription:
+      materialRows.find((row) => row.productDescription)?.productDescription ?? expected.materialDescription,
+    bundleCount: groups.length,
+    slabCount: materialRows.length,
+    supplierBundleCodes: groups.map((group) => group.supplierBundleCode),
+  };
+}
+
+function buildUnknownMaterialLineItems(unknownRows: ParsedPackingListRow[]): PackingListLineSummary[] {
+  const unknownByCode = new Map<string, ParsedPackingListRow[]>();
   for (const row of unknownRows) {
     const unknownCode = row.materialOrderCode || "UNMATCHED";
     const grouped = unknownByCode.get(unknownCode) ?? [];
     grouped.push(row);
     unknownByCode.set(unknownCode, grouped);
   }
-  for (const [unknownCode, unknownRowsForCode] of unknownByCode) {
-    lineItems.push({
-      materialOrderCode: unknownCode === "UNMATCHED" ? "" : unknownCode,
-      materialDescription: unknownRowsForCode.find((row) => row.productDescription)?.productDescription ?? "",
-      bundleCount: new Set(unknownRowsForCode.map((row) => row.supplierBundleCode.trim().toUpperCase()).filter(Boolean)).size,
-      slabCount: unknownRowsForCode.length,
-      supplierBundleCodes: [...new Set(unknownRowsForCode.map((row) => row.supplierBundleCode).filter(Boolean))],
-    });
+  return [...unknownByCode.entries()].map(([unknownCode, unknownRowsForCode]) => ({
+    materialOrderCode: unknownCode === "UNMATCHED" ? "" : unknownCode,
+    materialDescription: unknownRowsForCode.find((row) => row.productDescription)?.productDescription ?? "",
+    bundleCount: new Set(unknownRowsForCode.map((row) => row.supplierBundleCode.trim().toUpperCase()).filter(Boolean)).size,
+    slabCount: unknownRowsForCode.length,
+    supplierBundleCodes: [...new Set(unknownRowsForCode.map((row) => row.supplierBundleCode).filter(Boolean))],
+  }));
+}
+
+type CommitSlabItemInput = Omit<
+  AssignedPackingListSlab,
+  "slabWidth" | "slabHeight" | "slabCm" | "slabSqft" | "slabSqm" | "slabQuantity" | "slabNetKg" | "slabGrossKg"
+> & {
+  slabWidth?: number | null;
+  slabHeight?: number | null;
+  slabCm?: number | null;
+  slabSqft?: number | null;
+  slabSqm?: number | null;
+  slabQuantity?: number | null;
+  slabNetKg?: number | null;
+  slabGrossKg?: number | null;
+};
+
+function validatePackingListTotalsAndIdentity(input: {
+  invoice: { vendorInvoiceNumber: string; containerNumber: string };
+  extracted: Record<string, unknown>;
+  expectedTotals: { bundleCount: number; slabCount: number };
+  lineTotals: { bundleCount: number; slabCount: number };
+  mismatchSet: Set<string>;
+}): boolean {
+  const { invoice, extracted, expectedTotals, lineTotals, mismatchSet } = input;
+  const rawTotals = (extracted["totals"] ?? {}) as Record<string, unknown>;
+  const modelBundleCount = parseCount(rawTotals["bundleCount"]);
+  const modelSlabCount = parseCount(rawTotals["slabCount"]);
+  if (modelBundleCount == null || modelSlabCount == null) {
+    mismatchSet.add("Claude did not return valid total crate and slab counts.");
+  } else if (modelBundleCount !== lineTotals.bundleCount || modelSlabCount !== lineTotals.slabCount) {
+    mismatchSet.add("Claude's packing-list totals do not equal the sum of its individual slab rows.");
   }
+  if (lineTotals.bundleCount !== expectedTotals.bundleCount || lineTotals.slabCount !== expectedTotals.slabCount) {
+    mismatchSet.add(
+      `Packing-list total is ${lineTotals.bundleCount} crates and ${lineTotals.slabCount} slabs; invoice expects ${expectedTotals.bundleCount} crates and ${expectedTotals.slabCount} slabs.`,
+    );
+  }
+  const invoiceNumber = String(extracted["invoiceNumber"] ?? "").trim();
+  const containerNumber = String(extracted["containerNumber"] ?? "").trim();
+  const identityMatches =
+    normalizeIdentifier(invoiceNumber) === normalizeIdentifier(invoice.vendorInvoiceNumber) &&
+    normalizeIdentifier(containerNumber) === normalizeIdentifier(invoice.containerNumber);
+  if (!identityMatches) {
+    mismatchSet.add(
+      `Packing-list invoice/container (${invoiceNumber || "missing"} / ${containerNumber || "missing"}) does not match linked invoice ${invoice.vendorInvoiceNumber} / ${invoice.containerNumber}.`,
+    );
+  }
+  return identityMatches;
+}
+
+export function comparePackingList(
+  invoice: NonNullable<Awaited<ReturnType<typeof loadInvoiceMaterials>>>["invoice"],
+  expectedMaterials: ExpectedMaterial[],
+  extracted: Record<string, unknown>,
+) {
+  const rawSlabItems = Array.isArray(extracted["slabItems"])
+    ? (extracted["slabItems"] as Record<string, unknown>[])
+    : [];
+  const mismatchSet = new Set<string>();
+  const rows = rawSlabItems.map(parseExtractedSlabRow);
+  if (rows.length === 0) mismatchSet.add("Claude did not return any individual slab rows.");
+
+  const expectedByCode = new Map(
+    expectedMaterials.map((material) => [material.materialOrderCode.toUpperCase(), material]),
+  );
+  const rowsByMaterial = groupValidatedRowsByMaterial(rows, expectedByCode, mismatchSet);
+
+  const slabItems: AssignedPackingListSlab[] = [];
+  const lineItems: PackingListLineSummary[] = [
+    ...expectedMaterials.map((expected) =>
+      matchExpectedMaterialRows(
+        expected,
+        rowsByMaterial.get(expected.materialOrderCode.toUpperCase()) ?? [],
+        mismatchSet,
+        slabItems,
+      ),
+    ),
+    ...buildUnknownMaterialLineItems(rows.filter((row) => !expectedByCode.has(row.materialOrderCode))),
+  ];
 
   const expectedTotals = expectedMaterials.reduce(
     (totals, material) => ({
@@ -475,30 +570,13 @@ export function comparePackingList(
     }),
     { bundleCount: 0, slabCount: 0 },
   );
-  const rawTotals = (extracted["totals"] ?? {}) as Record<string, unknown>;
-  const modelBundleCount = parseCount(rawTotals["bundleCount"]);
-  const modelSlabCount = parseCount(rawTotals["slabCount"]);
-  if (modelBundleCount == null || modelSlabCount == null) {
-    mismatchSet.add("Claude did not return valid total crate and slab counts.");
-  } else if (modelBundleCount !== lineTotals.bundleCount || modelSlabCount !== lineTotals.slabCount) {
-    mismatchSet.add("Claude's packing-list totals do not equal the sum of its individual slab rows.");
-  }
-  if (lineTotals.bundleCount !== expectedTotals.bundleCount || lineTotals.slabCount !== expectedTotals.slabCount) {
-    mismatchSet.add(
-      `Packing-list total is ${lineTotals.bundleCount} crates and ${lineTotals.slabCount} slabs; invoice expects ${expectedTotals.bundleCount} crates and ${expectedTotals.slabCount} slabs.`,
-    );
-  }
-
-  const invoiceNumber = String(extracted["invoiceNumber"] ?? "").trim();
-  const containerNumber = String(extracted["containerNumber"] ?? "").trim();
-  const identityMatches =
-    normalizeIdentifier(invoiceNumber) === normalizeIdentifier(invoice.vendorInvoiceNumber) &&
-    normalizeIdentifier(containerNumber) === normalizeIdentifier(invoice.containerNumber);
-  if (!identityMatches) {
-    mismatchSet.add(
-      `Packing-list invoice/container (${invoiceNumber || "missing"} / ${containerNumber || "missing"}) does not match linked invoice ${invoice.vendorInvoiceNumber} / ${invoice.containerNumber}.`,
-    );
-  }
+  const identityMatches = validatePackingListTotalsAndIdentity({
+    invoice,
+    extracted,
+    expectedTotals,
+    lineTotals,
+    mismatchSet,
+  });
 
   return {
     supplierInvoiceId: invoice.id,
@@ -516,81 +594,109 @@ export function comparePackingList(
   };
 }
 
-router.post("/suppliers/ingest-packing-list", async (req, res, next) => {
+type CreateAnthropicMsgParams = Parameters<typeof anthropic.messages.create>[0];
+type AnthropicContentBlock = Exclude<CreateAnthropicMsgParams["messages"][number]["content"], string>[number];
+
+function buildPackingListDocumentContent(
+  resolvedMime: string,
+  cleanBase64: string,
+  fileName: string,
+  fileBytes: Buffer,
+): AnthropicContentBlock[] {
+  const blocks: AnthropicContentBlock[] = [];
+  if (resolvedMime === "application/pdf") {
+    blocks.push({
+      type: "document",
+      source: { type: "base64", media_type: "application/pdf", data: cleanBase64 },
+    });
+  } else if (resolvedMime.startsWith("image/")) {
+    blocks.push({
+      type: "image",
+      source: {
+        type: "base64",
+        media_type: resolvedMime as "image/jpeg" | "image/png" | "image/webp",
+        data: cleanBase64,
+      },
+    });
+  } else {
+    blocks.push({
+      type: "text",
+      text: `Uploaded packing list (${fileName}):\n\n${fileBytes.toString("utf-8").slice(0, 100_000)}`,
+    });
+  }
+  blocks.push({
+    type: "text",
+    text: "Extract every individual slab row in page order, then compare material and distinct bundle/slab counts with the linked invoice.",
+  });
+  return blocks;
+}
+
+async function extractPackingListWithClaude(
+  systemPrompt: string,
+  content: AnthropicContentBlock[],
+  log: { warn: (obj: Record<string, unknown>, msg: string) => void },
+): Promise<Record<string, unknown>> {
+  const response = await anthropic.messages.create({
+    model: "claude-sonnet-5-5",
+    max_tokens: 16000,
+    system: systemPrompt,
+    messages: [{ role: "user", content }],
+  });
+  const text = response.content
+    .filter((block): block is Extract<typeof block, { type: "text" }> => block.type === "text")
+    .map((block) => block.text)
+    .join("\n");
   try {
-    const parsed = IngestSupplierPackingListBody.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: parsed.error.message });
-      return;
-    }
-    const { supplierInvoiceId, fileName, mimeType, fileBase64 } = parsed.data;
-    const resolvedMime = inferMimeType(fileName, mimeType);
-    if (!ALLOWED_DOCUMENT_TYPES.has(resolvedMime)) {
-      res.status(415).json({ error: "Upload a supplier packing list as a PDF, image, CSV, or text file." });
-      return;
-    }
-    const cleanBase64 = fileBase64.includes(",") ? fileBase64.split(",")[1]! : fileBase64;
-    const fileBytes = Buffer.from(cleanBase64, "base64");
-    if (!fileBytes.length || fileBytes.length > MAX_DOCUMENT_BYTES) {
-      res.status(413).json({ error: "Packing-list documents must be between 1 byte and 20 MB." });
-      return;
-    }
+    return extractJsonObject(text);
+  } catch (parseError) {
+    log.warn({ err: parseError }, "Claude returned malformed packing-list JSON; requesting one repair");
+    const repaired = await anthropic.messages.create({
+      model: "claude-sonnet-5-5",
+      max_tokens: 16000,
+      system: "Repair the supplied response into exactly one valid JSON object without changing intended values. Return JSON only.",
+      messages: [{ role: "user", content: `Repair this packing-list JSON:\n\n${text}` }],
+    });
+    const repairedText = repaired.content
+      .filter((block): block is Extract<typeof block, { type: "text" }> => block.type === "text")
+      .map((block) => block.text)
+      .join("\n");
+    return extractJsonObject(repairedText);
+  }
+}
 
-    const invoiceContext = await loadInvoiceMaterials(supplierInvoiceId, getTenantOrgId(req));
-    if (!invoiceContext) {
-      res.status(404).json({ error: "The selected supplier invoice was not found." });
-      return;
-    }
-    if (invoiceContext.expectedMaterials.length === 0) {
-      res.status(409).json({ error: "The selected invoice has no saved material orders to compare against." });
-      return;
-    }
-    const [existingPackingList] = await db
-      .select({ id: supplierPackingListsTable.id })
-      .from(supplierPackingListsTable)
-      .where(eq(supplierPackingListsTable.supplierInvoiceId, supplierInvoiceId));
-    if (existingPackingList) {
-      const existingMappings = await db
-        .select({ id: supplierPackingListItemsTable.id })
-        .from(supplierPackingListItemsTable)
-        .where(eq(supplierPackingListItemsTable.supplierPackingListId, existingPackingList.id));
-      if (existingMappings.length > 0) {
-        res.status(409).json({ error: "This supplier invoice already has a packing list with assigned slab and bundle IDs." });
-        return;
-      }
-    }
+async function hasExistingPackingListMappings(supplierInvoiceId: number): Promise<boolean> {
+  const [existingPackingList] = await db
+    .select({ id: supplierPackingListsTable.id })
+    .from(supplierPackingListsTable)
+    .where(eq(supplierPackingListsTable.supplierInvoiceId, supplierInvoiceId));
+  if (!existingPackingList) return false;
+  const existingMappings = await db
+    .select({ id: supplierPackingListItemsTable.id })
+    .from(supplierPackingListItemsTable)
+    .where(eq(supplierPackingListItemsTable.supplierPackingListId, existingPackingList.id));
+  return existingMappings.length > 0;
+}
 
-    const expectedMaterials = invoiceContext.expectedMaterials.map((material) => ({
-      materialOrderCode: material.materialOrderCode,
-      materialDescription: material.materialDescription,
-      expectedCrates: material.bundleCount,
-      expectedSlabs: material.slabCount,
-      bundles: material.bundles.map((bundle) => ({
-        existingSupplierBundleCode: bundle.supplierBundleCode,
-        expectedSlabs: bundle.slabs.length,
-      })),
-    }));
-    const orgId = getTenantOrgId(req);
-    const aiQuota = await checkAiIngestQuota(orgId, 1);
-    if (!aiQuota.allowed) {
-      res.status(402).json({ code: aiQuota.code, error: aiQuota.error });
-      return;
-    }
-    const facilities = await getOrCreateOrganizationFacilities(
-      orgId,
-      req.tenant?.organizationName,
-    );
-    const warehouse = facilities.find((f) => f.whId === 1);
-    const orgName = req.tenant?.organizationName ?? "Natural Stone Distributor";
-    const wh1Label = warehouse ? `${warehouse.name} (${warehouse.code}, nonpublic-facing warehouse)` : "Site 1 Warehouse";
-
-    const systemPrompt = `You read natural-stone supplier packing lists for ${orgName} at ${wh1Label} (Den 1.0.1). Extract each physical slab row exactly once and return one JSON object, no markdown.
+function buildPackingListSystemPrompt(input: {
+  orgName: string;
+  wh1Label: string;
+  invoiceNumber: string;
+  containerNumber: string;
+  expectedMaterials: Array<{
+    materialOrderCode: string;
+    materialDescription: string;
+    expectedCrates: number;
+    expectedSlabs: number;
+    bundles: Array<{ existingSupplierBundleCode: string | null; expectedSlabs: number }>;
+  }>;
+}): string {
+  return `You read natural-stone supplier packing lists for ${input.orgName} at ${input.wh1Label} (Den 1.0.1). Extract each physical slab row exactly once and return one JSON object, no markdown.
 The packing list must belong to this linked invoice:
 ${JSON.stringify({
-      invoiceNumber: invoiceContext.invoice.vendorInvoiceNumber,
-      containerNumber: invoiceContext.invoice.containerNumber,
-      expectedMaterials,
-    }, null, 2)}
+    invoiceNumber: input.invoiceNumber,
+    containerNumber: input.containerNumber,
+    expectedMaterials: input.expectedMaterials,
+  }, null, 2)}
 
 For every physical slab row in the packing-list table, return one slabItems entry. Read in page order (page 1 top to last page bottom — the server reverses to last-page-up order deterministically). Do not omit rows, combine rows, or multiply counts. For each row, identify the matching materialOrderCode from the provided list by stone name, class, and finish; copy the code exactly. Extract EVERY column printed on the row: printed slab number (No.), supplier bundle/crate code (BUNDLE), block code (Block), product description (PRODUCT), WIDTH in inches (slabWidth), HEIGHT in inches (slabHeight), thickness in CM (slabCm), area in SqFt (slabSqft), area in SqMt (slabSqm), QTY (slabQuantity), NET - Kg (slabNetKg), and GROSS - Kg (slabGrossKg). Convert decimal commas (e.g. "130,31") to standard decimal numbers (130.31). Keep printed numbers and codes exactly as shown. Return null only when the document truly does not show a value. Never invent identifiers. The server will match each slab row to the already-saved bundle and slab records.
 Count distinct supplier bundle codes within each material and count every slab row once. The row data, not a separate material summary, is the source of truth for these totals.
@@ -620,56 +726,84 @@ Return exactly this shape:
   ]
 }
 If a row's material cannot be matched, use an empty materialOrderCode. Do not change, omit, or duplicate rows to force a match.`;
+}
 
-    type CreateMsgParams = Parameters<typeof anthropic.messages.create>[0];
-    type ContentBlockParam = Exclude<CreateMsgParams["messages"][number]["content"], string>[number];
-    const content: ContentBlockParam[] = [];
-    if (resolvedMime === "application/pdf") {
-      content.push({
-        type: "document",
-        source: { type: "base64", media_type: "application/pdf", data: cleanBase64 },
-      });
-    } else if (resolvedMime.startsWith("image/")) {
-      content.push({
-        type: "image",
-        source: { type: "base64", media_type: resolvedMime as "image/jpeg" | "image/png" | "image/webp", data: cleanBase64 },
-      });
-    } else {
-      content.push({
-        type: "text",
-        text: `Uploaded packing list (${fileName}):\n\n${fileBytes.toString("utf-8").slice(0, 100_000)}`,
-      });
+function validateIngestUploadPayload(data: {
+  fileName: string;
+  mimeType: string;
+  fileBase64: string;
+}):
+  | { ok: true; resolvedMime: string; cleanBase64: string; fileBytes: Buffer }
+  | { ok: false; status: number; error: string } {
+  const resolvedMime = inferMimeType(data.fileName, data.mimeType);
+  if (!ALLOWED_DOCUMENT_TYPES.has(resolvedMime)) {
+    return { ok: false, status: 415, error: "Upload a supplier packing list as a PDF, image, CSV, or text file." };
+  }
+  const cleanBase64 = data.fileBase64.includes(",") ? data.fileBase64.split(",")[1]! : data.fileBase64;
+  const fileBytes = Buffer.from(cleanBase64, "base64");
+  if (!fileBytes.length || fileBytes.length > MAX_DOCUMENT_BYTES) {
+    return { ok: false, status: 413, error: "Packing-list documents must be between 1 byte and 20 MB." };
+  }
+  return { ok: true, resolvedMime, cleanBase64, fileBytes };
+}
+
+router.post("/suppliers/ingest-packing-list", async (req, res, next) => {
+  try {
+    const parsed = IngestSupplierPackingListBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
     }
-    content.push({ type: "text", text: "Extract every individual slab row in page order, then compare material and distinct bundle/slab counts with the linked invoice." });
+    const { supplierInvoiceId, fileName } = parsed.data;
+    const upload = validateIngestUploadPayload(parsed.data);
+    if (!upload.ok) {
+      res.status(upload.status).json({ error: upload.error });
+      return;
+    }
 
+    const orgId = getTenantOrgId(req);
+    const invoiceContext = await loadInvoiceMaterials(supplierInvoiceId, orgId);
+    if (!invoiceContext) {
+      res.status(404).json({ error: "The selected supplier invoice was not found." });
+      return;
+    }
+    if (invoiceContext.expectedMaterials.length === 0) {
+      res.status(409).json({ error: "The selected invoice has no saved material orders to compare against." });
+      return;
+    }
+    if (await hasExistingPackingListMappings(supplierInvoiceId)) {
+      res.status(409).json({ error: "This supplier invoice already has a packing list with assigned slab and bundle IDs." });
+      return;
+    }
+
+    const aiQuota = await checkAiIngestQuota(orgId, 1);
+    if (!aiQuota.allowed) {
+      res.status(402).json({ code: aiQuota.code, error: aiQuota.error });
+      return;
+    }
+    const facilities = await getOrCreateOrganizationFacilities(orgId, req.tenant?.organizationName);
+    const warehouse = facilities.find((f) => f.whId === 1);
+    const systemPrompt = buildPackingListSystemPrompt({
+      orgName: req.tenant?.organizationName ?? "Natural Stone Distributor",
+      wh1Label: warehouse ? `${warehouse.name} (${warehouse.code}, nonpublic-facing warehouse)` : "Site 1 Warehouse",
+      invoiceNumber: invoiceContext.invoice.vendorInvoiceNumber,
+      containerNumber: invoiceContext.invoice.containerNumber,
+      expectedMaterials: invoiceContext.expectedMaterials.map((material) => ({
+        materialOrderCode: material.materialOrderCode,
+        materialDescription: material.materialDescription,
+        expectedCrates: material.bundleCount,
+        expectedSlabs: material.slabCount,
+        bundles: material.bundles.map((bundle) => ({
+          existingSupplierBundleCode: bundle.supplierBundleCode,
+          expectedSlabs: bundle.slabs.length,
+        })),
+      })),
+    });
+
+    const content = buildPackingListDocumentContent(upload.resolvedMime, upload.cleanBase64, fileName, upload.fileBytes);
     let extracted: Record<string, unknown>;
     try {
-      const response = await anthropic.messages.create({
-        model: "claude-sonnet-5-5",
-        max_tokens: 16000,
-        system: systemPrompt,
-        messages: [{ role: "user", content }],
-      });
-      const text = response.content
-        .filter((block): block is Extract<typeof block, { type: "text" }> => block.type === "text")
-        .map((block) => block.text)
-        .join("\n");
-      try {
-        extracted = extractJsonObject(text);
-      } catch (parseError) {
-        req.log.warn({ err: parseError }, "Claude returned malformed packing-list JSON; requesting one repair");
-        const repaired = await anthropic.messages.create({
-          model: "claude-sonnet-5-5",
-          max_tokens: 16000,
-          system: "Repair the supplied response into exactly one valid JSON object without changing intended values. Return JSON only.",
-          messages: [{ role: "user", content: `Repair this packing-list JSON:\n\n${text}` }],
-        });
-        const repairedText = repaired.content
-          .filter((block): block is Extract<typeof block, { type: "text" }> => block.type === "text")
-          .map((block) => block.text)
-          .join("\n");
-        extracted = extractJsonObject(repairedText);
-      }
+      extracted = await extractPackingListWithClaude(systemPrompt, content, req.log);
     } catch (aiError) {
       const message = aiError instanceof Error ? aiError.message : String(aiError);
       req.log.error({ err: aiError }, "Claude supplier packing-list ingest failed");
@@ -685,7 +819,7 @@ If a row's material cannot be matched, use an empty materialOrderCode. Do not ch
     }
     const analysisToken = signAnalysis({
       supplierInvoiceId,
-      fileSha256: createHash("sha256").update(fileBytes).digest("hex"),
+      fileSha256: createHash("sha256").update(upload.fileBytes).digest("hex"),
       resultSha256: hashJson(result),
       expiresAt: Date.now() + 30 * 60 * 1000,
     });
@@ -694,6 +828,487 @@ If a row's material cannot be matched, use an empty materialOrderCode. Do not ch
     next(error);
   }
 });
+
+function isValidPackingListDocumentMeta(document: {
+  objectPath: string;
+  contentType: string;
+  size: number;
+}): boolean {
+  return (
+    /^\/objects\/uploads\/[a-f0-9-]{36}$/i.test(document.objectPath) &&
+    ALLOWED_DOCUMENT_TYPES.has(document.contentType) &&
+    document.size <= MAX_DOCUMENT_BYTES
+  );
+}
+
+function revalidateCommittedPackingList(
+  invoiceContext: NonNullable<Awaited<ReturnType<typeof loadInvoiceMaterials>>>,
+  result: Parameters<typeof verifyAnalysis>[2] & {
+    invoiceNumber: string;
+    containerNumber: string;
+    packingListNumber: string | null;
+    summary: string;
+    identityMatches: boolean;
+    countsMatch: boolean;
+    expectedTotals: { bundleCount: number; slabCount: number };
+    reportedTotals: { bundleCount: number; slabCount: number };
+    lineItems: unknown[];
+    slabItems: CommitSlabItemInput[];
+  },
+) {
+  const expectedTotals = invoiceContext.expectedMaterials.reduce(
+    (totals, material) => ({
+      bundleCount: totals.bundleCount + material.bundleCount,
+      slabCount: totals.slabCount + material.slabCount,
+    }),
+    { bundleCount: 0, slabCount: 0 },
+  );
+  const revalidated = comparePackingList(invoiceContext.invoice, invoiceContext.expectedMaterials, {
+    invoiceNumber: result.invoiceNumber,
+    containerNumber: result.containerNumber,
+    packingListNumber: result.packingListNumber,
+    summary: result.summary,
+    totals: result.reportedTotals,
+    slabItems: result.slabItems
+      .slice()
+      .sort((left, right) => left.rowNumber - right.rowNumber)
+      .map((item) => ({
+        rowNumber: item.rowNumber,
+        supplierSlabNumber: item.supplierSlabNumber,
+        materialOrderCode: item.materialOrderCode,
+        supplierBundleCode: item.supplierBundleCode,
+        supplierBlockCode: item.supplierBlockCode,
+        productDescription: item.productDescription,
+        slabWidth: item.slabWidth ?? null,
+        slabHeight: item.slabHeight ?? null,
+        slabCm: item.slabCm ?? null,
+        slabSqft: item.slabSqft ?? null,
+        slabSqm: item.slabSqm ?? null,
+        slabQuantity: item.slabQuantity ?? null,
+        slabNetKg: item.slabNetKg ?? null,
+        slabGrossKg: item.slabGrossKg ?? null,
+      })),
+  });
+  const totalsMatch =
+    result.expectedTotals.bundleCount === expectedTotals.bundleCount &&
+    result.expectedTotals.slabCount === expectedTotals.slabCount &&
+    result.reportedTotals.bundleCount === expectedTotals.bundleCount &&
+    result.reportedTotals.slabCount === expectedTotals.slabCount;
+  const assignmentsMatch =
+    hashJson(revalidated.slabItems) === hashJson(result.slabItems) &&
+    hashJson(revalidated.lineItems) === hashJson(result.lineItems);
+  const ok =
+    result.identityMatches &&
+    result.countsMatch &&
+    revalidated.identityMatches &&
+    revalidated.countsMatch &&
+    assignmentsMatch &&
+    totalsMatch;
+  return { ok, expectedTotals };
+}
+
+function checkSingleAssignment(input: {
+  assignment: CommitSlabItemInput;
+  slab: typeof slabsTable.$inferSelect | undefined;
+  bundle: typeof bundlesTable.$inferSelect | undefined;
+  material: typeof containersTable.$inferSelect | undefined;
+  priorCode: string | undefined;
+}): string | null {
+  const { assignment, slab, bundle, material, priorCode } = input;
+  const idsMatch =
+    Boolean(slab && bundle && material) &&
+    slab!.bundleId === bundle!.id &&
+    bundle!.containerId === slab!.containerId &&
+    slab!.qbrSlabId === assignment.slabQbrId &&
+    bundle!.qbrBundleId === assignment.bundleQbrId &&
+    material!.qbrContainerId === assignment.materialOrderCode;
+  if (!idsMatch) return "A packing-list row no longer matches its saved bundle and slab IDs.";
+  if (priorCode && normalizeIdentifier(priorCode) !== normalizeIdentifier(assignment.supplierBundleCode)) {
+    return `Bundle ${bundle!.qbrBundleId} was matched to more than one supplier bundle code.`;
+  }
+  if (
+    bundle!.supplierBundleCode &&
+    normalizeIdentifier(bundle!.supplierBundleCode) !== normalizeIdentifier(assignment.supplierBundleCode)
+  ) {
+    return `Bundle ${bundle!.qbrBundleId} already has a different supplier bundle code.`;
+  }
+  return null;
+}
+
+function validateCommitAssignmentsInTx(input: {
+  slabItems: CommitSlabItemInput[];
+  currentMaterials: Array<typeof containersTable.$inferSelect>;
+  currentBundles: Array<typeof bundlesTable.$inferSelect>;
+  currentSlabs: Array<typeof slabsTable.$inferSelect>;
+}): { ok: true; bundleCodeById: Map<number, string>; slabById: Map<number, typeof slabsTable.$inferSelect> } | { ok: false; conflict: string } {
+  const { slabItems, currentMaterials, currentBundles, currentSlabs } = input;
+  if (
+    slabItems.length !== currentSlabs.length ||
+    new Set(slabItems.map((item) => item.slabId)).size !== currentSlabs.length ||
+    currentBundles.length !== new Set(slabItems.map((item) => item.bundleId)).size
+  ) {
+    return {
+      ok: false,
+      conflict: "The packing-list mapping no longer covers every active slab and bundle on the invoice.",
+    };
+  }
+
+  const containerById = new Map(currentMaterials.map((material) => [material.id, material]));
+  const bundleById = new Map(currentBundles.map((bundle) => [bundle.id, bundle]));
+  const slabById = new Map(currentSlabs.map((slab) => [slab.id, slab]));
+  const assignmentCountByBundle = new Map<number, number>();
+  const bundleCodeById = new Map<number, string>();
+
+  for (const assignment of slabItems) {
+    const slab = slabById.get(assignment.slabId);
+    const bundle = bundleById.get(assignment.bundleId);
+    const material = containerById.get(slab?.containerId ?? -1);
+    const error = checkSingleAssignment({
+      assignment,
+      slab,
+      bundle,
+      material,
+      priorCode: bundle ? bundleCodeById.get(bundle.id) : undefined,
+    });
+    if (error) return { ok: false, conflict: error };
+    bundleCodeById.set(bundle!.id, assignment.supplierBundleCode);
+    assignmentCountByBundle.set(bundle!.id, (assignmentCountByBundle.get(bundle!.id) ?? 0) + 1);
+  }
+  const allBundlesCovered = currentBundles.every(
+    (bundle) =>
+      assignmentCountByBundle.get(bundle.id) === currentSlabs.filter((slab) => slab.bundleId === bundle.id).length,
+  );
+  if (!allBundlesCovered) {
+    return { ok: false, conflict: "At least one supplier bundle does not map to all of its saved slabs." };
+  }
+  return { ok: true, bundleCodeById, slabById };
+}
+
+type PackingListTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+function computeSlabCostBasis(input: {
+  item: CommitSlabItemInput;
+  slab: typeof slabsTable.$inferSelect;
+  bs: typeof birthstonesTable.$inferSelect | undefined;
+  invItem: typeof supplierInvoiceItemsTable.$inferSelect | undefined;
+}) {
+  const exactSqft = input.item.slabSqft ?? input.slab.sqFt;
+  const unitSqftRate = input.invItem?.unitPricePerSqft ?? input.bs?.defaultPricePerSqFt ?? 0;
+  let costBasis = input.slab.slabCostBasis;
+  if (input.invItem?.unitPricePerSqm != null && input.item.slabSqm != null) {
+    costBasis = Math.round(input.invItem.unitPricePerSqm * input.item.slabSqm * 100) / 100;
+  } else if (unitSqftRate > 0) {
+    costBasis = Math.round(unitSqftRate * exactSqft * 100) / 100;
+  }
+  return { exactSqft, unitSqftRate, costBasis: costBasis ?? null };
+}
+
+function buildSlabPackingUpdate(
+  item: CommitSlabItemInput,
+  slab: typeof slabsTable.$inferSelect,
+  plItemId: number | null,
+  exactSqft: number,
+  costBasis: number | null,
+) {
+  return {
+    packingListItemId: plItemId,
+    slabNo: item.supplierSlabNumber,
+    slabWidth: item.slabWidth ?? slab.slabWidth,
+    slabHeight: item.slabHeight ?? slab.slabHeight,
+    slabCm: item.slabCm ?? null,
+    slabSqft: exactSqft,
+    slabSqm: item.slabSqm ?? null,
+    slabQuantity: item.slabQuantity ?? 1,
+    slabNetKg: item.slabNetKg ?? null,
+    slabGrossKg: item.slabGrossKg ?? null,
+    slabCostBasis: costBasis,
+  };
+}
+
+async function persistCommittedSlabsAndCostLedger(input: {
+  tx: PackingListTx;
+  tenantOrgId: number;
+  supplierInvoiceId: number;
+  slabItems: CommitSlabItemInput[];
+  slabById: Map<number, typeof slabsTable.$inferSelect>;
+  plItemIdBySlabId: Map<number, number>;
+}): Promise<void> {
+  const { tx, tenantOrgId, supplierInvoiceId, slabItems, slabById, plItemIdBySlabId } = input;
+  const [birthstonesForCost, invoiceItemsForCost] = await Promise.all([
+    tx.select().from(birthstonesTable).where(eq(birthstonesTable.organizationId, tenantOrgId)),
+    tx
+      .select()
+      .from(supplierInvoiceItemsTable)
+      .where(eq(supplierInvoiceItemsTable.supplierInvoiceId, supplierInvoiceId)),
+  ]);
+  const birthstoneById = new Map(birthstonesForCost.map((stone) => [stone.id, stone]));
+  const invoiceItemByMaterialId = new Map(
+    invoiceItemsForCost.filter((row) => row.materialOrderId != null).map((row) => [row.materialOrderId!, row]),
+  );
+
+  for (const item of slabItems) {
+    const slab = slabById.get(item.slabId);
+    if (!slab) continue;
+    const invItem = invoiceItemByMaterialId.get(slab.containerId);
+    const { exactSqft, unitSqftRate, costBasis } = computeSlabCostBasis({
+      item,
+      slab,
+      bs: birthstoneById.get(slab.birthstoneId),
+      invItem,
+    });
+    await tx
+      .update(slabsTable)
+      .set(buildSlabPackingUpdate(item, slab, plItemIdBySlabId.get(slab.id) ?? null, exactSqft, costBasis))
+      .where(eq(slabsTable.id, slab.id));
+    await tx
+      .insert(slabCostLedgerTable)
+      .values({
+        organizationId: tenantOrgId,
+        slabId: slab.id,
+        supplierInvoiceItemId: invItem?.id ?? null,
+        unitCostPerSqft: unitSqftRate || null,
+        costBasis,
+        setRetailPrice: slab.slabSetRetailPrice ?? slab.salesQuotePrice ?? null,
+      })
+      .onConflictDoUpdate({
+        target: slabCostLedgerTable.slabId,
+        set: {
+          supplierInvoiceItemId: invItem?.id ?? null,
+          unitCostPerSqft: unitSqftRate || null,
+          costBasis,
+          updatedAt: new Date(),
+        },
+      });
+  }
+}
+
+async function advanceCommittedOrderToDen102InTx(input: {
+  tx: PackingListTx;
+  tenantOrgId: number;
+  supplierInvoiceId: number;
+  savedId: number;
+  performedBy: string;
+  currentInvoice: typeof supplierInvoicesTable.$inferSelect;
+  currentMaterials: Array<typeof containersTable.$inferSelect>;
+  currentBundles: Array<typeof bundlesTable.$inferSelect>;
+  currentSlabs: Array<typeof slabsTable.$inferSelect>;
+}) {
+  const { tx, tenantOrgId, supplierInvoiceId, savedId, performedBy, currentInvoice, currentMaterials, currentBundles, currentSlabs } = input;
+  const nextStage = 7;
+  const nextStageDef = getStageDef(nextStage);
+  const orderDen = resolveDenForStage(nextStage, {
+    whLocationId: 1,
+    whSlot: 0,
+    bundleRef: currentInvoice.orderCode ?? currentInvoice.vendorInvoiceNumber,
+  });
+
+  await tx
+    .update(supplierInvoicesTable)
+    .set({ movementStage: nextStage, denCode: orderDen.denCode })
+    .where(eq(supplierInvoicesTable.id, supplierInvoiceId));
+  for (const material of currentMaterials) {
+    await tx
+      .update(containersTable)
+      .set({ movementStage: nextStage, whId: orderDen.whId, denCode: orderDen.denCode })
+      .where(eq(containersTable.id, material.id));
+  }
+  const denFields = {
+    movementStage: nextStage,
+    whId: orderDen.whId,
+    whLocationId: orderDen.whLocationId,
+    whSlot: orderDen.whSlot,
+    denCode: orderDen.denCode,
+  };
+  for (const bundle of currentBundles) {
+    await tx.update(bundlesTable).set(denFields).where(eq(bundlesTable.id, bundle.id));
+  }
+  for (const slab of currentSlabs) {
+    await tx.update(slabsTable).set(denFields).where(eq(slabsTable.id, slab.id));
+  }
+
+  const addMemo = async (
+    entityType: "container" | "bundle" | "slab",
+    entityId: number,
+    entityRef: string,
+    fromDen: string,
+  ) => {
+    const priorMemos = await tx
+      .select({ id: movementMemosTable.id })
+      .from(movementMemosTable)
+      .where(and(eq(movementMemosTable.entityType, entityType), eq(movementMemosTable.entityId, entityId)));
+    await tx.insert(movementMemosTable).values({
+      organizationId: tenantOrgId,
+      entityType,
+      entityId,
+      entityRef,
+      version: priorMemos.length + 1,
+      fromDen,
+      toDen: orderDen.denCode,
+      fromStage: currentInvoice.movementStage,
+      toStage: nextStage,
+      eventLabel: nextStageDef.warehouseEvent,
+      performedBy,
+      isRollback: false,
+      qaConfirmed: true,
+      notes: `Supplier packing list ${savedId} matched each slab row to its saved bundle and slab ID.`,
+    });
+  };
+  for (const material of currentMaterials) {
+    await addMemo("container", material.id, material.containerNumber, material.denCode);
+  }
+  for (const bundle of currentBundles) {
+    await addMemo("bundle", bundle.id, bundle.qbrBundleId, bundle.denCode);
+  }
+  for (const slab of currentSlabs) {
+    await addMemo("slab", slab.id, slab.qbrSlabId, slab.denCode);
+  }
+  return { movedToDen: orderDen.denCode, movedStage: nextStage };
+}
+
+function isOrderSyncedAtDen101(
+  currentInvoice: { movementStage: number },
+  currentMaterials: Array<{ movementStage: number }>,
+  currentBundles: Array<{ movementStage: number }>,
+  currentSlabs: Array<{ movementStage: number; activeQuoteId: number | null }>,
+): boolean {
+  return (
+    currentInvoice.movementStage === 6 &&
+    currentMaterials.every((material) => material.movementStage === 6) &&
+    currentBundles.every((bundle) => bundle.movementStage === 6) &&
+    currentSlabs.every((slab) => slab.movementStage === 6 && slab.activeQuoteId == null)
+  );
+}
+
+async function loadExistingPackingListMappingsCount(
+  tx: PackingListTx,
+  existingPackingListId: number | undefined,
+): Promise<number> {
+  if (existingPackingListId == null) return 0;
+  const existingMappings = await tx
+    .select({ id: supplierPackingListItemsTable.id })
+    .from(supplierPackingListItemsTable)
+    .where(eq(supplierPackingListItemsTable.supplierPackingListId, existingPackingListId));
+  return existingMappings.length;
+}
+
+async function upsertPackingListAndItemsInTx(input: {
+  tx: PackingListTx;
+  existingId: number | undefined;
+  tenantOrgId: number;
+  supplierInvoiceId: number;
+  packingListNumber: string | null;
+  document: { objectPath: string; fileName: string; contentType: string; size: number };
+  expectedTotals: { bundleCount: number; slabCount: number };
+  summary: string;
+  lineItems: PackingListLineSummary[];
+  slabItems: CommitSlabItemInput[];
+  performedBy: string;
+}) {
+  const { tx, existingId, tenantOrgId, supplierInvoiceId, document, expectedTotals, slabItems, performedBy } = input;
+  const packingListValues = {
+    organizationId: tenantOrgId,
+    supplierInvoiceId,
+    packingListNumber: input.packingListNumber,
+    documentObjectPath: document.objectPath,
+    documentFileName: document.fileName,
+    documentMimeType: document.contentType,
+    documentSize: document.size,
+    totalBundleCount: expectedTotals.bundleCount,
+    totalSlabCount: expectedTotals.slabCount,
+    summary: input.summary,
+    lineItems: input.lineItems,
+    ingestedBy: performedBy,
+  };
+  const saved = existingId != null
+    ? (await tx
+        .update(supplierPackingListsTable)
+        .set(packingListValues)
+        .where(eq(supplierPackingListsTable.id, existingId))
+        .returning())[0]
+    : (await tx.insert(supplierPackingListsTable).values(packingListValues).returning())[0];
+  if (!saved) return null;
+
+  const insertedPlItems = await tx
+    .insert(supplierPackingListItemsTable)
+    .values(
+      slabItems.map((item) => ({
+        organizationId: tenantOrgId,
+        supplierPackingListId: saved.id,
+        rowNumber: item.rowNumber,
+        supplierSlabNumber: item.supplierSlabNumber,
+        materialOrderCode: item.materialOrderCode,
+        supplierBundleCode: item.supplierBundleCode,
+        supplierBlockCode: item.supplierBlockCode,
+        productDescription: item.productDescription,
+        slabWidth: item.slabWidth ?? null,
+        slabHeight: item.slabHeight ?? null,
+        slabCm: item.slabCm ?? null,
+        slabSqft: item.slabSqft ?? null,
+        slabSqm: item.slabSqm ?? null,
+        slabQuantity: item.slabQuantity ?? null,
+        slabNetKg: item.slabNetKg ?? null,
+        slabGrossKg: item.slabGrossKg ?? null,
+        bundleId: item.bundleId,
+        bundleQbrId: item.bundleQbrId,
+        slabId: item.slabId,
+        slabQbrId: item.slabQbrId,
+        performedBy,
+      })),
+    )
+    .returning();
+  return { saved, plItemIdBySlabId: new Map(insertedPlItems.map((row) => [row.slabId, row.id])) };
+}
+
+async function updateCommittedBundleCodesInTx(
+  tx: PackingListTx,
+  currentBundles: Array<typeof bundlesTable.$inferSelect>,
+  slabItems: CommitSlabItemInput[],
+  bundleCodeById: Map<number, string>,
+): Promise<void> {
+  for (const bundle of currentBundles) {
+    const assignments = slabItems.filter((item) => item.bundleId === bundle.id);
+    const blockCodes = [
+      ...new Set(assignments.map((item) => item.supplierBlockCode).filter((value): value is string => Boolean(value))),
+    ];
+    await tx
+      .update(bundlesTable)
+      .set({
+        supplierBundleCode: bundleCodeById.get(bundle.id)!,
+        ...(blockCodes.length === 1 ? { supplierBlockCode: blockCodes[0] } : {}),
+      })
+      .where(eq(bundlesTable.id, bundle.id));
+  }
+}
+
+async function checkInvoiceAndMaterialsSyncInTx(
+  tx: PackingListTx,
+  supplierInvoiceId: number,
+  expectedMaterialCount: number,
+  advanceToDen102: boolean,
+) {
+  const [currentInvoice] = await tx
+    .select()
+    .from(supplierInvoicesTable)
+    .where(eq(supplierInvoicesTable.id, supplierInvoiceId));
+  if (!currentInvoice) return { conflict: "The linked supplier invoice no longer exists." } as const;
+  if (advanceToDen102 && currentInvoice.movementStage !== 6) {
+    return { conflict: `This order is at movement stage ${currentInvoice.movementStage}, not stage 6 in Den 1.0.1.` } as const;
+  }
+  const currentMaterials = await tx
+    .select()
+    .from(containersTable)
+    .where(and(eq(containersTable.supplierInvoiceId, supplierInvoiceId), eq(containersTable.status, 1)));
+  if (
+    currentMaterials.length !== expectedMaterialCount ||
+    currentMaterials.some((material) => material.movementStage !== currentInvoice.movementStage)
+  ) {
+    return { conflict: "The invoice and its material orders are not synchronized; reconcile them before mapping the packing list." } as const;
+  }
+  if (currentMaterials.length === 0) {
+    return { conflict: "The linked invoice has no active material orders." } as const;
+  }
+  return { currentInvoice, currentMaterials } as const;
+}
 
 router.post("/suppliers/commit-packing-list", async (req, res, next) => {
   try {
@@ -708,11 +1323,7 @@ router.post("/suppliers/commit-packing-list", async (req, res, next) => {
     }
 
     const { supplierInvoiceId, result, document, performedBy, advanceToDen102 } = parsed.data;
-    if (
-      !/^\/objects\/uploads\/[a-f0-9-]{36}$/i.test(document.objectPath) ||
-      !ALLOWED_DOCUMENT_TYPES.has(document.contentType) ||
-      document.size > MAX_DOCUMENT_BYTES
-    ) {
+    if (!isValidPackingListDocumentMeta(document)) {
       res.status(400).json({ error: "Invalid packing-list document metadata." });
       return;
     }
@@ -745,55 +1356,8 @@ router.post("/suppliers/commit-packing-list", async (req, res, next) => {
       return;
     }
 
-    const expectedTotals = invoiceContext.expectedMaterials.reduce(
-      (totals, material) => ({
-        bundleCount: totals.bundleCount + material.bundleCount,
-        slabCount: totals.slabCount + material.slabCount,
-      }),
-      { bundleCount: 0, slabCount: 0 },
-    );
-    const revalidated = comparePackingList(invoiceContext.invoice, invoiceContext.expectedMaterials, {
-      invoiceNumber: result.invoiceNumber,
-      containerNumber: result.containerNumber,
-      packingListNumber: result.packingListNumber,
-      summary: result.summary,
-      totals: result.reportedTotals,
-      slabItems: result.slabItems
-        .slice()
-        .sort((left, right) => left.rowNumber - right.rowNumber)
-        .map((item) => ({
-          rowNumber: item.rowNumber,
-          supplierSlabNumber: item.supplierSlabNumber,
-          materialOrderCode: item.materialOrderCode,
-          supplierBundleCode: item.supplierBundleCode,
-          supplierBlockCode: item.supplierBlockCode,
-          productDescription: item.productDescription,
-          slabWidth: item.slabWidth ?? null,
-          slabHeight: item.slabHeight ?? null,
-          slabCm: item.slabCm ?? null,
-          slabSqft: item.slabSqft ?? null,
-          slabSqm: item.slabSqm ?? null,
-          slabQuantity: item.slabQuantity ?? null,
-          slabNetKg: item.slabNetKg ?? null,
-          slabGrossKg: item.slabGrossKg ?? null,
-        })),
-    });
-    const totalsMatch =
-      result.expectedTotals.bundleCount === expectedTotals.bundleCount &&
-      result.expectedTotals.slabCount === expectedTotals.slabCount &&
-      result.reportedTotals.bundleCount === expectedTotals.bundleCount &&
-      result.reportedTotals.slabCount === expectedTotals.slabCount;
-    const assignmentsMatch =
-      hashJson(revalidated.slabItems) === hashJson(result.slabItems) &&
-      hashJson(revalidated.lineItems) === hashJson(result.lineItems);
-    if (
-      !result.identityMatches ||
-      !result.countsMatch ||
-      !revalidated.identityMatches ||
-      !revalidated.countsMatch ||
-      !assignmentsMatch ||
-      !totalsMatch
-    ) {
+    const { ok: revalidationOk, expectedTotals } = revalidateCommittedPackingList(invoiceContext, result);
+    if (!revalidationOk) {
       res.status(409).json({
         error: "Packing-list identity, individual slab rows, bundle codes, and counts must match the linked invoice before saving.",
       });
@@ -801,321 +1365,81 @@ router.post("/suppliers/commit-packing-list", async (req, res, next) => {
     }
 
     const commit = await db.transaction(async (tx) => {
-      const [currentInvoice] = await tx
-        .select()
-        .from(supplierInvoicesTable)
-        .where(eq(supplierInvoicesTable.id, supplierInvoiceId));
-      if (!currentInvoice) return { conflict: "The linked supplier invoice no longer exists." } as const;
-      if (advanceToDen102 && currentInvoice.movementStage !== 6) {
-        return { conflict: `This order is at movement stage ${currentInvoice.movementStage}, not stage 6 in Den 1.0.1.` } as const;
-      }
-
-      const currentMaterials = await tx
-        .select()
-        .from(containersTable)
-        .where(and(
-          eq(containersTable.supplierInvoiceId, supplierInvoiceId),
-          eq(containersTable.status, 1),
-        ));
-      if (
-        currentMaterials.length !== invoiceContext.materials.length ||
-        currentMaterials.some((material) => material.movementStage !== currentInvoice.movementStage)
-      ) {
-        return { conflict: "The invoice and its material orders are not synchronized; reconcile them before mapping the packing list." } as const;
-      }
+      const syncState = await checkInvoiceAndMaterialsSyncInTx(
+        tx,
+        supplierInvoiceId,
+        invoiceContext.materials.length,
+        advanceToDen102,
+      );
+      if ("conflict" in syncState) return { conflict: syncState.conflict } as const;
+      const { currentInvoice, currentMaterials } = syncState;
       const materialIds = currentMaterials.map((material) => material.id);
-      if (materialIds.length === 0) {
-        return { conflict: "The linked invoice has no active material orders." } as const;
-      }
       const [currentBundles, currentSlabs, existingPackingList] = await Promise.all([
         tx.select().from(bundlesTable).where(and(inArray(bundlesTable.containerId, materialIds), eq(bundlesTable.status, 1))),
         tx.select().from(slabsTable).where(and(inArray(slabsTable.containerId, materialIds), eq(slabsTable.status, 1))),
         tx.select().from(supplierPackingListsTable).where(eq(supplierPackingListsTable.supplierInvoiceId, supplierInvoiceId)),
       ]);
-      const existingMappings = existingPackingList?.[0]
-        ? await tx
-            .select({ id: supplierPackingListItemsTable.id })
-            .from(supplierPackingListItemsTable)
-            .where(eq(supplierPackingListItemsTable.supplierPackingListId, existingPackingList[0].id))
-        : [];
-      if (existingMappings.length > 0) {
+      const existingMappingsCount = await loadExistingPackingListMappingsCount(tx, existingPackingList?.[0]?.id);
+      if (existingMappingsCount > 0) {
         return { conflict: "This invoice already has an assigned packing list. Use its existing mapping before advancing." } as const;
       }
-      if (
-        result.slabItems.length !== currentSlabs.length ||
-        new Set(result.slabItems.map((item) => item.slabId)).size !== currentSlabs.length ||
-        currentBundles.length !== new Set(result.slabItems.map((item) => item.bundleId)).size
-      ) {
-        return { conflict: "The packing-list mapping no longer covers every active slab and bundle on the invoice." } as const;
-      }
+      const validated = validateCommitAssignmentsInTx({
+        slabItems: result.slabItems,
+        currentMaterials,
+        currentBundles,
+        currentSlabs,
+      });
+      if (!validated.ok) return { conflict: validated.conflict } as const;
+      const { bundleCodeById, slabById } = validated;
 
-      const containerById = new Map(currentMaterials.map((material) => [material.id, material]));
-      const bundleById = new Map(currentBundles.map((bundle) => [bundle.id, bundle]));
-      const slabById = new Map(currentSlabs.map((slab) => [slab.id, slab]));
-      const assignmentCountByBundle = new Map<number, number>();
-      const bundleCodeById = new Map<number, string>();
-      for (const assignment of result.slabItems) {
-        const slab = slabById.get(assignment.slabId);
-        const bundle = bundleById.get(assignment.bundleId);
-        const material = containerById.get(slab?.containerId ?? -1);
-        if (
-          !slab ||
-          !bundle ||
-          !material ||
-          slab.bundleId !== bundle.id ||
-          bundle.containerId !== slab.containerId ||
-          slab.qbrSlabId !== assignment.slabQbrId ||
-          bundle.qbrBundleId !== assignment.bundleQbrId ||
-          material.qbrContainerId !== assignment.materialOrderCode
-        ) {
-          return { conflict: "A packing-list row no longer matches its saved bundle and slab IDs." } as const;
-        }
-        const priorCode = bundleCodeById.get(bundle.id);
-        if (priorCode && normalizeIdentifier(priorCode) !== normalizeIdentifier(assignment.supplierBundleCode)) {
-          return { conflict: `Bundle ${bundle.qbrBundleId} was matched to more than one supplier bundle code.` } as const;
-        }
-        if (
-          bundle.supplierBundleCode &&
-          normalizeIdentifier(bundle.supplierBundleCode) !== normalizeIdentifier(assignment.supplierBundleCode)
-        ) {
-          return { conflict: `Bundle ${bundle.qbrBundleId} already has a different supplier bundle code.` } as const;
-        }
-        bundleCodeById.set(bundle.id, assignment.supplierBundleCode);
-        assignmentCountByBundle.set(bundle.id, (assignmentCountByBundle.get(bundle.id) ?? 0) + 1);
-      }
-      if (currentBundles.some((bundle) => assignmentCountByBundle.get(bundle.id) !== currentSlabs.filter((slab) => slab.bundleId === bundle.id).length)) {
-        return { conflict: "At least one supplier bundle does not map to all of its saved slabs." } as const;
-      }
-      if (
-        advanceToDen102 &&
-        (currentInvoice.movementStage !== 6 ||
-          currentMaterials.some((material) => material.movementStage !== 6) ||
-          currentBundles.some((bundle) => bundle.movementStage !== 6) ||
-          currentSlabs.some((slab) => slab.movementStage !== 6 || slab.activeQuoteId != null))
-      ) {
+      if (advanceToDen102 && !isOrderSyncedAtDen101(currentInvoice, currentMaterials, currentBundles, currentSlabs)) {
         return { conflict: "The order, bundles, and slabs must all be unquoted and synchronized at Den 1.0.1 before advancing." } as const;
       }
 
       const tenantOrgId = getTenantOrgId(req);
-      const packingListValues = {
-        organizationId: tenantOrgId,
+      const upserted = await upsertPackingListAndItemsInTx({
+        tx,
+        existingId: existingPackingList?.[0]?.id,
+        tenantOrgId,
         supplierInvoiceId,
         packingListNumber: result.packingListNumber,
-        documentObjectPath: document.objectPath,
-        documentFileName: document.fileName,
-        documentMimeType: document.contentType,
-        documentSize: document.size,
-        totalBundleCount: expectedTotals.bundleCount,
-        totalSlabCount: expectedTotals.slabCount,
+        document,
+        expectedTotals,
         summary: result.summary,
         lineItems: result.lineItems,
-        ingestedBy: performedBy,
-      };
-      const saved = existingPackingList?.[0]
-        ? (await tx
-            .update(supplierPackingListsTable)
-            .set(packingListValues)
-            .where(eq(supplierPackingListsTable.id, existingPackingList[0].id))
-            .returning())[0]
-        : (await tx.insert(supplierPackingListsTable).values(packingListValues).returning())[0];
-      if (!saved) return { conflict: "The packing list could not be stored." } as const;
+        slabItems: result.slabItems,
+        performedBy,
+      });
+      if (!upserted) return { conflict: "The packing list could not be stored." } as const;
+      const { saved, plItemIdBySlabId } = upserted;
 
-      const insertedPlItems = await tx
-        .insert(supplierPackingListItemsTable)
-        .values(
-          result.slabItems.map((item) => ({
-            organizationId: tenantOrgId,
-            supplierPackingListId: saved.id,
-            rowNumber: item.rowNumber,
-            supplierSlabNumber: item.supplierSlabNumber,
-            materialOrderCode: item.materialOrderCode,
-            supplierBundleCode: item.supplierBundleCode,
-            supplierBlockCode: item.supplierBlockCode,
-            productDescription: item.productDescription,
-            slabWidth: item.slabWidth ?? null,
-            slabHeight: item.slabHeight ?? null,
-            slabCm: item.slabCm ?? null,
-            slabSqft: item.slabSqft ?? null,
-            slabSqm: item.slabSqm ?? null,
-            slabQuantity: item.slabQuantity ?? null,
-            slabNetKg: item.slabNetKg ?? null,
-            slabGrossKg: item.slabGrossKg ?? null,
-            bundleId: item.bundleId,
-            bundleQbrId: item.bundleQbrId,
-            slabId: item.slabId,
-            slabQbrId: item.slabQbrId,
-            performedBy,
-          })),
-        )
-        .returning();
-      const plItemIdBySlabId = new Map(insertedPlItems.map((row) => [row.slabId, row.id]));
+      await persistCommittedSlabsAndCostLedger({
+        tx,
+        tenantOrgId,
+        supplierInvoiceId,
+        slabItems: result.slabItems,
+        slabById,
+        plItemIdBySlabId,
+      });
 
-      const [birthstonesForCost, invoiceItemsForCost] = await Promise.all([
-        tx
-          .select()
-          .from(birthstonesTable)
-          .where(eq(birthstonesTable.organizationId, tenantOrgId)),
-        tx
-          .select()
-          .from(supplierInvoiceItemsTable)
-          .where(eq(supplierInvoiceItemsTable.supplierInvoiceId, supplierInvoiceId)),
-      ]);
-      const birthstoneById = new Map(birthstonesForCost.map((stone) => [stone.id, stone]));
-      const invoiceItemByMaterialId = new Map(
-        invoiceItemsForCost
-          .filter((row) => row.materialOrderId != null)
-          .map((row) => [row.materialOrderId!, row]),
-      );
-
-      for (const item of result.slabItems) {
-        const slab = slabById.get(item.slabId);
-        if (!slab) continue;
-        const bs = birthstoneById.get(slab.birthstoneId);
-        const invItem = invoiceItemByMaterialId.get(slab.containerId);
-        const exactSqft = item.slabSqft ?? slab.sqFt;
-        const unitSqftRate = invItem?.unitPricePerSqft ?? bs?.defaultPricePerSqFt ?? 0;
-        const costBasis =
-          invItem?.unitPricePerSqm != null && item.slabSqm != null
-            ? Math.round(invItem.unitPricePerSqm * item.slabSqm * 100) / 100
-            : unitSqftRate > 0
-              ? Math.round(unitSqftRate * exactSqft * 100) / 100
-              : slab.slabCostBasis;
-        await tx
-          .update(slabsTable)
-          .set({
-            packingListItemId: plItemIdBySlabId.get(slab.id) ?? null,
-            slabNo: item.supplierSlabNumber,
-            slabWidth: item.slabWidth ?? slab.slabWidth,
-            slabHeight: item.slabHeight ?? slab.slabHeight,
-            slabCm: item.slabCm ?? null,
-            slabSqft: exactSqft,
-            slabSqm: item.slabSqm ?? null,
-            slabQuantity: item.slabQuantity ?? 1,
-            slabNetKg: item.slabNetKg ?? null,
-            slabGrossKg: item.slabGrossKg ?? null,
-            slabCostBasis: costBasis ?? null,
-          })
-          .where(eq(slabsTable.id, slab.id));
-        await tx
-          .insert(slabCostLedgerTable)
-          .values({
-            organizationId: tenantOrgId,
-            slabId: slab.id,
-            supplierInvoiceItemId: invItem?.id ?? null,
-            unitCostPerSqft: unitSqftRate || null,
-            costBasis: costBasis ?? null,
-            setRetailPrice: slab.slabSetRetailPrice ?? slab.salesQuotePrice ?? null,
-          })
-          .onConflictDoUpdate({
-            target: slabCostLedgerTable.slabId,
-            set: {
-              supplierInvoiceItemId: invItem?.id ?? null,
-              unitCostPerSqft: unitSqftRate || null,
-              costBasis: costBasis ?? null,
-              updatedAt: new Date(),
-            },
-          });
-      }
-
-      for (const bundle of currentBundles) {
-        const assignments = result.slabItems.filter((item) => item.bundleId === bundle.id);
-        const blockCodes = [...new Set(assignments.map((item) => item.supplierBlockCode).filter((value): value is string => Boolean(value)))];
-        await tx
-          .update(bundlesTable)
-          .set({
-            supplierBundleCode: bundleCodeById.get(bundle.id)!,
-            ...(blockCodes.length === 1 ? { supplierBlockCode: blockCodes[0] } : {}),
-          })
-          .where(eq(bundlesTable.id, bundle.id));
-      }
+      await updateCommittedBundleCodesInTx(tx, currentBundles, result.slabItems, bundleCodeById);
 
       let movedToDen: string | null = null;
       let movedStage: number | null = null;
       if (advanceToDen102) {
-        const nextStage = 7;
-        const nextStageDef = getStageDef(nextStage);
-        const orderDen = resolveDenForStage(nextStage, {
-          whLocationId: 1,
-          whSlot: 0,
-          bundleRef: currentInvoice.orderCode ?? currentInvoice.vendorInvoiceNumber,
+        const moved = await advanceCommittedOrderToDen102InTx({
+          tx,
+          tenantOrgId,
+          supplierInvoiceId,
+          savedId: saved.id,
+          performedBy,
+          currentInvoice,
+          currentMaterials,
+          currentBundles,
+          currentSlabs,
         });
-        movedToDen = orderDen.denCode;
-        movedStage = nextStage;
-
-        await tx
-          .update(supplierInvoicesTable)
-          .set({ movementStage: nextStage, denCode: orderDen.denCode })
-          .where(eq(supplierInvoicesTable.id, supplierInvoiceId));
-        for (const material of currentMaterials) {
-          await tx
-            .update(containersTable)
-            .set({ movementStage: nextStage, whId: orderDen.whId, denCode: orderDen.denCode })
-            .where(eq(containersTable.id, material.id));
-        }
-        for (const bundle of currentBundles) {
-          await tx
-            .update(bundlesTable)
-            .set({
-              movementStage: nextStage,
-              whId: orderDen.whId,
-              whLocationId: orderDen.whLocationId,
-              whSlot: orderDen.whSlot,
-              denCode: orderDen.denCode,
-            })
-            .where(eq(bundlesTable.id, bundle.id));
-        }
-        for (const slab of currentSlabs) {
-          await tx
-            .update(slabsTable)
-            .set({
-              movementStage: nextStage,
-              whId: orderDen.whId,
-              whLocationId: orderDen.whLocationId,
-              whSlot: orderDen.whSlot,
-              denCode: orderDen.denCode,
-            })
-            .where(eq(slabsTable.id, slab.id));
-        }
-
-        const addMemo = async (
-          entityType: "container" | "bundle" | "slab",
-          entityId: number,
-          entityRef: string,
-          fromDen: string,
-        ) => {
-          const priorMemos = await tx
-            .select({ id: movementMemosTable.id })
-            .from(movementMemosTable)
-            .where(and(
-              eq(movementMemosTable.entityType, entityType),
-              eq(movementMemosTable.entityId, entityId),
-            ));
-          await tx.insert(movementMemosTable).values({
-            organizationId: getTenantOrgId(req),
-            entityType,
-            entityId,
-            entityRef,
-            version: priorMemos.length + 1,
-            fromDen,
-            toDen: orderDen.denCode,
-            fromStage: currentInvoice.movementStage,
-            toStage: nextStage,
-            eventLabel: nextStageDef.warehouseEvent,
-            performedBy,
-            isRollback: false,
-            qaConfirmed: true,
-            notes: `Supplier packing list ${saved.id} matched each slab row to its saved bundle and slab ID.`,
-          });
-        };
-        for (const material of currentMaterials) {
-          await addMemo("container", material.id, material.containerNumber, material.denCode);
-        }
-        for (const bundle of currentBundles) {
-          await addMemo("bundle", bundle.id, bundle.qbrBundleId, bundle.denCode);
-        }
-        for (const slab of currentSlabs) {
-          await addMemo("slab", slab.id, slab.qbrSlabId, slab.denCode);
-        }
+        movedToDen = moved.movedToDen;
+        movedStage = moved.movedStage;
       }
 
       return {

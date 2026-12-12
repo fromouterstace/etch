@@ -1,39 +1,62 @@
 import { Link } from "wouter";
 import { ArrowUpRight, ArrowRight, Undo2 } from "lucide-react";
-import { useGetDashboardSummary } from "@workspace/api-client-react";
+import { useGetDashboardSummary, type DashboardSummary } from "@workspace/api-client-react";
 import { PageHeader, Panel, Den, ErrorState, TableSkeleton, Empty, th, td, rowCls } from "@/components/bits";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PHASES, usd0, when, errMsg } from "@/lib/fmt";
 
-export default function Dashboard({ embedded }: { embedded?: boolean }) {
-  const { data, isLoading, isError, error, refetch } = useGetDashboardSummary();
-  if (isError) return <><PageHeader kicker="Command Center" title="Operations Ledger" /><ErrorState onRetry={() => refetch()} msg={errMsg(error)} /></>;
-  const maxStage = Math.max(1, ...(data?.stageCounts ?? []).map((s) => s.count));
-  const total = Math.max(1, data?.totalSlabs ?? 1);
-  const metrics = data ? [
+function buildDashboardMetrics(data: DashboardSummary | undefined) {
+  if (!data) return [];
+  return [
     { k: "Total slabs", v: data.totalSlabs.toLocaleString(), sub: "under custody" },
     { k: "Available · Showroom", v: data.availableShowroomSlabs.toLocaleString(), sub: "2.(1-10).(0-9)" },
     { k: "Locked in quotes", v: data.lockedInQuotesSlabs.toLocaleString(), sub: "reservation hold" },
     { k: "Active quotes", v: data.activeQuotesCount.toLocaleString(), sub: "open pipeline" },
     { k: "Pipeline value", v: usd0(data.pipelineQuoteValue), sub: "quoted, unpaid", accent: true },
     { k: "Paid revenue", v: usd0(data.paidRevenue), sub: "Square settled" },
-  ] : [];
-  return (
-    <div>
-      {!embedded && (<PageHeader kicker="Command Center · Live" title="Operations Ledger">
-        <Link href="/quotes" data-testid="link-new-quote" className="inline-flex items-center gap-1.5 bg-accent text-accent-foreground text-sm font-medium px-3.5 py-2 rounded-sm hover:-translate-y-px transition-transform">Build quote <ArrowUpRight className="w-4 h-4" /></Link>
-      </PageHeader>)}
+  ];
+}
 
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 border border-foreground/15 bg-card rounded-sm mb-6 rise">
-        {isLoading ? Array.from({ length: 6 }).map((_, i) => <div key={i} className="p-4 border-r border-foreground/10"><Skeleton className="h-3 w-20 mb-3" /><Skeleton className="h-7 w-24" /></div>) :
-          metrics.map((m, i) => (
+function DashboardMetricsStrip({
+  isLoading,
+  metrics,
+}: {
+  isLoading: boolean;
+  metrics: ReturnType<typeof buildDashboardMetrics>;
+}) {
+  return (
+    <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 border border-foreground/15 bg-card rounded-sm mb-6 rise">
+      {isLoading
+        ? Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="p-4 border-r border-foreground/10">
+              <Skeleton className="h-3 w-20 mb-3" />
+              <Skeleton className="h-7 w-24" />
+            </div>
+          ))
+        : metrics.map((m, i) => (
             <div key={m.k} data-testid={"metric-" + i} className="p-4 border-b xl:border-b-0 border-r border-foreground/10 last:border-r-0 group">
               <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">{m.k}</div>
               <div className={"font-display text-[28px] leading-none mt-2 font-semibold tabular-nums " + (m.accent ? "text-accent" : "")}>{m.v}</div>
               <div className="font-mono text-[10px] text-muted-foreground mt-1.5">{m.sub}</div>
             </div>
           ))}
-      </div>
+    </div>
+  );
+}
+
+export default function Dashboard({ embedded }: { embedded?: boolean }) {
+  const { data, isLoading, isError, error, refetch } = useGetDashboardSummary();
+  if (isError) return <><PageHeader kicker="Command Center" title="Operations Ledger" /><ErrorState onRetry={() => refetch()} msg={errMsg(error)} /></>;
+  const maxStage = Math.max(1, ...(data?.stageCounts ?? []).map((s) => s.count));
+  const total = Math.max(1, data?.totalSlabs ?? 1);
+  const metrics = buildDashboardMetrics(data);
+  return (
+    <div>
+      {!embedded && (<PageHeader kicker="Command Center · Live" title="Operations Ledger">
+        <Link href="/quotes" data-testid="link-new-quote" className="inline-flex items-center gap-1.5 bg-accent text-accent-foreground text-sm font-medium px-3.5 py-2 rounded-sm hover:-translate-y-px transition-transform">Build quote <ArrowUpRight className="w-4 h-4" /></Link>
+      </PageHeader>)}
+
+      <DashboardMetricsStrip isLoading={isLoading} metrics={metrics} />
 
       <div className="grid lg:grid-cols-[1.1fr_1fr] gap-6 mb-6">
         <Panel title="Den phases · 0 → 3" meta={data ? data.pendingDeletionsCount + " pending deletions" : undefined}>

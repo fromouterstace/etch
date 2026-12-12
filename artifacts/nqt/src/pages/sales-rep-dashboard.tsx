@@ -87,28 +87,24 @@ function Metric({
   );
 }
 
+function getQuoteStatusMeta(quote: SalesRepQuote): { label: string; style: string } {
+  if (quote.status !== 1) return { label: "Closed Draft", style: "border-[#dedfd9] bg-[#f0f0eb] text-[#747a72]" };
+  if (quote.cancelledAt || quote.stage === 0) return { label: "Lost", style: "border-[#e8c9bf] bg-[#f8eee9] text-[#9a4f3a]" };
+  if (quote.paidAt) return { label: "Won", style: "border-[#cad9ca] bg-[#edf3eb] text-[#46664c]" };
+  if (quote.invoiceCode) return { label: "Invoiced", style: "border-[#d8d6c3] bg-[#f4f2e8] text-[#746d46]" };
+  return { label: "Open", style: "border-[#d5dedb] bg-[#edf3f1] text-[#49685f]" };
+}
+
+function getGoalRemainingText(goal: { amount: number } | null | undefined, amountRemaining: number | null): string {
+  if (!goal) return "A goal has not been set for this month.";
+  if (goal.amount === 0) return "A zero-dollar goal is set for this month.";
+  if (amountRemaining === 0) return "Goal reached for this month.";
+  return `${money(amountRemaining ?? 0)} remaining to goal`;
+}
+
 function QuoteRow({ quote }: { quote: SalesRepQuote }) {
   const closed = quoteIsClosed(quote);
-  const statusLabel = quote.status !== 1
-    ? "Closed Draft"
-    : quote.cancelledAt
-      ? "Lost"
-      : quote.stage === 0
-        ? "Lost"
-      : quote.paidAt
-        ? "Won"
-        : quote.invoiceCode
-          ? "Invoiced"
-          : "Open";
-  const statusStyle = quote.status !== 1
-    ? "border-[#dedfd9] bg-[#f0f0eb] text-[#747a72]"
-    : quote.cancelledAt
-    ? "border-[#e8c9bf] bg-[#f8eee9] text-[#9a4f3a]"
-    : quote.paidAt
-      ? "border-[#cad9ca] bg-[#edf3eb] text-[#46664c]"
-      : quote.invoiceCode
-        ? "border-[#d8d6c3] bg-[#f4f2e8] text-[#746d46]"
-        : "border-[#d5dedb] bg-[#edf3f1] text-[#49685f]";
+  const { label: statusLabel, style: statusStyle } = getQuoteStatusMeta(quote);
   const activityDate = quote.paidAt || quote.cancelledAt || quote.invoicedAt || quote.quotedAt || quote.createdAt;
 
   return (
@@ -144,6 +140,137 @@ function QuoteRow({ quote }: { quote: SalesRepQuote }) {
   );
 }
 
+function SalesRepGoalPanel({
+  month,
+  goal,
+  progress,
+  amountRemaining,
+  canManageGoal,
+  goalAmount,
+  setGoalAmount,
+  setGoalDirty,
+  isPending,
+  code,
+  onSaveGoal,
+}: {
+  month: string;
+  goal: { amount: number } | null | undefined;
+  progress: number;
+  amountRemaining: number | null;
+  canManageGoal: boolean;
+  goalAmount: string;
+  setGoalAmount: (v: string) => void;
+  setGoalDirty: (v: boolean) => void;
+  isPending: boolean;
+  code: string;
+  onSaveGoal: () => void;
+}) {
+  const hasPositiveGoal = Boolean(goal && goal.amount > 0);
+  return (
+    <section data-testid="panel-monthly-goal" className="grid gap-5 rounded-2xl border border-[#d9ded6] bg-[#fbfaf6] p-5 sm:p-6 lg:grid-cols-[1fr_auto] lg:items-center">
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.15em] text-[#68786f]">
+              <Target className="h-4 w-4 text-[#718a73]" aria-hidden="true" /> Monthly goal
+            </p>
+            <p className="mt-2 font-mono text-2xl font-medium tracking-[-0.05em] text-[#233c33] tabular-nums" data-testid="value-monthly-goal">
+              {goal ? money(goal.amount) : "Goal not set"}
+            </p>
+          </div>
+          <div className="text-right">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#78847d]">Closed revenue</p>
+            <p data-testid="value-goal-progress" className="mt-1 font-mono text-xl font-medium tabular-nums text-[#345c50]">
+              {hasPositiveGoal ? `${progress.toFixed(1)}%` : "—"}
+            </p>
+          </div>
+        </div>
+        <div className="mt-4 h-2 overflow-hidden rounded-full bg-[#e6e9e1]" role="progressbar" aria-label="Monthly closed revenue goal progress" aria-valuenow={hasPositiveGoal ? Math.round(progress) : 0} aria-valuemin={0} aria-valuemax={100}>
+          <div className="h-full rounded-full bg-[#63816b] transition-[width] duration-500" style={{ width: `${progress}%` }} />
+        </div>
+        <p data-testid="text-goal-remaining" className="mt-2 text-xs text-[#79847d]">
+          {getGoalRemainingText(goal, amountRemaining)}
+        </p>
+      </div>
+
+      {canManageGoal && (
+        <form
+          className="flex flex-col gap-2 border-t border-[#e7e8e0] pt-4 lg:min-w-[310px] lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onSaveGoal();
+          }}
+        >
+          <Label htmlFor="monthly-goal-amount" className="text-xs font-medium text-[#53675d]">Set {monthName(month)} goal</Label>
+          <div className="flex gap-2">
+            <div className="relative min-w-0 flex-1">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-[#7c8980]">$</span>
+              <Input
+                id="monthly-goal-amount"
+                data-testid="input-monthly-goal"
+                aria-label="Monthly goal amount in USD"
+                type="number"
+                min="0"
+                step="0.01"
+                value={goalAmount}
+                onChange={(event) => {
+                  setGoalAmount(event.target.value);
+                  setGoalDirty(true);
+                }}
+                placeholder="0.00"
+                className="h-10 border-[#d6ddd4] bg-[#fffefa] pl-7 font-mono tabular-nums"
+              />
+            </div>
+            <Button
+              data-testid="button-save-monthly-goal"
+              type="submit"
+              disabled={isPending || !code || goalAmount.trim() === "" || Number(goalAmount) < 0}
+              className="h-10 shrink-0 bg-[#31584b] px-4 text-[#f7f6ef] hover:bg-[#26483d]"
+            >
+              {isPending ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : "Save goal"}
+            </Button>
+          </div>
+          <p className="text-[10px] text-[#89928a]">For {monthName(month)} · USD</p>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function SalesRepHeader({ rep, month }: { rep: { fullName: string; role: string; userCode: string }; month: string }) {
+  return (
+    <header className="relative overflow-hidden rounded-2xl border border-[#d5ddd4] bg-[#e9eee7] px-5 py-6 sm:px-8 sm:py-8">
+      <div className="pointer-events-none absolute -right-20 -top-32 h-80 w-80 rounded-full border border-[#c7d4c9] opacity-70" />
+      <div className="pointer-events-none absolute -right-5 -top-16 h-64 w-64 rounded-full border border-[#c7d4c9] opacity-60" />
+      <div className="relative flex flex-col justify-between gap-5 md:flex-row md:items-end">
+        <div>
+          <div className="mb-3 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.19em] text-[#60766b]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#66856d]" />
+            Sales performance / representative
+          </div>
+          <h1 data-testid="text-rep-name" className="font-display text-3xl font-semibold tracking-[-0.055em] text-[#203b32] sm:text-[42px]">
+            {rep.fullName}
+          </h1>
+          <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[#67776e]">
+            <span>{rep.role}</span><span aria-hidden="true">·</span><span>{rep.userCode}</span><span aria-hidden="true">·</span>
+            <span data-testid="text-rep-month">{monthName(month)}</span>
+          </p>
+        </div>
+        <div className="flex items-center gap-2 self-start rounded-full border border-[#cbd7cc] bg-[#f6f7f2]/75 px-3 py-2 text-[11px] font-medium text-[#597064] md:self-auto">
+          <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
+          Month to date
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function getVisibleRepQuotes(quotes: SalesRepQuote[], openQuotes: SalesRepQuote[], closedQuotes: SalesRepQuote[], scope: HistoryScope): SalesRepQuote[] {
+  if (scope === "open") return openQuotes;
+  if (scope === "closed") return closedQuotes;
+  return quotes;
+}
+
 export default function SalesRepDashboard({ params }: Props) {
   const username = params.username;
   const { data, isLoading, isError, error, refetch } = useGetSalesRepDashboard(username);
@@ -170,7 +297,7 @@ export default function SalesRepDashboard({ params }: Props) {
   const quotes = data?.quotes ?? [];
   const openQuotes = useMemo(() => quotes.filter((quote) => !quoteIsClosed(quote)), [quotes]);
   const closedQuotes = useMemo(() => quotes.filter(quoteIsClosed), [quotes]);
-  const visibleQuotes = scope === "open" ? openQuotes : scope === "closed" ? closedQuotes : quotes;
+  const visibleQuotes = getVisibleRepQuotes(quotes, openQuotes, closedQuotes, scope);
 
   const saveGoal = () => {
     if (!data || !code || goalAmount.trim() === "") return;
@@ -219,29 +346,7 @@ export default function SalesRepDashboard({ params }: Props) {
 
   return (
     <main className="mx-auto w-full max-w-[1440px] space-y-6 pb-8 text-[#253a33]">
-      <header className="relative overflow-hidden rounded-2xl border border-[#d5ddd4] bg-[#e9eee7] px-5 py-6 sm:px-8 sm:py-8">
-        <div className="pointer-events-none absolute -right-20 -top-32 h-80 w-80 rounded-full border border-[#c7d4c9] opacity-70" />
-        <div className="pointer-events-none absolute -right-5 -top-16 h-64 w-64 rounded-full border border-[#c7d4c9] opacity-60" />
-        <div className="relative flex flex-col justify-between gap-5 md:flex-row md:items-end">
-          <div>
-            <div className="mb-3 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.19em] text-[#60766b]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#66856d]" />
-              Sales performance / representative
-            </div>
-            <h1 data-testid="text-rep-name" className="font-display text-3xl font-semibold tracking-[-0.055em] text-[#203b32] sm:text-[42px]">
-              {rep.fullName}
-            </h1>
-            <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[#67776e]">
-              <span>{rep.role}</span><span aria-hidden="true">·</span><span>{rep.userCode}</span><span aria-hidden="true">·</span>
-              <span data-testid="text-rep-month">{monthName(month)}</span>
-            </p>
-          </div>
-          <div className="flex items-center gap-2 self-start rounded-full border border-[#cbd7cc] bg-[#f6f7f2]/75 px-3 py-2 text-[11px] font-medium text-[#597064] md:self-auto">
-            <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
-            Month to date
-          </div>
-        </div>
-      </header>
+      <SalesRepHeader rep={rep} month={month} />
 
       <section aria-label={`${monthName(month)} performance metrics`} className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Metric label="Open quote value" value={money(metrics.openQuoteValue)} note={`${metrics.openQuoteCount} active quotes`} icon={Clock3} accent testId="metric-open-quote-value" />
@@ -254,75 +359,19 @@ export default function SalesRepDashboard({ params }: Props) {
         <Metric label="Win percentage" value={`${Number(metrics.winPercentage).toFixed(1)}%`} note="Won share of closed quotes" icon={Trophy} testId="metric-win-percentage" />
       </section>
 
-      <section data-testid="panel-monthly-goal" className="grid gap-5 rounded-2xl border border-[#d9ded6] bg-[#fbfaf6] p-5 sm:p-6 lg:grid-cols-[1fr_auto] lg:items-center">
-        <div>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.15em] text-[#68786f]">
-                <Target className="h-4 w-4 text-[#718a73]" aria-hidden="true" /> Monthly goal
-              </p>
-              <p className="mt-2 font-mono text-2xl font-medium tracking-[-0.05em] text-[#233c33] tabular-nums" data-testid="value-monthly-goal">
-                {goal ? money(goal.amount) : "Goal not set"}
-              </p>
-            </div>
-            <div className="text-right">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#78847d]">Closed revenue</p>
-              <p data-testid="value-goal-progress" className="mt-1 font-mono text-xl font-medium tabular-nums text-[#345c50]">
-                {goal && goal.amount > 0 ? `${progress.toFixed(1)}%` : "—"}
-              </p>
-            </div>
-          </div>
-          <div className="mt-4 h-2 overflow-hidden rounded-full bg-[#e6e9e1]" role="progressbar" aria-label="Monthly closed revenue goal progress" aria-valuenow={goal && goal.amount > 0 ? Math.round(progress) : 0} aria-valuemin={0} aria-valuemax={100}>
-            <div className="h-full rounded-full bg-[#63816b] transition-[width] duration-500" style={{ width: `${progress}%` }} />
-          </div>
-          <p data-testid="text-goal-remaining" className="mt-2 text-xs text-[#79847d]">
-            {!goal ? "A goal has not been set for this month." : goal.amount === 0 ? "A zero-dollar goal is set for this month." : amountRemaining === 0 ? "Goal reached for this month." : `${money(amountRemaining ?? 0)} remaining to goal`}
-          </p>
-        </div>
-
-        {canManageGoal && (
-          <form
-            className="flex flex-col gap-2 border-t border-[#e7e8e0] pt-4 lg:min-w-[310px] lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0"
-            onSubmit={(event) => {
-              event.preventDefault();
-              saveGoal();
-            }}
-          >
-            <Label htmlFor="monthly-goal-amount" className="text-xs font-medium text-[#53675d]">
-              Set {monthName(month)} goal
-            </Label>
-            <div className="flex gap-2">
-              <div className="relative min-w-0 flex-1">
-                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-[#7c8980]">$</span>
-                <Input
-                  id="monthly-goal-amount"
-                  data-testid="input-monthly-goal"
-                  aria-label="Monthly goal amount in USD"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={goalAmount}
-                  onChange={(event) => {
-                    setGoalAmount(event.target.value);
-                    setGoalDirty(true);
-                  }}
-                  placeholder="0.00"
-                  className="h-10 border-[#d6ddd4] bg-[#fffefa] pl-7 font-mono tabular-nums"
-                />
-              </div>
-              <Button
-                data-testid="button-save-monthly-goal"
-                type="submit"
-                disabled={goalMutation.isPending || !code || goalAmount.trim() === "" || Number(goalAmount) < 0}
-                className="h-10 shrink-0 bg-[#31584b] px-4 text-[#f7f6ef] hover:bg-[#26483d]"
-              >
-                {goalMutation.isPending ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : "Save goal"}
-              </Button>
-            </div>
-            <p className="text-[10px] text-[#89928a]">For {monthName(month)} · USD</p>
-          </form>
-        )}
-      </section>
+      <SalesRepGoalPanel
+        month={month}
+        goal={goal}
+        progress={progress}
+        amountRemaining={amountRemaining}
+        canManageGoal={canManageGoal}
+        goalAmount={goalAmount}
+        setGoalAmount={setGoalAmount}
+        setGoalDirty={setGoalDirty}
+        isPending={goalMutation.isPending}
+        code={code}
+        onSaveGoal={saveGoal}
+      />
 
       <section className="overflow-hidden rounded-2xl border border-[#d9ded6] bg-[#fbfaf6]" aria-labelledby="quote-history-title">
         <div className="flex flex-col gap-4 border-b border-[#e4e6de] px-4 py-5 sm:flex-row sm:items-end sm:justify-between sm:px-6">

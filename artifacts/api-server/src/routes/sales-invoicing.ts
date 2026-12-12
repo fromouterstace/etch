@@ -118,6 +118,58 @@ async function recordSlabMemo(input: {
   });
 }
 
+function formatQuoteDetailHeader(
+  quote: typeof salesQuotesTable.$inferSelect,
+  slabCount: number,
+) {
+  return {
+    id: quote.id,
+    quoteCode: quote.quoteCode,
+    clientId: quote.clientId ?? null,
+    invoiceCode: quote.invoiceCode ?? null,
+    transactionId: quote.transactionId ?? null,
+    clientName: quote.clientName,
+    clientEmail: quote.clientEmail ?? null,
+    clientPhone: quote.clientPhone ?? null,
+    employeeInitials: quote.employeeInitials,
+    salesRepUserId: quote.salesRepUserId,
+    stage: quote.stage,
+    stageLabel: QUOTE_STAGE_LABELS[quote.stage] ?? `Stage ${quote.stage}`,
+    subtotal: quote.subtotal,
+    discountTotal: quote.discountTotal,
+    totalAmount: quote.totalAmount,
+    slabCount,
+    status: quote.status,
+    quotedAt: quote.quotedAt ? quote.quotedAt.toISOString() : null,
+    invoicedAt: quote.invoicedAt ? quote.invoicedAt.toISOString() : null,
+    cancelledAt: quote.cancelledAt ? quote.cancelledAt.toISOString() : null,
+    paidAt: quote.paidAt ? quote.paidAt.toISOString() : null,
+    createdAt: quote.createdAt.toISOString(),
+  };
+}
+
+function formatInvoiceSnapshot(invoice: typeof salesInvoicesTable.$inferSelect | undefined) {
+  if (!invoice) return null;
+  return {
+    id: invoice.id,
+    invoiceCode: invoice.invoiceCode,
+    status: invoice.status,
+    subtotal: invoice.subtotal,
+    discountTotal: invoice.discountTotal,
+    salesTaxRatePercent: invoice.salesTaxRatePercent,
+    salesTaxAmount: invoice.salesTaxAmount,
+    processingFeeRatePercent: invoice.processingFeeRatePercent,
+    processingFeeAmount: invoice.processingFeeAmount,
+    cashTotal: invoice.cashTotal,
+    totalAmount: invoice.totalAmount,
+    pricingSnapshotVersion: invoice.pricingSnapshotVersion,
+    paymentUrl: invoice.paymentUrl,
+    paymentProviderName: invoice.paymentProviderName,
+    issuedAt: invoice.issuedAt.toISOString(),
+    paidAt: invoice.paidAt?.toISOString() ?? null,
+  };
+}
+
 async function buildInvoiceQuoteDetail(quoteId: number, organizationId: number) {
   const [quote] = await db
     .select()
@@ -186,50 +238,8 @@ async function buildInvoiceQuoteDetail(quoteId: number, organizationId: number) 
   const slabMap = new Map(slabs.map((s) => [s.id, s]));
 
   return {
-    quote: {
-      id: quote.id,
-      quoteCode: quote.quoteCode,
-      clientId: quote.clientId ?? null,
-      invoiceCode: quote.invoiceCode ?? null,
-      transactionId: quote.transactionId ?? null,
-      clientName: quote.clientName,
-      clientEmail: quote.clientEmail ?? null,
-      clientPhone: quote.clientPhone ?? null,
-      employeeInitials: quote.employeeInitials,
-      salesRepUserId: quote.salesRepUserId,
-      stage: quote.stage,
-      stageLabel: QUOTE_STAGE_LABELS[quote.stage] ?? `Stage ${quote.stage}`,
-      subtotal: quote.subtotal,
-      discountTotal: quote.discountTotal,
-      totalAmount: quote.totalAmount,
-      slabCount: slabIds.length,
-      status: quote.status,
-      quotedAt: quote.quotedAt ? quote.quotedAt.toISOString() : null,
-      invoicedAt: quote.invoicedAt ? quote.invoicedAt.toISOString() : null,
-      cancelledAt: quote.cancelledAt ? quote.cancelledAt.toISOString() : null,
-      paidAt: quote.paidAt ? quote.paidAt.toISOString() : null,
-      createdAt: quote.createdAt.toISOString(),
-    },
-    invoice: invoice
-      ? {
-          id: invoice.id,
-          invoiceCode: invoice.invoiceCode,
-          status: invoice.status,
-          subtotal: invoice.subtotal,
-          discountTotal: invoice.discountTotal,
-          salesTaxRatePercent: invoice.salesTaxRatePercent,
-          salesTaxAmount: invoice.salesTaxAmount,
-          processingFeeRatePercent: invoice.processingFeeRatePercent,
-          processingFeeAmount: invoice.processingFeeAmount,
-          cashTotal: invoice.cashTotal,
-          totalAmount: invoice.totalAmount,
-          pricingSnapshotVersion: invoice.pricingSnapshotVersion,
-          paymentUrl: invoice.paymentUrl,
-          paymentProviderName: invoice.paymentProviderName,
-          issuedAt: invoice.issuedAt.toISOString(),
-          paidAt: invoice.paidAt?.toISOString() ?? null,
-        }
-      : null,
+    quote: formatQuoteDetailHeader(quote, slabIds.length),
+    invoice: formatInvoiceSnapshot(invoice),
     lineItems: items.map((i) => {
       const s = i.slabId ? slabMap.get(i.slabId) : undefined;
       return {
@@ -367,35 +377,159 @@ router.get("/invoices/:invoiceId", async (req, res, next): Promise<void> => {
   }
 });
 
+function computeInvoiceLedgerStatus(
+  ledger: Array<{ status: string; amount: number }>,
+  totalAmount: number,
+): { invoiceStatus: "refunded" | "paid" | "partially_paid" | "issued"; netPaid: number } {
+  const paidTotal = ledger
+    .filter((row) => row.status === "paid")
+    .reduce((sum, row) => sum + row.amount, 0);
+  const refundedTotal = ledger
+    .filter((row) => row.status === "refunded")
+    .reduce((sum, row) => sum + row.amount, 0);
+  const netPaid = Math.max(0, Math.round((paidTotal - refundedTotal) * 100) / 100);
+  if (refundedTotal > 0 && netPaid === 0) return { invoiceStatus: "refunded", netPaid };
+  if (netPaid >= totalAmount) return { invoiceStatus: "paid", netPaid };
+  if (netPaid > 0) return { invoiceStatus: "partially_paid", netPaid };
+  return { invoiceStatus: "issued", netPaid };
+}
+
+async function hasDuplicateExternalPayment(
+  organizationId: number,
+  provider: string,
+  externalReference: string | null,
+): Promise<boolean> {
+  if (!externalReference) return false;
+  const [duplicate] = await db
+    .select({ id: paymentTransactionsTable.id })
+    .from(paymentTransactionsTable)
+    .where(
+      and(
+        eq(paymentTransactionsTable.organizationId, organizationId),
+        eq(paymentTransactionsTable.provider, provider),
+        eq(paymentTransactionsTable.externalReference, externalReference),
+      ),
+    )
+    .limit(1);
+  return Boolean(duplicate);
+}
+
+async function transitionPaidInvoiceSlabsToSold(input: {
+  organizationId: number;
+  invoice: typeof salesInvoicesTable.$inferSelect;
+  fullyPaidAt: Date;
+  recordedBy: string;
+}): Promise<void> {
+  await db
+    .update(salesQuotesTable)
+    .set({ stage: 4, paidAt: input.fullyPaidAt })
+    .where(
+      and(
+        eq(salesQuotesTable.id, input.invoice.sourceQuoteId),
+        eq(salesQuotesTable.organizationId, input.organizationId),
+      ),
+    );
+  const inventoryItems = await db
+    .select({ slabId: salesInvoiceItemsTable.slabId })
+    .from(salesInvoiceItemsTable)
+    .where(
+      and(
+        eq(salesInvoiceItemsTable.organizationId, input.organizationId),
+        eq(salesInvoiceItemsTable.invoiceId, input.invoice.id),
+        eq(salesInvoiceItemsTable.lineType, "inventory"),
+        isNotNull(salesInvoiceItemsTable.slabId),
+      ),
+    );
+  const slabIds = [...new Set(inventoryItems.flatMap((item) => (item.slabId == null ? [] : [item.slabId])))];
+  if (slabIds.length === 0) return;
+
+  const slabsToSell = await db
+    .select()
+    .from(slabsTable)
+    .where(
+      and(
+        eq(slabsTable.organizationId, input.organizationId),
+        inArray(slabsTable.id, slabIds),
+        eq(slabsTable.status, 1),
+        eq(slabsTable.whId, 2),
+        eq(slabsTable.denCode, `2.0.5.${input.invoice.invoiceCode}`),
+        eq(slabsTable.movementStage, 17),
+      ),
+    );
+  for (const slab of slabsToSell) {
+    await db
+      .update(slabsTable)
+      .set({ whId: 3, whLocationId: 0, whSlot: 0, denCode: "3.0.0", movementStage: 19 })
+      .where(
+        and(
+          eq(slabsTable.id, slab.id),
+          eq(slabsTable.organizationId, input.organizationId),
+          eq(slabsTable.denCode, `2.0.5.${input.invoice.invoiceCode}`),
+        ),
+      );
+    await recordSlabMemo({
+      organizationId: input.organizationId,
+      slabId: slab.id,
+      slabRef: slab.qbrSlabId,
+      fromDen: slab.denCode,
+      toDen: "3.0.0",
+      fromStage: slab.movementStage,
+      toStage: 19,
+      eventLabel: `SOLD: Sales invoice ${input.invoice.invoiceCode} paid in full`,
+      performedBy: input.recordedBy,
+      notes: `Invoice ${input.invoice.invoiceCode} reached its full paid amount.`,
+    });
+  }
+}
+
+function parsePaymentInput(
+  rawParams: unknown,
+  rawBody: unknown,
+):
+  | {
+      ok: true;
+      invoiceId: number;
+      amount: number;
+      status: "pending" | "paid" | "failed" | "refunded" | "voided";
+      provider: string;
+      paymentMethod: string;
+      externalReference: string | null;
+      recordedBy: string;
+    }
+  | { ok: false; error: string } {
+  const parsedParams = RecordInvoicePaymentParams.safeParse(rawParams);
+  if (!parsedParams.success) return { ok: false, error: parsedParams.error.message };
+  const parsedBody = RecordInvoicePaymentBody.safeParse(rawBody);
+  if (!parsedBody.success) return { ok: false, error: parsedBody.error.message };
+  const provider = parsedBody.data.provider.trim();
+  const paymentMethod = parsedBody.data.paymentMethod.trim();
+  if (!provider || !paymentMethod) {
+    return {
+      ok: false,
+      error: "invoiceId, positive amount, provider, payment method, and valid status are required.",
+    };
+  }
+  return {
+    ok: true,
+    invoiceId: parsedParams.data.invoiceId,
+    amount: parsedBody.data.amount,
+    status: parsedBody.data.status,
+    provider,
+    paymentMethod,
+    externalReference: parsedBody.data.externalReference?.trim() || null,
+    recordedBy: parsedBody.data.recordedBy?.trim() || "SALES_REP",
+  };
+}
+
 router.post("/invoices/:invoiceId/payments", async (req, res, next): Promise<void> => {
   try {
-    const parsedParams = RecordInvoicePaymentParams.safeParse(req.params);
-    if (!parsedParams.success) {
-      res.status(400).json({ error: parsedParams.error.message });
+    const input = parsePaymentInput(req.params, req.body);
+    if (!input.ok) {
+      res.status(400).json({ error: input.error });
       return;
     }
-    const parsedBody = RecordInvoicePaymentBody.safeParse(req.body);
-    if (!parsedBody.success) {
-      res.status(400).json({ error: parsedBody.error.message });
-      return;
-    }
-    const invoiceId = parsedParams.data.invoiceId;
     const organizationId = req.tenant!.organizationId;
-    const { amount, status } = parsedBody.data;
-    const provider = parsedBody.data.provider.trim();
-    const paymentMethod = parsedBody.data.paymentMethod.trim();
-    const externalReference =
-      typeof parsedBody.data.externalReference === "string" && parsedBody.data.externalReference.trim()
-        ? parsedBody.data.externalReference.trim()
-        : null;
-    const recordedBy =
-      typeof parsedBody.data.recordedBy === "string" && parsedBody.data.recordedBy.trim()
-        ? parsedBody.data.recordedBy.trim()
-        : "SALES_REP";
-    if (!provider || !paymentMethod) {
-      res.status(400).json({ error: "invoiceId, positive amount, provider, payment method, and valid status are required." });
-      return;
-    }
+    const { invoiceId, amount, status, provider, paymentMethod, externalReference, recordedBy } = input;
     const [invoice] = await db
       .select()
       .from(salesInvoicesTable)
@@ -409,22 +543,9 @@ router.post("/invoices/:invoiceId/payments", async (req, res, next): Promise<voi
       res.status(404).json({ error: "Sales invoice not found." });
       return;
     }
-    if (externalReference) {
-      const [duplicate] = await db
-        .select({ id: paymentTransactionsTable.id })
-        .from(paymentTransactionsTable)
-        .where(
-          and(
-            eq(paymentTransactionsTable.organizationId, organizationId),
-            eq(paymentTransactionsTable.provider, provider),
-            eq(paymentTransactionsTable.externalReference, externalReference),
-          ),
-        )
-        .limit(1);
-      if (duplicate) {
-        res.status(409).json({ error: "A payment with that provider reference already exists." });
-        return;
-      }
+    if (await hasDuplicateExternalPayment(organizationId, provider, externalReference)) {
+      res.status(409).json({ error: "A payment with that provider reference already exists." });
+      return;
     }
     const paidAt = status === "paid" ? new Date() : null;
     const [payment] = await db
@@ -455,21 +576,7 @@ router.post("/invoices/:invoiceId/payments", async (req, res, next): Promise<voi
           eq(paymentTransactionsTable.salesInvoiceId, invoice.id),
         ),
       );
-    const paidTotal = ledger
-      .filter((row) => row.status === "paid")
-      .reduce((sum, row) => sum + row.amount, 0);
-    const refundedTotal = ledger
-      .filter((row) => row.status === "refunded")
-      .reduce((sum, row) => sum + row.amount, 0);
-    const netPaid = Math.max(0, Math.round((paidTotal - refundedTotal) * 100) / 100);
-    const invoiceStatus =
-      refundedTotal > 0 && netPaid === 0
-        ? "refunded"
-        : netPaid >= invoice.totalAmount
-          ? "paid"
-          : netPaid > 0
-            ? "partially_paid"
-            : "issued";
+    const { invoiceStatus, netPaid } = computeInvoiceLedgerStatus(ledger, invoice.totalAmount);
     await db
       .update(salesInvoicesTable)
       .set({
@@ -483,67 +590,12 @@ router.post("/invoices/:invoiceId/payments", async (req, res, next): Promise<voi
         ),
       );
     if (invoiceStatus === "paid") {
-      const fullyPaidAt = paidAt ?? invoice.paidAt ?? new Date();
-      await db
-        .update(salesQuotesTable)
-        .set({ stage: 4, paidAt: fullyPaidAt })
-        .where(
-          and(
-            eq(salesQuotesTable.id, invoice.sourceQuoteId),
-            eq(salesQuotesTable.organizationId, organizationId),
-          ),
-        );
-      const inventoryItems = await db
-        .select({ slabId: salesInvoiceItemsTable.slabId })
-        .from(salesInvoiceItemsTable)
-        .where(
-          and(
-            eq(salesInvoiceItemsTable.organizationId, organizationId),
-            eq(salesInvoiceItemsTable.invoiceId, invoice.id),
-            eq(salesInvoiceItemsTable.lineType, "inventory"),
-            isNotNull(salesInvoiceItemsTable.slabId),
-          ),
-        );
-      const slabIds = [...new Set(inventoryItems.flatMap((item) => item.slabId == null ? [] : [item.slabId]))];
-      if (slabIds.length > 0) {
-        const slabsToSell = await db
-          .select()
-          .from(slabsTable)
-          .where(
-            and(
-              eq(slabsTable.organizationId, organizationId),
-              inArray(slabsTable.id, slabIds),
-              eq(slabsTable.status, 1),
-              eq(slabsTable.whId, 2),
-              eq(slabsTable.denCode, `2.0.5.${invoice.invoiceCode}`),
-              eq(slabsTable.movementStage, 17),
-            ),
-          );
-        for (const slab of slabsToSell) {
-          await db
-            .update(slabsTable)
-            .set({ whId: 3, whLocationId: 0, whSlot: 0, denCode: "3.0.0", movementStage: 19 })
-            .where(
-              and(
-                eq(slabsTable.id, slab.id),
-                eq(slabsTable.organizationId, organizationId),
-                eq(slabsTable.denCode, `2.0.5.${invoice.invoiceCode}`),
-              ),
-            );
-          await recordSlabMemo({
-            organizationId,
-            slabId: slab.id,
-            slabRef: slab.qbrSlabId,
-            fromDen: slab.denCode,
-            toDen: "3.0.0",
-            fromStage: slab.movementStage,
-            toStage: 19,
-            eventLabel: `SOLD: Sales invoice ${invoice.invoiceCode} paid in full`,
-            performedBy: recordedBy,
-            notes: `Invoice ${invoice.invoiceCode} reached its full paid amount.`,
-          });
-        }
-      }
+      await transitionPaidInvoiceSlabsToSold({
+        organizationId,
+        invoice,
+        fullyPaidAt: paidAt ?? invoice.paidAt ?? new Date(),
+        recordedBy,
+      });
     }
     res.status(201).json(
       RecordInvoicePaymentResponse.parse({
@@ -557,15 +609,49 @@ router.post("/invoices/:invoiceId/payments", async (req, res, next): Promise<voi
   }
 });
 
+function isPositiveInt(value: number): boolean {
+  return Number.isInteger(value) && value > 0;
+}
+
+function isShowroomSlabAvailable(slab: {
+  whId: number;
+  movementStage: number;
+  activeQuoteId: number | null;
+  denCode: string;
+}): boolean {
+  return (
+    slab.whId === 2 &&
+    slab.movementStage === 15 &&
+    slab.activeQuoteId == null &&
+    SHOWROOM_DEN_PATTERN.test(slab.denCode)
+  );
+}
+
+function formatAddedSlabDescription(
+  bs: { stoneSpeciesName?: string; stoneClassName?: string; stoneFinishName?: string } | undefined,
+  slab: { qbrSlabId: string; sqFt: number },
+): string {
+  const species = bs?.stoneSpeciesName ?? "Stone";
+  const stoneClass = bs?.stoneClassName ?? "";
+  const finish = bs?.stoneFinishName ?? "";
+  return `${species} ${stoneClass} ${finish} (${slab.qbrSlabId}) — ${slab.sqFt} sq ft`;
+}
+
+function resolveAddedSlabPrice(
+  slab: { salesQuotePrice: number | null; sqFt: number },
+  bs: { defaultPricePerSqFt?: number | null } | undefined,
+): number {
+  return slab.salesQuotePrice ?? Math.round((bs?.defaultPricePerSqFt ?? 100) * slab.sqFt);
+}
+
 router.post("/invoices/:quoteId/add-slab", async (req, res, next) => {
   try {
     const quoteId = Number(req.params.quoteId);
     const body = req.body as { slabId?: unknown; performedBy?: unknown };
     const slabId = Number(body.slabId);
-    const performedBy =
-      typeof body.performedBy === "string" && body.performedBy.trim() ? body.performedBy.trim() : "";
+    const performedBy = typeof body.performedBy === "string" ? body.performedBy.trim() : "";
 
-    if (!Number.isInteger(quoteId) || quoteId <= 0 || !Number.isInteger(slabId) || slabId <= 0 || !performedBy) {
+    if (!isPositiveInt(quoteId) || !isPositiveInt(slabId) || !performedBy) {
       res.status(400).json({ error: "quoteId, slabId, and performedBy are required." });
       return;
     }
@@ -587,12 +673,7 @@ router.post("/invoices/:quoteId/add-slab", async (req, res, next) => {
       res.status(404).json({ error: "Slab not found." });
       return;
     }
-    if (
-      slab.whId !== 2 ||
-      slab.movementStage !== 15 ||
-      slab.activeQuoteId != null ||
-      !SHOWROOM_DEN_PATTERN.test(slab.denCode)
-    ) {
+    if (!isShowroomSlabAvailable(slab)) {
       res.status(409).json({
         error: `Slab ${slab.qbrSlabId} is not available in TCF Showroom Dens 2.(1-10).(0-9).`,
       });
@@ -608,7 +689,7 @@ router.post("/invoices/:quoteId/add-slab", async (req, res, next) => {
           eq(birthstonesTable.organizationId, quote.organizationId),
         ),
       );
-    const price = slab.salesQuotePrice ?? Math.round((bs?.defaultPricePerSqFt ?? 100) * slab.sqFt);
+    const price = resolveAddedSlabPrice(slab, bs);
 
     const existingItems = await db
       .select()
@@ -646,7 +727,7 @@ router.post("/invoices/:quoteId/add-slab", async (req, res, next) => {
       lineNumber: nextOddLine,
       lineType: "inventory",
       slabId: slab.id,
-      description: `${bs?.stoneSpeciesName ?? "Stone"} ${bs?.stoneClassName ?? ""} ${bs?.stoneFinishName ?? ""} (${slab.qbrSlabId}) — ${slab.sqFt} sq ft`,
+      description: formatAddedSlabDescription(bs, slab),
       amount: price,
     });
 
@@ -796,6 +877,192 @@ router.delete("/invoices/:quoteId/remove-slab/:slabId", async (req, res, next) =
   }
 });
 
+function buildFrozenInvoiceLines(
+  inventoryItems: Array<typeof quoteLineItemsTable.$inferSelect>,
+  pricing: ReturnType<typeof computeQuotePricing>,
+  discountDescription: string,
+): FrozenInvoiceLine[] {
+  const invoiceLines: FrozenInvoiceLine[] = inventoryItems.map((item) => ({
+    sourceQuoteLineItemId: item.id,
+    lineNumber: item.lineNumber,
+    lineType: item.lineType,
+    slabId: item.slabId,
+    description: item.description,
+    amount: item.amount,
+  }));
+  if (pricing.discountAmount > 0) {
+    const label =
+      pricing.discountPercent != null
+        ? `${discountDescription} (${pricing.discountPercent}%)`
+        : discountDescription;
+    invoiceLines.push({
+      lineNumber: 2,
+      lineType: "sales_metadata",
+      slabId: null,
+      description: label,
+      amount: -pricing.discountAmount,
+    });
+  }
+  if (pricing.salesTaxAmount > 0) {
+    invoiceLines.push({
+      lineNumber: 4,
+      lineType: "sales_metadata",
+      slabId: null,
+      description: `Sales Tax (${pricing.salesTaxRatePercent}%)`,
+      amount: pricing.salesTaxAmount,
+    });
+  }
+  if (pricing.processingFeeAmount > 0) {
+    invoiceLines.push({
+      lineNumber: 6,
+      lineType: "sales_metadata",
+      slabId: null,
+      description: `Payment Processing Fee (${pricing.paymentProcessingFeePercent}%)`,
+      amount: pricing.processingFeeAmount,
+    });
+  }
+  return invoiceLines;
+}
+
+async function moveSlabsToInvoiceDen(input: {
+  organizationId: number;
+  attachedSlabs: Array<typeof slabsTable.$inferSelect>;
+  resolvedInvoiceDen: ReturnType<typeof resolveDenForStage>;
+  invoiceCode: string;
+  quoteCode: string;
+  clientName: string;
+  performedBy: string;
+}): Promise<void> {
+  const invoiceDen = input.resolvedInvoiceDen.denCode;
+  for (const slab of input.attachedSlabs) {
+    await db
+      .update(slabsTable)
+      .set({
+        denCode: invoiceDen,
+        whId: 2,
+        whLocationId: input.resolvedInvoiceDen.whLocationId,
+        whSlot: null,
+        movementStage: 17,
+      })
+      .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.organizationId, input.organizationId)));
+
+    await recordSlabMemo({
+      organizationId: input.organizationId,
+      slabId: slab.id,
+      slabRef: slab.qbrSlabId,
+      fromDen: slab.denCode,
+      toDen: invoiceDen,
+      fromStage: slab.movementStage,
+      toStage: 17,
+      eventLabel: `Finalized Sales Invoice ${input.invoiceCode} — Moved to ${invoiceDen}`,
+      performedBy: input.performedBy,
+      notes: `Converted from Sales Quote ${input.quoteCode} (${input.attachedSlabs.length} slab(s)) for ${input.clientName}.`,
+    });
+  }
+}
+
+async function attachInvoicePaymentLink(input: {
+  organizationId: number;
+  organizationSlug: string;
+  invoiceId: number;
+  invoiceCode: string;
+  quote: typeof salesQuotesTable.$inferSelect;
+  attachedSlabCount: number;
+  invoiceDen: string;
+  pricing: ReturnType<typeof computeQuotePricing>;
+  performedBy: string;
+}) {
+  const providerConfig = await loadDecryptedPaymentProvider(
+    input.organizationSlug,
+    input.organizationId,
+  );
+  if (!providerConfig.enabled) return null;
+
+  const adapter = PAYMENT_PROVIDER_REGISTRY[providerConfig.provider];
+  const paymentLink = await adapter.createInvoicePaymentLink(providerConfig, {
+    invoiceCode: input.invoiceCode,
+    quoteCode: input.quote.quoteCode,
+    clientName: input.quote.clientName,
+    clientEmail: input.quote.clientEmail ?? null,
+    totalAmountUsd: input.pricing.totalAmount,
+    cashTotalUsd: input.pricing.cashTotal,
+    description: `${input.attachedSlabCount} natural stone slab(s) · Den ${input.invoiceDen}`,
+  });
+
+  if (paymentLink?.paymentUrl) {
+    await db
+      .update(salesInvoicesTable)
+      .set({
+        paymentUrl: paymentLink.paymentUrl,
+        paymentProviderName: paymentLink.providerName,
+      })
+      .where(
+        and(
+          eq(salesInvoicesTable.id, input.invoiceId),
+          eq(salesInvoicesTable.organizationId, input.organizationId),
+        ),
+      );
+    await db.insert(paymentTransactionsTable).values({
+      organizationId: input.organizationId,
+      salesInvoiceId: input.invoiceId,
+      provider: providerConfig.provider,
+      paymentMethod: "card",
+      status: "pending",
+      amount: input.pricing.totalAmount,
+      currency: "USD",
+      recordedBy: input.performedBy,
+    });
+  }
+  return paymentLink;
+}
+
+async function deliverFinalizedInvoiceEmail(input: {
+  sendEmail: unknown;
+  tenant: { organizationId: number; organizationSlug: string; organizationName: string };
+  quote: typeof salesQuotesTable.$inferSelect;
+  invoiceCode: string;
+  invoiceDen: string;
+  rep: { fullName: string; initials: string };
+  pricing: ReturnType<typeof computeQuotePricing>;
+  paymentLink: { paymentUrl?: string | null; providerName?: string | null } | null;
+  lineItems: Array<{ qbrSlabId: string | null; description: string; amount: number; lineType: string }>;
+}): Promise<QuoteEmailResult> {
+  if (input.sendEmail === false || !input.quote.clientEmail) {
+    return {
+      sent: false,
+      messageId: null,
+      fromEmail: null,
+      toEmail: input.quote.clientEmail ?? "",
+      error: input.quote.clientEmail
+        ? null
+        : "Contact has no email address; invoice finalized without sending email.",
+    };
+  }
+  return sendSalesInvoiceEmail({
+    organizationId: input.tenant.organizationId,
+    organizationSlug: input.tenant.organizationSlug,
+    companyName: input.tenant.organizationName,
+    toEmail: input.quote.clientEmail,
+    clientName: input.quote.clientName,
+    invoiceCode: input.invoiceCode,
+    quoteCode: input.quote.quoteCode,
+    invoiceDen: input.invoiceDen,
+    salesRepName: input.rep.fullName,
+    salesRepInitials: input.rep.initials,
+    subtotal: input.pricing.subtotal,
+    discountTotal: input.pricing.discountAmount,
+    salesTaxRatePercent: input.pricing.salesTaxRatePercent,
+    salesTaxAmount: input.pricing.salesTaxAmount,
+    cashTotal: input.pricing.cashTotal,
+    paymentProcessingFeePercent: input.pricing.paymentProcessingFeePercent,
+    processingFeeAmount: input.pricing.processingFeeAmount,
+    totalAmount: input.pricing.totalAmount,
+    paymentUrl: input.paymentLink?.paymentUrl ?? null,
+    paymentProviderName: input.paymentLink?.providerName ?? null,
+    lineItems: input.lineItems,
+  });
+}
+
 router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
   try {
     const quoteId = Number(req.params.quoteId);
@@ -806,10 +1073,9 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
       discountValue?: unknown;
       sendEmail?: unknown;
     };
-    const performedBy =
-      typeof body.performedBy === "string" && body.performedBy.trim() ? body.performedBy.trim() : "";
+    const performedBy = typeof body.performedBy === "string" ? body.performedBy.trim() : "";
 
-    if (!Number.isInteger(quoteId) || quoteId <= 0 || !performedBy) {
+    if (!isPositiveInt(quoteId) || !performedBy) {
       res.status(400).json({ error: "quoteId and performedBy are required." });
       return;
     }
@@ -876,48 +1142,7 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
       salesTaxRatePercent: settings.salesTaxRatePercent,
       paymentProcessingFeePercent: settings.paymentProcessingFeePercent,
     });
-
-    const invoiceLines: FrozenInvoiceLine[] = inventoryItems.map((item) => ({
-      sourceQuoteLineItemId: item.id,
-      lineNumber: item.lineNumber,
-      lineType: item.lineType,
-      slabId: item.slabId,
-      description: item.description,
-      amount: item.amount,
-    }));
-    if (pricing.discountAmount > 0) {
-      const label =
-        pricing.discountPercent != null
-          ? `${discountDescription} (${pricing.discountPercent}%)`
-          : discountDescription;
-      invoiceLines.push({
-        lineNumber: 2,
-        lineType: "sales_metadata",
-        slabId: null,
-        description: label,
-        amount: -pricing.discountAmount,
-      });
-    }
-
-    if (pricing.salesTaxAmount > 0) {
-      invoiceLines.push({
-        lineNumber: 4,
-        lineType: "sales_metadata",
-        slabId: null,
-        description: `Sales Tax (${pricing.salesTaxRatePercent}%)`,
-        amount: pricing.salesTaxAmount,
-      });
-    }
-
-    if (pricing.processingFeeAmount > 0) {
-      invoiceLines.push({
-        lineNumber: 6,
-        lineType: "sales_metadata",
-        slabId: null,
-        description: `Payment Processing Fee (${pricing.paymentProcessingFeePercent}%)`,
-        amount: pricing.processingFeeAmount,
-      });
-    }
+    const invoiceLines = buildFrozenInvoiceLines(inventoryItems, pricing, discountDescription);
 
     const clientId = await ensureQuoteClientLink(quote);
     if (clientId == null) {
@@ -943,31 +1168,16 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
       zoneCount: wh2ZoneCount,
     });
     const invoiceDen = resolvedInvoiceDen.denCode;
-    for (const slab of attachedSlabs) {
-      await db
-        .update(slabsTable)
-        .set({
-          denCode: invoiceDen,
-          whId: 2,
-          whLocationId: resolvedInvoiceDen.whLocationId,
-          whSlot: null,
-          movementStage: 17,
-        })
-        .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.organizationId, quote.organizationId)));
 
-      await recordSlabMemo({
-        organizationId: quote.organizationId,
-        slabId: slab.id,
-        slabRef: slab.qbrSlabId,
-        fromDen: slab.denCode,
-        toDen: invoiceDen,
-        fromStage: slab.movementStage,
-        toStage: 17,
-        eventLabel: `Finalized Sales Invoice ${invoiceCode} — Moved to ${invoiceDen}`,
-        performedBy,
-        notes: `Converted from Sales Quote ${quote.quoteCode} (${attachedSlabs.length} slab(s)) for ${quote.clientName}.`,
-      });
-    }
+    await moveSlabsToInvoiceDen({
+      organizationId: quote.organizationId,
+      attachedSlabs,
+      resolvedInvoiceDen,
+      invoiceCode,
+      quoteCode: quote.quoteCode,
+      clientName: quote.clientName,
+      performedBy,
+    });
 
     await db
       .update(salesQuotesTable)
@@ -983,87 +1193,35 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
         ),
       );
 
-    const providerConfig = await loadDecryptedPaymentProvider(
-      req.tenant!.organizationSlug,
-      req.tenant!.organizationId,
-    );
-    const adapter = PAYMENT_PROVIDER_REGISTRY[providerConfig.provider];
-    const paymentLink = providerConfig.enabled
-      ? await adapter.createInvoicePaymentLink(providerConfig, {
-          invoiceCode,
-          quoteCode: quote.quoteCode,
-          clientName: quote.clientName,
-          clientEmail: quote.clientEmail ?? null,
-          totalAmountUsd: pricing.totalAmount,
-          cashTotalUsd: pricing.cashTotal,
-          description: `${attachedSlabs.length} natural stone slab(s) · Den ${invoiceDen}`,
-        })
-      : null;
-
-    if (paymentLink?.paymentUrl) {
-      await db
-        .update(salesInvoicesTable)
-        .set({
-          paymentUrl: paymentLink.paymentUrl,
-          paymentProviderName: paymentLink.providerName,
-        })
-        .where(
-          and(
-            eq(salesInvoicesTable.id, invoice.id),
-            eq(salesInvoicesTable.organizationId, quote.organizationId),
-          ),
-        );
-      await db.insert(paymentTransactionsTable).values({
-        organizationId: quote.organizationId,
-        salesInvoiceId: invoice.id,
-        provider: providerConfig.provider,
-        paymentMethod: "card",
-        status: "pending",
-        amount: pricing.totalAmount,
-        currency: "USD",
-        recordedBy: performedBy,
-      });
-    }
+    const paymentLink = await attachInvoicePaymentLink({
+      organizationId: quote.organizationId,
+      organizationSlug: req.tenant!.organizationSlug,
+      invoiceId: invoice.id,
+      invoiceCode,
+      quote,
+      attachedSlabCount: attachedSlabs.length,
+      invoiceDen,
+      pricing,
+      performedBy,
+    });
     const detail = (await buildInvoiceQuoteDetail(quote.id, quote.organizationId))!;
 
-    let emailResult: QuoteEmailResult = {
-      sent: false,
-      messageId: null,
-      fromEmail: null,
-      toEmail: quote.clientEmail ?? "",
-      error: quote.clientEmail ? null : "Contact has no email address; invoice finalized without sending email.",
-    };
-
-    if (body.sendEmail !== false && quote.clientEmail) {
-      emailResult = await sendSalesInvoiceEmail({
-        organizationId: req.tenant!.organizationId,
-        organizationSlug: req.tenant!.organizationSlug,
-        companyName: req.tenant!.organizationName,
-        toEmail: quote.clientEmail,
-        clientName: quote.clientName,
-        invoiceCode,
-        quoteCode: quote.quoteCode,
-        invoiceDen,
-        salesRepName: rep.fullName,
-        salesRepInitials: rep.initials,
-        subtotal: pricing.subtotal,
-        discountTotal: pricing.discountAmount,
-        salesTaxRatePercent: pricing.salesTaxRatePercent,
-        salesTaxAmount: pricing.salesTaxAmount,
-        cashTotal: pricing.cashTotal,
-        paymentProcessingFeePercent: pricing.paymentProcessingFeePercent,
-        processingFeeAmount: pricing.processingFeeAmount,
-        totalAmount: pricing.totalAmount,
-        paymentUrl: paymentLink?.paymentUrl ?? null,
-        paymentProviderName: paymentLink?.providerName ?? null,
-        lineItems: detail.lineItems.map((i) => ({
-          qbrSlabId: i.qbrSlabId,
-          description: i.description,
-          amount: i.amount,
-          lineType: i.lineType,
-        })),
-      });
-    }
+    const emailResult = await deliverFinalizedInvoiceEmail({
+      sendEmail: body.sendEmail,
+      tenant: req.tenant!,
+      quote,
+      invoiceCode,
+      invoiceDen,
+      rep,
+      pricing,
+      paymentLink,
+      lineItems: detail.lineItems.map((i) => ({
+        qbrSlabId: i.qbrSlabId,
+        description: i.description,
+        amount: i.amount,
+        lineType: i.lineType,
+      })),
+    });
 
     res.json({
       ...detail,

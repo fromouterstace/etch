@@ -508,9 +508,7 @@ export default function Home() {
               href="/login?mode=trial"
               data-testid="button-landing-trial"
               className="inline-flex items-center justify-center rounded-full bg-[#E13D2A] px-4 sm:px-5 py-1.5 text-[12.5px] sm:text-[13px] font-medium text-white transition-colors hover:bg-[#CA3322]"
-            >
-              Start your Organization&apos;s Freeish Trial
-            </Link>
+            >Click here for a 30 day free trial</Link>
           </div>
         </div>
       </header>
@@ -520,9 +518,7 @@ export default function Home() {
           <EtchPattern className="pointer-events-none absolute inset-0 h-full w-full" />
           <div className="relative z-10 mx-auto max-w-[1060px] px-5 sm:px-8">
             <div className="max-w-[800px] rounded-2xl bg-[#F4F3EE] px-7 py-9 sm:px-12 sm:py-12 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
-                SOLUTIONS LIFECYCLE MANAGER
-              </p>
+              <p className="font-semibold uppercase tracking-[0.16em] text-[#C83E2B] text-[18px]">Time back and actionable insights have arrived.</p>
               <h1
                 data-testid="heading-etch-brand"
                 className="mt-2 select-none font-bold leading-[0.94] tracking-[-0.045em] text-[clamp(4.5rem,11vw,7.5rem)]"
@@ -535,19 +531,12 @@ export default function Home() {
               <p className="mt-5 text-[21px] sm:text-[26px] font-semibold tracking-[-0.015em] text-[#C83E2B]">
                 The first OS for the natural stone industry.
               </p>
-              <p className="mt-4 max-w-[580px] text-[14.5px] sm:text-[15.5px] leading-[1.62] text-[#353430]">
-                Inventory isn&apos;t just expensive — it&apos;s 4.3 billion years in the making.
-                Build export containers with ACE Procurement, automate data entry with Claude,
-                protect every slab under NIGEL oversight, showcase AI-crawlable stock in THEATRE,
-                and quote or get paid from any phone with BYOPP native checkouts.
-              </p>
+              <p className="mt-4 max-w-[580px] text-[14.5px] sm:text-[15.5px] leading-[1.62] text-[#353430]">Natural stone isn't just beautiful - it's misunderstood.  No moore.  etch. takes a 4.3 billion year product journey and gives companies some of that time back with a total crossfunctional solution empowering companies to understand their business like never before.</p>
               <div className="mt-7 flex flex-wrap items-center gap-3">
                 <Link
                   href="/login?mode=trial"
                   className="inline-flex items-center justify-center rounded-full bg-[#E13D2A] px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#CA3322]"
-                >
-                  Start your Organization&apos;s Freeish Trial
-                </Link>
+                >Click here for a 30 day free trial</Link>
                 <a
                   href="#platform"
                   className="inline-flex items-center justify-center rounded-full border border-[#161616] px-6 py-2.5 text-[13.5px] font-medium text-[#161616] transition-colors hover:bg-[#161616]/5"
@@ -611,11 +600,7 @@ export default function Home() {
             >
               Actionable Containers for Export — organized before the ship ever sails.
             </h2>
-            <p className="mt-4 max-w-[630px] text-[14.5px] leading-[1.62] text-white/75">
-              Plan multi-material export containers ahead of shipment with ACE Procurement, let
-              Claude handle supplier invoice and packing-list data entry on arrival, and scale
-              naturally with repeatable processes across every warehouse and retail location.
-            </p>
+            <p className="mt-4 max-w-[630px] text-[14.5px] leading-[1.62] text-white/75">Stay organized and plan multi-material export containers ahead of shipment with ACE Procurement, let Claude handle supplier invoice, packing-list, and customs data entry on arrival, and scale naturally with repeatable processes across every warehouse and retail location.</p>
 
             <div className="mt-10 grid grid-cols-1 gap-4 md:grid-cols-3">
               {LIFECYCLE_PILLARS.map((pillar) => (
@@ -724,13 +709,10 @@ export default function Home() {
                     Scale naturally with repeatable processes that empower real-time insights across
                     all of your warehouse and retail locations:
                   </p>
-                  <ul className="mt-4 space-y-2.5 text-[13.5px] leading-[1.55] text-[#45443F]">
+                  <ul className="mt-4 space-y-2.5 text-[#45443F] text-[15px]">
                     <li className="flex gap-2.5">
                       <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />
-                      <span>
-                        Exact per-slab width, height, thickness, sq ft, sq m, net/gross kg, bundle
-                        code, block code, and cost basis straight from supplier packing lists
-                      </span>
+                      <span>Line item auditability of exact per-slab width, height, thickness, sq ft, sq m, net/gross kg, bundle code, block code, and cost basis straight from supplier packing lists</span>
                     </li>
                     <li className="flex gap-2.5">
                       <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#161616]" />

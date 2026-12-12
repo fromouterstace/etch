@@ -384,7 +384,7 @@ type InvitationUser = {
 
 function invitationAcceptanceError(
   invite: InvitationRecord,
-  signedInEmail: string | null | undefined,
+  rawSignedInEmail: string | null | undefined,
 ): { status: number; error: string } | null {
   if (invite.status !== "pending") {
     return { status: 409, error: `This invitation has already been ${invite.status}.` };
@@ -393,8 +393,8 @@ function invitationAcceptanceError(
     return { status: 410, error: "This invitation has expired." };
   }
   const invitedEmail = invite.email?.trim().toLowerCase() ?? "";
-  const normalizedEmail = signedInEmail?.trim().toLowerCase() ?? "";
-  if (!invitedEmail || !normalizedEmail || invitedEmail !== normalizedEmail) {
+  const signedInEmail = rawSignedInEmail?.trim().toLowerCase() ?? "";
+  if (!invitedEmail || !signedInEmail || invitedEmail !== signedInEmail) {
     return {
       status: 403,
       error: `This invitation was issued to ${invite.email}. Sign in with that invited email address to accept it.`,

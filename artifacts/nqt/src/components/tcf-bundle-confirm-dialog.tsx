@@ -52,6 +52,157 @@ type BundleVerifyReport = {
 
 const apiUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
 
+async function verifyBundleDetailsRequest(targetId: number): Promise<BundleVerifyReport> {
+  const res = await fetch(apiUrl(`/api/bundles/${targetId}/verify-details`), {
+    method: "POST",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  const json = (await res.json()) as BundleVerifyReport & { error?: string };
+  if (!res.ok) {
+    throw new Error(json.error || `Verification failed (HTTP ${res.status})`);
+  }
+  return json;
+}
+
+async function confirmBundleUnpackRequest(input: {
+  bundleId: number;
+  performedBy: string;
+  verificationToken: string;
+  slabPrices: Array<{ slabId: number; salesQuotePrice: number }>;
+}): Promise<{ movedToDen: string; unpackedSlabCount?: number }> {
+  const res = await fetch(apiUrl(`/api/bundles/${input.bundleId}/confirm-unpack`), {
+    method: "POST",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      performedBy: input.performedBy,
+      verificationToken: input.verificationToken,
+      slabPrices: input.slabPrices,
+    }),
+  });
+  const json = (await res.json()) as {
+    movedToDen?: string;
+    unpackedSlabCount?: number;
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(json.error || `Unpack failed (HTTP ${res.status})`);
+  }
+  return { movedToDen: json.movedToDen ?? "2.0.2", unpackedSlabCount: json.unpackedSlabCount };
+}
+
+function VerifyStatusHeader({
+  loading,
+  error,
+  bundleId,
+  onRetry,
+}: {
+  loading: boolean;
+  error: string | null;
+  bundleId: number | undefined;
+  onRetry: (id: number) => void;
+}) {
+  if (loading) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-2 py-10 text-muted-foreground">
+        <Loader2 className="h-6 w-6 animate-spin text-primary" />
+        <p className="text-xs">
+          Claude is verifying bundle and slab details against the supplier packing list and linked supplier invoice…
+        </p>
+      </div>
+    );
+  }
+  if (!error) return null;
+  return (
+    <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive space-y-2">
+      <div className="font-medium flex items-center gap-1.5">
+        <AlertTriangle className="h-4 w-4 shrink-0" />
+        Verification error
+      </div>
+      <p>{error}</p>
+      {bundleId != null && (
+        <Button size="sm" variant="outline" onClick={() => onRetry(bundleId)}>
+          Retry with Claude
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function VerifySummaryCards({ report }: { report: BundleVerifyReport }) {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+      <div className="rounded-lg border border-border bg-secondary/40 p-2.5 text-xs">
+        <div className="flex items-center gap-1.5 font-medium">
+          {report.packingListMatches ? (
+            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+          ) : (
+            <AlertTriangle className="h-4 w-4 text-destructive" />
+          )}
+          Supplier Packing List
+        </div>
+        <div className="mt-1 font-mono text-[11px] text-muted-foreground">
+          {report.packingListDocumentUrl && report.supplierPackingListRef ? (
+            <a
+              href={apiUrl(report.packingListDocumentUrl)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-primary hover:underline"
+            >
+              <FileText className="h-3 w-3" />
+              {report.supplierPackingListRef}
+            </a>
+          ) : (
+            report.supplierPackingListRef ?? "Not linked"
+          )}
+        </div>
+      </div>
+
+      <div className="rounded-lg border border-border bg-secondary/40 p-2.5 text-xs">
+        <div className="flex items-center gap-1.5 font-medium">
+          {report.invoiceMatches ? (
+            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+          ) : (
+            <AlertTriangle className="h-4 w-4 text-destructive" />
+          )}
+          Supplier Invoice
+        </div>
+        <div className="mt-1 font-mono text-[11px] text-muted-foreground">
+          {report.invoiceDocumentUrl && report.supplierInvoiceRef ? (
+            <a
+              href={apiUrl(report.invoiceDocumentUrl)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-primary hover:underline"
+            >
+              <FileText className="h-3 w-3" />
+              {report.supplierInvoiceRef}
+            </a>
+          ) : (
+            report.supplierInvoiceRef ?? report.vendorInvoiceNumber
+          )}
+        </div>
+      </div>
+
+      <div className="rounded-lg border border-border bg-secondary/40 p-2.5 text-xs">
+        <div className="flex items-center gap-1.5 font-medium">
+          {report.allSlabsAccountedFor ? (
+            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+          ) : (
+            <AlertTriangle className="h-4 w-4 text-destructive" />
+          )}
+          Slabs Verified
+        </div>
+        <div className="mt-1 font-mono text-[11px] text-muted-foreground">
+          {report.slabs.filter((s) => s.matched).length} / {report.slabs.length} slabs · {usd(report.totalBundleCost)} ({usd(report.costPerSqFt)}/ft²)
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function TcfBundleConfirmDialog({
   bundle,
   open,
@@ -77,16 +228,7 @@ export function TcfBundleConfirmDialog({
     setError(null);
     setReport(null);
     try {
-      const res = await fetch(apiUrl(`/api/bundles/${targetId}/verify-details`), {
-        method: "POST",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({}),
-      });
-      const json = (await res.json()) as BundleVerifyReport & { error?: string };
-      if (!res.ok) {
-        throw new Error(json.error || `Verification failed (HTTP ${res.status})`);
-      }
+      const json = await verifyBundleDetailsRequest(targetId);
       setReport(json);
       const initialPrices: Record<number, string> = {};
       for (const slab of json.slabs) {
@@ -118,33 +260,19 @@ export function TcfBundleConfirmDialog({
         slabId: slab.slabId,
         salesQuotePrice: Number(prices[slab.slabId] ?? slab.salesQuotePrice),
       }));
-      const res = await fetch(apiUrl(`/api/bundles/${report.bundleId}/confirm-unpack`), {
-        method: "POST",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          performedBy: code,
-          verificationToken: report.verificationToken,
-          slabPrices,
-        }),
+      const json = await confirmBundleUnpackRequest({
+        bundleId: report.bundleId,
+        performedBy: code,
+        verificationToken: report.verificationToken,
+        slabPrices,
       });
-      const json = (await res.json()) as {
-        movedToDen?: string;
-        unpackedSlabCount?: number;
-        error?: string;
-      };
-      if (!res.ok) {
-        throw new Error(json.error || `Unpack failed (HTTP ${res.status})`);
-      }
       invalidate();
+      const count = json.unpackedSlabCount ?? report.slabs.length;
       toast({
         title: "Bundle verified & slabs unpacked to 2.0.2",
-        description: `${report.qbrBundleId} (${json.unpackedSlabCount ?? report.slabs.length} slabs) moved to Den ${json.movedToDen ?? "2.0.2"}.`,
+        description: `${report.qbrBundleId} (${count} slabs) moved to Den ${json.movedToDen}.`,
       });
-      onUnpacked?.({
-        movedToDen: json.movedToDen ?? "2.0.2",
-        unpackedSlabCount: json.unpackedSlabCount ?? report.slabs.length,
-      });
+      onUnpacked?.({ movedToDen: json.movedToDen, unpackedSlabCount: count });
       onOpenChange(false);
     } catch (e) {
       toast({
@@ -168,99 +296,16 @@ export function TcfBundleConfirmDialog({
         </DialogHeader>
 
         <div className="flex-1 overflow-y-auto space-y-4 pr-1 text-sm">
-          {loading && (
-            <div className="flex flex-col items-center justify-center gap-2 py-10 text-muted-foreground">
-              <Loader2 className="h-6 w-6 animate-spin text-primary" />
-              <p className="text-xs">
-                Claude is verifying bundle and slab details against the supplier packing list and linked supplier invoice…
-              </p>
-            </div>
-          )}
-
-          {!loading && error && (
-            <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive space-y-2">
-              <div className="font-medium flex items-center gap-1.5">
-                <AlertTriangle className="h-4 w-4 shrink-0" />
-                Verification error
-              </div>
-              <p>{error}</p>
-              {bundle && (
-                <Button size="sm" variant="outline" onClick={() => void runVerify(bundle.id)}>
-                  Retry with Claude
-                </Button>
-              )}
-            </div>
-          )}
+          <VerifyStatusHeader
+            loading={loading}
+            error={error}
+            bundleId={bundle?.id}
+            onRetry={(id) => void runVerify(id)}
+          />
 
           {!loading && report && (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <div className="rounded-lg border border-border bg-secondary/40 p-2.5 text-xs">
-                  <div className="flex items-center gap-1.5 font-medium">
-                    {report.packingListMatches ? (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                    ) : (
-                      <AlertTriangle className="h-4 w-4 text-destructive" />
-                    )}
-                    Supplier Packing List
-                  </div>
-                  <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-                    {report.packingListDocumentUrl && report.supplierPackingListRef ? (
-                      <a
-                        href={apiUrl(report.packingListDocumentUrl)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-primary hover:underline"
-                      >
-                        <FileText className="h-3 w-3" />
-                        {report.supplierPackingListRef}
-                      </a>
-                    ) : (
-                      report.supplierPackingListRef ?? "Not linked"
-                    )}
-                  </div>
-                </div>
-
-                <div className="rounded-lg border border-border bg-secondary/40 p-2.5 text-xs">
-                  <div className="flex items-center gap-1.5 font-medium">
-                    {report.invoiceMatches ? (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                    ) : (
-                      <AlertTriangle className="h-4 w-4 text-destructive" />
-                    )}
-                    Supplier Invoice
-                  </div>
-                  <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-                    {report.invoiceDocumentUrl && report.supplierInvoiceRef ? (
-                      <a
-                        href={apiUrl(report.invoiceDocumentUrl)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-primary hover:underline"
-                      >
-                        <FileText className="h-3 w-3" />
-                        {report.supplierInvoiceRef}
-                      </a>
-                    ) : (
-                      report.supplierInvoiceRef ?? report.vendorInvoiceNumber
-                    )}
-                  </div>
-                </div>
-
-                <div className="rounded-lg border border-border bg-secondary/40 p-2.5 text-xs">
-                  <div className="flex items-center gap-1.5 font-medium">
-                    {report.allSlabsAccountedFor ? (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                    ) : (
-                      <AlertTriangle className="h-4 w-4 text-destructive" />
-                    )}
-                    Slabs Verified
-                  </div>
-                  <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-                    {report.slabs.filter((s) => s.matched).length} / {report.slabs.length} slabs · {usd(report.totalBundleCost)} ({usd(report.costPerSqFt)}/ft²)
-                  </div>
-                </div>
-              </div>
+              <VerifySummaryCards report={report} />
 
               <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-3 text-xs leading-relaxed text-blue-950">
                 <div className="font-semibold mb-1 flex items-center gap-1.5">

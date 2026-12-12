@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Mountain, Building2, RotateCw, Filter, Layers, Grid3x3, Ship, Package, Square, Globe } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useGetInventoryRollups, useListBirthstones } from "@workspace/api-client-react";
+import { useGetInventoryRollups, useListBirthstones, type InventoryRollups } from "@workspace/api-client-react";
 import { PageHeader, Tile, Pill, ErrorState } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -14,6 +14,47 @@ const SITES = [
   { wh: 1, name: "Site 1 Warehouse", pill: "WH1", cls: "bg-emerald-100 text-emerald-700" },
   { wh: 2, name: "Site 2 Showroom", pill: "SHW", cls: "bg-[#111827] text-white" },
 ];
+
+type StoneRollups = InventoryRollups | undefined;
+
+function buildSiteMetrics(rollups: StoneRollups) {
+  return SITES.map((s) => {
+    const warehouse = rollups?.byWarehouse.find((row) => row.whId === s.wh);
+    const ft = warehouse?.squareFeet ?? 0;
+    return {
+      ...s,
+      dens: denCountFor(s.wh),
+      bundles: warehouse?.bundleCount ?? 0,
+      slabs: warehouse?.slabCount ?? 0,
+      ft,
+      m: ft * 0.092903,
+    };
+  });
+}
+
+function buildStoneKpis(
+  rollups: StoneRollups,
+  sites: ReturnType<typeof buildSiteMetrics>,
+  totalDens: number,
+  materials: number,
+) {
+  const totalOrders = rollups?.totalOrders ?? 0;
+  const totalBundles = rollups?.totalBundles ?? 0;
+  const totalSlabs = rollups?.totalSlabs ?? 0;
+  return [
+    { label: "Total Sites", value: 3, sub: "Active warehouse sites", icon: Building2 },
+    { label: "Total Dens", value: totalDens, sub: "OTW + Site 1 + Site 2 + post-sale", icon: Grid3x3 },
+    {
+      label: "Orders/Containers",
+      value: totalOrders,
+      sub: sites.map((s) => rollups?.byWarehouse.find((row) => row.whId === s.wh)?.physicalOrderCount ?? 0).join(" + ") + " = " + totalOrders,
+      icon: Ship,
+    },
+    { label: "Material Orders", value: materials, sub: "distinct Birthstones", icon: Layers },
+    { label: "Bundles", value: totalBundles, sub: sites.map((s) => s.bundles).join(" + ") + " = " + totalBundles, icon: Package },
+    { label: "Total Slabs", value: totalSlabs, sub: sites.map((s) => s.slabs).join(" + ") + " = " + totalSlabs, icon: Square },
+  ];
+}
 
 export default function StoneInventory() {
   const qc = useQueryClient();
@@ -35,26 +76,8 @@ export default function StoneInventory() {
   const loading = rollupsQ.isLoading;
   const totalDens = [0, 1, 2, 3].reduce((a, w) => a + denCountFor(w), 0);
   const materials = rollups?.totalMaterialOrders ?? 0;
-  const site = (wh: number) => {
-    const warehouse = rollups?.byWarehouse.find((row) => row.whId === wh);
-    const ft = warehouse?.squareFeet ?? 0;
-    return {
-      dens: denCountFor(wh),
-      bundles: warehouse?.bundleCount ?? 0,
-      slabs: warehouse?.slabCount ?? 0,
-      ft,
-      m: ft * 0.092903,
-    };
-  };
-  const sites = SITES.map((s) => ({ ...s, ...site(s.wh) }));
-  const kpis = [
-    { label: "Total Sites", value: 3, sub: "Active warehouse sites", icon: Building2 },
-    { label: "Total Dens", value: totalDens, sub: "OTW + Site 1 + Site 2 + post-sale", icon: Grid3x3 },
-    { label: "Orders/Containers", value: rollups?.totalOrders ?? 0, sub: sites.map((s) => rollups?.byWarehouse.find((row) => row.whId === s.wh)?.physicalOrderCount ?? 0).join(" + ") + " = " + (rollups?.totalOrders ?? 0), icon: Ship },
-    { label: "Material Orders", value: materials, sub: "distinct Birthstones", icon: Layers },
-    { label: "Bundles", value: rollups?.totalBundles ?? 0, sub: sites.map((s) => s.bundles).join(" + ") + " = " + (rollups?.totalBundles ?? 0), icon: Package },
-    { label: "Total Slabs", value: rollups?.totalSlabs ?? 0, sub: sites.map((s) => s.slabs).join(" + ") + " = " + (rollups?.totalSlabs ?? 0), icon: Square },
-  ];
+  const sites = buildSiteMetrics(rollups);
+  const kpis = buildStoneKpis(rollups, sites, totalDens, materials);
   return (
     <div>
       <PageHeader icon={Mountain} title="Natural Stone Inventory" kicker="Canonical multi-site inventory data surface">

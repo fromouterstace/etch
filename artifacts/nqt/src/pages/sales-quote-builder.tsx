@@ -20,6 +20,8 @@ import {
   useListQuotes,
   useListSlabs,
   getListSlabsQueryKey,
+  type SalesQuote,
+  type Slab,
 } from "@workspace/api-client-react";
 import {
   PageHeader,
@@ -85,6 +87,86 @@ type BuilderDetail = {
   };
   lineItems: BuilderLineItem[];
 };
+
+type QuoteListRow = SalesQuote;
+
+function SalesQuotesTable({
+  isError,
+  error,
+  isLoading,
+  visibleQuotes,
+  scope,
+  onRetry,
+  onStartDraft,
+  onResumeDraft,
+}: {
+  isError: boolean;
+  error: unknown;
+  isLoading: boolean;
+  visibleQuotes: QuoteListRow[];
+  scope: "mine" | "all";
+  onRetry: () => void;
+  onStartDraft: () => void;
+  onResumeDraft: (id: number) => void;
+}) {
+  if (isError) return <ErrorState onRetry={onRetry} msg={errMsg(error)} />;
+  if (isLoading) return <TableSkeleton />;
+  if (!visibleQuotes.length) {
+    return (
+      <Empty
+        title={scope === "mine" ? "No quotes on your personal dashboard yet" : "No quotes in this stage"}
+        hint="Click New Sales Quote to start a live draft, hold slabs in Den 2.0.2, and email the finalized quote via Gmail."
+      >
+        <Button className="rounded-sm" onClick={onStartDraft}>Start New Sales Quote</Button>
+      </Empty>
+    );
+  }
+  return (
+    <div className="bg-card border border-card-border rounded-sm overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr>
+            <th className={th}>Sales Quote ID</th><th className={th}>Sales Invoice ID</th><th className={th}>Contact</th>
+            <th className={th}>Rep</th><th className={th}>Stage</th><th className={th + " text-right"}>Slabs</th>
+            <th className={th + " text-right"}>Discount</th><th className={th + " text-right"}>Total</th>
+            <th className={th}>Created</th><th className={th}>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {visibleQuotes.map((q) => (
+            <tr key={q.id} className={rowCls} data-testid={"row-quote-" + q.id}>
+              <td className={td}>
+                <Link href={"/quotes/" + q.id} className="font-mono text-[12px] font-medium text-primary hover:underline">{q.quoteCode}</Link>
+              </td>
+              <td className={td + " font-mono text-[11px] text-muted-foreground"}>{q.invoiceCode ?? "—"}</td>
+              <td className={td}>
+                <div>{q.clientName}</div>
+                {q.clientEmail && <div className="text-[11px] text-muted-foreground">{q.clientEmail}</div>}
+              </td>
+              <td className={td + " font-mono text-[11px]"}>{q.employeeInitials}</td>
+              <td className={td}>
+                <span className="text-xs px-1.5 py-0.5 rounded-sm bg-primary/10 text-primary">
+                  <span className="font-mono mr-1">{q.stage}</span>{q.stageLabel}
+                </span>
+              </td>
+              <td className={td + " text-right font-mono"}>{q.slabCount}</td>
+              <td className={td + " text-right font-mono text-muted-foreground"}>{q.discountTotal ? "-" + usd(q.discountTotal) : "—"}</td>
+              <td className={td + " text-right font-mono font-semibold"}>{usd(q.totalAmount)}</td>
+              <td className={td + " text-xs"}>{day(q.createdAt)}</td>
+              <td className={td}>
+                {q.stage === -1 ? (
+                  <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onResumeDraft(q.id)}>Resume Draft</Button>
+                ) : (
+                  <Link href={"/quotes/" + q.id} className="text-xs font-medium text-primary hover:underline">View</Link>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 export default function SalesQuoteBuilder() {
   const { salesRepCode, salesRepUser } = useOperator();
@@ -285,94 +367,16 @@ export default function SalesQuoteBuilder() {
         </div>
       </div>
 
-      {isError ? (
-        <ErrorState onRetry={() => refetch()} msg={errMsg(error)} />
-      ) : isLoading ? (
-        <TableSkeleton />
-      ) : !visibleQuotes.length ? (
-        <Empty
-          title={scope === "mine" ? "No quotes on your personal dashboard yet" : "No quotes in this stage"}
-          hint="Click New Sales Quote to start a live draft, hold slabs in Den 2.0.2, and email the finalized quote via Gmail."
-        >
-          <Button className="rounded-sm" onClick={() => void startNewDraft()}>
-            Start New Sales Quote
-          </Button>
-        </Empty>
-      ) : (
-        <div className="bg-card border border-card-border rounded-sm overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr>
-                <th className={th}>Sales Quote ID</th>
-                <th className={th}>Sales Invoice ID</th>
-                <th className={th}>Contact</th>
-                <th className={th}>Rep</th>
-                <th className={th}>Stage</th>
-                <th className={th + " text-right"}>Slabs</th>
-                <th className={th + " text-right"}>Discount</th>
-                <th className={th + " text-right"}>Total</th>
-                <th className={th}>Created</th>
-                <th className={th}>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleQuotes.map((q) => (
-                <tr key={q.id} className={rowCls} data-testid={"row-quote-" + q.id}>
-                  <td className={td}>
-                    <Link
-                      href={"/quotes/" + q.id}
-                      className="font-mono text-[12px] font-medium text-primary hover:underline"
-                    >
-                      {q.quoteCode}
-                    </Link>
-                  </td>
-                  <td className={td + " font-mono text-[11px] text-muted-foreground"}>
-                    {q.invoiceCode ?? "—"}
-                  </td>
-                  <td className={td}>
-                    <div>{q.clientName}</div>
-                    {q.clientEmail && (
-                      <div className="text-[11px] text-muted-foreground">{q.clientEmail}</div>
-                    )}
-                  </td>
-                  <td className={td + " font-mono text-[11px]"}>{q.employeeInitials}</td>
-                  <td className={td}>
-                    <span className="text-xs px-1.5 py-0.5 rounded-sm bg-primary/10 text-primary">
-                      <span className="font-mono mr-1">{q.stage}</span>
-                      {q.stageLabel}
-                    </span>
-                  </td>
-                  <td className={td + " text-right font-mono"}>{q.slabCount}</td>
-                  <td className={td + " text-right font-mono text-muted-foreground"}>
-                    {q.discountTotal ? "-" + usd(q.discountTotal) : "—"}
-                  </td>
-                  <td className={td + " text-right font-mono font-semibold"}>{usd(q.totalAmount)}</td>
-                  <td className={td + " text-xs"}>{day(q.createdAt)}</td>
-                  <td className={td}>
-                    {q.stage === -1 ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 text-xs"
-                        onClick={() => void resumeDraft(q.id)}
-                      >
-                        Resume Draft
-                      </Button>
-                    ) : (
-                      <Link
-                        href={"/quotes/" + q.id}
-                        className="text-xs font-medium text-primary hover:underline"
-                      >
-                        View
-                      </Link>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <SalesQuotesTable
+        isError={isError}
+        error={error}
+        isLoading={isLoading}
+        visibleQuotes={visibleQuotes}
+        scope={scope}
+        onRetry={() => refetch()}
+        onStartDraft={() => void startNewDraft()}
+        onResumeDraft={(id) => void resumeDraft(id)}
+      />
 
       {activeDraft && (
         <LiveQuoteBuilderSheet
@@ -388,6 +392,435 @@ export default function SalesQuoteBuilder() {
       )}
     </div>
   );
+}
+
+function BuilderStep1Contact({
+  draft,
+  hasContact,
+  contactSearch,
+  setContactSearch,
+  showCreateContact,
+  setShowCreateContact,
+  newContact,
+  setNewContact,
+  busy,
+  filteredClients,
+  onBindContact,
+  onNextStep,
+}: {
+  draft: BuilderDetail;
+  hasContact: boolean;
+  contactSearch: string;
+  setContactSearch: (v: string) => void;
+  showCreateContact: boolean;
+  setShowCreateContact: React.Dispatch<React.SetStateAction<boolean>>;
+  newContact: { name: string; email: string; phone: string };
+  setNewContact: (v: { name: string; email: string; phone: string }) => void;
+  busy: string | null;
+  filteredClients: ClientRecord[];
+  onBindContact: (c: { name: string; email?: string | null; phone?: string | null }) => void;
+  onNextStep: () => void;
+}) {
+  return (
+    <div className="space-y-4">
+      {hasContact && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 flex items-center justify-between gap-2 text-xs">
+          <div>
+            <div className="font-semibold text-emerald-950 flex items-center gap-1.5">
+              <User className="h-3.5 w-3.5" />Selected Contact: {draft.quote.clientName}
+            </div>
+            <div className="text-emerald-800 mt-0.5">{draft.quote.clientEmail ?? "No email"} · {draft.quote.clientPhone ?? "No phone"}</div>
+          </div>
+          <Button size="sm" onClick={onNextStep}>Next: Select Slabs<ArrowRight className="w-3.5 h-3.5" /></Button>
+        </div>
+      )}
+
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+          <Input data-testid="input-search-contacts" value={contactSearch} onChange={(e) => setContactSearch(e.target.value)} placeholder="Search contacts by name, email, or phone…" className="pl-9 rounded-sm" />
+        </div>
+        <Button data-testid="button-toggle-create-contact" variant="outline" size="sm" onClick={() => setShowCreateContact((v) => !v)}>
+          <UserPlus className="w-4 h-4" />New Contact
+        </Button>
+      </div>
+
+      {showCreateContact && (
+        <div className="rounded-lg border border-border bg-secondary/40 p-4 space-y-3">
+          <div className="text-xs font-semibold">Create &amp; Select New Contact</div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="sm:col-span-2">
+              <Label className="text-[10px] font-mono uppercase">Contact Name *</Label>
+              <Input data-testid="input-client-name" value={newContact.name} onChange={(e) => setNewContact({ ...newContact, name: e.target.value })} placeholder="e.g. Highland Park Custom Homes" className="rounded-sm bg-white" />
+            </div>
+            <div>
+              <Label className="text-[10px] font-mono uppercase">Email (for Gmail quote)</Label>
+              <Input data-testid="input-client-email" type="email" value={newContact.email} onChange={(e) => setNewContact({ ...newContact, email: e.target.value })} placeholder="client@example.com" className="rounded-sm bg-white" />
+            </div>
+            <div>
+              <Label className="text-[10px] font-mono uppercase">Phone</Label>
+              <Input data-testid="input-client-phone" value={newContact.phone} onChange={(e) => setNewContact({ ...newContact, phone: e.target.value })} placeholder="(214) 555-0192" className="rounded-sm bg-white" />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" size="sm" onClick={() => setShowCreateContact(false)}>Cancel</Button>
+            <Button data-testid="button-save-contact" size="sm" disabled={!newContact.name.trim() || busy === "contact"} onClick={() => onBindContact(newContact)}>Save &amp; Select Contact</Button>
+          </div>
+        </div>
+      )}
+
+      <div className="space-y-2">
+        <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Existing Contacts ({filteredClients.length})</div>
+        {filteredClients.length === 0 ? (
+          <Empty title="No matching contacts" hint="Click New Contact above to create and attach a client." />
+        ) : (
+          <div className="grid sm:grid-cols-2 gap-2">
+            {filteredClients.map((c) => {
+              const selected = draft.quote.clientName === c.name;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  data-testid={`select-contact-${c.id}`}
+                  disabled={busy === "contact"}
+                  onClick={() => onBindContact(c)}
+                  className={cn("text-left rounded-lg border p-3 transition-colors", selected ? "border-primary bg-primary/[0.06] ring-1 ring-primary" : "border-card-border bg-card hover:border-foreground/40")}
+                >
+                  <div className="font-medium text-sm">{c.name}</div>
+                  <div className="text-xs text-muted-foreground truncate mt-0.5">{c.email ?? "No email"}</div>
+                  {c.phone && <div className="text-[11px] font-mono text-muted-foreground mt-0.5">{c.phone}</div>}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function BuilderStep2Slabs({
+  draft,
+  attachedItems,
+  slabSearch,
+  setSlabSearch,
+  loadingSlabs,
+  filteredSlabs,
+  busy,
+  onReleaseSlab,
+  onAttachSlab,
+}: {
+  draft: BuilderDetail;
+  attachedItems: BuilderLineItem[];
+  slabSearch: string;
+  setSlabSearch: (v: string) => void;
+  loadingSlabs: boolean;
+  filteredSlabs: Slab[];
+  busy: string | null;
+  onReleaseSlab: (slabId: number) => void;
+  onAttachSlab: (slabId: number) => void;
+}) {
+  return (
+    <div className="space-y-4">
+      {attachedItems.length > 0 && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50/70 p-3 space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="text-xs font-semibold text-amber-950 flex items-center gap-1.5">
+              <Lock className="h-3.5 w-3.5" />Temporarily Held in Den 2.0.2 ({attachedItems.length} slab{attachedItems.length === 1 ? "" : "s"})
+            </div>
+            <span className="font-mono text-xs font-semibold text-amber-950">{usd(draft.quote.subtotal)}</span>
+          </div>
+          <div className="space-y-1.5">
+            {attachedItems.map((item) => (
+              <div key={item.id} className="rounded-md bg-white border border-amber-200 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <div className="font-mono font-medium truncate">{item.qbrSlabId}</div>
+                  <div className="text-[11px] text-muted-foreground truncate">
+                    {item.originalDenCode ? `From Den ${item.originalDenCode} → 2.0.2` : "Held in 2.0.2"} · {usd(item.amount)}
+                  </div>
+                </div>
+                {item.slabId != null && (
+                  <Button size="sm" variant="ghost" className="h-7 text-xs text-destructive hover:bg-destructive/10 shrink-0" disabled={busy !== null} onClick={() => onReleaseSlab(item.slabId!)}>
+                    <Undo2 className="h-3.5 w-3.5" />Return to {item.originalDenCode ?? "Showroom"}
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="relative">
+        <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+        <Input data-testid="input-search-slabs" value={slabSearch} onChange={(e) => setSlabSearch(e.target.value)} placeholder="Search available showroom slabs in Dens 2.1.0 – 2.10.9…" className="pl-9 rounded-sm" />
+      </div>
+
+      <div>
+        <div className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground mb-2">
+          Available Showroom Inventory (2.1.0 – 2.10.9) · {filteredSlabs.length} available
+        </div>
+        {loadingSlabs ? (
+          <TableSkeleton rows={4} />
+        ) : filteredSlabs.length === 0 ? (
+          <Empty title="No available showroom slabs match" hint="Slabs must be unpacked and placed in Showroom Dens 2.(1-10).(0-9) to be quoted." />
+        ) : (
+          <div className="grid sm:grid-cols-2 gap-2">
+            {filteredSlabs.map((s) => (
+              <div key={s.id} data-testid={"pick-slab-" + s.id} className="p-3 border border-card-border rounded-lg bg-card flex flex-col justify-between gap-2.5">
+                <div>
+                  <div className="flex items-start justify-between gap-2"><Qbr value={s.qbrSlabId} /><Den code={s.denCode} /></div>
+                  <div className="text-xs mt-1 font-medium">{s.speciesName} · {s.finishName}</div>
+                  <div className="text-[11px] font-mono text-muted-foreground mt-0.5">{s.sqFt.toFixed(1)} ft² · {usd(s.salesQuotePrice)}</div>
+                </div>
+                <Button size="sm" variant="outline" className="w-full h-8 text-xs" disabled={busy !== null} onClick={() => onAttachSlab(s.id)}>
+                  {busy === `attach-${s.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Lock className="h-3.5 w-3.5" />}
+                  Attach &amp; Hold in 2.0.2
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function BuilderStep3Confirm({
+  draft,
+  quoteDenLoc,
+  attachedItems,
+  discountDesc,
+  setDiscountDesc,
+  discountMode,
+  setDiscountMode,
+  discountValue,
+  setDiscountValue,
+  discountNum,
+  discountPercent,
+  salesTaxRate,
+  salesTaxAmount,
+  processingFeeRate,
+  processingFeeAmount,
+  finalTotal,
+  cashTotal,
+  onEditRates,
+}: {
+  draft: BuilderDetail;
+  quoteDenLoc: number;
+  attachedItems: BuilderLineItem[];
+  discountDesc: string;
+  setDiscountDesc: (v: string) => void;
+  discountMode: "amount" | "percent";
+  setDiscountMode: (m: "amount" | "percent") => void;
+  discountValue: string;
+  setDiscountValue: (v: string) => void;
+  discountNum: number;
+  discountPercent: number | null;
+  salesTaxRate: number;
+  salesTaxAmount: number;
+  processingFeeRate: number;
+  processingFeeAmount: number;
+  finalTotal: number;
+  cashTotal: number;
+  onEditRates: () => void;
+}) {
+  return (
+    <div className="space-y-4">
+      <div className="rounded-lg border border-border bg-card p-4 space-y-2 text-xs">
+        <div className="flex items-center justify-between"><span className="text-muted-foreground">Sales Quote ID</span><span className="font-mono font-bold text-sm">{draft.quote.quoteCode}</span></div>
+        <div className="flex items-center justify-between"><span className="text-muted-foreground">Destination Quote Den</span><span className="font-mono font-semibold text-primary">2.{quoteDenLoc}.{draft.quote.quoteCode}</span></div>
+        <div className="flex items-center justify-between"><span className="text-muted-foreground">Contact</span><span className="font-medium">{draft.quote.clientName}</span></div>
+        <div className="flex items-center justify-between"><span className="text-muted-foreground">Email (via Gmail)</span><span className="font-mono">{draft.quote.clientEmail ?? "No email on contact (quote will save without emailing)"}</span></div>
+      </div>
+
+      <div className="rounded-lg border border-border overflow-hidden">
+        <div className="bg-secondary/60 px-3 py-2 text-[11px] font-mono uppercase tracking-wider text-muted-foreground">Bundled Slabs ({attachedItems.length})</div>
+        <div className="divide-y divide-border/60 text-xs">
+          {attachedItems.map((item) => (
+            <div key={item.id} className="px-3 py-2 flex items-center justify-between gap-2">
+              <div><div className="font-mono font-medium">{item.qbrSlabId}</div><div className="text-muted-foreground text-[11px]">{item.description}</div></div>
+              <span className="font-mono font-semibold">{usd(item.amount)}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-lg border border-border bg-secondary/30 p-4">
+        <div>
+          <Label className="text-[10px] font-mono uppercase">Discount Note (optional)</Label>
+          <Input data-testid="input-discount-desc" value={discountDesc} onChange={(e) => setDiscountDesc(e.target.value)} placeholder="e.g. Trade Partner Courtesy Discount" className="rounded-sm bg-white" />
+        </div>
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <Label className="text-[10px] font-mono uppercase">Discount ({discountMode === "percent" ? "%" : "$"})</Label>
+            <div className="inline-flex rounded border border-border bg-white p-0.5 text-[10px] font-mono">
+              <button type="button" data-testid="button-discount-mode-amount" onClick={() => setDiscountMode("amount")} className={cn("px-2 py-0.5 rounded-sm transition-colors", discountMode === "amount" ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}>$</button>
+              <button type="button" data-testid="button-discount-mode-percent" onClick={() => setDiscountMode("percent")} className={cn("px-2 py-0.5 rounded-sm transition-colors", discountMode === "percent" ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}>%</button>
+            </div>
+          </div>
+          <Input data-testid="input-discount" type="number" min={0} max={discountMode === "percent" ? 100 : undefined} step={discountMode === "percent" ? "0.5" : "1"} value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} placeholder={discountMode === "percent" ? "0%" : "0"} className="rounded-sm font-mono bg-white" />
+        </div>
+      </div>
+
+      <div className="rounded-lg border border-border bg-card p-4 space-y-1.5 text-sm">
+        <div className="flex justify-between text-xs text-muted-foreground"><span>Subtotal</span><span className="font-mono">{usd(draft.quote.subtotal)}</span></div>
+        {discountNum > 0 && (
+          <div className="flex justify-between text-xs text-destructive">
+            <span>Discount{discountPercent != null ? ` (${discountPercent}%)` : ""}</span>
+            <span className="font-mono">-{usd(discountNum)}</span>
+          </div>
+        )}
+        <div className="flex justify-between text-xs text-muted-foreground"><span>Sales Tax ({salesTaxRate}%)</span><span className="font-mono">{usd(salesTaxAmount)}</span></div>
+        <div className="flex justify-between text-xs text-muted-foreground"><span>Payment Processing Fee ({processingFeeRate}%)</span><span className="font-mono">{usd(processingFeeAmount)}</span></div>
+        <div className="flex justify-between font-semibold text-base pt-1.5 border-t border-border"><span>Final Quote Total (Card / Processor)</span><span className="font-mono">{usd(finalTotal)}</span></div>
+        <div data-testid="text-cash-price-total" className="flex items-center justify-between rounded-md border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-950 mt-1">
+          <div>
+            <div className="font-semibold">Cash Price (No Processing Fee)</div>
+            {processingFeeAmount > 0 && <div className="text-[11px] text-emerald-800">Save {usd(processingFeeAmount)} paying Cash</div>}
+          </div>
+          <span className="font-mono text-sm font-bold">{usd(cashTotal)}</span>
+        </div>
+        <div className="pt-1 text-right">
+          <button type="button" onClick={onEditRates} className="text-[11px] text-primary hover:underline">Edit tax &amp; processing fee rates in /settings</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BuilderSheetFooter({
+  step,
+  setStep,
+  hasContact,
+  attachedCount,
+  busy,
+  onFinalize,
+}: {
+  step: 1 | 2 | 3;
+  setStep: React.Dispatch<React.SetStateAction<1 | 2 | 3>>;
+  hasContact: boolean;
+  attachedCount: number;
+  busy: string | null;
+  onFinalize: () => void;
+}) {
+  return (
+    <div className="border-t border-border p-4 flex items-center justify-between gap-3 bg-card">
+      <div>
+        {step > 1 ? (
+          <Button variant="outline" size="sm" onClick={() => setStep((s) => (s === 3 ? 2 : 1))}>
+            <ArrowLeft className="w-3.5 h-3.5" />Back
+          </Button>
+        ) : (
+          <div className="font-mono text-[11px] text-muted-foreground">{attachedCount} slab(s) held in 2.0.2</div>
+        )}
+      </div>
+
+      <div className="flex items-center gap-2">
+        {step < 3 ? (
+          <Button
+            data-testid="button-builder-next"
+            size="sm"
+            disabled={(step === 1 && !hasContact) || (step === 2 && attachedCount === 0)}
+            onClick={() => setStep((s) => (s === 1 ? 2 : 3))}
+          >
+            {step === 1 ? "Next: Search Inventory" : "Next: Confirm Quote"}
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Button>
+        ) : (
+          <Button data-testid="button-finalize-quote" disabled={!hasContact || attachedCount === 0 || busy !== null} onClick={onFinalize}>
+            {busy === "finalize" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
+            {busy === "finalize" ? "Finalizing & Emailing…" : "Confirm & Email via Gmail"}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function computeDraftQuotePricing(input: {
+  subtotal: number;
+  discountMode: "amount" | "percent";
+  discountValue: string;
+  salesTaxRate: number;
+  processingFeeRate: number;
+}) {
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const rawDisc = Math.max(0, Number(input.discountValue) || 0);
+  const discountPercent = input.discountMode === "percent" ? Math.min(100, rawDisc) : null;
+  const discountNum =
+    input.discountMode === "percent"
+      ? round2(input.subtotal * (discountPercent! / 100))
+      : round2(Math.min(input.subtotal, rawDisc));
+  const taxableSubtotal = round2(Math.max(0, input.subtotal - discountNum));
+  const salesTaxAmount = round2(taxableSubtotal * (input.salesTaxRate / 100));
+  const cashTotal = round2(taxableSubtotal + salesTaxAmount);
+  const processingFeeAmount = round2(cashTotal * (input.processingFeeRate / 100));
+  const finalTotal = round2(cashTotal + processingFeeAmount);
+  return { rawDisc, discountPercent, discountNum, salesTaxAmount, cashTotal, processingFeeAmount, finalTotal };
+}
+
+function BuilderSheetHeader({
+  quoteCode,
+  quoteDenLoc,
+  step,
+  setStep,
+  hasContact,
+  attachedCount,
+  busy,
+  onCancelDraft,
+}: {
+  quoteCode: string;
+  quoteDenLoc: number;
+  step: 1 | 2 | 3;
+  setStep: (s: 1 | 2 | 3) => void;
+  hasContact: boolean;
+  attachedCount: number;
+  busy: string | null;
+  onCancelDraft: () => void;
+}) {
+  return (
+    <SheetHeader className="p-5 border-b border-border space-y-2">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <SheetTitle className="font-mono text-lg flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-primary" />
+            {quoteCode}
+          </SheetTitle>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Live Draft · Attached slabs held in <span className="font-mono font-semibold">2.0.2</span> until finalized to{" "}
+            <span className="font-mono font-semibold">2.{quoteDenLoc}.{quoteCode}</span>
+          </p>
+        </div>
+        <Button data-testid="button-cancel-draft" size="sm" variant="outline" className="text-destructive border-destructive/30 hover:bg-destructive/10 shrink-0" disabled={busy !== null} onClick={onCancelDraft}>
+          <X className="w-3.5 h-3.5" />Cancel &amp; Release
+        </Button>
+      </div>
+      <div className="grid grid-cols-3 gap-1.5 pt-1">
+        {[
+          { id: 1 as const, label: "1. Contact", done: hasContact },
+          { id: 2 as const, label: `2. Slabs (${attachedCount})`, done: attachedCount > 0 },
+          { id: 3 as const, label: "3. Confirm & Email", done: false },
+        ].map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            onClick={() => setStep(s.id)}
+            className={cn(
+              "px-2.5 py-1.5 rounded-md text-xs font-medium border text-left flex items-center justify-between transition-colors",
+              step === s.id ? "bg-foreground text-background border-foreground" : "bg-card text-muted-foreground border-border hover:text-foreground",
+            )}
+          >
+            <span>{s.label}</span>
+            {s.done && <Check className="h-3.5 w-3.5 text-emerald-500" />}
+          </button>
+        ))}
+      </div>
+    </SheetHeader>
+  );
+}
+
+function getInitialBuilderStep(clientName: string | null | undefined): 1 | 2 | 3 {
+  return clientName && clientName !== "Pending Contact" ? 2 : 1;
 }
 
 function LiveQuoteBuilderSheet({
@@ -406,9 +839,7 @@ function LiveQuoteBuilderSheet({
   const inv = useInvalidateAll();
   const [, nav] = useLocation();
 
-  const [step, setStep] = useState<1 | 2 | 3>(
-    draft.quote.clientName && draft.quote.clientName !== "Pending Contact" ? 2 : 1,
-  );
+  const [step, setStep] = useState<1 | 2 | 3>(getInitialBuilderStep(draft.quote.clientName));
   const [contactSearch, setContactSearch] = useState("");
   const [showCreateContact, setShowCreateContact] = useState(false);
   const [newContact, setNewContact] = useState({ name: "", email: "", phone: "" });
@@ -488,20 +919,16 @@ function LiveQuoteBuilderSheet({
 
   const attachedItems = draft.lineItems.filter((i) => i.lineType === "inventory");
   const hasContact = Boolean(draft.quote.clientName && draft.quote.clientName !== "Pending Contact");
-  const round2 = (n: number) => Math.round(n * 100) / 100;
-  const rawDisc = Math.max(0, Number(discountValue) || 0);
-  const discountPercent = discountMode === "percent" ? Math.min(100, rawDisc) : null;
-  const discountNum =
-    discountMode === "percent"
-      ? round2(draft.quote.subtotal * (discountPercent! / 100))
-      : round2(Math.min(draft.quote.subtotal, rawDisc));
-  const taxableSubtotal = round2(Math.max(0, draft.quote.subtotal - discountNum));
   const salesTaxRate = appSettings?.salesTaxRatePercent ?? 8.25;
   const processingFeeRate = appSettings?.paymentProcessingFeePercent ?? 3.0;
-  const salesTaxAmount = round2(taxableSubtotal * (salesTaxRate / 100));
-  const cashTotal = round2(taxableSubtotal + salesTaxAmount);
-  const processingFeeAmount = round2(cashTotal * (processingFeeRate / 100));
-  const finalTotal = round2(cashTotal + processingFeeAmount);
+  const { rawDisc, discountPercent, discountNum, salesTaxAmount, cashTotal, processingFeeAmount, finalTotal } =
+    computeDraftQuotePricing({
+      subtotal: draft.quote.subtotal,
+      discountMode,
+      discountValue,
+      salesTaxRate,
+      processingFeeRate,
+    });
 
   const bindContact = async (c: { name: string; email?: string | null; phone?: string | null }) => {
     setBusy("contact");
@@ -655,500 +1082,81 @@ function LiveQuoteBuilderSheet({
   return (
     <Sheet open={open} onOpenChange={(next) => { if (!next && busy !== "finalize") void cancelDraft(); }}>
       <SheetContent className="w-full sm:max-w-2xl p-0 flex flex-col bg-background">
-        <SheetHeader className="p-5 border-b border-border space-y-2">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <SheetTitle className="font-mono text-lg flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-primary" />
-                {draft.quote.quoteCode}
-              </SheetTitle>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Live Draft · Attached slabs held in <span className="font-mono font-semibold">2.0.2</span> until finalized to{" "}
-                <span className="font-mono font-semibold">2.{quoteDenLoc}.{draft.quote.quoteCode}</span>
-              </p>
-            </div>
-            <Button
-              data-testid="button-cancel-draft"
-              size="sm"
-              variant="outline"
-              className="text-destructive border-destructive/30 hover:bg-destructive/10 shrink-0"
-              disabled={busy !== null}
-              onClick={() => void cancelDraft()}
-            >
-              <X className="w-3.5 h-3.5" />
-              Cancel &amp; Release
-            </Button>
-          </div>
-
-          <div className="grid grid-cols-3 gap-1.5 pt-1">
-            {[
-              { id: 1 as const, label: "1. Contact", done: hasContact },
-              { id: 2 as const, label: `2. Slabs (${attachedItems.length})`, done: attachedItems.length > 0 },
-              { id: 3 as const, label: "3. Confirm & Email", done: false },
-            ].map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => setStep(s.id)}
-                className={cn(
-                  "px-2.5 py-1.5 rounded-md text-xs font-medium border text-left flex items-center justify-between transition-colors",
-                  step === s.id
-                    ? "bg-foreground text-background border-foreground"
-                    : "bg-card text-muted-foreground border-border hover:text-foreground",
-                )}
-              >
-                <span>{s.label}</span>
-                {s.done && <Check className="h-3.5 w-3.5 text-emerald-500" />}
-              </button>
-            ))}
-          </div>
-        </SheetHeader>
+        <BuilderSheetHeader
+          quoteCode={draft.quote.quoteCode}
+          quoteDenLoc={quoteDenLoc}
+          step={step}
+          setStep={setStep}
+          hasContact={hasContact}
+          attachedCount={attachedItems.length}
+          busy={busy}
+          onCancelDraft={() => void cancelDraft()}
+        />
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
           {step === 1 && (
-            <div className="space-y-4">
-              {hasContact && (
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 flex items-center justify-between gap-2 text-xs">
-                  <div>
-                    <div className="font-semibold text-emerald-950 flex items-center gap-1.5">
-                      <User className="h-3.5 w-3.5" />
-                      Selected Contact: {draft.quote.clientName}
-                    </div>
-                    <div className="text-emerald-800 mt-0.5">
-                      {draft.quote.clientEmail ?? "No email"} · {draft.quote.clientPhone ?? "No phone"}
-                    </div>
-                  </div>
-                  <Button size="sm" onClick={() => setStep(2)}>
-                    Next: Select Slabs
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </Button>
-                </div>
-              )}
-
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1">
-                  <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-                  <Input
-                    data-testid="input-search-contacts"
-                    value={contactSearch}
-                    onChange={(e) => setContactSearch(e.target.value)}
-                    placeholder="Search contacts by name, email, or phone…"
-                    className="pl-9 rounded-sm"
-                  />
-                </div>
-                <Button
-                  data-testid="button-toggle-create-contact"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setShowCreateContact((v) => !v)}
-                >
-                  <UserPlus className="w-4 h-4" />
-                  New Contact
-                </Button>
-              </div>
-
-              {showCreateContact && (
-                <div className="rounded-lg border border-border bg-secondary/40 p-4 space-y-3">
-                  <div className="text-xs font-semibold">Create &amp; Select New Contact</div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="sm:col-span-2">
-                      <Label className="text-[10px] font-mono uppercase">Contact Name *</Label>
-                      <Input
-                        data-testid="input-client-name"
-                        value={newContact.name}
-                        onChange={(e) => setNewContact({ ...newContact, name: e.target.value })}
-                        placeholder="e.g. Highland Park Custom Homes"
-                        className="rounded-sm bg-white"
-                      />
-                    </div>
-                    <div>
-                      <Label className="text-[10px] font-mono uppercase">Email (for Gmail quote)</Label>
-                      <Input
-                        data-testid="input-client-email"
-                        type="email"
-                        value={newContact.email}
-                        onChange={(e) => setNewContact({ ...newContact, email: e.target.value })}
-                        placeholder="client@example.com"
-                        className="rounded-sm bg-white"
-                      />
-                    </div>
-                    <div>
-                      <Label className="text-[10px] font-mono uppercase">Phone</Label>
-                      <Input
-                        data-testid="input-client-phone"
-                        value={newContact.phone}
-                        onChange={(e) => setNewContact({ ...newContact, phone: e.target.value })}
-                        placeholder="(214) 555-0192"
-                        className="rounded-sm bg-white"
-                      />
-                    </div>
-                  </div>
-                  <div className="flex justify-end gap-2">
-                    <Button variant="ghost" size="sm" onClick={() => setShowCreateContact(false)}>
-                      Cancel
-                    </Button>
-                    <Button
-                      data-testid="button-save-contact"
-                      size="sm"
-                      disabled={!newContact.name.trim() || busy === "contact"}
-                      onClick={() => void bindContact(newContact)}
-                    >
-                      Save &amp; Select Contact
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                  Existing Contacts ({filteredClients.length})
-                </div>
-                {filteredClients.length === 0 ? (
-                  <Empty
-                    title="No matching contacts"
-                    hint="Click New Contact above to create and attach a client."
-                  />
-                ) : (
-                  <div className="grid sm:grid-cols-2 gap-2">
-                    {filteredClients.map((c) => {
-                      const selected = draft.quote.clientName === c.name;
-                      return (
-                        <button
-                          key={c.id}
-                          type="button"
-                          data-testid={`select-contact-${c.id}`}
-                          disabled={busy === "contact"}
-                          onClick={() => void bindContact(c)}
-                          className={cn(
-                            "text-left rounded-lg border p-3 transition-colors",
-                            selected
-                              ? "border-primary bg-primary/[0.06] ring-1 ring-primary"
-                              : "border-card-border bg-card hover:border-foreground/40",
-                          )}
-                        >
-                          <div className="font-medium text-sm">{c.name}</div>
-                          <div className="text-xs text-muted-foreground truncate mt-0.5">
-                            {c.email ?? "No email"}
-                          </div>
-                          {c.phone && (
-                            <div className="text-[11px] font-mono text-muted-foreground mt-0.5">
-                              {c.phone}
-                            </div>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
+            <BuilderStep1Contact
+              draft={draft}
+              hasContact={hasContact}
+              contactSearch={contactSearch}
+              setContactSearch={setContactSearch}
+              showCreateContact={showCreateContact}
+              setShowCreateContact={setShowCreateContact}
+              newContact={newContact}
+              setNewContact={setNewContact}
+              busy={busy}
+              filteredClients={filteredClients}
+              onBindContact={(c) => void bindContact(c)}
+              onNextStep={() => setStep(2)}
+            />
           )}
 
           {step === 2 && (
-            <div className="space-y-4">
-              {attachedItems.length > 0 && (
-                <div className="rounded-lg border border-amber-300 bg-amber-50/70 p-3 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="text-xs font-semibold text-amber-950 flex items-center gap-1.5">
-                      <Lock className="h-3.5 w-3.5" />
-                      Temporarily Held in Den 2.0.2 ({attachedItems.length} slab{attachedItems.length === 1 ? "" : "s"})
-                    </div>
-                    <span className="font-mono text-xs font-semibold text-amber-950">
-                      {usd(draft.quote.subtotal)}
-                    </span>
-                  </div>
-                  <div className="space-y-1.5">
-                    {attachedItems.map((item) => (
-                      <div
-                        key={item.id}
-                        className="rounded-md bg-white border border-amber-200 px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <div className="font-mono font-medium truncate">{item.qbrSlabId}</div>
-                          <div className="text-[11px] text-muted-foreground truncate">
-                            {item.originalDenCode ? `From Den ${item.originalDenCode} → 2.0.2` : "Held in 2.0.2"} ·{" "}
-                            {usd(item.amount)}
-                          </div>
-                        </div>
-                        {item.slabId != null && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 text-xs text-destructive hover:bg-destructive/10 shrink-0"
-                            disabled={busy !== null}
-                            onClick={() => void releaseSlab(item.slabId!)}
-                          >
-                            <Undo2 className="h-3.5 w-3.5" />
-                            Return to {item.originalDenCode ?? "Showroom"}
-                          </Button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="relative">
-                <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-                <Input
-                  data-testid="input-search-slabs"
-                  value={slabSearch}
-                  onChange={(e) => setSlabSearch(e.target.value)}
-                  placeholder="Search available showroom slabs in Dens 2.1.0 – 2.10.9…"
-                  className="pl-9 rounded-sm"
-                />
-              </div>
-
-              <div>
-                <div className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground mb-2">
-                  Available Showroom Inventory (2.1.0 – 2.10.9) · {filteredSlabs.length} available
-                </div>
-                {loadingSlabs ? (
-                  <TableSkeleton rows={4} />
-                ) : filteredSlabs.length === 0 ? (
-                  <Empty
-                    title="No available showroom slabs match"
-                    hint="Slabs must be unpacked and placed in Showroom Dens 2.(1-10).(0-9) to be quoted."
-                  />
-                ) : (
-                  <div className="grid sm:grid-cols-2 gap-2">
-                    {filteredSlabs.map((s) => (
-                      <div
-                        key={s.id}
-                        data-testid={"pick-slab-" + s.id}
-                        className="p-3 border border-card-border rounded-lg bg-card flex flex-col justify-between gap-2.5"
-                      >
-                        <div>
-                          <div className="flex items-start justify-between gap-2">
-                            <Qbr value={s.qbrSlabId} />
-                            <Den code={s.denCode} />
-                          </div>
-                          <div className="text-xs mt-1 font-medium">
-                            {s.speciesName} · {s.finishName}
-                          </div>
-                          <div className="text-[11px] font-mono text-muted-foreground mt-0.5">
-                            {s.sqFt.toFixed(1)} ft² · {usd(s.salesQuotePrice)}
-                          </div>
-                        </div>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="w-full h-8 text-xs"
-                          disabled={busy !== null}
-                          onClick={() => void attachSlab(s.id)}
-                        >
-                          {busy === `attach-${s.id}` ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Lock className="h-3.5 w-3.5" />
-                          )}
-                          Attach &amp; Hold in 2.0.2
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
+            <BuilderStep2Slabs
+              draft={draft}
+              attachedItems={attachedItems}
+              slabSearch={slabSearch}
+              setSlabSearch={setSlabSearch}
+              loadingSlabs={loadingSlabs}
+              filteredSlabs={filteredSlabs}
+              busy={busy}
+              onReleaseSlab={(id) => void releaseSlab(id)}
+              onAttachSlab={(id) => void attachSlab(id)}
+            />
           )}
 
           {step === 3 && (
-            <div className="space-y-4">
-              <div className="rounded-lg border border-border bg-card p-4 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Sales Quote ID</span>
-                  <span className="font-mono font-bold text-sm">{draft.quote.quoteCode}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Destination Quote Den</span>
-                  <span className="font-mono font-semibold text-primary">2.{quoteDenLoc}.{draft.quote.quoteCode}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Contact</span>
-                  <span className="font-medium">{draft.quote.clientName}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Email (via Gmail)</span>
-                  <span className="font-mono">
-                    {draft.quote.clientEmail ?? "No email on contact (quote will save without emailing)"}
-                  </span>
-                </div>
-              </div>
-
-              <div className="rounded-lg border border-border overflow-hidden">
-                <div className="bg-secondary/60 px-3 py-2 text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
-                  Bundled Slabs ({attachedItems.length})
-                </div>
-                <div className="divide-y divide-border/60 text-xs">
-                  {attachedItems.map((item) => (
-                    <div key={item.id} className="px-3 py-2 flex items-center justify-between gap-2">
-                      <div>
-                        <div className="font-mono font-medium">{item.qbrSlabId}</div>
-                        <div className="text-muted-foreground text-[11px]">{item.description}</div>
-                      </div>
-                      <span className="font-mono font-semibold">{usd(item.amount)}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-lg border border-border bg-secondary/30 p-4">
-                <div>
-                  <Label className="text-[10px] font-mono uppercase">Discount Note (optional)</Label>
-                  <Input
-                    data-testid="input-discount-desc"
-                    value={discountDesc}
-                    onChange={(e) => setDiscountDesc(e.target.value)}
-                    placeholder="e.g. Trade Partner Courtesy Discount"
-                    className="rounded-sm bg-white"
-                  />
-                </div>
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <Label className="text-[10px] font-mono uppercase">
-                      Discount ({discountMode === "percent" ? "%" : "$"})
-                    </Label>
-                    <div className="inline-flex rounded border border-border bg-white p-0.5 text-[10px] font-mono">
-                      <button
-                        type="button"
-                        data-testid="button-discount-mode-amount"
-                        onClick={() => setDiscountMode("amount")}
-                        className={cn(
-                          "px-2 py-0.5 rounded-sm transition-colors",
-                          discountMode === "amount"
-                            ? "bg-foreground text-background"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        $
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="button-discount-mode-percent"
-                        onClick={() => setDiscountMode("percent")}
-                        className={cn(
-                          "px-2 py-0.5 rounded-sm transition-colors",
-                          discountMode === "percent"
-                            ? "bg-foreground text-background"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        %
-                      </button>
-                    </div>
-                  </div>
-                  <Input
-                    data-testid="input-discount"
-                    type="number"
-                    min={0}
-                    max={discountMode === "percent" ? 100 : undefined}
-                    step={discountMode === "percent" ? "0.5" : "1"}
-                    value={discountValue}
-                    onChange={(e) => setDiscountValue(e.target.value)}
-                    placeholder={discountMode === "percent" ? "0%" : "0"}
-                    className="rounded-sm font-mono bg-white"
-                  />
-                </div>
-              </div>
-
-              <div className="rounded-lg border border-border bg-card p-4 space-y-1.5 text-sm">
-                <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>Subtotal</span>
-                  <span className="font-mono">{usd(draft.quote.subtotal)}</span>
-                </div>
-                {discountNum > 0 && (
-                  <div className="flex justify-between text-xs text-destructive">
-                    <span>
-                      Discount{discountPercent != null ? ` (${discountPercent}%)` : ""}
-                    </span>
-                    <span className="font-mono">-{usd(discountNum)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>Sales Tax ({salesTaxRate}%)</span>
-                  <span className="font-mono">{usd(salesTaxAmount)}</span>
-                </div>
-                <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>Payment Processing Fee ({processingFeeRate}%)</span>
-                  <span className="font-mono">{usd(processingFeeAmount)}</span>
-                </div>
-                <div className="flex justify-between font-semibold text-base pt-1.5 border-t border-border">
-                  <span>Final Quote Total (Card / Processor)</span>
-                  <span className="font-mono">{usd(finalTotal)}</span>
-                </div>
-                <div
-                  data-testid="text-cash-price-total"
-                  className="flex items-center justify-between rounded-md border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-950 mt-1"
-                >
-                  <div>
-                    <div className="font-semibold">Cash Price (No Processing Fee)</div>
-                    {processingFeeAmount > 0 && (
-                      <div className="text-[11px] text-emerald-800">
-                        Save {usd(processingFeeAmount)} paying Cash
-                      </div>
-                    )}
-                  </div>
-                  <span className="font-mono text-sm font-bold">{usd(cashTotal)}</span>
-                </div>
-                <div className="pt-1 text-right">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void cancelDraft().then(() => nav("/settings"));
-                    }}
-                    className="text-[11px] text-primary hover:underline"
-                  >
-                    Edit tax &amp; processing fee rates in /settings
-                  </button>
-                </div>
-              </div>
-            </div>
+            <BuilderStep3Confirm
+              draft={draft}
+              quoteDenLoc={quoteDenLoc}
+              attachedItems={attachedItems}
+              discountDesc={discountDesc}
+              setDiscountDesc={setDiscountDesc}
+              discountMode={discountMode}
+              setDiscountMode={setDiscountMode}
+              discountValue={discountValue}
+              setDiscountValue={setDiscountValue}
+              discountNum={discountNum}
+              discountPercent={discountPercent}
+              salesTaxRate={salesTaxRate}
+              salesTaxAmount={salesTaxAmount}
+              processingFeeRate={processingFeeRate}
+              processingFeeAmount={processingFeeAmount}
+              finalTotal={finalTotal}
+              cashTotal={cashTotal}
+              onEditRates={() => { void cancelDraft().then(() => nav("/settings")); }}
+            />
           )}
         </div>
 
-        <div className="border-t border-border p-4 flex items-center justify-between gap-3 bg-card">
-          <div>
-            {step > 1 ? (
-              <Button variant="outline" size="sm" onClick={() => setStep((s) => (s === 3 ? 2 : 1))}>
-                <ArrowLeft className="w-3.5 h-3.5" />
-                Back
-              </Button>
-            ) : (
-              <div className="font-mono text-[11px] text-muted-foreground">
-                {attachedItems.length} slab(s) held in 2.0.2
-              </div>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            {step < 3 ? (
-              <Button
-                data-testid="button-builder-next"
-                size="sm"
-                disabled={(step === 1 && !hasContact) || (step === 2 && attachedItems.length === 0)}
-                onClick={() => setStep((s) => (s === 1 ? 2 : 3))}
-              >
-                {step === 1 ? "Next: Search Inventory" : "Next: Confirm Quote"}
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Button>
-            ) : (
-              <Button
-                data-testid="button-finalize-quote"
-                disabled={!hasContact || attachedItems.length === 0 || busy !== null}
-                onClick={() => void finalizeAndEmail()}
-              >
-                {busy === "finalize" ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Mail className="w-4 h-4" />
-                )}
-                {busy === "finalize"
-                  ? "Finalizing & Emailing…"
-                  : `Confirm & Email via Gmail`}
-              </Button>
-            )}
-          </div>
-        </div>
+        <BuilderSheetFooter
+          step={step}
+          setStep={setStep}
+          hasContact={hasContact}
+          attachedCount={attachedItems.length}
+          busy={busy}
+          onFinalize={() => void finalizeAndEmail()}
+        />
       </SheetContent>
     </Sheet>
   );

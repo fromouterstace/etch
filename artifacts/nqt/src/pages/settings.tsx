@@ -309,6 +309,426 @@ const ACCOUNT_ID_LABELS: Record<string, { label: string; placeholder: string }> 
   authorize_net: { label: "Authorize.Net API Login ID", placeholder: "API Login ID" },
 };
 
+function handlePaymentOAuthCallbackParams(
+  toast: ReturnType<typeof useToast>["toast"],
+  refetchProvider: () => unknown,
+) {
+  if (typeof window === "undefined") return;
+  const params = new URLSearchParams(window.location.search);
+  const status = params.get("square_oauth");
+  const stripeStatus = params.get("stripe_oauth");
+  if (!status && !stripeStatus) return;
+
+  if (status === "connected") {
+    const loc = params.get("location");
+    toast({
+      title: "Square account connected",
+      description: loc
+        ? `Connected to Square location "${loc}". Sales Quotes and Invoices will now include live Square payment links.`
+        : "Connected to Square via OAuth.",
+    });
+    void refetchProvider();
+  } else if (status === "denied") {
+    toast({ title: "Square connection cancelled", description: "You declined the Square authorization prompt.", variant: "destructive" });
+  } else if (status === "error") {
+    toast({ title: "Square connection failed", description: `OAuth error: ${params.get("reason") ?? "unknown"}`, variant: "destructive" });
+  }
+
+  if (stripeStatus === "connected") {
+    toast({ title: "Stripe account connected", description: "The connected Stripe account is linked to this organization." });
+    void refetchProvider();
+  } else if (stripeStatus === "denied") {
+    toast({ title: "Stripe connection cancelled", description: "You declined the Stripe authorization prompt.", variant: "destructive" });
+  } else if (stripeStatus === "error") {
+    toast({ title: "Stripe connection failed", description: "Stripe could not authorize this organization. You can try again.", variant: "destructive" });
+  }
+
+  window.history.replaceState({}, "", window.location.pathname);
+}
+
+function SquareOAuthPanel({
+  connected,
+  disconnecting,
+  squareOAuth,
+  mode,
+  copiedCallback,
+  onDisconnect,
+  onCopyCallback,
+}: {
+  connected: boolean;
+  disconnecting: boolean;
+  squareOAuth: { configured: boolean; canManage: boolean; callbackUrl: string } | undefined;
+  mode: "sandbox" | "live";
+  copiedCallback: boolean;
+  onDisconnect: () => void;
+  onCopyCallback: (url: string) => void;
+}) {
+  return (
+    <div className="rounded-lg border border-border bg-white p-4 space-y-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div className="text-xs font-semibold flex items-center gap-1.5">
+            1-Click Connect with Square (OAuth)
+            {connected && (
+              <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-mono">Connected</span>
+            )}
+          </div>
+          <p className="text-[11px] text-muted-foreground mt-0.5">
+            Sign in to your Square merchant account—no manual token copy-paste. Your primary Location ID is discovered automatically.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {connected && (
+            <Button size="sm" variant="outline" className="text-destructive border-destructive/30 hover:bg-destructive/10" disabled={disconnecting} onClick={onDisconnect}>
+              <Unplug className="w-3.5 h-3.5" />
+              Disconnect
+            </Button>
+          )}
+          <Button
+            data-testid="button-connect-square-oauth"
+            size="sm"
+            disabled={!squareOAuth?.configured || !squareOAuth.canManage}
+            onClick={() => { window.location.href = apiUrl(`/api/oauth/square/start?mode=${mode}`); }}
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            {connected ? "Reconnect Square" : "Connect with Square"}
+          </Button>
+        </div>
+      </div>
+
+      {!squareOAuth?.configured && squareOAuth?.callbackUrl && (
+        <div className="rounded-md border border-amber-200 bg-amber-50/70 p-2.5 text-[11px] text-amber-950 space-y-1.5">
+          <div className="font-medium">
+            One-time SaaS setup: add <span className="font-mono">SQUARE_OAUTH_CLIENT_ID</span> and{" "}
+            <span className="font-mono">SQUARE_OAUTH_CLIENT_SECRET</span> in Replit Secrets, and paste this Redirect URL into your Square Developer App → OAuth:
+          </div>
+          <div className="flex items-center gap-2">
+            <code className="flex-1 truncate rounded bg-white border border-amber-200 px-2 py-1 font-mono text-[10.5px]">
+              {squareOAuth.callbackUrl}
+            </code>
+            <Button size="sm" variant="outline" className="h-7 text-[11px]" onClick={() => onCopyCallback(squareOAuth.callbackUrl)}>
+              {copiedCallback ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+              {copiedCallback ? "Copied" : "Copy"}
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StripeOAuthPanel({
+  connected,
+  disconnecting,
+  stripeOAuth,
+  mode,
+  copiedCallback,
+  onDisconnect,
+  onCopyCallback,
+}: {
+  connected: boolean;
+  disconnecting: boolean;
+  stripeOAuth: { configured: boolean; canManage: boolean; callbackUrl: string } | undefined;
+  mode: "sandbox" | "live";
+  copiedCallback: boolean;
+  onDisconnect: () => void;
+  onCopyCallback: (url: string) => void;
+}) {
+  return (
+    <div className="rounded-lg border border-border bg-white p-4 space-y-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div className="text-xs font-semibold flex items-center gap-1.5">
+            Connect with Stripe
+            {connected && (
+              <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-mono">Connected</span>
+            )}
+          </div>
+          <p className="text-[11px] text-muted-foreground mt-0.5">
+            Authorize your Stripe account without sharing API keys. The connection is limited to this organization.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {connected && (
+            <Button size="sm" variant="outline" className="text-destructive border-destructive/30 hover:bg-destructive/10" disabled={disconnecting} onClick={onDisconnect}>
+              <Unplug className="w-3.5 h-3.5" />
+              Disconnect
+            </Button>
+          )}
+          <Button
+            data-testid="button-connect-stripe-oauth"
+            size="sm"
+            disabled={!stripeOAuth?.configured || !stripeOAuth.canManage}
+            onClick={() => { window.location.href = apiUrl(`/api/oauth/stripe/start?mode=${mode}`); }}
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            {connected ? "Reconnect Stripe" : "Connect with Stripe"}
+          </Button>
+        </div>
+      </div>
+      <div className="rounded-md border border-amber-200 bg-amber-50/70 p-2.5 text-[11px] text-amber-950 space-y-1.5">
+        <div className="font-medium">Register this HTTPS callback in your Stripe Connect OAuth settings:</div>
+        <div className="flex items-center gap-2">
+          <code data-testid="text-stripe-oauth-callback" className="flex-1 truncate rounded bg-white border border-amber-200 px-2 py-1 font-mono text-[10.5px]">
+            {stripeOAuth?.callbackUrl ?? "Loading callback URL…"}
+          </code>
+          <Button
+            data-testid="button-copy-stripe-oauth-callback"
+            size="sm"
+            variant="outline"
+            className="h-7 text-[11px]"
+            disabled={!stripeOAuth?.callbackUrl}
+            onClick={() => { if (stripeOAuth?.callbackUrl) onCopyCallback(stripeOAuth.callbackUrl); }}
+          >
+            {copiedCallback ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+            {copiedCallback ? "Copied" : "Copy"}
+          </Button>
+        </div>
+        {!stripeOAuth?.configured && (
+          <p>etch must configure the mode-specific Connect client ID and platform API key before this button can be used.</p>
+        )}
+        {stripeOAuth && !stripeOAuth.canManage && (
+          <p>Only your organization's owner or admin can connect or disconnect Stripe.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ManualCredentialFields({
+  provider,
+  accountField,
+  accountId,
+  setAccountId,
+  activeMeta,
+  savedConfig,
+  creds,
+  setCreds,
+}: {
+  provider: string;
+  accountField: { label: string; placeholder: string } | undefined;
+  accountId: string;
+  setAccountId: (v: string) => void;
+  activeMeta: PaymentProviderResponse["catalog"][number] | undefined;
+  savedConfig: PaymentProviderResponse["config"] | undefined;
+  creds: Record<string, string>;
+  setCreds: React.Dispatch<React.SetStateAction<Record<string, string>>>;
+}) {
+  const isSavedProvider = savedConfig?.provider === provider;
+  return (
+    <>
+      {accountField && (
+        <div className="space-y-1">
+          <Label className="text-xs font-medium">{accountField.label}</Label>
+          <Input
+            data-testid="input-provider-account-id"
+            value={accountId}
+            onChange={(e) => setAccountId(e.target.value)}
+            placeholder={accountField.placeholder}
+            className="font-mono text-xs bg-white rounded-sm"
+          />
+        </div>
+      )}
+      {activeMeta?.credentialFields.map((field) => (
+        <div key={field.key} className="space-y-1">
+          <div className="flex items-center justify-between">
+            <Label className="text-xs font-medium">{field.label}</Label>
+            {isSavedProvider && savedConfig?.credentialHint && (
+              <span className="font-mono text-[11px] text-emerald-700">Saved: {savedConfig.credentialHint}</span>
+            )}
+          </div>
+          <Input
+            data-testid={`input-provider-${field.key}`}
+            type={field.secret ? "password" : "text"}
+            value={creds[field.key] ?? ""}
+            onChange={(e) => setCreds((cur) => ({ ...cur, [field.key]: e.target.value }))}
+            placeholder={
+              isSavedProvider && savedConfig?.hasCredentials
+                ? "Leave blank to keep saved encrypted credential"
+                : field.placeholder
+            }
+            className="font-mono text-xs bg-white rounded-sm"
+          />
+          {field.helpText && <p className="text-[11px] text-muted-foreground">{field.helpText}</p>}
+        </div>
+      ))}
+    </>
+  );
+}
+
+function PaymentProviderTestBanner({
+  testResult,
+}: {
+  testResult: { ok: boolean; message: string; accountLabel?: string };
+}) {
+  return (
+    <div
+      data-testid="payment-provider-test-result"
+      className={cn(
+        "rounded-lg border p-3 text-xs flex items-start gap-2",
+        testResult.ok
+          ? "border-emerald-200 bg-emerald-50 text-emerald-950"
+          : "border-destructive/30 bg-destructive/10 text-destructive",
+      )}
+    >
+      {testResult.ok ? (
+        <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+      ) : (
+        <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+      )}
+      <div>
+        <div className="font-semibold">{testResult.message}</div>
+        {testResult.accountLabel && (
+          <div className="font-mono text-[11px] opacity-80 mt-0.5">{testResult.accountLabel}</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PaymentProviderConfigPanel({
+  provider,
+  mode,
+  setMode,
+  data,
+  disconnecting,
+  squareOAuth,
+  stripeOAuth,
+  copiedCallback,
+  onDisconnectSquare,
+  onDisconnectStripe,
+  onCopyCallback,
+  manualCredentialInputs,
+}: {
+  provider: string;
+  mode: "sandbox" | "live";
+  setMode: (m: "sandbox" | "live") => void;
+  data: PaymentProviderResponse | undefined;
+  disconnecting: boolean;
+  squareOAuth: { configured: boolean; canManage: boolean; callbackUrl: string } | undefined;
+  stripeOAuth: { configured: boolean; canManage: boolean; callbackUrl: string } | undefined;
+  copiedCallback: boolean;
+  onDisconnectSquare: () => void;
+  onDisconnectStripe: () => void;
+  onCopyCallback: (url: string) => void;
+  manualCredentialInputs: React.ReactNode;
+}) {
+  return (
+    <div className="rounded-lg border border-border bg-secondary/30 p-4 space-y-4">
+      {provider === "square" && (
+        <SquareOAuthPanel
+          connected={data?.config.provider === "square" && Boolean(data.config.hasCredentials)}
+          disconnecting={disconnecting}
+          squareOAuth={squareOAuth}
+          mode={mode}
+          copiedCallback={copiedCallback}
+          onDisconnect={onDisconnectSquare}
+          onCopyCallback={onCopyCallback}
+        />
+      )}
+
+      {provider === "stripe_connect" && (
+        <StripeOAuthPanel
+          connected={data?.config.provider === "stripe_connect" && Boolean(data.config.hasCredentials)}
+          disconnecting={disconnecting}
+          stripeOAuth={stripeOAuth}
+          mode={mode}
+          copiedCallback={copiedCallback}
+          onDisconnect={onDisconnectStripe}
+          onCopyCallback={onCopyCallback}
+        />
+      )}
+
+      <div className="flex items-center justify-between gap-3">
+        <Label className="text-xs font-medium">Environment</Label>
+        <div className="inline-flex rounded border border-border bg-white p-0.5 text-xs font-mono">
+          <button
+            type="button"
+            onClick={() => setMode("sandbox")}
+            className={cn("px-2.5 py-1 rounded-sm", mode === "sandbox" ? "bg-foreground text-background" : "text-muted-foreground")}
+          >
+            Sandbox
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("live")}
+            className={cn("px-2.5 py-1 rounded-sm", mode === "live" ? "bg-foreground text-background" : "text-muted-foreground")}
+          >
+            Live
+          </button>
+        </div>
+      </div>
+
+      {provider === "stripe_connect" ? (
+        <details data-testid="details-stripe-manual-credentials" className="rounded-md border border-border bg-white p-3">
+          <summary className="cursor-pointer text-xs font-semibold">Use manual Stripe API credentials instead</summary>
+          <div className="mt-4 space-y-3">{manualCredentialInputs}</div>
+        </details>
+      ) : manualCredentialInputs}
+
+      {data?.config.webhookPath && (
+        <div className="text-[11px] text-muted-foreground font-mono pt-1">
+          Webhook endpoint: <span className="text-foreground">{data.config.webhookPath}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+async function savePaymentProviderRequest(body: Record<string, unknown>): Promise<PaymentProviderResponse> {
+  const res = await fetch(apiUrl("/api/settings/payment-provider"), {
+    method: "PUT",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const json = (await res.json()) as PaymentProviderResponse & { error?: string };
+  if (!res.ok) throw new Error(json.error || `Failed to save provider (HTTP ${res.status})`);
+  return json;
+}
+
+async function testPaymentProviderRequest(): Promise<{ ok: boolean; message: string; accountLabel?: string }> {
+  const res = await fetch(apiUrl("/api/settings/payment-provider/test"), {
+    method: "POST",
+    credentials: "include",
+  });
+  const json = (await res.json()) as { ok: boolean; message: string; accountLabel?: string; error?: string };
+  if (!res.ok) throw new Error(json.error || `Connection test failed (HTTP ${res.status})`);
+  return json;
+}
+
+async function disconnectProviderEndpoint(path: string): Promise<{ deauthorized?: boolean }> {
+  const res = await fetch(apiUrl(path), { method: "POST", credentials: "include" });
+  const body = (await res.json().catch(() => ({}))) as { error?: string; deauthorized?: boolean };
+  if (!res.ok) throw new Error(body.error || `Disconnect failed (HTTP ${res.status})`);
+  return body;
+}
+
+function PaymentProviderActionButtons({
+  testing,
+  saving,
+  onTest,
+  onSave,
+}: {
+  testing: boolean;
+  saving: boolean;
+  onTest: () => void;
+  onSave: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+      <Button data-testid="button-test-provider" variant="outline" disabled={testing || saving} onClick={onTest}>
+        {testing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plug className="w-4 h-4" />}
+        {testing ? "Testing…" : "Test Connection"}
+      </Button>
+      <Button data-testid="button-save-provider" disabled={saving} onClick={onSave}>
+        {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+        {saving ? "Saving…" : "Save Payment Processor"}
+      </Button>
+    </div>
+  );
+}
+
 function PaymentProviderSection() {
   const { code } = useOperator();
   const { toast } = useToast();
@@ -365,63 +785,13 @@ function PaymentProviderSection() {
   } | null>(null);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const status = params.get("square_oauth");
-    const stripeStatus = params.get("stripe_oauth");
-    if (!status && !stripeStatus) return;
-    if (status === "connected") {
-      const loc = params.get("location");
-      toast({
-        title: "Square account connected",
-        description: loc
-          ? `Connected to Square location "${loc}". Sales Quotes and Invoices will now include live Square payment links.`
-          : "Connected to Square via OAuth.",
-      });
-      void refetchProvider();
-    } else if (status === "denied") {
-      toast({
-        title: "Square connection cancelled",
-        description: "You declined the Square authorization prompt.",
-        variant: "destructive",
-      });
-    } else if (status === "error") {
-      toast({
-        title: "Square connection failed",
-        description: `OAuth error: ${params.get("reason") ?? "unknown"}`,
-        variant: "destructive",
-      });
-    }
-    if (stripeStatus === "connected") {
-      toast({
-        title: "Stripe account connected",
-        description: "The connected Stripe account is linked to this organization.",
-      });
-      void refetchProvider();
-    } else if (stripeStatus === "denied") {
-      toast({
-        title: "Stripe connection cancelled",
-        description: "You declined the Stripe authorization prompt.",
-        variant: "destructive",
-      });
-    } else if (stripeStatus === "error") {
-      toast({
-        title: "Stripe connection failed",
-        description: "Stripe could not authorize this organization. You can try again.",
-        variant: "destructive",
-      });
-    }
-    window.history.replaceState({}, "", window.location.pathname);
+    handlePaymentOAuthCallbackParams(toast, refetchProvider);
   }, []);
 
   const disconnectSquare = async () => {
     setDisconnecting(true);
     try {
-      const res = await fetch(apiUrl("/api/oauth/square/disconnect"), {
-        method: "POST",
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error(`Disconnect failed (HTTP ${res.status})`);
+      await disconnectProviderEndpoint("/api/oauth/square/disconnect");
       void refetchProvider();
       toast({ title: "Square disconnected", description: "Reverted to Cash / Check / Wire mode." });
     } catch (e) {
@@ -434,12 +804,7 @@ function PaymentProviderSection() {
   const disconnectStripe = async () => {
     setDisconnecting(true);
     try {
-      const res = await fetch(apiUrl("/api/oauth/stripe/disconnect"), {
-        method: "POST",
-        credentials: "include",
-      });
-      const result = (await res.json()) as { error?: string; deauthorized?: boolean };
-      if (!res.ok) throw new Error(result.error || `Disconnect failed (HTTP ${res.status})`);
+      const result = await disconnectProviderEndpoint("/api/oauth/stripe/disconnect");
       await refetchProvider();
       toast({
         title: "Stripe disconnected",
@@ -467,68 +832,30 @@ function PaymentProviderSection() {
   const activeMeta = catalog.find((c) => c.id === provider);
   const accountField = ACCOUNT_ID_LABELS[provider];
   const manualCredentialInputs = (
-    <>
-      {accountField && (
-        <div className="space-y-1">
-          <Label className="text-xs font-medium">{accountField.label}</Label>
-          <Input
-            data-testid="input-provider-account-id"
-            value={accountId}
-            onChange={(e) => setAccountId(e.target.value)}
-            placeholder={accountField.placeholder}
-            className="font-mono text-xs bg-white rounded-sm"
-          />
-        </div>
-      )}
-      {activeMeta?.credentialFields.map((field) => (
-        <div key={field.key} className="space-y-1">
-          <div className="flex items-center justify-between">
-            <Label className="text-xs font-medium">{field.label}</Label>
-            {data?.config.provider === provider && data.config.credentialHint && (
-              <span className="font-mono text-[11px] text-emerald-700">
-                Saved: {data.config.credentialHint}
-              </span>
-            )}
-          </div>
-          <Input
-            data-testid={`input-provider-${field.key}`}
-            type={field.secret ? "password" : "text"}
-            value={creds[field.key] ?? ""}
-            onChange={(e) => setCreds((cur) => ({ ...cur, [field.key]: e.target.value }))}
-            placeholder={
-              data?.config.provider === provider && data.config.hasCredentials
-                ? "Leave blank to keep saved encrypted credential"
-                : field.placeholder
-            }
-            className="font-mono text-xs bg-white rounded-sm"
-          />
-          {field.helpText && (
-            <p className="text-[11px] text-muted-foreground">{field.helpText}</p>
-          )}
-        </div>
-      ))}
-    </>
+    <ManualCredentialFields
+      provider={provider}
+      accountField={accountField}
+      accountId={accountId}
+      setAccountId={setAccountId}
+      activeMeta={activeMeta}
+      savedConfig={data?.config}
+      creds={creds}
+      setCreds={setCreds}
+    />
   );
 
   const saveProvider = async () => {
     setSaving(true);
     setTestResult(null);
     try {
-      const res = await fetch(apiUrl("/api/settings/payment-provider"), {
-        method: "PUT",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          provider,
-          mode,
-          accountId: accountId.trim() || undefined,
-          credentials: creds,
-          enabled: true,
-          updatedBy: code,
-        }),
+      const json = await savePaymentProviderRequest({
+        provider,
+        mode,
+        accountId: accountId.trim() || undefined,
+        credentials: creds,
+        enabled: true,
+        updatedBy: code,
       });
-      const json = (await res.json()) as PaymentProviderResponse & { error?: string };
-      if (!res.ok) throw new Error(json.error || `Failed to save provider (HTTP ${res.status})`);
       qc.setQueryData(["payment-provider-settings"], json);
       setCreds({});
       toast({
@@ -546,18 +873,7 @@ function PaymentProviderSection() {
     setTesting(true);
     setTestResult(null);
     try {
-      const res = await fetch(apiUrl("/api/settings/payment-provider/test"), {
-        method: "POST",
-        credentials: "include",
-      });
-      const json = (await res.json()) as {
-        ok: boolean;
-        message: string;
-        accountLabel?: string;
-        error?: string;
-      };
-      if (!res.ok) throw new Error(json.error || `Connection test failed (HTTP ${res.status})`);
-      setTestResult(json);
+      setTestResult(await testPaymentProviderRequest());
     } catch (e) {
       setTestResult({ ok: false, message: errMsg(e) });
     } finally {
@@ -614,248 +930,34 @@ function PaymentProviderSection() {
       </div>
 
       {provider !== "manual_cash" && (
-        <div className="rounded-lg border border-border bg-secondary/30 p-4 space-y-4">
-          {provider === "square" && (
-            <div className="rounded-lg border border-border bg-white p-4 space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <div className="text-xs font-semibold flex items-center gap-1.5">
-                    1-Click Connect with Square (OAuth)
-                    {data?.config.provider === "square" && data.config.hasCredentials && (
-                      <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-mono">
-                        Connected
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">
-                    Sign in to your Square merchant account—no manual token copy-paste. Your primary Location ID is discovered automatically.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {data?.config.provider === "square" && data.config.hasCredentials && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="text-destructive border-destructive/30 hover:bg-destructive/10"
-                      disabled={disconnecting}
-                      onClick={() => void disconnectSquare()}
-                    >
-                      <Unplug className="w-3.5 h-3.5" />
-                      Disconnect
-                    </Button>
-                  )}
-                  <Button
-                    data-testid="button-connect-square-oauth"
-                    size="sm"
-                  disabled={!squareOAuth?.configured || !squareOAuth.canManage}
-                    onClick={() => {
-                      window.location.href = apiUrl(`/api/oauth/square/start?mode=${mode}`);
-                    }}
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    {data?.config.provider === "square" && data.config.hasCredentials
-                      ? "Reconnect Square"
-                      : "Connect with Square"}
-                  </Button>
-                </div>
-              </div>
-
-              {!squareOAuth?.configured && squareOAuth?.callbackUrl && (
-                <div className="rounded-md border border-amber-200 bg-amber-50/70 p-2.5 text-[11px] text-amber-950 space-y-1.5">
-                  <div className="font-medium">
-                    One-time SaaS setup: add <span className="font-mono">SQUARE_OAUTH_CLIENT_ID</span> and{" "}
-                    <span className="font-mono">SQUARE_OAUTH_CLIENT_SECRET</span> in Replit Secrets, and paste this Redirect URL into your Square Developer App → OAuth:
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <code className="flex-1 truncate rounded bg-white border border-amber-200 px-2 py-1 font-mono text-[10.5px]">
-                      {squareOAuth.callbackUrl}
-                    </code>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7 text-[11px]"
-                      onClick={async () => {
-                        await navigator.clipboard.writeText(squareOAuth.callbackUrl);
-                        setCopiedCallback(true);
-                        setTimeout(() => setCopiedCallback(false), 2000);
-                      }}
-                    >
-                      {copiedCallback ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-                      {copiedCallback ? "Copied" : "Copy"}
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {provider === "stripe_connect" && (
-            <div className="rounded-lg border border-border bg-white p-4 space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <div className="text-xs font-semibold flex items-center gap-1.5">
-                    Connect with Stripe
-                    {data?.config.provider === "stripe_connect" && data.config.hasCredentials && (
-                      <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-mono">
-                        Connected
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">
-                    Authorize your Stripe account without sharing API keys. The connection is limited to this organization.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {data?.config.provider === "stripe_connect" && data.config.hasCredentials && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="text-destructive border-destructive/30 hover:bg-destructive/10"
-                      disabled={disconnecting}
-                      onClick={() => void disconnectStripe()}
-                    >
-                      <Unplug className="w-3.5 h-3.5" />
-                      Disconnect
-                    </Button>
-                  )}
-                  <Button
-                    data-testid="button-connect-stripe-oauth"
-                    size="sm"
-                    disabled={!stripeOAuth?.configured || !stripeOAuth.canManage}
-                    onClick={() => {
-                      window.location.href = apiUrl(`/api/oauth/stripe/start?mode=${mode}`);
-                    }}
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    {data?.config.provider === "stripe_connect" && data.config.hasCredentials
-                      ? "Reconnect Stripe"
-                      : "Connect with Stripe"}
-                  </Button>
-                </div>
-              </div>
-              <div className="rounded-md border border-amber-200 bg-amber-50/70 p-2.5 text-[11px] text-amber-950 space-y-1.5">
-                <div className="font-medium">
-                  Register this HTTPS callback in your Stripe Connect OAuth settings:
-                </div>
-                <div className="flex items-center gap-2">
-                  <code data-testid="text-stripe-oauth-callback" className="flex-1 truncate rounded bg-white border border-amber-200 px-2 py-1 font-mono text-[10.5px]">
-                    {stripeOAuth?.callbackUrl ?? "Loading callback URL…"}
-                  </code>
-                  <Button
-                    data-testid="button-copy-stripe-oauth-callback"
-                    size="sm"
-                    variant="outline"
-                    className="h-7 text-[11px]"
-                    disabled={!stripeOAuth?.callbackUrl}
-                    onClick={async () => {
-                      if (!stripeOAuth?.callbackUrl) return;
-                      await navigator.clipboard.writeText(stripeOAuth.callbackUrl);
-                      setCopiedCallback(true);
-                      setTimeout(() => setCopiedCallback(false), 2000);
-                    }}
-                  >
-                    {copiedCallback ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-                    {copiedCallback ? "Copied" : "Copy"}
-                  </Button>
-                </div>
-                {!stripeOAuth?.configured && (
-                  <p>
-                    etch must configure the mode-specific Connect client ID and platform API key before this button can be used.
-                  </p>
-                )}
-                {stripeOAuth && !stripeOAuth.canManage && (
-                  <p>Only your organization's owner or admin can connect or disconnect Stripe.</p>
-                )}
-              </div>
-            </div>
-          )}
-
-          <div className="flex items-center justify-between gap-3">
-            <Label className="text-xs font-medium">Environment</Label>
-            <div className="inline-flex rounded border border-border bg-white p-0.5 text-xs font-mono">
-              <button
-                type="button"
-                onClick={() => setMode("sandbox")}
-                className={cn(
-                  "px-2.5 py-1 rounded-sm",
-                  mode === "sandbox" ? "bg-foreground text-background" : "text-muted-foreground",
-                )}
-              >
-                Sandbox
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode("live")}
-                className={cn(
-                  "px-2.5 py-1 rounded-sm",
-                  mode === "live" ? "bg-foreground text-background" : "text-muted-foreground",
-                )}
-              >
-                Live
-              </button>
-            </div>
-          </div>
-
-          {provider === "stripe_connect" ? (
-            <details data-testid="details-stripe-manual-credentials" className="rounded-md border border-border bg-white p-3">
-              <summary className="cursor-pointer text-xs font-semibold">
-                Use manual Stripe API credentials instead
-              </summary>
-              <div className="mt-4 space-y-3">{manualCredentialInputs}</div>
-            </details>
-          ) : manualCredentialInputs}
-
-          {data?.config.webhookPath && (
-            <div className="text-[11px] text-muted-foreground font-mono pt-1">
-              Webhook endpoint: <span className="text-foreground">{data.config.webhookPath}</span>
-            </div>
-          )}
-        </div>
+        <PaymentProviderConfigPanel
+          provider={provider}
+          mode={mode}
+          setMode={setMode}
+          data={data}
+          disconnecting={disconnecting}
+          squareOAuth={squareOAuth}
+          stripeOAuth={stripeOAuth}
+          copiedCallback={copiedCallback}
+          onDisconnectSquare={() => void disconnectSquare()}
+          onDisconnectStripe={() => void disconnectStripe()}
+          onCopyCallback={(url) => {
+            void navigator.clipboard.writeText(url);
+            setCopiedCallback(true);
+            setTimeout(() => setCopiedCallback(false), 2000);
+          }}
+          manualCredentialInputs={manualCredentialInputs}
+        />
       )}
 
-      {testResult && (
-        <div
-          data-testid="payment-provider-test-result"
-          className={cn(
-            "rounded-lg border p-3 text-xs flex items-start gap-2",
-            testResult.ok
-              ? "border-emerald-200 bg-emerald-50 text-emerald-950"
-              : "border-destructive/30 bg-destructive/10 text-destructive",
-          )}
-        >
-          {testResult.ok ? (
-            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-          ) : (
-            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-          )}
-          <div>
-            <div className="font-semibold">{testResult.message}</div>
-            {testResult.accountLabel && (
-              <div className="font-mono text-[11px] opacity-80 mt-0.5">{testResult.accountLabel}</div>
-            )}
-          </div>
-        </div>
-      )}
+      {testResult && <PaymentProviderTestBanner testResult={testResult} />}
 
-      <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
-        <Button
-          data-testid="button-test-provider"
-          variant="outline"
-          disabled={testing || saving}
-          onClick={() => void testConnection()}
-        >
-          {testing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plug className="w-4 h-4" />}
-          {testing ? "Testing…" : "Test Connection"}
-        </Button>
-        <Button
-          data-testid="button-save-provider"
-          disabled={saving}
-          onClick={() => void saveProvider()}
-        >
-          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-          {saving ? "Saving…" : "Save Payment Processor"}
-        </Button>
-      </div>
+      <PaymentProviderActionButtons
+        testing={testing}
+        saving={saving}
+        onTest={() => void testConnection()}
+        onSave={() => void saveProvider()}
+      />
     </div>
   );
 }

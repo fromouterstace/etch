@@ -138,6 +138,280 @@ router.get("/dashboard/summary", async (req, res, next) => {
   }
 });
 
+type DenOrderMaterial = {
+  id: number;
+  materialOrderCode: string;
+  birthstoneCode: string;
+  speciesName: string;
+  finishName: string;
+  crateCount: number;
+  slabCount: number;
+};
+
+type DenOrderRow = {
+  id: number;
+  orderCode: string;
+  vendorInvoiceNumber: string;
+  containerNumber: string;
+  supplierCode: string;
+  supplierName: string;
+  denCode: string;
+  stage: number;
+  stageLabel: string;
+  totalCrates: number;
+  totalSlabs: number;
+  invoiceDocumentUrl: string | null;
+  packingListId: number | null;
+  packingListMapped: boolean;
+  materials: DenOrderMaterial[];
+};
+
+function groupByKey<T, K>(items: T[], getKey: (item: T) => K): Map<K, T[]> {
+  const grouped = new Map<K, T[]>();
+  for (const item of items) {
+    const key = getKey(item);
+    const list = grouped.get(key) ?? [];
+    list.push(item);
+    grouped.set(key, list);
+  }
+  return grouped;
+}
+
+function buildInvoiceOrderRows(input: {
+  invoices: Array<typeof supplierInvoicesTable.$inferSelect>;
+  containers: Array<typeof containersTable.$inferSelect>;
+  bsMap: Map<number, typeof birthstonesTable.$inferSelect>;
+  bundlesByContainer: Map<number, Array<typeof bundlesTable.$inferSelect>>;
+  slabsByContainer: Map<number, Array<typeof slabsTable.$inferSelect>>;
+  packingListByInvoiceId: Map<number, typeof supplierPackingListsTable.$inferSelect>;
+  mappedSlabCountByPackingListId: Map<number, number>;
+}): DenOrderRow[] {
+  const rows: DenOrderRow[] = [];
+  const activeInvoices = input.invoices.filter(
+    (invoice) => invoice.orderCode && invoice.movementStage <= 7,
+  );
+  for (const invoice of activeInvoices) {
+    const materialContainers = input.containers.filter(
+      (container) => container.supplierInvoiceId === invoice.id,
+    );
+    const materials = materialContainers.map((container) => {
+      const birthstone = input.bsMap.get(container.birthstoneId);
+      return {
+        id: container.id,
+        materialOrderCode: container.qbrContainerId,
+        birthstoneCode: birthstone?.birthstoneCode ?? "",
+        speciesName: birthstone?.stoneSpeciesName ?? "",
+        finishName: birthstone?.stoneFinishName ?? "",
+        crateCount: input.bundlesByContainer.get(container.id)?.length ?? 0,
+        slabCount: (input.slabsByContainer.get(container.id) ?? []).length,
+      };
+    });
+    const stageDef = getStageDef(invoice.movementStage);
+    const totalCrates = materials.reduce((sum, material) => sum + material.crateCount, 0);
+    const totalSlabs = materials.reduce((sum, material) => sum + material.slabCount, 0);
+    const packingList = input.packingListByInvoiceId.get(invoice.id) ?? null;
+    const mappedSlabs = packingList ? (input.mappedSlabCountByPackingListId.get(packingList.id) ?? 0) : 0;
+    rows.push({
+      id: invoice.id,
+      orderCode: invoice.orderCode!,
+      vendorInvoiceNumber: invoice.vendorInvoiceNumber,
+      containerNumber: invoice.containerNumber,
+      supplierCode: invoice.supplierCode,
+      supplierName: invoice.supplierName,
+      denCode: invoice.denCode,
+      stage: invoice.movementStage,
+      stageLabel: stageDef.warehouseEvent,
+      totalCrates,
+      totalSlabs,
+      invoiceDocumentUrl: invoice.documentObjectPath
+        ? `/api/storage/invoices/${invoice.id}/document`
+        : null,
+      packingListId: packingList?.id ?? null,
+      packingListMapped: Boolean(packingList && totalSlabs > 0 && mappedSlabs === totalSlabs),
+      materials,
+    });
+  }
+  return rows;
+}
+
+function isLegacyGroupedOrderContainer(container: typeof containersTable.$inferSelect): boolean {
+  if (container.supplierInvoiceId != null) return false;
+  const groupedHOUOrder =
+    container.movementStage >= 5 &&
+    container.movementStage <= 7 &&
+    ["1.0.0", "1.0.1", "1.0.2"].includes(container.denCode);
+  return groupedHOUOrder || (container.movementStage <= 4 && container.denCode.startsWith("0."));
+}
+
+function buildLegacyContainerOrderRows(input: {
+  containers: Array<typeof containersTable.$inferSelect>;
+  bsMap: Map<number, typeof birthstonesTable.$inferSelect>;
+  bundlesByContainer: Map<number, Array<typeof bundlesTable.$inferSelect>>;
+  slabsByContainer: Map<number, Array<typeof slabsTable.$inferSelect>>;
+}): DenOrderRow[] {
+  return input.containers.filter(isLegacyGroupedOrderContainer).map((container) => {
+    const birthstone = input.bsMap.get(container.birthstoneId);
+    const stageDef = getStageDef(container.movementStage);
+    const crateCount = input.bundlesByContainer.get(container.id)?.length ?? 0;
+    const slabCount = (input.slabsByContainer.get(container.id) ?? []).length;
+    return {
+      id: -container.id,
+      orderCode: container.qbrContainerId,
+      vendorInvoiceNumber: container.vendorInvoiceNumber,
+      containerNumber: container.containerNumber,
+      supplierCode: birthstone?.supplierId ?? "",
+      supplierName: birthstone?.supplierName ?? "",
+      denCode: container.denCode,
+      stage: container.movementStage,
+      stageLabel: stageDef.warehouseEvent,
+      totalCrates: crateCount,
+      totalSlabs: slabCount,
+      invoiceDocumentUrl: null,
+      packingListId: null,
+      packingListMapped: false,
+      materials: [{
+        id: container.id,
+        materialOrderCode: container.qbrContainerId,
+        birthstoneCode: birthstone?.birthstoneCode ?? "",
+        speciesName: birthstone?.stoneSpeciesName ?? "",
+        finishName: birthstone?.stoneFinishName ?? "",
+        crateCount,
+        slabCount,
+      }],
+    };
+  });
+}
+
+function buildProcurementPlanOrderRows(input: {
+  procurementPlans: Array<typeof procurementPlansTable.$inferSelect>;
+  linesByPlanId: Map<number, Array<typeof procurementPlanLinesTable.$inferSelect>>;
+  bsMap: Map<number, typeof birthstonesTable.$inferSelect>;
+}): DenOrderRow[] {
+  return input.procurementPlans.map((plan) => {
+    const planLines = input.linesByPlanId.get(plan.id) ?? [];
+    const orderOrdinal = plan.orderOrdinal ?? buildOrderOrdinal(plan.id, plan.createdAt);
+    const materials = planLines.map((line) => {
+      const bs = input.bsMap.get(line.birthstoneId);
+      const birthstoneCode = bs?.birthstoneCode ?? "";
+      return {
+        id: -1_000_000 - line.id,
+        materialOrderCode: buildMaterialOrderCode(orderOrdinal, line.bundleCount, birthstoneCode),
+        birthstoneCode,
+        speciesName: bs?.stoneSpeciesName ?? "",
+        finishName: bs?.stoneFinishName ?? "",
+        crateCount: line.bundleCount,
+        slabCount: line.bundleCount * line.slabsPerBundle,
+      };
+    });
+    const planCode = buildProcurementPlanCode({
+      orderOrdinal,
+      supplierCode: plan.supplierCode,
+      lines: materials.map((m) => ({
+        bundleCount: m.crateCount,
+        birthstoneCode: m.birthstoneCode,
+      })),
+    });
+    const stageDef = getStageDef(plan.movementStage);
+    return {
+      id: -1_000_000 - plan.id,
+      orderCode: planCode,
+      vendorInvoiceNumber: plan.status === "draft" ? "Procurement Draft" : "Approved Plan",
+      containerNumber: plan.plannedContainerNumber ?? "TBD",
+      supplierCode: plan.supplierCode,
+      supplierName: plan.supplierName,
+      denCode: plan.denCode,
+      stage: plan.movementStage,
+      stageLabel: stageDef.warehouseEvent,
+      totalCrates: materials.reduce((sum, m) => sum + m.crateCount, 0),
+      totalSlabs: materials.reduce((sum, m) => sum + m.slabCount, 0),
+      invoiceDocumentUrl: null,
+      packingListId: null,
+      packingListMapped: false,
+      materials,
+    };
+  });
+}
+
+function formatBirthstoneFields(bs: typeof birthstonesTable.$inferSelect | undefined) {
+  return {
+    birthstoneCode: bs?.birthstoneCode ?? "",
+    speciesName: bs?.stoneSpeciesName ?? "",
+    stoneClassName: bs?.stoneClassName ?? "",
+    finishName: bs?.stoneFinishName ?? "",
+    supplierName: bs?.supplierName ?? "",
+  };
+}
+
+function formatDenMapSlab(
+  s: typeof slabsTable.$inferSelect,
+  bsMap: Map<number, typeof birthstonesTable.$inferSelect>,
+  quoteMap: Map<number, typeof salesQuotesTable.$inferSelect>,
+) {
+  const q = s.activeQuoteId ? quoteMap.get(s.activeQuoteId) : null;
+  return {
+    id: s.id,
+    bundleId: s.bundleId,
+    containerId: s.containerId,
+    slabSeq: s.slabSeq,
+    qbrSlabId: s.qbrSlabId,
+    qbrRightRef: s.qbrRightRef,
+    ...formatBirthstoneFields(bsMap.get(s.birthstoneId)),
+    lengthIn: s.lengthIn,
+    widthIn: s.widthIn,
+    sqFt: s.sqFt,
+    salesQuotePrice: s.salesQuotePrice ?? null,
+    whId: s.whId,
+    whLocationId: s.whLocationId ?? null,
+    whSlot: s.whSlot ?? null,
+    denCode: s.denCode,
+    originalDenCode: s.originalDenCode ?? null,
+    movementStage: s.movementStage,
+    stageLabel: getStageDef(s.movementStage).warehouseEvent,
+    activeQuoteId: s.activeQuoteId ?? null,
+    activeQuoteCode: q?.quoteCode ?? null,
+    status: s.status,
+  };
+}
+
+function isPhysicalDenStage(whId: number, stage: number): boolean {
+  return (whId === 1 && stage >= 5 && stage <= 8) || (whId === 2 && stage === 15);
+}
+
+function resolveSlotMetadata(
+  first: typeof slabsTable.$inferSelect | undefined,
+  firstOrder: DenOrderRow | undefined,
+) {
+  const stage = first?.movementStage ?? firstOrder?.stage ?? -2;
+  const fallbackWhId = firstOrder ? Number(firstOrder.denCode.split(".")[0]) : 0;
+  const whId = first?.whId ?? fallbackWhId;
+  const stageDef = getStageDef(stage);
+  const label = first ? stageDef.warehouseEvent : (firstOrder?.stageLabel ?? stageDef.warehouseEvent);
+  return {
+    whId,
+    whLocationId: first?.whLocationId ?? null,
+    whSlot: first?.whSlot ?? null,
+    label,
+    isVirtual: !isPhysicalDenStage(whId, stage),
+  };
+}
+
+function buildDenMapSlot(
+  denCode: string,
+  group: Array<typeof slabsTable.$inferSelect>,
+  orders: DenOrderRow[],
+  bsMap: Map<number, typeof birthstonesTable.$inferSelect>,
+  quoteMap: Map<number, typeof salesQuotesTable.$inferSelect>,
+) {
+  return {
+    denCode,
+    ...resolveSlotMetadata(group[0], orders[0]),
+    slabCount: group.length,
+    orderCount: orders.length,
+    orders,
+    slabs: group.map((s) => formatDenMapSlab(s, bsMap, quoteMap)),
+  };
+}
+
 router.get("/dens/map", async (req, res, next) => {
   try {
     const parsed = GetDenMapQueryParams.safeParse({
@@ -185,8 +459,8 @@ router.get("/dens/map", async (req, res, next) => {
         ),
       db.select().from(procurementPlanLinesTable).where(eq(procurementPlanLinesTable.organizationId, orgId)),
     ]);
-    const facilityByWhId = new Map(facilities.map((f) => [f.whId, f]));
 
+    const facilityByWhId = new Map(facilities.map((f) => [f.whId, f]));
     const bsMap = new Map(birthstones.map((b) => [b.id, b]));
     const quoteMap = new Map(quotes.map((q) => [q.id, q]));
     const packingListByInvoiceId = new Map(
@@ -199,183 +473,32 @@ router.get("/dens/map", async (req, res, next) => {
         (mappedSlabCountByPackingListId.get(item.supplierPackingListId) ?? 0) + 1,
       );
     }
-    const bundlesByContainer = new Map<number, typeof bundles>();
-    for (const bundle of bundles) {
-      const list = bundlesByContainer.get(bundle.containerId) ?? [];
-      list.push(bundle);
-      bundlesByContainer.set(bundle.containerId, list);
-    }
-    const slabsByContainer = new Map<number, typeof allSlabs>();
-    for (const slab of allSlabs) {
-      const list = slabsByContainer.get(slab.containerId) ?? [];
-      list.push(slab);
-      slabsByContainer.set(slab.containerId, list);
-    }
+    const bundlesByContainer = groupByKey(bundles, (b) => b.containerId);
+    const slabsByContainer = groupByKey(allSlabs, (s) => s.containerId);
+    const linesByPlanId = groupByKey(procurementPlanLines, (l) => l.planId);
 
-    const activeInvoices = invoices.filter(
-      (invoice) => invoice.orderCode && invoice.movementStage <= 7,
-    );
-    const orderRows: Array<{
-      id: number;
-      orderCode: string;
-      vendorInvoiceNumber: string;
-      containerNumber: string;
-      supplierCode: string;
-      supplierName: string;
-      denCode: string;
-      stage: number;
-      stageLabel: string;
-      totalCrates: number;
-      totalSlabs: number;
-      invoiceDocumentUrl: string | null;
-      packingListId: number | null;
-      packingListMapped: boolean;
-      materials: Array<{
-        id: number;
-        materialOrderCode: string;
-        birthstoneCode: string;
-        speciesName: string;
-        finishName: string;
-        crateCount: number;
-        slabCount: number;
-      }>;
-    }> = [];
-
-    for (const invoice of activeInvoices) {
-      const materialContainers = containers.filter(
-        (container) => container.supplierInvoiceId === invoice.id,
-      );
-      const materials = materialContainers.map((container) => {
-        const birthstone = bsMap.get(container.birthstoneId);
-        return {
-          id: container.id,
-          materialOrderCode: container.qbrContainerId,
-          birthstoneCode: birthstone?.birthstoneCode ?? "",
-          speciesName: birthstone?.stoneSpeciesName ?? "",
-          finishName: birthstone?.stoneFinishName ?? "",
-          crateCount: bundlesByContainer.get(container.id)?.length ?? 0,
-          slabCount: (slabsByContainer.get(container.id) ?? []).length,
-        };
-      });
-      const stageDef = getStageDef(invoice.movementStage);
-      const totalCrates = materials.reduce((sum, material) => sum + material.crateCount, 0);
-      const totalSlabs = materials.reduce((sum, material) => sum + material.slabCount, 0);
-      const packingList = packingListByInvoiceId.get(invoice.id) ?? null;
-      const mappedSlabs = packingList ? (mappedSlabCountByPackingListId.get(packingList.id) ?? 0) : 0;
-      orderRows.push({
-        id: invoice.id,
-        orderCode: invoice.orderCode!,
-        vendorInvoiceNumber: invoice.vendorInvoiceNumber,
-        containerNumber: invoice.containerNumber,
-        supplierCode: invoice.supplierCode,
-        supplierName: invoice.supplierName,
-        denCode: invoice.denCode,
-        stage: invoice.movementStage,
-        stageLabel: stageDef.warehouseEvent,
-        totalCrates,
-        totalSlabs,
-        invoiceDocumentUrl: invoice.documentObjectPath
-          ? `/api/storage/invoices/${invoice.id}/document`
-          : null,
-        packingListId: packingList?.id ?? null,
-        packingListMapped: Boolean(packingList && totalSlabs > 0 && mappedSlabs === totalSlabs),
-        materials,
-      });
-    }
-
-    for (const container of containers) {
-      const groupedHOUOrder =
-        container.movementStage >= 5 &&
-        container.movementStage <= 7 &&
-        ["1.0.0", "1.0.1", "1.0.2"].includes(container.denCode);
-      if (
-        container.supplierInvoiceId != null ||
-        (container.movementStage > 4 && !groupedHOUOrder) ||
-        (!container.denCode.startsWith("0.") && !groupedHOUOrder)
-      ) {
-        continue;
-      }
-      const birthstone = bsMap.get(container.birthstoneId);
-      const stageDef = getStageDef(container.movementStage);
-      const crateCount = bundlesByContainer.get(container.id)?.length ?? 0;
-      const slabCount = (slabsByContainer.get(container.id) ?? []).length;
-      orderRows.push({
-        id: -container.id,
-        orderCode: container.qbrContainerId,
-        vendorInvoiceNumber: container.vendorInvoiceNumber,
-        containerNumber: container.containerNumber,
-        supplierCode: birthstone?.supplierId ?? "",
-        supplierName: birthstone?.supplierName ?? "",
-        denCode: container.denCode,
-        stage: container.movementStage,
-        stageLabel: stageDef.warehouseEvent,
-        totalCrates: crateCount,
-        totalSlabs: slabCount,
-        invoiceDocumentUrl: null,
-        packingListId: null,
-        packingListMapped: false,
-        materials: [{
-          id: container.id,
-          materialOrderCode: container.qbrContainerId,
-          birthstoneCode: birthstone?.birthstoneCode ?? "",
-          speciesName: birthstone?.stoneSpeciesName ?? "",
-          finishName: birthstone?.stoneFinishName ?? "",
-          crateCount,
-          slabCount,
-        }],
-      });
-    }
-
-    const linesByPlanId = new Map<number, typeof procurementPlanLines>();
-    for (const line of procurementPlanLines) {
-      const list = linesByPlanId.get(line.planId) ?? [];
-      list.push(line);
-      linesByPlanId.set(line.planId, list);
-    }
-
-    for (const plan of procurementPlans) {
-      const planLines = linesByPlanId.get(plan.id) ?? [];
-      const orderOrdinal = plan.orderOrdinal ?? buildOrderOrdinal(plan.id, plan.createdAt);
-      const materials = planLines.map((line) => {
-        const bs = bsMap.get(line.birthstoneId);
-        const birthstoneCode = bs?.birthstoneCode ?? "";
-        return {
-          id: -1_000_000 - line.id,
-          materialOrderCode: buildMaterialOrderCode(orderOrdinal, line.bundleCount, birthstoneCode),
-          birthstoneCode,
-          speciesName: bs?.stoneSpeciesName ?? "",
-          finishName: bs?.stoneFinishName ?? "",
-          crateCount: line.bundleCount,
-          slabCount: line.bundleCount * line.slabsPerBundle,
-        };
-      });
-      const planCode = buildProcurementPlanCode({
-        orderOrdinal,
-        supplierCode: plan.supplierCode,
-        lines: materials.map((m) => ({
-          bundleCount: m.crateCount,
-          birthstoneCode: m.birthstoneCode,
-        })),
-      });
-      const stageDef = getStageDef(plan.movementStage);
-      orderRows.push({
-        id: -1_000_000 - plan.id,
-        orderCode: planCode,
-        vendorInvoiceNumber: plan.status === "draft" ? "Procurement Draft" : "Approved Plan",
-        containerNumber: plan.plannedContainerNumber ?? "TBD",
-        supplierCode: plan.supplierCode,
-        supplierName: plan.supplierName,
-        denCode: plan.denCode,
-        stage: plan.movementStage,
-        stageLabel: stageDef.warehouseEvent,
-        totalCrates: materials.reduce((sum, m) => sum + m.crateCount, 0),
-        totalSlabs: materials.reduce((sum, m) => sum + m.slabCount, 0),
-        invoiceDocumentUrl: null,
-        packingListId: null,
-        packingListMapped: false,
-        materials,
-      });
-    }
+    const orderRows: DenOrderRow[] = [
+      ...buildInvoiceOrderRows({
+        invoices,
+        containers,
+        bsMap,
+        bundlesByContainer,
+        slabsByContainer,
+        packingListByInvoiceId,
+        mappedSlabCountByPackingListId,
+      }),
+      ...buildLegacyContainerOrderRows({
+        containers,
+        bsMap,
+        bundlesByContainer,
+        slabsByContainer,
+      }),
+      ...buildProcurementPlanOrderRows({
+        procurementPlans,
+        linesByPlanId,
+        bsMap,
+      }),
+    ];
 
     const inventoryRollups = buildInventoryRollups({
       orders: orderRows.map((order) => ({ id: order.id, denCode: order.denCode, status: 1 })),
@@ -406,80 +529,25 @@ router.get("/dens/map", async (req, res, next) => {
       parsed.data.warehouseId !== undefined
         ? slabs.filter((s) => s.whId === parsed.data.warehouseId)
         : slabs;
-
-    const slotGroups = new Map<string, typeof filteredSlabs>();
-    for (const slab of filteredSlabs) {
-      const group = slotGroups.get(slab.denCode) ?? [];
-      group.push(slab);
-      slotGroups.set(slab.denCode, group);
-    }
+    const slotGroups = groupByKey(filteredSlabs, (s) => s.denCode);
 
     const filteredOrderRows =
       parsed.data.warehouseId !== undefined
         ? orderRows.filter((order) => Number(order.denCode.split(".")[0]) === parsed.data.warehouseId)
         : orderRows;
-    const filteredOrdersByDen = new Map<string, typeof orderRows>();
-    for (const order of filteredOrderRows) {
-      const list = filteredOrdersByDen.get(order.denCode) ?? [];
-      list.push(order);
-      filteredOrdersByDen.set(order.denCode, list);
-    }
+    const filteredOrdersByDen = groupByKey(filteredOrderRows, (o) => o.denCode);
+
     const slotCodes = new Set([...slotGroups.keys(), ...filteredOrdersByDen.keys()]);
     const slots = Array.from(slotCodes)
-      .map((denCode) => {
-        const group = slotGroups.get(denCode) ?? [];
-        const orders = filteredOrdersByDen.get(denCode) ?? [];
-        const first = group[0];
-        const firstOrder = orders[0];
-        const stage = first?.movementStage ?? firstOrder?.stage ?? -2;
-        const whId = first?.whId ?? (firstOrder ? Number(firstOrder.denCode.split(".")[0]) : 0);
-        const stageDef = getStageDef(stage);
-        const isPhysical =
-          (whId === 1 && stage >= 5 && stage <= 8) ||
-          (whId === 2 && stage === 15);
-        return {
+      .map((denCode) =>
+        buildDenMapSlot(
           denCode,
-          whId,
-          whLocationId: first?.whLocationId ?? null,
-          whSlot: first?.whSlot ?? null,
-          label: first?.movementStage !== undefined ? stageDef.warehouseEvent : firstOrder?.stageLabel ?? stageDef.warehouseEvent,
-          isVirtual: !isPhysical,
-          slabCount: group.length,
-          orderCount: orders.length,
-          orders,
-          slabs: group.map((s) => {
-            const bs = bsMap.get(s.birthstoneId);
-            const q = s.activeQuoteId ? quoteMap.get(s.activeQuoteId) : null;
-            return {
-              id: s.id,
-              bundleId: s.bundleId,
-              containerId: s.containerId,
-              slabSeq: s.slabSeq,
-              qbrSlabId: s.qbrSlabId,
-              qbrRightRef: s.qbrRightRef,
-              birthstoneCode: bs?.birthstoneCode ?? "",
-              speciesName: bs?.stoneSpeciesName ?? "",
-              stoneClassName: bs?.stoneClassName ?? "",
-              finishName: bs?.stoneFinishName ?? "",
-              supplierName: bs?.supplierName ?? "",
-              lengthIn: s.lengthIn,
-              widthIn: s.widthIn,
-              sqFt: s.sqFt,
-              salesQuotePrice: s.salesQuotePrice ?? null,
-              whId: s.whId,
-              whLocationId: s.whLocationId ?? null,
-              whSlot: s.whSlot ?? null,
-              denCode: s.denCode,
-              originalDenCode: s.originalDenCode ?? null,
-              movementStage: s.movementStage,
-              stageLabel: getStageDef(s.movementStage).warehouseEvent,
-              activeQuoteId: s.activeQuoteId ?? null,
-              activeQuoteCode: q?.quoteCode ?? null,
-              status: s.status,
-            };
-          }),
-        };
-      })
+          slotGroups.get(denCode) ?? [],
+          filteredOrdersByDen.get(denCode) ?? [],
+          bsMap,
+          quoteMap,
+        ),
+      )
       .sort((a, b) => a.whId - b.whId || a.denCode.localeCompare(b.denCode));
 
     res.json({ warehouses, slots });
