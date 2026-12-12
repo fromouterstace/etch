@@ -77,6 +77,9 @@ router.get(
           slug: organizationsTable.slug,
           websiteUrl: organizationsTable.websiteUrl,
           logoUrl: organizationsTable.logoUrl,
+          planTier: organizationsTable.planTier,
+          trialEndsAt: organizationsTable.trialEndsAt,
+          stripeSubscriptionId: organizationsTable.stripeSubscriptionId,
         })
         .from(organizationsTable)
         .where(eq(organizationsTable.id, organizationId))
@@ -152,6 +155,12 @@ router.get(
 
       const totalSteps = 4;
       const completedCount = totalSteps - missingSteps.length;
+      const hasActiveSubscription = Boolean(org.stripeSubscriptionId);
+      const trialDaysRemaining =
+        org.trialEndsAt != null
+          ? Math.max(0, Math.ceil((new Date(org.trialEndsAt).getTime() - Date.now()) / (24 * 60 * 60 * 1000)))
+          : null;
+
       res.json({
         organizationId: org.id,
         organizationName: org.name,
@@ -160,6 +169,10 @@ router.get(
         completedCount,
         missingSteps,
         isComplete: missingSteps.length === 0,
+        planTier: org.planTier,
+        trialEndsAt: org.trialEndsAt ? new Date(org.trialEndsAt).toISOString() : null,
+        trialDaysRemaining,
+        hasActiveSubscription,
       });
     } catch (err) {
       next(err);

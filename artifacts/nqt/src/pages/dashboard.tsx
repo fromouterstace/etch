@@ -12,7 +12,7 @@ export default function Dashboard({ embedded }: { embedded?: boolean }) {
   const total = Math.max(1, data?.totalSlabs ?? 1);
   const metrics = data ? [
     { k: "Total slabs", v: data.totalSlabs.toLocaleString(), sub: "under custody" },
-    { k: "Available · TCF", v: data.availableShowroomSlabs.toLocaleString(), sub: "2.(1-10).(0-9)" },
+    { k: "Available · Showroom", v: data.availableShowroomSlabs.toLocaleString(), sub: "2.(1-10).(0-9)" },
     { k: "Locked in quotes", v: data.lockedInQuotesSlabs.toLocaleString(), sub: "reservation hold" },
     { k: "Active quotes", v: data.activeQuotesCount.toLocaleString(), sub: "open pipeline" },
     { k: "Pipeline value", v: usd0(data.pipelineQuoteValue), sub: "quoted, unpaid", accent: true },
@@ -53,7 +53,7 @@ export default function Dashboard({ embedded }: { embedded?: boolean }) {
               </div>
               <div className="grid grid-cols-3 gap-3 mt-4 text-xs font-mono text-muted-foreground">
                 <div>IN TRANSIT <span className="text-foreground">{data.inTransitSlabs}</span></div>
-                <div>HOUSTON <span className="text-foreground">{data.houstonSlabs}</span></div>
+                <div>SITE 1 WAREHOUSE <span className="text-foreground">{data.houstonSlabs}</span></div>
                 <div>SOLD <span className="text-foreground">{data.soldSlabs}</span></div>
               </div>
             </div>

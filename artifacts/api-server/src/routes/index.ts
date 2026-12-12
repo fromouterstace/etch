@@ -31,6 +31,15 @@ import { tenantRlsContextMiddleware, trustedRlsContextMiddleware } from "../midd
 
 const router: IRouter = Router();
 
+// Prevent browser/proxy 304 ETag caching across organization switches on auth & tenant APIs
+router.use((req, res, next) => {
+  if (!req.path.startsWith("/public/") && req.path !== "/healthz") {
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Vary", "Cookie");
+  }
+  next();
+});
+
 // Pre-tenant routes that validate their own public token/state use a trusted RLS transaction.
 router.use((req, res, next) => {
   const authenticatedOnboardingRoute =

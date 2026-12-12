@@ -230,6 +230,10 @@ type OnboardingStatusPayload = {
   completedCount: number;
   missingSteps: Array<{ key: string; label: string; href: string }>;
   isComplete: boolean;
+  planTier?: string;
+  trialEndsAt?: string | null;
+  trialDaysRemaining?: number | null;
+  hasActiveSubscription?: boolean;
 };
 
 function OnboardingFinishBanner() {
@@ -252,51 +256,89 @@ function OnboardingFinishBanner() {
     staleTime: 30_000,
   });
 
-  if (!data || data.isComplete || data.missingSteps.length === 0 || dismissed) {
+  if (!data) {
+    return null;
+  }
+
+  const showOnboardingBanner = !data.isComplete && data.missingSteps.length > 0 && !dismissed;
+  const showTrialBanner =
+    data.planTier === "trial" && !data.hasActiveSubscription && data.trialDaysRemaining != null;
+
+  if (!showOnboardingBanner && !showTrialBanner) {
     return null;
   }
 
   return (
-    <div
-      data-testid="banner-finish-onboarding"
-      className="mb-5 rounded-xl border border-amber-300/80 bg-amber-50/90 dark:bg-amber-950/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
-    >
-      <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-        <span className="inline-flex items-center gap-1.5 font-semibold text-amber-950 dark:text-amber-200">
-          <Sparkles className="h-4 w-4 text-amber-700 shrink-0" />
-          Finish onboarding {data.organizationName}
-        </span>
-        <span className="text-amber-900/80 dark:text-amber-300/80">
-          ({data.completedCount}/{data.totalSteps} complete · skipped steps):
-        </span>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {data.missingSteps.map((step) => (
-            <Link
-              key={step.key}
-              href={step.href}
-              data-testid={`link-onboarding-step-${step.key}`}
-              className="inline-flex items-center gap-1 rounded-full bg-white dark:bg-amber-950 border border-amber-300 px-2.5 py-1 text-[11px] font-medium text-amber-950 dark:text-amber-100 hover:bg-amber-100 transition-colors"
-            >
-              {step.label}
-              <ArrowRight className="h-3 w-3" />
-            </Link>
-          ))}
+    <div className="mb-5 space-y-2">
+      {showOnboardingBanner && (
+        <div
+          data-testid="banner-finish-onboarding"
+          className="rounded-xl border border-amber-300/80 bg-amber-50/90 dark:bg-amber-950/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+        >
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-amber-950 dark:text-amber-200">
+              <Sparkles className="h-4 w-4 text-amber-700 shrink-0" />
+              Finish onboarding {data.organizationName}
+            </span>
+            <span className="text-amber-900/80 dark:text-amber-300/80">
+              ({data.completedCount}/{data.totalSteps} complete · skipped steps):
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {data.missingSteps.map((step) => (
+                <Link
+                  key={step.key}
+                  href={step.href}
+                  data-testid={`link-onboarding-step-${step.key}`}
+                  className="inline-flex items-center gap-1 rounded-full bg-white dark:bg-amber-950 border border-amber-300 px-2.5 py-1 text-[11px] font-medium text-amber-950 dark:text-amber-100 hover:bg-amber-100 transition-colors"
+                >
+                  {step.label}
+                  <ArrowRight className="h-3 w-3" />
+                </Link>
+              ))}
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss onboarding banner"
+            data-testid="button-dismiss-onboarding-banner"
+            onClick={() => {
+              if (storageKey && typeof window !== "undefined") {
+                window.sessionStorage.setItem(storageKey, "1");
+              }
+              setDismissed(true);
+            }}
+            className="text-amber-800/70 hover:text-amber-950 p-1 rounded"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
-      </div>
-      <button
-        type="button"
-        aria-label="Dismiss onboarding banner"
-        data-testid="button-dismiss-onboarding-banner"
-        onClick={() => {
-          if (storageKey && typeof window !== "undefined") {
-            window.sessionStorage.setItem(storageKey, "1");
-          }
-          setDismissed(true);
-        }}
-        className="text-amber-800/70 hover:text-amber-950 p-1 rounded"
-      >
-        <X className="h-3.5 w-3.5" />
-      </button>
+      )}
+
+      {showTrialBanner && (
+        <div
+          data-testid="banner-trial-days-remaining"
+          className={cn(
+            "rounded-lg border px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs",
+            (data.trialDaysRemaining ?? 0) <= 5
+              ? "border-red-300 bg-red-50/90 text-red-950"
+              : "border-border bg-card text-foreground",
+          )}
+        >
+          <span className="font-medium">
+            {data.trialDaysRemaining === 0
+              ? "Your free trial has ended — workspace is in read-only mode."
+              : `${data.trialDaysRemaining} ${data.trialDaysRemaining === 1 ? "day" : "days"} remaining in your free trial`}
+          </span>
+          <Link
+            href="/settings"
+            data-testid="link-manage-trial-plan"
+            className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+          >
+            Manage plan
+            <ArrowRight className="h-3 w-3" />
+          </Link>
+        </div>
+      )}
     </div>
   );
 }

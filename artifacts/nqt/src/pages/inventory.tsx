@@ -169,7 +169,7 @@ export default function Inventory() {
         </TabsList>
 
         <TabsContent value="slabs">
-          {slabs.isError ? <ErrorState onRetry={() => slabs.refetch()} msg={errMsg(slabs.error)} /> : slabs.isLoading ? <TableSkeleton rows={10} /> : !slabList.length ? <Empty title="No unpacked slabs in this view" hint="Supplier-order slabs appear here after unpacking into a physical HOU Den." /> : (
+          {slabs.isError ? <ErrorState onRetry={() => slabs.refetch()} msg={errMsg(slabs.error)} /> : slabs.isLoading ? <TableSkeleton rows={10} /> : !slabList.length ? <Empty title="No unpacked slabs in this view" hint="Supplier-order slabs appear here after unpacking into a physical Site 1 Warehouse Den." /> : (
             <div className="bg-card border border-card-border rounded-sm overflow-x-auto"><table className="w-full text-sm">
               <thead><tr><th className={th}>QBR Slab (right)</th><th className={th}>Birthstone</th><th className={th}>Species · Finish</th><th className={th}>Den</th><th className={th}>Stage</th><th className={th + " text-right"}>Sq ft</th><th className={th + " text-right"}>Quote $</th><th className={th}>Lock</th></tr></thead>
               <tbody>{slabList.map((s) => (

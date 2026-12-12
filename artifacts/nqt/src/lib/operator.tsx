@@ -79,7 +79,9 @@ export function OperatorProvider({ children }: { children: ReactNode }) {
         },
       );
       if (!res.ok) throw new Error(`Failed to switch organization (HTTP ${res.status})`);
+      qc.clear();
       await qc.invalidateQueries();
+      window.location.reload();
     } finally {
       setSwitchingOrg(false);
     }
