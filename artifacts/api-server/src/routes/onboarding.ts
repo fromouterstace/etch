@@ -1,4 +1,4 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Response } from "express";
 import { and, eq, like } from "drizzle-orm";
 import { anthropic } from "@workspace/integrations-anthropic-ai";
 import { batchProcess } from "@workspace/integrations-anthropic-ai/batch";
@@ -14,11 +14,13 @@ import {
   organizationInvitationsTable,
   organizationMembershipsTable,
   organizationsTable,
+  paymentProviderConfigsTable,
   slabsTable,
   suppliersTable,
   systemUsersTable,
 } from "@workspace/db";
 import {
+  ACTIVE_ORG_COOKIE,
   getTenantActorCode,
   getTenantOrgId,
   requireAuth,
@@ -49,6 +51,121 @@ import {
 } from "../lib/onboarding-inventory-audit";
 
 const router: IRouter = Router();
+
+function setActiveOrgCookie(res: Response, organizationId: number): void {
+  res.cookie(ACTIVE_ORG_COOKIE, String(organizationId), {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: 30 * 24 * 60 * 60 * 1000,
+  });
+}
+
+router.get(
+  "/onboarding/status",
+  requireAuth,
+  requireTenant,
+  tenantRlsContextMiddleware,
+  async (req, res, next) => {
+    try {
+      const organizationId = getTenantOrgId(req);
+      const [org] = await db
+        .select({
+          id: organizationsTable.id,
+          name: organizationsTable.name,
+          slug: organizationsTable.slug,
+          websiteUrl: organizationsTable.websiteUrl,
+          logoUrl: organizationsTable.logoUrl,
+        })
+        .from(organizationsTable)
+        .where(eq(organizationsTable.id, organizationId))
+        .limit(1);
+
+      if (!org) {
+        res.status(404).json({ error: "Organization not found." });
+        return;
+      }
+
+      const [activeSlabs, paymentConfigs, memberships, invitations] = await Promise.all([
+        db
+          .select({ id: slabsTable.id })
+          .from(slabsTable)
+          .where(and(eq(slabsTable.organizationId, organizationId), eq(slabsTable.status, 1)))
+          .limit(1),
+        db
+          .select({ id: paymentProviderConfigsTable.id })
+          .from(paymentProviderConfigsTable)
+          .where(
+            and(
+              eq(paymentProviderConfigsTable.organizationId, organizationId),
+              eq(paymentProviderConfigsTable.enabled, true),
+            ),
+          )
+          .limit(1),
+        db
+          .select({ id: organizationMembershipsTable.id })
+          .from(organizationMembershipsTable)
+          .where(
+            and(
+              eq(organizationMembershipsTable.organizationId, organizationId),
+              eq(organizationMembershipsTable.isActive, true),
+            ),
+          )
+          .limit(2),
+        db
+          .select({ id: organizationInvitationsTable.id })
+          .from(organizationInvitationsTable)
+          .where(eq(organizationInvitationsTable.organizationId, organizationId))
+          .limit(1),
+      ]);
+
+      const missingSteps: Array<{ key: string; label: string; href: string }> = [];
+      if (activeSlabs.length === 0) {
+        missingSteps.push({
+          key: "inventory",
+          label: "Import Inventory",
+          href: "/procurement",
+        });
+      }
+      if (paymentConfigs.length === 0) {
+        missingSteps.push({
+          key: "payments",
+          label: "Connect Payment Processor",
+          href: "/payments",
+        });
+      }
+      if (!org.websiteUrl?.trim()) {
+        missingSteps.push({
+          key: "branding",
+          label: "Add Website & Logo",
+          href: "/settings",
+        });
+      }
+      if (memberships.length <= 1 && invitations.length === 0) {
+        missingSteps.push({
+          key: "team",
+          label: "Invite Team",
+          href: "/settings",
+        });
+      }
+
+      const totalSteps = 4;
+      const completedCount = totalSteps - missingSteps.length;
+      res.json({
+        organizationId: org.id,
+        organizationName: org.name,
+        organizationSlug: org.slug,
+        totalSteps,
+        completedCount,
+        missingSteps,
+        isComplete: missingSteps.length === 0,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 const MAX_ONBOARDING_IMPORT_BYTES = 100 * 1024 * 1024;
 
 // Public preview of an invitation link (never exposes tokenHash or internal IDs)
@@ -388,6 +505,8 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
       .values({ organizationId: org!.id, organizationKey: org!.slug, provider: "workspace_gmail", enabled: true })
       .onConflictDoNothing();
 
+    setActiveOrgCookie(res, org!.id);
+
     res.status(201).json({
       organization: {
         id: org!.id,
@@ -442,6 +561,8 @@ router.post("/onboarding/complete", requireAuth, async (req, res, next) => {
       .set({ onboardingComplete: true, updatedAt: new Date() })
       .where(eq(organizationsTable.id, membership.organizationId))
       .returning({ slug: organizationsTable.slug });
+
+    setActiveOrgCookie(res, membership.organizationId);
 
     res.json({ completed: true, slug: organization!.slug });
   } catch (err) {
@@ -550,6 +671,8 @@ router.post("/onboarding/invitations/:token/accept", requireAuth, async (req, re
       .from(organizationsTable)
       .where(eq(organizationsTable.id, invite.organizationId))
       .limit(1);
+
+    setActiveOrgCookie(res, invite.organizationId);
 
     res.json({
       accepted: true,

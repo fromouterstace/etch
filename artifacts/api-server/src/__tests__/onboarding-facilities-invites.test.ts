@@ -374,6 +374,33 @@ describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff In
       };
       assert.equal(afterBody.organization?.id, createdOrgId);
       assert.equal(afterBody.membership?.role, "owner");
+
+      // Verify Set-Cookie switches active org to the newly onboarded org
+      const setCookies = onboardRes.headers.getSetCookie().join("; ");
+      assert.ok(
+        setCookies.includes(`etch_active_org=${createdOrgId}`),
+        "POST /api/onboarding/organization must set etch_active_org to the new org",
+      );
+
+      // Verify GET /api/onboarding/status reports skipped steps for a blank new org
+      const statusRes = await fetch(`${baseUrl}/api/onboarding/status`, {
+        headers: {
+          ...msSession.headers,
+          cookie: `${msSession.headers.cookie}; etch_active_org=${createdOrgId}`,
+        },
+      });
+      assert.equal(statusRes.status, 200);
+      const statusBody = (await statusRes.json()) as {
+        organizationId: number;
+        isComplete: boolean;
+        missingSteps: Array<{ key: string }>;
+      };
+      assert.equal(statusBody.organizationId, createdOrgId);
+      assert.equal(statusBody.isComplete, false);
+      const missingKeys = statusBody.missingSteps.map((s) => s.key);
+      assert.ok(missingKeys.includes("inventory"));
+      assert.ok(missingKeys.includes("payments"));
+      assert.ok(missingKeys.includes("team"));
     } finally {
       if (createdOrgId) {
         await db.delete(organizationMembershipsTable).where(eq(organizationMembershipsTable.organizationId, createdOrgId));

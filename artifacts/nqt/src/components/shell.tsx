@@ -1,6 +1,8 @@
 import { type ReactNode, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import {
+  ArrowRight,
   Boxes,
   Users,
   Mountain,
@@ -16,6 +18,7 @@ import {
   Container,
   LogOut,
   ShieldCheck,
+  Sparkles,
 } from "lucide-react";
 import { useOperator } from "@/lib/operator";
 import { salesProfileSlug } from "@/lib/operator-selection";
@@ -219,6 +222,85 @@ function SidebarBody({ close }: { close: () => void }) {
   );
 }
 
+type OnboardingStatusPayload = {
+  organizationId: number;
+  organizationName: string;
+  organizationSlug: string;
+  totalSteps: number;
+  completedCount: number;
+  missingSteps: Array<{ key: string; label: string; href: string }>;
+  isComplete: boolean;
+};
+
+function OnboardingFinishBanner() {
+  const { organization } = useOperator();
+  const orgId = organization?.id ?? null;
+  const storageKey = orgId ? `etch:dismiss-onboarding-banner:${orgId}` : null;
+  const [dismissed, setDismissed] = useState<boolean>(() => {
+    if (!storageKey || typeof window === "undefined") return false;
+    return window.sessionStorage.getItem(storageKey) === "1";
+  });
+
+  const { data } = useQuery<OnboardingStatusPayload>({
+    queryKey: ["onboarding-status", orgId],
+    queryFn: async () => {
+      const res = await fetch(apiUrl("/api/onboarding/status"), { credentials: "include" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return (await res.json()) as OnboardingStatusPayload;
+    },
+    enabled: Boolean(orgId),
+    staleTime: 30_000,
+  });
+
+  if (!data || data.isComplete || data.missingSteps.length === 0 || dismissed) {
+    return null;
+  }
+
+  return (
+    <div
+      data-testid="banner-finish-onboarding"
+      className="mb-5 rounded-xl border border-amber-300/80 bg-amber-50/90 dark:bg-amber-950/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+    >
+      <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+        <span className="inline-flex items-center gap-1.5 font-semibold text-amber-950 dark:text-amber-200">
+          <Sparkles className="h-4 w-4 text-amber-700 shrink-0" />
+          Finish onboarding {data.organizationName}
+        </span>
+        <span className="text-amber-900/80 dark:text-amber-300/80">
+          ({data.completedCount}/{data.totalSteps} complete · skipped steps):
+        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {data.missingSteps.map((step) => (
+            <Link
+              key={step.key}
+              href={step.href}
+              data-testid={`link-onboarding-step-${step.key}`}
+              className="inline-flex items-center gap-1 rounded-full bg-white dark:bg-amber-950 border border-amber-300 px-2.5 py-1 text-[11px] font-medium text-amber-950 dark:text-amber-100 hover:bg-amber-100 transition-colors"
+            >
+              {step.label}
+              <ArrowRight className="h-3 w-3" />
+            </Link>
+          ))}
+        </div>
+      </div>
+      <button
+        type="button"
+        aria-label="Dismiss onboarding banner"
+        data-testid="button-dismiss-onboarding-banner"
+        onClick={() => {
+          if (storageKey && typeof window !== "undefined") {
+            window.sessionStorage.setItem(storageKey, "1");
+          }
+          setDismissed(true);
+        }}
+        className="text-amber-800/70 hover:text-amber-950 p-1 rounded"
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const { organization } = useOperator();
@@ -254,7 +336,10 @@ export function Shell({ children }: { children: ReactNode }) {
             <div className="flex-1 bg-black/20" onClick={() => setOpen(false)} />
           </div>
         )}
-        <main className="flex-1 px-4 md:px-7 py-6 max-w-[1400px] w-full mx-auto">{children}</main>
+        <main className="flex-1 px-4 md:px-7 py-6 max-w-[1400px] w-full mx-auto">
+          <OnboardingFinishBanner />
+          {children}
+        </main>
       </div>
     </div>
   );

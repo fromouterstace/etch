@@ -35,7 +35,8 @@ const router: IRouter = Router();
 router.use((req, res, next) => {
   const authenticatedOnboardingRoute =
     req.path === "/onboarding/audit-public-inventory" ||
-    req.path === "/onboarding/seed-inventory";
+    req.path === "/onboarding/seed-inventory" ||
+    req.path === "/onboarding/status";
   if (req.path.startsWith("/auth") || (req.path.startsWith("/onboarding") && !authenticatedOnboardingRoute)) {
     trustedRlsContextMiddleware(req, res, next);
     return;
