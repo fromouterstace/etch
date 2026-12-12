@@ -1,4 +1,5 @@
 export * from "./schemas";
+export * from "./tcf-catalog";
 export * from "./birthstones";
 export * from "./supplier-packing-lists";
 export * from "./supplier-contacts";

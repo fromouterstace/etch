@@ -8,3 +8,4 @@ export const paymentsSchema = pgSchema("payments");
 export const financeSchema = pgSchema("finance");
 export const warehouseSchema = pgSchema("warehouse");
 export const communitySchema = pgSchema("community");
+export const tcfSchema = pgSchema("tcf");

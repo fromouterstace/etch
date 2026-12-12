@@ -5,6 +5,13 @@ export const TENANT_RLS_TABLES = [
   // public (core tenant & master catalogs)
   "public.suppliers",
   "public.birthstones",
+  // TCF normalized material catalog
+  "tcf.stone_suppliers",
+  "tcf.stone_classes",
+  "tcf.stone_species",
+  "tcf.stone_finishes",
+  "tcf.material_codes",
+  "tcf.material_order_codes",
   "community.clients",
   "public.system_users",
   "public.deletion_requests",

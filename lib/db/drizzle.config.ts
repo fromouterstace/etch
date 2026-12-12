@@ -17,6 +17,7 @@ export default defineConfig({
     "payments",
     "finance",
     "warehouse",
+    "tcf",
   ],
   dialect: "postgresql",
   dbCredentials: {
