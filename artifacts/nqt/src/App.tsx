@@ -10,6 +10,7 @@ import WipPage from '@/pages/wip-page';
 import InventoryTrackingPage from '@/pages/inventory-tracking';
 import PublicShowroomsPage from '@/pages/public-showrooms';
 import EtchProcurementPage from '@/pages/etch-procurement';
+import FraudPreventionPage from '@/pages/fraud-prevention';
 import OwnYourDataPage from '@/pages/own-your-data';
 import OnsiteInventory from '@/pages/onsite-inventory';
 import OnboardingPage from '@/pages/onboarding';
@@ -111,7 +112,8 @@ function Router() {
       <Route path="/etch-public-showrooms" component={PublicShowroomsPage} />
       <Route path="/etch-public-showroom" component={PublicShowroomsPage} />
       <Route path="/sales-crm">{() => <WipPage title="Sales CRM" />}</Route>
-      <Route path="/fraud-prevention-measures">{() => <WipPage title="Fraud Prevention Measures" />}</Route>
+      <Route path="/fraud-prevention-measures" component={FraudPreventionPage} />
+      <Route path="/fraud-prevention" component={FraudPreventionPage} />
       <Route path="/coming-soon">{() => <WipPage title="Coming Soon" />}</Route>
       <Route path="/login" component={Login} />
       <Route path="/own-your-data" component={OwnYourDataPage} />
