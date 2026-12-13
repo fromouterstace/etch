@@ -27,4 +27,5 @@ export * from "./sales-goals";
 export * from "./procurement";
 export * from "./shipment-documents";
 export * from "./bundle-photos";
+export * from "./files";
 export * from "./reports";

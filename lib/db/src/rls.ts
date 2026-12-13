@@ -14,6 +14,8 @@ export const TENANT_RLS_TABLES = [
   "tenants.email_provider_configs",
   "tenants.ai_provider_configs",
   "tenants.ai_execution_logs",
+  "tenants.files",
+  "tenants.tenant_storage_usage",
   "tenants.organization_invitations",
   "tenants.organization_usage_events",
   "tenants.tenant_feature_flag_overrides",

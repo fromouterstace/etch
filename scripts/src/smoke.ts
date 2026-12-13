@@ -60,6 +60,8 @@ const PROTECTED_API_ROUTES = [
   "/api/super-admin/operations/jobs",
   "/api/super-admin/operations/health",
   "/api/super-admin/operations/pricing",
+  "/api/super-admin/operations/storage-costs",
+  "/api/files",
 ];
 
 const PROTECTED_POST_ROUTES = [

@@ -23,6 +23,7 @@ import squareOAuthRouter from "./square-oauth";
 import stripeOAuthRouter from "./stripe-oauth";
 import authRouter from "./auth";
 import storageRouter from "./storage";
+import tenantFilesRouter from "./tenant-files";
 import clientsRouter from "./clients";
 import procurementRouter from "./procurement";
 import shipmentDocumentsRouter from "./shipment-documents";
@@ -75,6 +76,7 @@ router.use(requireAuth, requireTenant, tenantRlsContextMiddleware, requireActive
 router.use(organizationRateLimitMiddleware);
 
 router.use(storageRouter);
+router.use(tenantFilesRouter);
 router.use(bundlePhotosRouter);
 router.use(clientsRouter);
 router.use(procurementRouter);

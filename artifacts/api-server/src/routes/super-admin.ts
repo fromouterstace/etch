@@ -4,6 +4,8 @@ import {
   aiExecutionLogsTable,
   aiProviderConfigsTable,
   birthstonesTable,
+  tenantFilesTable,
+  tenantStorageUsageTable,
   bundlePhotosTable,
   bundlesTable,
   clientsTable,
@@ -1298,6 +1300,8 @@ router.delete("/super-admin/organizations/:orgId", requireMasterAdminRole, async
       await tx.delete(emailProviderConfigsTable).where(eq(emailProviderConfigsTable.organizationId, orgId));
       await tx.delete(aiProviderConfigsTable).where(eq(aiProviderConfigsTable.organizationId, orgId));
       await tx.delete(aiExecutionLogsTable).where(eq(aiExecutionLogsTable.organizationId, orgId));
+      await tx.delete(tenantFilesTable).where(eq(tenantFilesTable.organizationId, orgId));
+      await tx.delete(tenantStorageUsageTable).where(eq(tenantStorageUsageTable.organizationId, orgId));
       await tx.delete(organizationInvitationsTable).where(eq(organizationInvitationsTable.organizationId, orgId));
       await tx.delete(warehouseDensTable).where(eq(warehouseDensTable.organizationId, orgId));
       await tx.delete(organizationFacilitiesTable).where(eq(organizationFacilitiesTable.organizationId, orgId));

@@ -43,6 +43,9 @@ export function isObjectPathAllowedForOrg(
   organizationId: number,
 ): boolean {
   if (!objectPath.startsWith('/objects/')) return false;
+  if (objectPath.startsWith('/objects/tenants/')) {
+    return objectPath.startsWith(`/objects/tenants/${organizationId}/`);
+  }
   if (objectPath.startsWith('/objects/orgs/')) {
     return objectPath.startsWith(`/objects/orgs/${organizationId}/`);
   }
@@ -144,6 +147,43 @@ export class ObjectStorageService {
       method: 'PUT',
       ttlSec: 900,
     });
+  }
+
+  /**
+   * Generates a pre-signed PUT URL for a canonical tenant file key (`tenants/{organizationId}/{fileId}`).
+   * Supports an optional dedicated enterprise bucket (`bucketOverride`) without changing caller code.
+   */
+  async getTenantFileUploadURL(
+    organizationId: number,
+    fileId: string,
+    bucketOverride?: string | null,
+  ): Promise<{ uploadUrl: string; storageKey: string; bucketName: string }> {
+    const storageKey = `tenants/${organizationId}/${fileId}`;
+    const privateObjectDir = this.getPrivateObjectDir().replace(/\/+$/, '');
+    const parsedDefault = parseObjectPath(`${privateObjectDir}/${storageKey}`);
+    const bucketName = bucketOverride?.trim() || parsedDefault.bucketName;
+    const objectName = bucketOverride?.trim() ? storageKey : parsedDefault.objectName;
+
+    const uploadUrl = await signObjectURL({
+      bucketName,
+      objectName,
+      method: 'PUT',
+      ttlSec: 900,
+    });
+    return { uploadUrl, storageKey, bucketName };
+  }
+
+  async getTenantFileObject(storageKey: string, bucketOverride?: string | null): Promise<File> {
+    const privateObjectDir = this.getPrivateObjectDir().replace(/\/+$/, '');
+    const parsedDefault = parseObjectPath(`${privateObjectDir}/${storageKey}`);
+    const bucketName = bucketOverride?.trim() || parsedDefault.bucketName;
+    const objectName = bucketOverride?.trim() ? storageKey : parsedDefault.objectName;
+    const objectFile = objectStorageClient.bucket(bucketName).file(objectName);
+    const [exists] = await objectFile.exists();
+    if (!exists) {
+      throw new ObjectNotFoundError();
+    }
+    return objectFile;
   }
 
   async getObjectEntityFile(objectPath: string): Promise<File> {

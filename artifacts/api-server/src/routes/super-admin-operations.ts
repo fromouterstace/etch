@@ -1,5 +1,5 @@
 import { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, desc, eq, ne, sql } from "drizzle-orm";
 import {
   db,
   organizationsTable,
@@ -8,8 +8,17 @@ import {
   platformFeatureFlagsTable,
   platformQuotaOverridesTable,
   tenantFeatureFlagOverridesTable,
+  tenantFilesTable,
+  tenantStorageUsageTable,
   usersTable,
 } from "@workspace/db";
+import {
+  currentUsageMonth,
+  estimateMonthlyStorageCostCents,
+  PLAN_STORAGE_QUOTA_BYTES,
+  STORAGE_COST_RATES,
+} from "../lib/tenant-files";
+import { getGoogleDriveStatus } from "../lib/google-drive";
 import { getPlatformAdminRole } from "../lib/superAdmin";
 import { trustedRlsContextMiddleware } from "../middlewares/rlsContextMiddleware";
 import {
@@ -791,6 +800,101 @@ router.post("/super-admin/operations/pricing/update", requireMasterAdminRole, as
       changes: updated,
     }));
     res.json({ pricing: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const EMPTY_USAGE = { storageBytes: 0, egressBytes: 0, requests: 0, processingUnits: 0 };
+const EMPTY_FILES = { activeFiles: 0, activeBytes: 0, driveSyncedFiles: 0 };
+
+function formatTenantStorageCostRow(
+  org: { id: number; slug: string; name: string; planTier: string; storageBucket: string | null; status: string },
+  usage = EMPTY_USAGE,
+  files = EMPTY_FILES,
+) {
+  const storageBytes = Math.max(Number(usage.storageBytes), Number(files.activeBytes));
+  const egressBytes = Number(usage.egressBytes);
+  const requests = Number(usage.requests);
+  const processingUnits = Number(usage.processingUnits);
+  const quotaBytes = PLAN_STORAGE_QUOTA_BYTES[org.planTier] ?? PLAN_STORAGE_QUOTA_BYTES.trial;
+  return {
+    organizationId: org.id,
+    slug: org.slug,
+    name: org.name,
+    planTier: org.planTier,
+    status: org.status,
+    storageBucket: org.storageBucket || "shared (tenants/{id}/...)",
+    activeFiles: Number(files.activeFiles),
+    driveSyncedFiles: Number(files.driveSyncedFiles),
+    storageBytes,
+    egressBytes,
+    requests,
+    processingUnits,
+    quotaBytes,
+    costCents: estimateMonthlyStorageCostCents({ storageBytes, egressBytes, requests, processingUnits }),
+  };
+}
+
+router.get("/super-admin/operations/storage-costs", async (req, res, next) => {
+  try {
+    const rawMonth = typeof req.query.month === "string" ? req.query.month.trim() : "";
+    const month = /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : currentUsageMonth();
+
+    const [orgs, usageRows, fileStats, googleDrive] = await Promise.all([
+      db
+        .select({
+          id: organizationsTable.id,
+          slug: organizationsTable.slug,
+          name: organizationsTable.name,
+          planTier: organizationsTable.planTier,
+          storageBucket: organizationsTable.storageBucket,
+          status: organizationsTable.status,
+        })
+        .from(organizationsTable)
+        .orderBy(asc(organizationsTable.id)),
+      db
+        .select()
+        .from(tenantStorageUsageTable)
+        .where(eq(tenantStorageUsageTable.month, month)),
+      db
+        .select({
+          organizationId: tenantFilesTable.organizationId,
+          activeFiles: sql<number>`COUNT(*)::integer`,
+          activeBytes: sql<number>`COALESCE(SUM(${tenantFilesTable.sizeBytes}), 0)::bigint`,
+          driveSyncedFiles: sql<number>`COUNT(${tenantFilesTable.googleDriveFileId})::integer`,
+        })
+        .from(tenantFilesTable)
+        .where(ne(tenantFilesTable.status, "deleted"))
+        .groupBy(tenantFilesTable.organizationId),
+      getGoogleDriveStatus(),
+    ]);
+
+    const usageByOrg = new Map(usageRows.map((row) => [row.organizationId, row]));
+    const filesByOrg = new Map(fileStats.map((row) => [row.organizationId, row]));
+    const tenants = orgs.map((org) => formatTenantStorageCostRow(org, usageByOrg.get(org.id), filesByOrg.get(org.id)));
+
+    const totals = tenants.reduce(
+      (acc, t) => {
+        acc.activeFiles += t.activeFiles;
+        acc.driveSyncedFiles += t.driveSyncedFiles;
+        acc.storageBytes += t.storageBytes;
+        acc.egressBytes += t.egressBytes;
+        acc.requests += t.requests;
+        acc.processingUnits += t.processingUnits;
+        acc.totalCostCents += t.costCents.totalCents;
+        return acc;
+      },
+      { activeFiles: 0, driveSyncedFiles: 0, storageBytes: 0, egressBytes: 0, requests: 0, processingUnits: 0, totalCostCents: 0 },
+    );
+
+    res.json({
+      month,
+      rates: STORAGE_COST_RATES,
+      googleDrive,
+      totals,
+      tenants,
+    });
   } catch (err) {
     next(err);
   }
