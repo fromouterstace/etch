@@ -3743,7 +3743,7 @@ components:
             - type: "null"
         metrics:
           type: object
-          required: [openQuoteCount, openQuoteValue, quotedRevenue, invoicedRevenue, closedRevenue, wonCount, lostCount, winPercentage, quotesCount, invoicesCount, averageDealSize, pipelineCoverage, remainingRevenueGoal]
+          required: [openQuoteCount, openQuoteValue, quotedRevenue, invoicedRevenue, closedRevenue, wonCount, lostCount, winPercentage, quotesCount, invoicesCount, averageDealSize, avgOpenQuoteSize, avgOpenQuoteAgeDays, avgOpenInvoiceAgeDays, pipelineCoverage, remainingRevenueGoal]
           properties:
             openQuoteCount: { type: integer }
             openQuoteValue: { type: number }
@@ -3756,6 +3756,9 @@ components:
             quotesCount: { type: integer }
             invoicesCount: { type: integer }
             averageDealSize: { type: number }
+            avgOpenQuoteSize: { type: number }
+            avgOpenQuoteAgeDays: { type: ["number", "null"] }
+            avgOpenInvoiceAgeDays: { type: ["number", "null"] }
             pipelineCoverage: { type: ["number", "null"] }
             remainingRevenueGoal: { type: ["number", "null"] }
         quotes:

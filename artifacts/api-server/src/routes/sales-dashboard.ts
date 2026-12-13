@@ -111,6 +111,17 @@ function serializeGoal(goal: typeof salesGoalsTable.$inferSelect, month: string)
   };
 }
 
+function pickRevenueGoalRef(
+  serializedGoal: ReturnType<typeof serializeGoal> | null,
+): { kpi: "closed_revenue" | "invoiced_revenue" | "quoted_revenue"; target: number } | null {
+  if (!serializedGoal) return null;
+  for (const kpi of ["closed_revenue", "invoiced_revenue", "quoted_revenue"] as const) {
+    const match = serializedGoal.kpiTargets.find((t) => t.kpi === kpi && t.target > 0);
+    if (match) return { kpi, target: match.target };
+  }
+  return serializedGoal.amount > 0 ? { kpi: "closed_revenue", target: serializedGoal.amount } : null;
+}
+
 router.get("/sales/:username/dashboard", async (req, res, next): Promise<void> => {
   try {
     const params = GetSalesRepDashboardParams.safeParse({
@@ -182,10 +193,7 @@ router.get("/sales/:username/dashboard", async (req, res, next): Promise<void> =
     }
 
     const serializedGoal = goal ? serializeGoal(goal, month) : null;
-    const closedRevenueGoal =
-      serializedGoal?.kpiTargets.find((t) => t.kpi === "closed_revenue")?.target ??
-      serializedGoal?.amount ??
-      null;
+    const revenueGoalRef = pickRevenueGoalRef(serializedGoal);
 
     res.json(GetSalesRepDashboardResponse.parse({
       rep: {
@@ -202,7 +210,7 @@ router.get("/sales/:username/dashboard", async (req, res, next): Promise<void> =
         to: window.to,
       },
       goal: serializedGoal,
-      metrics: computeSalesDashboardMetrics(quotes, window, closedRevenueGoal),
+      metrics: computeSalesDashboardMetrics(quotes, window, revenueGoalRef),
       quotes: quotes.map((quote) => ({
         id: quote.id,
         quoteCode: quote.quoteCode,

@@ -112,10 +112,56 @@ function dollars(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+export type RevenueGoalReference = {
+  kpi: "closed_revenue" | "invoiced_revenue" | "quoted_revenue";
+  target: number;
+};
+
+function avgAgeInDays(dates: Array<Date | string | null | undefined>, now: Date): number | null {
+  const validMs: number[] = [];
+  for (const raw of dates) {
+    if (!raw) continue;
+    const d = raw instanceof Date ? raw : new Date(raw);
+    if (Number.isNaN(d.getTime())) continue;
+    validMs.push(Math.max(0, now.getTime() - d.getTime()));
+  }
+  if (validMs.length === 0) return null;
+  const meanDays = validMs.reduce((s, ms) => s + ms, 0) / validMs.length / (1000 * 60 * 60 * 24);
+  return Math.round(meanDays * 10) / 10;
+}
+
+function computeCoverageMetrics(
+  revenueGoal: number | RevenueGoalReference | null | undefined,
+  actuals: { openQuoteValue: number; quotedRevenue: number; invoicedRevenue: number; closedRevenue: number },
+): { remainingRevenueGoal: number | null; pipelineCoverage: number | null } {
+  const goalRef: RevenueGoalReference | null =
+    typeof revenueGoal === "number"
+      ? revenueGoal > 0
+        ? { kpi: "closed_revenue", target: revenueGoal }
+        : null
+      : revenueGoal && revenueGoal.target > 0
+        ? revenueGoal
+        : null;
+  if (!goalRef) return { remainingRevenueGoal: null, pipelineCoverage: null };
+  const goalActual =
+    goalRef.kpi === "invoiced_revenue"
+      ? actuals.invoicedRevenue
+      : goalRef.kpi === "quoted_revenue"
+        ? actuals.quotedRevenue
+        : actuals.closedRevenue;
+  const remainingRevenueGoal = dollars(Math.max(0, goalRef.target - goalActual));
+  const pipelineCoverage =
+    remainingRevenueGoal > 0
+      ? Math.round((actuals.openQuoteValue / remainingRevenueGoal) * 100) / 100
+      : null;
+  return { remainingRevenueGoal, pipelineCoverage };
+}
+
 export function computeSalesDashboardMetrics(
   quotes: SalesQuoteForMetrics[],
   period: string | { start: Date | null; end: Date | null },
-  closedRevenueGoal?: number | null,
+  revenueGoal?: number | RevenueGoalReference | null,
+  now: Date = new Date(),
 ) {
   const openQuotes = quotes.filter(
     (quote) =>
@@ -125,6 +171,12 @@ export function computeSalesDashboardMetrics(
       quote.stage <= 3 &&
       !quote.cancelledAt &&
       !quote.paidAt,
+  );
+  const openNonInvoicedQuotes = openQuotes.filter(
+    (quote) => quote.stage < 2 && !quote.invoiceCode && !quote.invoicedAt,
+  );
+  const openInvoices = openQuotes.filter(
+    (quote) => quote.stage >= 2 || Boolean(quote.invoiceCode || quote.invoicedAt),
   );
   const quoted = quotes.filter(
     (quote) => quote.stage >= 1 && isInPeriod(quote.quotedAt ?? quote.createdAt, period),
@@ -148,22 +200,32 @@ export function computeSalesDashboardMetrics(
   const openQuoteValue = dollars(
     openQuotes.reduce((sum, quote) => sum + quote.totalAmount, 0),
   );
+  const quotedRevenue = dollars(quoted.reduce((sum, quote) => sum + quote.totalAmount, 0));
+  const invoicedRevenue = dollars(invoiced.reduce((sum, quote) => sum + quote.totalAmount, 0));
   const closedRevenue = dollars(won.reduce((sum, quote) => sum + quote.totalAmount, 0));
   const averageDealSize = won.length > 0 ? dollars(closedRevenue / won.length) : 0;
-  const hasRevenueGoal = typeof closedRevenueGoal === "number" && closedRevenueGoal > 0;
-  const remainingRevenueGoal = hasRevenueGoal
-    ? dollars(Math.max(0, closedRevenueGoal - closedRevenue))
-    : null;
-  const pipelineCoverage =
-    remainingRevenueGoal !== null && remainingRevenueGoal > 0
-      ? Math.round((openQuoteValue / remainingRevenueGoal) * 100) / 100
-      : null;
+  const avgOpenQuoteSize =
+    openQuotes.length > 0 ? dollars(openQuoteValue / openQuotes.length) : 0;
+  const avgOpenQuoteAgeDays = avgAgeInDays(
+    openNonInvoicedQuotes.map((q) => q.quotedAt ?? q.createdAt),
+    now,
+  );
+  const avgOpenInvoiceAgeDays = avgAgeInDays(
+    openInvoices.map((q) => q.invoicedAt ?? q.createdAt),
+    now,
+  );
+  const { remainingRevenueGoal, pipelineCoverage } = computeCoverageMetrics(revenueGoal, {
+    openQuoteValue,
+    quotedRevenue,
+    invoicedRevenue,
+    closedRevenue,
+  });
 
   return {
     openQuoteCount: openQuotes.length,
     openQuoteValue,
-    quotedRevenue: dollars(quoted.reduce((sum, quote) => sum + quote.totalAmount, 0)),
-    invoicedRevenue: dollars(invoiced.reduce((sum, quote) => sum + quote.totalAmount, 0)),
+    quotedRevenue,
+    invoicedRevenue,
     closedRevenue,
     wonCount: won.length,
     lostCount: lost.length,
@@ -171,6 +233,9 @@ export function computeSalesDashboardMetrics(
     quotesCount: quoted.length,
     invoicesCount: invoiced.length,
     averageDealSize,
+    avgOpenQuoteSize,
+    avgOpenQuoteAgeDays,
+    avgOpenInvoiceAgeDays,
     pipelineCoverage,
     remainingRevenueGoal,
   };

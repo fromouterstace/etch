@@ -3328,6 +3328,9 @@ export const GetSalesRepDashboardResponse = zod.object({
   "quotesCount": zod.int(),
   "invoicesCount": zod.int(),
   "averageDealSize": zod.number(),
+  "avgOpenQuoteSize": zod.number(),
+  "avgOpenQuoteAgeDays": zod.number().nullable(),
+  "avgOpenInvoiceAgeDays": zod.number().nullable(),
   "pipelineCoverage": zod.number().nullable(),
   "remainingRevenueGoal": zod.number().nullable()
 }),

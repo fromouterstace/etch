@@ -1375,6 +1375,11 @@ export type SalesRepDashboardMetrics = {
   quotesCount: number;
   invoicesCount: number;
   averageDealSize: number;
+  avgOpenQuoteSize: number;
+  /** @nullable */
+  avgOpenQuoteAgeDays: number | null;
+  /** @nullable */
+  avgOpenInvoiceAgeDays: number | null;
   /** @nullable */
   pipelineCoverage: number | null;
   /** @nullable */

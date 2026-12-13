@@ -458,6 +458,78 @@ function PartialPaymentInvoicesTable({ items }: { items: SalesRepQuote[] }) {
   );
 }
 
+function SalesRepMetricsGrid({
+  metrics,
+  periodLabel,
+}: {
+  metrics: {
+    openQuoteCount: number;
+    openQuoteValue: number;
+    quotedRevenue: number;
+    invoicedRevenue: number;
+    closedRevenue: number;
+    wonCount: number;
+    lostCount: number;
+    winPercentage: number;
+    quotesCount: number;
+    invoicesCount: number;
+    averageDealSize: number;
+    avgOpenQuoteSize: number;
+    avgOpenQuoteAgeDays: number | null;
+    avgOpenInvoiceAgeDays: number | null;
+    pipelineCoverage: number | null;
+    remainingRevenueGoal: number | null;
+  };
+  periodLabel: string;
+}) {
+  const coverageDisplay =
+    metrics.remainingRevenueGoal === 0
+      ? "Quota Met"
+      : metrics.pipelineCoverage !== null
+        ? `${metrics.pipelineCoverage.toFixed(2).replace(/\.00$/, ".0")}x`
+        : "—";
+  const coverageNote =
+    metrics.remainingRevenueGoal !== null
+      ? `vs. ${money(metrics.remainingRevenueGoal)} remaining goal`
+      : "Set a revenue KPI goal to track";
+  const avgDealDisplay = metrics.wonCount > 0 ? money(metrics.averageDealSize) : money(metrics.avgOpenQuoteSize);
+  const avgDealNote =
+    metrics.wonCount > 0
+      ? `Across ${metrics.wonCount} won ${metrics.wonCount === 1 ? "deal" : "deals"}`
+      : metrics.openQuoteCount > 0
+        ? `Avg open quote (${metrics.openQuoteCount} active)`
+        : "No deals yet";
+
+  return (
+    <section aria-label={`${periodLabel} performance metrics`} className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <Metric label="Open quote value" value={money(metrics.openQuoteValue)} note={`${metrics.openQuoteCount} active quotes`} icon={Clock3} accent testId="metric-open-quote-value" />
+      <Metric label="Quoted revenue" value={money(metrics.quotedRevenue)} note={`${metrics.quotesCount} quotes · ${periodLabel}`} icon={FileText} testId="metric-quoted-revenue" />
+      <Metric label="Invoiced revenue" value={money(metrics.invoicedRevenue)} note={`${metrics.invoicesCount} invoices · ${periodLabel}`} icon={CircleDollarSign} testId="metric-invoiced-revenue" />
+      <Metric label="Closed revenue" value={money(metrics.closedRevenue)} note={`${metrics.wonCount} won · ${metrics.lostCount} lost`} icon={BadgeCheck} testId="metric-closed-revenue" />
+      <Metric label="Open quotes" value={String(metrics.openQuoteCount)} note={`${money(metrics.openQuoteValue)} in pipeline`} icon={FileText} testId="metric-open-quote-count" />
+      <Metric label="Won" value={String(metrics.wonCount)} note={`Closed sales · ${periodLabel}`} icon={ArrowUpRight} testId="metric-won-count" />
+      <Metric label="Lost" value={String(metrics.lostCount)} note={`Closed opportunities · ${periodLabel}`} icon={ArrowDownRight} testId="metric-lost-count" />
+      <Metric label="Win percentage" value={`${Number(metrics.winPercentage).toFixed(1)}%`} note={`Won share · ${periodLabel}`} icon={Trophy} testId="metric-win-percentage" />
+      <Metric label="Pipeline coverage" value={coverageDisplay} note={coverageNote} icon={CircleDollarSign} testId="metric-pipeline-coverage" />
+      <Metric label="Average deal size" value={avgDealDisplay} note={avgDealNote} icon={BadgeCheck} testId="metric-average-deal-size" />
+      <Metric
+        label="Avg quote age"
+        value={metrics.avgOpenQuoteAgeDays !== null ? `${metrics.avgOpenQuoteAgeDays.toFixed(1)}d` : "—"}
+        note={metrics.avgOpenQuoteAgeDays !== null ? "Active open quotes" : "No open quotes"}
+        icon={Clock3}
+        testId="metric-avg-quote-age"
+      />
+      <Metric
+        label="Avg invoice age"
+        value={metrics.avgOpenInvoiceAgeDays !== null ? `${metrics.avgOpenInvoiceAgeDays.toFixed(1)}d` : "—"}
+        note={metrics.avgOpenInvoiceAgeDays !== null ? "Active unpaid invoices" : "No open invoices"}
+        icon={Clock3}
+        testId="metric-avg-invoice-age"
+      />
+    </section>
+  );
+}
+
 function canManageSalesGoal(user: ReturnType<typeof useOperator>["user"]): boolean {
   if (!user) return false;
   if (user.canApproveDeletionKey === "owner" || user.canApproveDeletionKey === "finance_admin") {
@@ -559,16 +631,7 @@ export default function SalesRepDashboard({ params }: Props) {
         onCustomToChange={setCustomTo}
       />
 
-      <section aria-label={`${periodLabel} performance metrics`} className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <Metric label="Open quote value" value={money(metrics.openQuoteValue)} note={`${metrics.openQuoteCount} active quotes`} icon={Clock3} accent testId="metric-open-quote-value" />
-        <Metric label="Quoted revenue" value={money(metrics.quotedRevenue)} note={`${metrics.quotesCount} quotes · ${periodLabel}`} icon={FileText} testId="metric-quoted-revenue" />
-        <Metric label="Invoiced revenue" value={money(metrics.invoicedRevenue)} note={`${metrics.invoicesCount} invoices · ${periodLabel}`} icon={CircleDollarSign} testId="metric-invoiced-revenue" />
-        <Metric label="Closed revenue" value={money(metrics.closedRevenue)} note={`${metrics.wonCount} won · ${metrics.lostCount} lost`} icon={BadgeCheck} testId="metric-closed-revenue" />
-        <Metric label="Open quotes" value={String(metrics.openQuoteCount)} note={`${money(metrics.openQuoteValue)} in pipeline`} icon={FileText} testId="metric-open-quote-count" />
-        <Metric label="Won" value={String(metrics.wonCount)} note={`Closed sales · ${periodLabel}`} icon={ArrowUpRight} testId="metric-won-count" />
-        <Metric label="Lost" value={String(metrics.lostCount)} note={`Closed opportunities · ${periodLabel}`} icon={ArrowDownRight} testId="metric-lost-count" />
-        <Metric label="Win percentage" value={`${Number(metrics.winPercentage).toFixed(1)}%`} note={`Won share · ${periodLabel}`} icon={Trophy} testId="metric-win-percentage" />
-      </section>
+      <SalesRepMetricsGrid metrics={metrics} periodLabel={periodLabel} />
 
       <PipelineCoverageCard
         goal={goal}

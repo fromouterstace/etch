@@ -19,6 +19,8 @@ describe("Sales Rep Dashboard — ownership, goals and monthly KPIs", () => {
         { stage: -1, status: 1, totalAmount: 20, quotedAt: null, invoicedAt: null, cancelledAt: null, paidAt: null, createdAt: "2026-12-03T00:00:00Z" },
       ],
       "2026-12",
+      null,
+      new Date("2026-12-08T00:00:00Z"),
     );
 
     assert.deepEqual(metrics, {
@@ -33,23 +35,39 @@ describe("Sales Rep Dashboard — ownership, goals and monthly KPIs", () => {
       quotesCount: 1,
       invoicesCount: 2,
       averageDealSize: 150,
+      avgOpenQuoteSize: 66.67,
+      avgOpenQuoteAgeDays: 5.5,
+      avgOpenInvoiceAgeDays: 5,
       pipelineCoverage: null,
       remainingRevenueGoal: null,
     });
   });
 
-  it("computes pipeline coverage ratio against remaining revenue quota", () => {
-    const metrics = computeSalesDashboardMetrics(
+  it("computes pipeline coverage ratio against remaining revenue quota (including quoted revenue fallback)", () => {
+    const fixedNow = new Date("2026-12-13T00:00:00Z");
+    const closedMetrics = computeSalesDashboardMetrics(
       [
         { stage: 1, status: 1, totalAmount: 90000, quotedAt: "2026-12-05T00:00:00Z", invoicedAt: null, cancelledAt: null, paidAt: null, createdAt: "2026-12-05T00:00:00Z" },
         { stage: 4, status: -1, totalAmount: 20000, invoiceCode: "INV-9", quotedAt: "2026-12-01T00:00:00Z", invoicedAt: "2026-12-02T00:00:00Z", cancelledAt: null, paidAt: "2026-12-03T00:00:00Z", createdAt: "2026-12-01T00:00:00Z" },
       ],
       "2026-12",
       50000,
+      fixedNow,
     );
+    assert.equal(closedMetrics.remainingRevenueGoal, 30000);
+    assert.equal(closedMetrics.pipelineCoverage, 3);
+    assert.equal(closedMetrics.avgOpenQuoteAgeDays, 8);
 
-    assert.equal(metrics.remainingRevenueGoal, 30000);
-    assert.equal(metrics.pipelineCoverage, 3);
+    const quotedGoalMetrics = computeSalesDashboardMetrics(
+      [
+        { stage: 1, status: 1, totalAmount: 3600, quotedAt: "2026-12-10T00:00:00Z", invoicedAt: null, cancelledAt: null, paidAt: null, createdAt: "2026-12-10T00:00:00Z" },
+      ],
+      "2026-12",
+      { kpi: "quoted_revenue", target: 75000 },
+      fixedNow,
+    );
+    assert.equal(quotedGoalMetrics.remainingRevenueGoal, 71400);
+    assert.equal(quotedGoalMetrics.pipelineCoverage, 0.05);
   });
 
   it("resolves individual sales pages and restricts goal setting to Sales Leaders and Directors", () => {
