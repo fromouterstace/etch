@@ -532,6 +532,37 @@ function validatePackingListTotalsAndIdentity(input: {
   return identityMatches;
 }
 
+type PackingListIntegrityPrompt = {
+  id: string;
+  severity: "info" | "warning" | "critical";
+  field: string;
+  question: string;
+  recommendation: string;
+};
+
+function normalizePackingListIntegrityPrompts(raw: unknown): PackingListIntegrityPrompt[] {
+  if (!Array.isArray(raw)) return [];
+  const prompts: PackingListIntegrityPrompt[] = [];
+  for (let idx = 0; idx < Math.min(raw.length, 4); idx++) {
+    const item = raw[idx];
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const question = String(rec["question"] ?? "").trim();
+    if (!question) continue;
+    const rawSev = String(rec["severity"] ?? "warning").trim().toLowerCase();
+    const severity: "info" | "warning" | "critical" =
+      rawSev === "critical" || rawSev === "info" ? rawSev : "warning";
+    prompts.push({
+      id: String(rec["id"] ?? `pl-prompt-${idx + 1}`).trim() || `pl-prompt-${idx + 1}`,
+      severity,
+      field: String(rec["field"] ?? "packing_list").trim() || "packing_list",
+      question,
+      recommendation: String(rec["recommendation"] ?? "Verify against the physical packing list before committing.").trim(),
+    });
+  }
+  return prompts;
+}
+
 export function comparePackingList(
   invoice: NonNullable<Awaited<ReturnType<typeof loadInvoiceMaterials>>>["invoice"],
   expectedMaterials: ExpectedMaterial[],
@@ -597,6 +628,7 @@ export function comparePackingList(
     identityMatches,
     countsMatch: mismatchSet.size === 0,
     mismatches: [...mismatchSet],
+    integrityPrompts: normalizePackingListIntegrityPrompts(extracted["integrityPrompts"]),
   };
 }
 
@@ -720,6 +752,15 @@ Return exactly this shape:
   "packingListNumber": "packing-list number or null",
   "summary": "short extraction summary",
   "totals": { "bundleCount": 0, "slabCount": 0 },
+  "integrityPrompts": [
+    {
+      "id": "prompt-1",
+      "severity": "warning",
+      "field": "bundle_slab_counts",
+      "question": "Short operator verification question about any unit conversion, bundle slab-count redistribution, missing weight/dimension, or special grade/OFFER label",
+      "recommendation": "Actionable guidance for the warehouse operator to confirm against the physical packing list."
+    }
+  ],
   "slabItems": [
     {
       "supplierSlabNumber": "printed slab number or null",
@@ -738,7 +779,8 @@ Return exactly this shape:
     }
   ]
 }
-If a row's material cannot be matched, use an empty materialOrderCode. Do not change, omit, or duplicate rows to force a match.`;
+If a row's material cannot be matched, use an empty materialOrderCode. Do not change, omit, or duplicate rows to force a match.
+For integrityPrompts: include up to 4 concise prompts highlighting any per-bundle slab-count redistribution (e.g. 5/6/6 vs expected 6/6/5), dimension unit differences (metres vs inches, m² vs sq ft), missing net/gross weights or dimensions, or special grade/OFFER labels printed on the packing list. Always refer to the 12-character code as material_order_code (never "Birthstone").`;
 }
 
 function validateIngestUploadPayload(data: {

@@ -1431,6 +1431,13 @@ export const IngestSupplierPackingListResponse = zod.object({
   "identityMatches": zod.boolean(),
   "countsMatch": zod.boolean(),
   "mismatches": zod.array(zod.string()),
+  "integrityPrompts": zod.array(zod.object({
+  "id": zod.string(),
+  "severity": zod.enum(['info', 'warning', 'critical']),
+  "field": zod.string(),
+  "question": zod.string(),
+  "recommendation": zod.string()
+})).optional(),
   "analysisToken": zod.string().min(ingestSupplierPackingListResponseAnalysisTokenMin)
 })
 
@@ -1514,6 +1521,13 @@ export const CommitSupplierPackingListBody = zod.object({
   "identityMatches": zod.boolean(),
   "countsMatch": zod.boolean(),
   "mismatches": zod.array(zod.string()),
+  "integrityPrompts": zod.array(zod.object({
+  "id": zod.string(),
+  "severity": zod.enum(['info', 'warning', 'critical']),
+  "field": zod.string(),
+  "question": zod.string(),
+  "recommendation": zod.string()
+})).optional(),
   "analysisToken": zod.string().min(commitSupplierPackingListBodyResultAnalysisTokenMin)
 }),
   "document": zod.object({

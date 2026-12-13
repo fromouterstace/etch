@@ -2681,6 +2681,10 @@ components:
         mismatches:
           type: array
           items: { type: string }
+        integrityPrompts:
+          type: array
+          items:
+            $ref: "#/components/schemas/IntegrityPrompt"
         analysisToken: { type: string, minLength: 1 }
 
     PackingListCommitInput:

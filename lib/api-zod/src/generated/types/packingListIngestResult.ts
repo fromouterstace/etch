@@ -5,6 +5,7 @@
  * etch API specification for natural stone inventory and sales operations
  * OpenAPI spec version: 0.1.0
  */
+import type { IntegrityPrompt } from './integrityPrompt';
 import type { PackingListCounts } from './packingListCounts';
 import type { PackingListMaterialCounts } from './packingListMaterialCounts';
 import type { PackingListSlabAssignment } from './packingListSlabAssignment';
@@ -23,6 +24,7 @@ export interface PackingListIngestResult {
   identityMatches: boolean;
   countsMatch: boolean;
   mismatches: string[];
+  integrityPrompts?: IntegrityPrompt[];
   /** @minLength 1 */
   analysisToken: string;
 }

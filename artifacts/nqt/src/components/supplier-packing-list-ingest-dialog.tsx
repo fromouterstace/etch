@@ -1,7 +1,9 @@
 import { useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
+  AlertTriangle,
   CheckCircle2,
   FileText,
+  Info,
   Loader2,
   Package,
   ShieldCheck,
@@ -27,6 +29,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useOperator } from "@/lib/operator";
 import { useInvalidateAll } from "@/lib/invalidate";
 import { errMsg } from "@/lib/fmt";
+import { cn } from "@/lib/utils";
 import { BundlePhotoAssignment, type BundlePhotoTarget } from "@/components/bundle-photo-assignment";
 
 export interface LockedPackingListInvoice {
@@ -90,8 +93,13 @@ const INITIAL_QC_APPROVALS: PackingListQcApprovals = {
   photosReviewed: false,
 };
 
-function allQcApproved(qc: PackingListQcApprovals): boolean {
-  return qc.identityConfirmed && qc.bundlesSlabsConfirmed && qc.photosReviewed;
+function allQcApproved(
+  qc: PackingListQcApprovals,
+  analysis: PackingListIngestResult | null,
+  resolvedPrompts: Record<string, boolean>,
+): boolean {
+  if (!qc.identityConfirmed || !qc.bundlesSlabsConfirmed || !qc.photosReviewed) return false;
+  return (analysis?.integrityPrompts ?? []).every((p) => Boolean(resolvedPrompts[p.id]));
 }
 
 interface GroupedBundleSlabs {
@@ -212,19 +220,80 @@ function BundleWithNestedSlabsCard({ group }: { group: GroupedBundleSlabs }) {
   );
 }
 
+function PackingListIntegrityPromptsGate({
+  prompts,
+  resolvedPrompts,
+  onTogglePrompt,
+}: {
+  prompts: NonNullable<PackingListIngestResult["integrityPrompts"]>;
+  resolvedPrompts: Record<string, boolean>;
+  onTogglePrompt: (id: string, checked: boolean) => void;
+}) {
+  if (prompts.length === 0) return null;
+  return (
+    <div className="rounded-lg border border-border bg-card p-3.5 space-y-3">
+      <div className="flex items-center gap-2 text-xs font-semibold">
+        <ShieldCheck className="h-4 w-4 text-amber-600" />
+        4. Claude Data Integrity Prompts ({prompts.length})
+      </div>
+      <div className="space-y-2.5">
+        {prompts.map((p) => {
+          const checked = Boolean(resolvedPrompts[p.id]);
+          const cardClass = checked
+            ? "bg-emerald-50/50 border-emerald-200"
+            : p.severity === "critical"
+              ? "bg-rose-50/60 border-rose-200"
+              : p.severity === "warning"
+                ? "bg-amber-50/60 border-amber-200"
+                : "bg-secondary/40 border-border";
+          return (
+            <div key={p.id} className={cn("rounded-lg border p-3 text-xs space-y-1.5 transition-colors", cardClass)}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1.5 font-semibold text-foreground">
+                    {p.severity === "info" ? (
+                      <Info className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    ) : (
+                      <AlertTriangle className={cn("w-3.5 h-3.5 shrink-0", p.severity === "critical" ? "text-rose-600" : "text-amber-600")} />
+                    )}
+                    <span>{p.question}</span>
+                  </div>
+                  <p className="text-muted-foreground pl-5">{p.recommendation}</p>
+                </div>
+                <label className="flex items-center gap-1.5 shrink-0 cursor-pointer font-medium">
+                  <Checkbox
+                    data-testid={`check-packing-list-prompt-${p.id}`}
+                    checked={checked}
+                    onCheckedChange={(v) => onTogglePrompt(p.id, Boolean(v))}
+                  />
+                  <span>Verified</span>
+                </label>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function PackingListReviewStep({
   analysis,
   effectiveInvoiceId,
   photoTargets,
   qcApprovals,
+  resolvedPrompts,
   onQcChange,
+  onTogglePrompt,
   onAllAssignedChange,
 }: {
   analysis: PackingListIngestResult;
   effectiveInvoiceId: number | null;
   photoTargets: BundlePhotoTarget[];
   qcApprovals: PackingListQcApprovals;
+  resolvedPrompts: Record<string, boolean>;
   onQcChange: (patch: Partial<PackingListQcApprovals>) => void;
+  onTogglePrompt: (id: string, checked: boolean) => void;
   onAllAssignedChange: (ok: boolean) => void;
 }) {
   const matched = analysis.identityMatches && analysis.countsMatch;
@@ -323,6 +392,12 @@ function PackingListReviewStep({
           onChange={(photosReviewed) => onQcChange({ photosReviewed })}
         />
       </div>
+
+      <PackingListIntegrityPromptsGate
+        prompts={analysis.integrityPrompts ?? []}
+        resolvedPrompts={resolvedPrompts}
+        onTogglePrompt={onTogglePrompt}
+      />
     </div>
   );
 }
@@ -738,6 +813,7 @@ export function SupplierPackingListIngestDialog({
   const [error, setError] = useState("");
   const [, setBundlePhotosComplete] = useState(false);
   const [qcApprovals, setQcApprovals] = useState<PackingListQcApprovals>(INITIAL_QC_APPROVALS);
+  const [resolvedPrompts, setResolvedPrompts] = useState<Record<string, boolean>>({});
 
   const selectedSupplier = existingSuppliers.find((supplier) => supplier.supplierCode === supplierCode);
   const performanceQuery = useGetSupplierPerformance(selectedSupplier?.name ?? "", {
@@ -767,6 +843,7 @@ export function SupplierPackingListIngestDialog({
     setError("");
     setBundlePhotosComplete(false);
     setQcApprovals(INITIAL_QC_APPROVALS);
+    setResolvedPrompts({});
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
@@ -813,13 +890,14 @@ export function SupplierPackingListIngestDialog({
       setAnalysis(result);
       setBundlePhotosComplete(false);
       setQcApprovals(INITIAL_QC_APPROVALS);
+      setResolvedPrompts({});
       setStep("review");
     } catch (caught) {
       setError(errMsg(caught));
     }
   };
 
-  const qcApproved = allQcApproved(qcApprovals);
+  const qcApproved = allQcApproved(qcApprovals, analysis, resolvedPrompts);
   const canSavePackingList = isPackingListReadyToSave({
     analysis,
     selectedFile,
@@ -927,7 +1005,9 @@ export function SupplierPackingListIngestDialog({
             effectiveInvoiceId={effectiveInvoiceId}
             photoTargets={photoTargets}
             qcApprovals={qcApprovals}
+            resolvedPrompts={resolvedPrompts}
             onQcChange={(patch) => setQcApprovals((cur) => ({ ...cur, ...patch }))}
+            onTogglePrompt={(id, checked) => setResolvedPrompts((cur) => ({ ...cur, [id]: checked }))}
             onAllAssignedChange={setBundlePhotosComplete}
           />
         )}

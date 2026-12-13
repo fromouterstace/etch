@@ -353,6 +353,23 @@ export interface PackingListIngestInput {
   fileBase64: string;
 }
 
+export type IntegrityPromptSeverity = typeof IntegrityPromptSeverity[keyof typeof IntegrityPromptSeverity];
+
+
+export const IntegrityPromptSeverity = {
+  info: 'info',
+  warning: 'warning',
+  critical: 'critical',
+} as const;
+
+export interface IntegrityPrompt {
+  id: string;
+  severity: IntegrityPromptSeverity;
+  field: string;
+  question: string;
+  recommendation: string;
+}
+
 export interface PackingListIngestResult {
   supplierInvoiceId: number;
   invoiceNumber: string;
@@ -367,6 +384,7 @@ export interface PackingListIngestResult {
   identityMatches: boolean;
   countsMatch: boolean;
   mismatches: string[];
+  integrityPrompts?: IntegrityPrompt[];
   /** @minLength 1 */
   analysisToken: string;
 }
@@ -624,23 +642,6 @@ export interface IngestedLineItem {
   supplierBlockCode?: string | null;
   confidence: number;
   warnings: string[];
-}
-
-export type IntegrityPromptSeverity = typeof IntegrityPromptSeverity[keyof typeof IntegrityPromptSeverity];
-
-
-export const IntegrityPromptSeverity = {
-  info: 'info',
-  warning: 'warning',
-  critical: 'critical',
-} as const;
-
-export interface IntegrityPrompt {
-  id: string;
-  severity: IntegrityPromptSeverity;
-  field: string;
-  question: string;
-  recommendation: string;
 }
 
 export interface InvoiceIngestResult {
