@@ -338,6 +338,24 @@ const SALES_CARDS = [
   },
 ] as const;
 
+const HOW_IT_WORKS_STEPS = [
+  {
+    num: "01",
+    title: "Import your inventory.",
+    body: "Upload your current slab list or supplier packing lists, and etch reads them for you.",
+  },
+  {
+    num: "02",
+    title: "Connect your payment processor.",
+    body: "Keep your Stripe, Square or existing rates and start taking payments on every invoice.",
+  },
+  {
+    num: "03",
+    title: "Run every team from one place.",
+    body: "Procurement plans containers before they ship, operations sees where every slab is, and sales quotes and gets paid from any phone.",
+  },
+] as const;
+
 export default function Home() {
   return (
     <div className="min-h-[100dvh] flex flex-col bg-white text-[#161616] overflow-x-hidden scroll-smooth">
@@ -382,6 +400,38 @@ export default function Home() {
                   Book a Demo
                 </a>
               </div>
+            </div>
+          </div>
+        </section>
+
+        {/* How it works */}
+        <section id="how-it-works" className="bg-[#161616] py-20 sm:py-24 text-white">
+          <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
+            <h2
+              className="text-[32px] sm:text-[44px] font-bold leading-[1.08] tracking-[-0.03em] text-white"
+              style={DISPLAY_FONT}
+            >
+              How it works
+            </h2>
+
+            <div className="mt-10 grid grid-cols-1 gap-4 md:grid-cols-3">
+              {HOW_IT_WORKS_STEPS.map((step) => (
+                <div
+                  key={step.num}
+                  className="rounded-xl border border-white/20 bg-[#161616] p-6"
+                >
+                  <div
+                    className="text-[26px] font-bold leading-none text-[#E13D2A]"
+                    style={DISPLAY_FONT}
+                  >
+                    {step.num}
+                  </div>
+                  <h3 className="mt-4 text-[17px] font-bold leading-snug text-white">
+                    {step.title}
+                  </h3>
+                  <p className="mt-2.5 text-[13.5px] leading-[1.6] text-white/75">{step.body}</p>
+                </div>
+              ))}
             </div>
           </div>
         </section>
@@ -535,9 +585,9 @@ export default function Home() {
             >
               robots.txt
             </a>
-            <a href="#faq" className="transition-colors hover:text-white">
+            <Link href="/faq" className="transition-colors hover:text-white">
               FAQ
-            </a>
+            </Link>
             <Link href="/own-your-data" className="transition-colors hover:text-white">
               Own Your Data
             </Link>
