@@ -1300,6 +1300,7 @@ export const SalesGoalKpiKey = {
   invoices_count: 'invoices_count',
   won_count: 'won_count',
   average_deal_size: 'average_deal_size',
+  pipeline_coverage: 'pipeline_coverage',
 } as const;
 
 export interface SalesGoalKpiTarget {
@@ -1374,6 +1375,10 @@ export type SalesRepDashboardMetrics = {
   quotesCount: number;
   invoicesCount: number;
   averageDealSize: number;
+  /** @nullable */
+  pipelineCoverage: number | null;
+  /** @nullable */
+  remainingRevenueGoal: number | null;
 };
 
 export interface SalesRepDashboard {

@@ -10,7 +10,8 @@ export type SalesGoalKpiKey =
   | "quotes_count"
   | "invoices_count"
   | "won_count"
-  | "average_deal_size";
+  | "average_deal_size"
+  | "pipeline_coverage";
 
 export type SalesGoalKpiTargetRecord = {
   kpi: SalesGoalKpiKey;

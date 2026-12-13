@@ -18,4 +18,8 @@ export type SalesRepDashboardMetrics = {
   quotesCount: number;
   invoicesCount: number;
   averageDealSize: number;
+  /** @nullable */
+  pipelineCoverage: number | null;
+  /** @nullable */
+  remainingRevenueGoal: number | null;
 };

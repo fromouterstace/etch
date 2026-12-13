@@ -9,7 +9,7 @@ import type {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-type KpiUnit = "currency" | "percent" | "count";
+type KpiUnit = "currency" | "percent" | "count" | "multiple";
 
 type KpiMeta = {
   kpi: SalesGoalKpiKey;
@@ -87,6 +87,14 @@ export const SALES_GOAL_KPI_CATALOG: KpiMeta[] = [
     step: "100",
     readActual: (m) => m.averageDealSize,
   },
+  {
+    kpi: "pipeline_coverage",
+    label: "Pipeline Coverage",
+    unit: "multiple",
+    defaultTarget: 3,
+    step: "0.25",
+    readActual: (m) => m.pipelineCoverage ?? 0,
+  },
 ];
 
 const KPI_META_MAP = new Map<SalesGoalKpiKey, KpiMeta>(
@@ -104,6 +112,7 @@ const GOAL_PRESETS: Array<{ name: string; items: Array<{ kpi: SalesGoalKpiKey; t
     name: "Balanced Rep",
     items: [
       { kpi: "closed_revenue", target: 50000 },
+      { kpi: "pipeline_coverage", target: 3 },
       { kpi: "win_percentage", target: 35 },
       { kpi: "quotes_count", target: 15 },
       { kpi: "invoices_count", target: 8 },
@@ -113,6 +122,7 @@ const GOAL_PRESETS: Array<{ name: string; items: Array<{ kpi: SalesGoalKpiKey; t
     name: "Pipeline Builder",
     items: [
       { kpi: "quoted_revenue", target: 75000 },
+      { kpi: "pipeline_coverage", target: 3 },
       { kpi: "quotes_count", target: 20 },
       { kpi: "invoices_count", target: 10 },
     ],
@@ -126,7 +136,7 @@ const GOAL_PRESETS: Array<{ name: string; items: Array<{ kpi: SalesGoalKpiKey; t
     ],
   },
   {
-    name: "All 8 KPIs",
+    name: "All 9 KPIs",
     items: SALES_GOAL_KPI_CATALOG.map((item) => ({ kpi: item.kpi, target: item.defaultTarget })),
   },
 ];
@@ -140,14 +150,16 @@ function formatKpiValue(value: number, unit: KpiUnit): string {
     }).format(value);
   }
   if (unit === "percent") return `${Number(value).toFixed(1)}%`;
+  if (unit === "multiple") return `${Number(value).toFixed(2).replace(/\.00$/, ".0")}x`;
   return String(Math.round(value));
 }
 
 function formatRemaining(actual: number, target: number, unit: KpiUnit): string {
   if (target <= 0) return "Set a target above 0 to track progress.";
   const diff = target - actual;
-  if (diff <= 0) return "Target reached for this month.";
+  if (diff <= 0) return "Target reached for this period.";
   if (unit === "percent") return `${diff.toFixed(1)} pts to reach target`;
+  if (unit === "multiple") return `${diff.toFixed(2)}x more coverage needed`;
   return `${formatKpiValue(diff, unit)} remaining to target`;
 }
 
@@ -282,7 +294,8 @@ function GoalEditorPanel({
           {draftRows.map((row) => {
             const meta = KPI_META_MAP.get(row.kpi);
             if (!meta) return null;
-            const unitTag = meta.unit === "currency" ? "$" : meta.unit === "percent" ? "%" : "#";
+            const unitTag =
+              meta.unit === "currency" ? "$" : meta.unit === "percent" ? "%" : meta.unit === "multiple" ? "x" : "#";
             return (
               <div
                 key={row.kpi}
@@ -491,6 +504,157 @@ export function SalesGoalsPanel({
           onSave={handleSave}
         />
       )}
+    </section>
+  );
+}
+
+function getCoverageStatusMeta(
+  coverage: number | null,
+  remainingQuota: number | null,
+  targetMultiple: number,
+): { label: string; badgeClass: string; barClass: string; fillPct: number } {
+  if (remainingQuota === null) {
+    return {
+      label: "Set Revenue Goal",
+      badgeClass: "border-[#d8dcd3] bg-[#f4f5ef] text-[#6d7a72]",
+      barClass: "bg-[#c8d0c4]",
+      fillPct: 0,
+    };
+  }
+  if (remainingQuota === 0) {
+    return {
+      label: "Quota Met",
+      badgeClass: "border-emerald-200 bg-emerald-50 text-emerald-800",
+      barClass: "bg-[#2f6f52]",
+      fillPct: 100,
+    };
+  }
+  const actual = coverage ?? 0;
+  const ratio = targetMultiple > 0 ? actual / targetMultiple : 0;
+  const fillPct = Math.min(100, Math.round(ratio * 100));
+  if (ratio >= 1) {
+    return {
+      label: "Healthy Coverage",
+      badgeClass: "border-emerald-200 bg-emerald-50 text-emerald-800",
+      barClass: "bg-[#2f6f52]",
+      fillPct,
+    };
+  }
+  if (ratio >= 0.5) {
+    return {
+      label: "Watch · Build Pipe",
+      badgeClass: "border-amber-200 bg-amber-50 text-amber-800",
+      barClass: "bg-amber-500",
+      fillPct,
+    };
+  }
+  return {
+    label: "At Risk · Low Pipe",
+    badgeClass: "border-rose-200 bg-rose-50 text-rose-700",
+    barClass: "bg-rose-500",
+    fillPct,
+  };
+}
+
+export function PipelineCoverageCard({
+  goal,
+  metrics,
+  windowLabel,
+}: {
+  goal: SalesGoal | null | undefined;
+  metrics: SalesRepDashboardMetrics;
+  windowLabel: string;
+}) {
+  const activeTargets = resolveActiveTargets(goal);
+  const targetMultiple =
+    activeTargets.find((t) => t.kpi === "pipeline_coverage")?.target ?? 3;
+  const remainingQuota = metrics.remainingRevenueGoal;
+  const coverage = metrics.pipelineCoverage;
+  const requiredPipe = remainingQuota !== null ? remainingQuota * targetMultiple : null;
+  const pipeGap =
+    requiredPipe !== null ? Math.max(0, requiredPipe - metrics.openQuoteValue) : null;
+  const status = getCoverageStatusMeta(coverage, remainingQuota, targetMultiple);
+
+  return (
+    <section
+      data-testid="panel-pipeline-coverage"
+      className="rounded-2xl border border-[#d9ded6] bg-[#fbfaf6] p-5 sm:p-6"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-[#68786f]">
+            Pipeline Coverage · {windowLabel}
+          </p>
+          <div className="mt-1.5 flex flex-wrap items-baseline gap-2.5">
+            <span
+              data-testid="value-pipeline-coverage"
+              className="font-mono text-3xl font-semibold tracking-[-0.04em] text-[#233c33] tabular-nums"
+            >
+              {remainingQuota === 0
+                ? "Quota Met"
+                : coverage !== null
+                  ? formatKpiValue(coverage, "multiple")
+                  : "—"}
+            </span>
+            <span className="text-xs text-[#6f7e75]">
+              target {formatKpiValue(targetMultiple, "multiple")} open pipe to remaining quota
+            </span>
+          </div>
+        </div>
+        <span
+          data-testid="badge-pipeline-coverage-status"
+          className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-semibold ${status.badgeClass}`}
+        >
+          {status.label}
+        </span>
+      </div>
+
+      <div
+        className="mt-4 h-2.5 overflow-hidden rounded-full bg-[#e6e9e1]"
+        role="progressbar"
+        aria-label="Pipeline coverage ratio toward target"
+        aria-valuenow={status.fillPct}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
+        <div
+          className={`h-full rounded-full transition-[width] duration-500 ${status.barClass}`}
+          style={{ width: `${status.fillPct}%` }}
+        />
+      </div>
+
+      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="rounded-xl border border-[#e3e6dd] bg-[#fffefa] px-3.5 py-2.5">
+          <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#78857c]">Open Pipeline</div>
+          <div className="mt-1 font-mono text-sm font-semibold text-[#233c33]">
+            {formatKpiValue(metrics.openQuoteValue, "currency")}
+          </div>
+        </div>
+        <div className="rounded-xl border border-[#e3e6dd] bg-[#fffefa] px-3.5 py-2.5">
+          <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#78857c]">Remaining Quota</div>
+          <div className="mt-1 font-mono text-sm font-semibold text-[#233c33]">
+            {remainingQuota !== null ? formatKpiValue(remainingQuota, "currency") : "Not set"}
+          </div>
+        </div>
+        <div className="rounded-xl border border-[#e3e6dd] bg-[#fffefa] px-3.5 py-2.5">
+          <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#78857c]">
+            Pipe Needed ({formatKpiValue(targetMultiple, "multiple")})
+          </div>
+          <div className="mt-1 font-mono text-sm font-semibold text-[#233c33]">
+            {requiredPipe !== null ? formatKpiValue(requiredPipe, "currency") : "—"}
+          </div>
+        </div>
+        <div className="rounded-xl border border-[#e3e6dd] bg-[#fffefa] px-3.5 py-2.5">
+          <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#78857c]">Pipeline Gap</div>
+          <div className="mt-1 font-mono text-sm font-semibold text-[#233c33]">
+            {pipeGap === null
+              ? "—"
+              : pipeGap === 0
+                ? "Fully covered"
+                : `+${formatKpiValue(pipeGap, "currency")} needed`}
+          </div>
+        </div>
+      </div>
     </section>
   );
 }

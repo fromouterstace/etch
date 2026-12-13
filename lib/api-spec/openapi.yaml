@@ -3680,6 +3680,7 @@ components:
         - invoices_count
         - won_count
         - average_deal_size
+        - pipeline_coverage
 
     SalesGoalKpiTarget:
       type: object
@@ -3742,7 +3743,7 @@ components:
             - type: "null"
         metrics:
           type: object
-          required: [openQuoteCount, openQuoteValue, quotedRevenue, invoicedRevenue, closedRevenue, wonCount, lostCount, winPercentage, quotesCount, invoicesCount, averageDealSize]
+          required: [openQuoteCount, openQuoteValue, quotedRevenue, invoicedRevenue, closedRevenue, wonCount, lostCount, winPercentage, quotesCount, invoicesCount, averageDealSize, pipelineCoverage, remainingRevenueGoal]
           properties:
             openQuoteCount: { type: integer }
             openQuoteValue: { type: number }
@@ -3755,6 +3756,8 @@ components:
             quotesCount: { type: integer }
             invoicesCount: { type: integer }
             averageDealSize: { type: number }
+            pipelineCoverage: { type: ["number", "null"] }
+            remainingRevenueGoal: { type: ["number", "null"] }
         quotes:
           type: array
           items:

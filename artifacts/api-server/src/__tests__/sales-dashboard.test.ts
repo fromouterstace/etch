@@ -33,7 +33,23 @@ describe("Sales Rep Dashboard — ownership, goals and monthly KPIs", () => {
       quotesCount: 1,
       invoicesCount: 2,
       averageDealSize: 150,
+      pipelineCoverage: null,
+      remainingRevenueGoal: null,
     });
+  });
+
+  it("computes pipeline coverage ratio against remaining revenue quota", () => {
+    const metrics = computeSalesDashboardMetrics(
+      [
+        { stage: 1, status: 1, totalAmount: 90000, quotedAt: "2026-12-05T00:00:00Z", invoicedAt: null, cancelledAt: null, paidAt: null, createdAt: "2026-12-05T00:00:00Z" },
+        { stage: 4, status: -1, totalAmount: 20000, invoiceCode: "INV-9", quotedAt: "2026-12-01T00:00:00Z", invoicedAt: "2026-12-02T00:00:00Z", cancelledAt: null, paidAt: "2026-12-03T00:00:00Z", createdAt: "2026-12-01T00:00:00Z" },
+      ],
+      "2026-12",
+      50000,
+    );
+
+    assert.equal(metrics.remainingRevenueGoal, 30000);
+    assert.equal(metrics.pipelineCoverage, 3);
   });
 
   it("resolves individual sales pages and restricts goal setting to Sales Leaders and Directors", () => {

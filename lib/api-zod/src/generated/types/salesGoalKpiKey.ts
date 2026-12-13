@@ -18,4 +18,5 @@ export const SalesGoalKpiKey = {
   invoices_count: 'invoices_count',
   won_count: 'won_count',
   average_deal_size: 'average_deal_size',
+  pipeline_coverage: 'pipeline_coverage',
 } as const;

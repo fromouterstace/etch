@@ -19,7 +19,7 @@ import {
   type SalesGoalKpiTarget,
   type SalesRepQuote,
 } from "@workspace/api-client-react";
-import { SalesGoalsPanel } from "@/components/sales-goals-panel";
+import { PipelineCoverageCard, SalesGoalsPanel } from "@/components/sales-goals-panel";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { ErrorState } from "@/components/bits";
@@ -569,6 +569,12 @@ export default function SalesRepDashboard({ params }: Props) {
         <Metric label="Lost" value={String(metrics.lostCount)} note={`Closed opportunities · ${periodLabel}`} icon={ArrowDownRight} testId="metric-lost-count" />
         <Metric label="Win percentage" value={`${Number(metrics.winPercentage).toFixed(1)}%`} note={`Won share · ${periodLabel}`} icon={Trophy} testId="metric-win-percentage" />
       </section>
+
+      <PipelineCoverageCard
+        goal={goal}
+        metrics={metrics}
+        windowLabel={periodLabel}
+      />
 
       <SalesGoalsPanel
         monthLabel={monthName(month)}

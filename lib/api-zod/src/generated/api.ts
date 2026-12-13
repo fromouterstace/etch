@@ -3309,7 +3309,7 @@ export const GetSalesRepDashboardResponse = zod.object({
   "month": zod.string().regex(getSalesRepDashboardResponseGoalOneMonthRegExp),
   "amount": zod.number().min(getSalesRepDashboardResponseGoalOneAmountMin),
   "kpiTargets": zod.array(zod.object({
-  "kpi": zod.enum(['closed_revenue', 'quoted_revenue', 'invoiced_revenue', 'win_percentage', 'quotes_count', 'invoices_count', 'won_count', 'average_deal_size']),
+  "kpi": zod.enum(['closed_revenue', 'quoted_revenue', 'invoiced_revenue', 'win_percentage', 'quotes_count', 'invoices_count', 'won_count', 'average_deal_size', 'pipeline_coverage']),
   "target": zod.number().min(getSalesRepDashboardResponseGoalOneKpiTargetsItemTargetMin),
   "label": zod.string().max(getSalesRepDashboardResponseGoalOneKpiTargetsItemLabelMax).nullish()
 })),
@@ -3327,7 +3327,9 @@ export const GetSalesRepDashboardResponse = zod.object({
   "winPercentage": zod.number(),
   "quotesCount": zod.int(),
   "invoicesCount": zod.int(),
-  "averageDealSize": zod.number()
+  "averageDealSize": zod.number(),
+  "pipelineCoverage": zod.number().nullable(),
+  "remainingRevenueGoal": zod.number().nullable()
 }),
   "quotes": zod.array(zod.object({
   "id": zod.int(),
@@ -3375,7 +3377,7 @@ export const SetSalesRepGoalBody = zod.object({
   "month": zod.string().regex(setSalesRepGoalBodyMonthRegExp),
   "amount": zod.number().min(setSalesRepGoalBodyAmountMin).optional(),
   "kpiTargets": zod.array(zod.object({
-  "kpi": zod.enum(['closed_revenue', 'quoted_revenue', 'invoiced_revenue', 'win_percentage', 'quotes_count', 'invoices_count', 'won_count', 'average_deal_size']),
+  "kpi": zod.enum(['closed_revenue', 'quoted_revenue', 'invoiced_revenue', 'win_percentage', 'quotes_count', 'invoices_count', 'won_count', 'average_deal_size', 'pipeline_coverage']),
   "target": zod.number().min(setSalesRepGoalBodyKpiTargetsItemTargetMin),
   "label": zod.string().max(setSalesRepGoalBodyKpiTargetsItemLabelMax).nullish()
 })).optional(),
@@ -3395,7 +3397,7 @@ export const SetSalesRepGoalResponse = zod.object({
   "month": zod.string().regex(setSalesRepGoalResponseMonthRegExp),
   "amount": zod.number().min(setSalesRepGoalResponseAmountMin),
   "kpiTargets": zod.array(zod.object({
-  "kpi": zod.enum(['closed_revenue', 'quoted_revenue', 'invoiced_revenue', 'win_percentage', 'quotes_count', 'invoices_count', 'won_count', 'average_deal_size']),
+  "kpi": zod.enum(['closed_revenue', 'quoted_revenue', 'invoiced_revenue', 'win_percentage', 'quotes_count', 'invoices_count', 'won_count', 'average_deal_size', 'pipeline_coverage']),
   "target": zod.number().min(setSalesRepGoalResponseKpiTargetsItemTargetMin),
   "label": zod.string().max(setSalesRepGoalResponseKpiTargetsItemLabelMax).nullish()
 })),

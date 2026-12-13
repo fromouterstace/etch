@@ -181,6 +181,12 @@ router.get("/sales/:username/dashboard", async (req, res, next): Promise<void> =
       if (inv.sourceQuoteId != null) invoiceIdByQuoteId.set(inv.sourceQuoteId, inv.id);
     }
 
+    const serializedGoal = goal ? serializeGoal(goal, month) : null;
+    const closedRevenueGoal =
+      serializedGoal?.kpiTargets.find((t) => t.kpi === "closed_revenue")?.target ??
+      serializedGoal?.amount ??
+      null;
+
     res.json(GetSalesRepDashboardResponse.parse({
       rep: {
         userCode: rep.userCode,
@@ -195,8 +201,8 @@ router.get("/sales/:username/dashboard", async (req, res, next): Promise<void> =
         from: window.from,
         to: window.to,
       },
-      goal: goal ? serializeGoal(goal, month) : null,
-      metrics: computeSalesDashboardMetrics(quotes, window),
+      goal: serializedGoal,
+      metrics: computeSalesDashboardMetrics(quotes, window, closedRevenueGoal),
       quotes: quotes.map((quote) => ({
         id: quote.id,
         quoteCode: quote.quoteCode,

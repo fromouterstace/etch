@@ -115,6 +115,7 @@ function dollars(value: number): number {
 export function computeSalesDashboardMetrics(
   quotes: SalesQuoteForMetrics[],
   period: string | { start: Date | null; end: Date | null },
+  closedRevenueGoal?: number | null,
 ) {
   const openQuotes = quotes.filter(
     (quote) =>
@@ -144,15 +145,23 @@ export function computeSalesDashboardMetrics(
       isInPeriod(quote.cancelledAt ?? quote.createdAt, period),
   );
   const decidedCount = won.length + lost.length;
-
+  const openQuoteValue = dollars(
+    openQuotes.reduce((sum, quote) => sum + quote.totalAmount, 0),
+  );
   const closedRevenue = dollars(won.reduce((sum, quote) => sum + quote.totalAmount, 0));
   const averageDealSize = won.length > 0 ? dollars(closedRevenue / won.length) : 0;
+  const hasRevenueGoal = typeof closedRevenueGoal === "number" && closedRevenueGoal > 0;
+  const remainingRevenueGoal = hasRevenueGoal
+    ? dollars(Math.max(0, closedRevenueGoal - closedRevenue))
+    : null;
+  const pipelineCoverage =
+    remainingRevenueGoal !== null && remainingRevenueGoal > 0
+      ? Math.round((openQuoteValue / remainingRevenueGoal) * 100) / 100
+      : null;
 
   return {
     openQuoteCount: openQuotes.length,
-    openQuoteValue: dollars(
-      openQuotes.reduce((sum, quote) => sum + quote.totalAmount, 0),
-    ),
+    openQuoteValue,
     quotedRevenue: dollars(quoted.reduce((sum, quote) => sum + quote.totalAmount, 0)),
     invoicedRevenue: dollars(invoiced.reduce((sum, quote) => sum + quote.totalAmount, 0)),
     closedRevenue,
@@ -162,6 +171,8 @@ export function computeSalesDashboardMetrics(
     quotesCount: quoted.length,
     invoicesCount: invoiced.length,
     averageDealSize,
+    pipelineCoverage,
+    remainingRevenueGoal,
   };
 }
 
