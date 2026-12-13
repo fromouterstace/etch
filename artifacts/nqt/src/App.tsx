@@ -7,6 +7,7 @@ import NotFound from '@/pages/not-found';
 import Home from '@/pages/home';
 import Login from '@/pages/login';
 import WipPage from '@/pages/wip-page';
+import InventoryTrackingPage from '@/pages/inventory-tracking';
 import OwnYourDataPage from '@/pages/own-your-data';
 import OnsiteInventory from '@/pages/onsite-inventory';
 import OnboardingPage from '@/pages/onboarding';
@@ -101,7 +102,7 @@ function Router() {
       <Route path="/pricing">{() => <WipPage title="Pricing" />}</Route>
       <Route path="/blog">{() => <WipPage title="Blog" />}</Route>
       <Route path="/faq">{() => <WipPage title="FAQ" />}</Route>
-      <Route path="/inventory-tracking">{() => <WipPage title="End-To-End Inventory Tracking" />}</Route>
+      <Route path="/inventory-tracking" component={InventoryTrackingPage} />
       <Route path="/byopp">{() => <WipPage title="Bring Your Own Payment Processor" />}</Route>
       <Route path="/ai-data-entry">{() => <WipPage title="AI-Powered Data Entry" />}</Route>
       <Route path="/etch-procurement">{() => <WipPage title="etch. Procurement" />}</Route>
