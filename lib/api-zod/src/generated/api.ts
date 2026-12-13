@@ -3316,7 +3316,11 @@ export const GetSalesRepDashboardResponse = zod.object({
   "invoicedAt": zod.coerce.date().nullish(),
   "cancelledAt": zod.coerce.date().nullish(),
   "paidAt": zod.coerce.date().nullish(),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "paymentCount": zod.int().optional(),
+  "amountPaid": zod.number().optional(),
+  "balanceDue": zod.number().optional(),
+  "percentPaid": zod.number().optional()
 }))
 })
 

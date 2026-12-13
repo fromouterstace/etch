@@ -1,6 +1,13 @@
 import { and, eq } from "drizzle-orm";
 import { Router, type IRouter } from "express";
-import { db, salesGoalsTable, salesQuotesTable, systemUsersTable } from "@workspace/db";
+import {
+  db,
+  paymentTransactionsTable,
+  salesGoalsTable,
+  salesInvoicesTable,
+  salesQuotesTable,
+  systemUsersTable,
+} from "@workspace/db";
 import {
   GetSalesRepDashboardParams,
   GetSalesRepDashboardResponse,
@@ -44,6 +51,36 @@ async function findSalesRep(username: string, orgId: number) {
   return matches.length === 1 ? matches[0] : null;
 }
 
+function buildQuotePaymentStats(
+  quote: typeof salesQuotesTable.$inferSelect,
+  invoiceIdByQuoteId: Map<number, number>,
+  payments: Array<{ salesQuoteId: number | null; salesInvoiceId: number | null; amount: number; status: string }>,
+) {
+  const invoiceId = invoiceIdByQuoteId.get(quote.id) ?? null;
+  const matching = payments.filter(
+    (p) =>
+      p.salesQuoteId === quote.id ||
+      (invoiceId != null && p.salesInvoiceId === invoiceId),
+  );
+  const paidRows = matching.filter((p) => p.status === "paid");
+  const refundedTotal = matching
+    .filter((p) => p.status === "refunded")
+    .reduce((sum, p) => sum + Number(p.amount ?? 0), 0);
+  const paidTotal = paidRows.reduce((sum, p) => sum + Number(p.amount ?? 0), 0);
+  const isMarkedPaid = Boolean(quote.paidAt) || quote.stage >= 4;
+  const rawNetPaid = Math.max(0, Math.round((paidTotal - refundedTotal) * 100) / 100);
+  const amountPaid = isMarkedPaid && rawNetPaid === 0 ? quote.totalAmount : rawNetPaid;
+  const paymentCount = paidRows.length > 0 ? paidRows.length : isMarkedPaid && quote.totalAmount > 0 ? 1 : 0;
+  const balanceDue = Math.max(0, Math.round((quote.totalAmount - amountPaid) * 100) / 100);
+  const percentPaid =
+    quote.totalAmount > 0
+      ? Math.min(100, Math.round((amountPaid / quote.totalAmount) * 1000) / 10)
+      : isMarkedPaid
+        ? 100
+        : 0;
+  return { paymentCount, amountPaid, balanceDue, percentPaid };
+}
+
 router.get("/sales/:username/dashboard", async (req, res, next): Promise<void> => {
   try {
     const params = GetSalesRepDashboardParams.safeParse({
@@ -63,7 +100,7 @@ router.get("/sales/:username/dashboard", async (req, res, next): Promise<void> =
 
     const month = new Date().toISOString().slice(0, 7);
 
-    const [quotes, [goal]] = await Promise.all([
+    const [quotes, [goal], invoices, payments] = await Promise.all([
       db
         .select()
         .from(salesQuotesTable)
@@ -84,8 +121,25 @@ router.get("/sales/:username/dashboard", async (req, res, next): Promise<void> =
           ),
         )
         .limit(1),
+      db
+        .select({ id: salesInvoicesTable.id, sourceQuoteId: salesInvoicesTable.sourceQuoteId })
+        .from(salesInvoicesTable)
+        .where(eq(salesInvoicesTable.organizationId, orgId)),
+      db
+        .select({
+          salesQuoteId: paymentTransactionsTable.salesQuoteId,
+          salesInvoiceId: paymentTransactionsTable.salesInvoiceId,
+          amount: paymentTransactionsTable.amount,
+          status: paymentTransactionsTable.status,
+        })
+        .from(paymentTransactionsTable)
+        .where(eq(paymentTransactionsTable.organizationId, orgId)),
     ]);
     quotes.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    const invoiceIdByQuoteId = new Map<number, number>();
+    for (const inv of invoices) {
+      if (inv.sourceQuoteId != null) invoiceIdByQuoteId.set(inv.sourceQuoteId, inv.id);
+    }
 
     res.json(GetSalesRepDashboardResponse.parse({
       rep: {
@@ -120,6 +174,7 @@ router.get("/sales/:username/dashboard", async (req, res, next): Promise<void> =
         cancelledAt: quote.cancelledAt?.toISOString() ?? null,
         paidAt: quote.paidAt?.toISOString() ?? null,
         createdAt: quote.createdAt.toISOString(),
+        ...buildQuotePaymentStats(quote, invoiceIdByQuoteId, payments),
       })),
     }));
   } catch (err) {

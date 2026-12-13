@@ -28,7 +28,6 @@ import { useOperator } from "@/lib/operator";
 import { errMsg } from "@/lib/fmt";
 
 type Props = { params: { username: string } };
-type HistoryScope = "all" | "open" | "closed";
 
 const money = (value: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(value);
@@ -50,6 +49,43 @@ const monthName = (month: string) => {
 
 const quoteIsClosed = (quote: SalesRepQuote) =>
   quote.status !== 1 || quote.stage === 0 || quote.stage >= 4 || Boolean(quote.paidAt || quote.cancelledAt);
+
+function ageInDays(isoDate?: string | null): number {
+  if (!isoDate) return 0;
+  const ms = new Date(isoDate).getTime();
+  if (!Number.isFinite(ms)) return 0;
+  return Math.max(0, Math.floor((Date.now() - ms) / 86_400_000));
+}
+
+function formatAgeDays(days: number): string {
+  if (days === 0) return "0 days (Today)";
+  return `${days} ${days === 1 ? "day" : "days"}`;
+}
+
+function partitionSalesDashboardSections(quotes: SalesRepQuote[]) {
+  const sorted = [...quotes].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const openQuotes: SalesRepQuote[] = [];
+  const openInvoices: SalesRepQuote[] = [];
+  const partialPaidInvoices: SalesRepQuote[] = [];
+  const closedItems: SalesRepQuote[] = [];
+
+  for (const q of sorted) {
+    if (quoteIsClosed(q)) {
+      closedItems.push(q);
+      continue;
+    }
+    const isInvoice = q.stage >= 2 || Boolean(q.invoiceCode || q.invoicedAt);
+    const hasPayment = (q.paymentCount ?? 0) >= 1 && (q.amountPaid ?? 0) > 0;
+    if (isInvoice && hasPayment) {
+      partialPaidInvoices.push(q);
+    } else if (isInvoice) {
+      openInvoices.push(q);
+    } else {
+      openQuotes.push(q);
+    }
+  }
+  return { openQuotes, openInvoices, partialPaidInvoices, closedItems };
+}
 
 function Metric({
   label,
@@ -265,10 +301,164 @@ function SalesRepHeader({ rep, month }: { rep: { fullName: string; role: string;
   );
 }
 
-function getVisibleRepQuotes(quotes: SalesRepQuote[], openQuotes: SalesRepQuote[], closedQuotes: SalesRepQuote[], scope: HistoryScope): SalesRepQuote[] {
-  if (scope === "open") return openQuotes;
-  if (scope === "closed") return closedQuotes;
-  return quotes;
+function DashboardSectionCard({
+  kicker,
+  title,
+  subtitle,
+  count,
+  emptyTitle,
+  emptyHint,
+  testId,
+  children,
+}: {
+  kicker: string;
+  title: string;
+  subtitle: string;
+  count: number;
+  emptyTitle: string;
+  emptyHint: string;
+  testId: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section
+      data-testid={testId}
+      className="overflow-hidden rounded-2xl border border-[#d9ded6] bg-[#fbfaf6]"
+    >
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#e4e6de] px-4 py-4 sm:px-6">
+        <div>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#7b897f]">{kicker}</p>
+          <h2 className="mt-1 font-display text-lg font-semibold tracking-[-0.03em] text-[#263d34]">{title}</h2>
+          <p className="mt-0.5 text-xs text-[#7a867e]">{subtitle}</p>
+        </div>
+        <span className="rounded-full border border-[#d4dcd3] bg-[#f1f4ee] px-3 py-1 font-mono text-xs font-semibold text-[#2d4a3f]">
+          {count} {count === 1 ? "item" : "items"}
+        </span>
+      </div>
+      {count === 0 ? (
+        <div className="px-5 py-8 text-center">
+          <p className="text-sm font-semibold text-[#40564b]">{emptyTitle}</p>
+          <p className="mt-1 text-xs text-[#879087]">{emptyHint}</p>
+        </div>
+      ) : (
+        <div className="overflow-x-auto">{children}</div>
+      )}
+    </section>
+  );
+}
+
+function AgingPipelineTable({
+  items,
+  ageField,
+  ageLabel,
+}: {
+  items: SalesRepQuote[];
+  ageField: "createdAt" | "invoicedAt";
+  ageLabel: string;
+}) {
+  return (
+    <table className="w-full min-w-[650px] text-left">
+      <thead>
+        <tr className="bg-[#f5f5ef] text-[10px] font-semibold uppercase tracking-[0.12em] text-[#78857c]">
+          <th className="px-4 py-3 sm:px-5">Code</th>
+          <th className="px-4 py-3 sm:px-5">Client / stage</th>
+          <th className="px-4 py-3 sm:px-5">{ageLabel}</th>
+          <th className="px-4 py-3 text-right sm:px-5">Total</th>
+          <th className="px-4 py-3 text-right sm:px-5">Created</th>
+        </tr>
+      </thead>
+      <tbody>
+        {items.map((q) => {
+          const baseDate = ageField === "invoicedAt" ? q.invoicedAt ?? q.createdAt : q.createdAt;
+          const days = ageInDays(baseDate);
+          return (
+            <tr key={q.id} data-testid={`row-sales-${q.id}`} className="border-t border-[#e8eae2] text-sm hover:bg-[#f4f5ef]/70">
+              <td className="px-4 py-3.5 sm:px-5 font-mono">
+                <Link href={`/quotes/${q.id}`} className="font-semibold text-[#253a33] hover:underline">
+                  {ageField === "invoicedAt" && q.invoiceCode ? q.invoiceCode : q.quoteCode}
+                </Link>
+                {ageField === "invoicedAt" && q.invoiceCode && (
+                  <div className="text-[11px] text-[#7b897f]">{q.quoteCode}</div>
+                )}
+              </td>
+              <td className="px-4 py-3.5 sm:px-5">
+                <div className="font-medium text-[#253a33]">{q.clientName}</div>
+                <div className="text-xs text-[#7a867e]">Stage {q.stage} · {q.stageLabel}</div>
+              </td>
+              <td className="px-4 py-3.5 sm:px-5 font-mono text-xs">
+                <span
+                  data-testid={`age-sales-${q.id}`}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#d6ddd4] bg-[#f2f4ee] px-2.5 py-0.5 font-semibold text-[#2d4a3f]"
+                >
+                  <Clock3 className="h-3 w-3 text-[#65796e]" />
+                  {formatAgeDays(days)}
+                </span>
+              </td>
+              <td className="px-4 py-3.5 text-right font-mono font-semibold sm:px-5">{exactMoney(q.totalAmount)}</td>
+              <td className="px-4 py-3.5 text-right font-mono text-xs text-[#7a867e] sm:px-5">{shortDate(baseDate)}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function PartialPaymentInvoicesTable({ items }: { items: SalesRepQuote[] }) {
+  return (
+    <table className="w-full min-w-[700px] text-left">
+      <thead>
+        <tr className="bg-[#f5f5ef] text-[10px] font-semibold uppercase tracking-[0.12em] text-[#78857c]">
+          <th className="px-4 py-3 sm:px-5">Invoice / Quote</th>
+          <th className="px-4 py-3 sm:px-5">Client</th>
+          <th className="px-4 py-3 sm:px-5">Age</th>
+          <th className="px-4 py-3 sm:px-5">Progress to Paid in Full</th>
+          <th className="px-4 py-3 text-right sm:px-5">Paid / Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {items.map((q) => {
+          const pct = Math.min(100, Math.max(0, q.percentPaid ?? 0));
+          const days = ageInDays(q.invoicedAt ?? q.createdAt);
+          return (
+            <tr key={q.id} data-testid={`row-partial-invoice-${q.id}`} className="border-t border-[#e8eae2] text-sm hover:bg-[#f4f5ef]/70">
+              <td className="px-4 py-3.5 sm:px-5 font-mono">
+                <Link href={`/quotes/${q.id}`} className="font-semibold text-[#253a33] hover:underline">
+                  {q.invoiceCode ?? q.quoteCode}
+                </Link>
+                <div className="text-[11px] text-[#7b897f]">{q.quoteCode} · {q.paymentCount ?? 1} payment(s)</div>
+              </td>
+              <td className="px-4 py-3.5 sm:px-5">
+                <div className="font-medium text-[#253a33]">{q.clientName}</div>
+                <div className="text-xs text-[#7a867e]">Balance: {exactMoney(q.balanceDue ?? 0)}</div>
+              </td>
+              <td className="px-4 py-3.5 sm:px-5 font-mono text-xs text-[#5d6e65]">
+                {formatAgeDays(days)}
+              </td>
+              <td className="px-4 py-3.5 sm:px-5 min-w-[200px]">
+                <div className="flex items-center justify-between text-xs font-mono mb-1">
+                  <span className="font-semibold text-[#245944]" data-testid={`percent-paid-${q.id}`}>
+                    {pct.toFixed(1)}% paid
+                  </span>
+                  <span className="text-[#7a867e]">{(100 - pct).toFixed(1)}% remaining</span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-[#e3e7df]">
+                  <div
+                    className="h-full rounded-full bg-[#31584b] transition-all"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </td>
+              <td className="px-4 py-3.5 text-right font-mono sm:px-5">
+                <div className="font-semibold text-[#245944]">{exactMoney(q.amountPaid ?? 0)}</div>
+                <div className="text-[11px] text-[#7b897f]">of {exactMoney(q.totalAmount)}</div>
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
 }
 
 export default function SalesRepDashboard({ params }: Props) {
@@ -279,7 +469,6 @@ export default function SalesRepDashboard({ params }: Props) {
   const queryClient = useQueryClient();
   const [goalAmount, setGoalAmount] = useState("");
   const [goalDirty, setGoalDirty] = useState(false);
-  const [scope, setScope] = useState<HistoryScope>("all");
   const goalMutation = useSetSalesRepGoal();
 
   const canManageGoal =
@@ -295,9 +484,10 @@ export default function SalesRepDashboard({ params }: Props) {
   }, [data, salesRepCode, setSalesRepCode]);
 
   const quotes = data?.quotes ?? [];
-  const openQuotes = useMemo(() => quotes.filter((quote) => !quoteIsClosed(quote)), [quotes]);
-  const closedQuotes = useMemo(() => quotes.filter(quoteIsClosed), [quotes]);
-  const visibleQuotes = getVisibleRepQuotes(quotes, openQuotes, closedQuotes, scope);
+  const { openQuotes, openInvoices, partialPaidInvoices, closedItems } = useMemo(
+    () => partitionSalesDashboardSections(quotes),
+    [quotes],
+  );
 
   const saveGoal = () => {
     if (!data || !code || goalAmount.trim() === "") return;
@@ -342,7 +532,6 @@ export default function SalesRepDashboard({ params }: Props) {
   const { rep, month, goal, metrics } = data;
   const progress = goal && goal.amount > 0 ? Math.min(100, (metrics.closedRevenue / goal.amount) * 100) : 0;
   const amountRemaining = goal ? Math.max(0, goal.amount - metrics.closedRevenue) : null;
-  const displayScope: HistoryScope = scope;
 
   return (
     <main className="mx-auto w-full max-w-[1440px] space-y-6 pb-8 text-[#253a33]">
@@ -373,76 +562,68 @@ export default function SalesRepDashboard({ params }: Props) {
         onSaveGoal={saveGoal}
       />
 
-      <section className="overflow-hidden rounded-2xl border border-[#d9ded6] bg-[#fbfaf6]" aria-labelledby="quote-history-title">
-        <div className="flex flex-col gap-4 border-b border-[#e4e6de] px-4 py-5 sm:flex-row sm:items-end sm:justify-between sm:px-6">
-          <div>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#7b897f]">Pipeline ledger</p>
-            <h2 id="quote-history-title" className="mt-1 font-display text-xl font-semibold tracking-[-0.04em] text-[#263d34]">
-              Sales Quote history
-            </h2>
-            <p className="mt-1 text-xs text-[#7a867e]">Every open and closed quote assigned to {rep.fullName}.</p>
-          </div>
-          <div className="flex w-full rounded-lg border border-[#dfe3da] bg-[#f4f4ee] p-1 sm:w-auto" role="group" aria-label="Filter quote history">
-            {([
-              ["all", `All ${quotes.length}`],
-              ["open", `Open ${openQuotes.length}`],
-              ["closed", `Closed ${closedQuotes.length}`],
-            ] as const).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                data-testid={`filter-quotes-${key}`}
-                aria-pressed={displayScope === key}
-                onClick={() => setScope(key)}
-                className={`flex-1 rounded-md px-3 py-2 text-xs font-medium transition-colors sm:flex-none ${
-                  displayScope === key ? "bg-[#31584b] text-[#f8f7f0] shadow-sm" : "text-[#6f7b72] hover:text-[#2f493d]"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
+      <DashboardSectionCard
+        kicker="Active Pipeline · Quotes"
+        title="Open Quotes"
+        subtitle={`Active quotes awaiting invoicing for ${rep.fullName}, with age since creation.`}
+        count={openQuotes.length}
+        emptyTitle="No open quotes"
+        emptyHint="Active quotes will appear here with their age in days."
+        testId="section-open-quotes"
+      >
+        <AgingPipelineTable items={openQuotes} ageField="createdAt" ageLabel="Quote Age" />
+      </DashboardSectionCard>
 
-        {visibleQuotes.length === 0 ? (
-          <div data-testid={`empty-quotes-${scope}`} className="px-5 py-14 text-center">
-            <div className="mx-auto grid h-11 w-11 place-items-center rounded-full bg-[#edf0e9] text-[#6b8173]">
-              <FileText className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <p className="mt-3 text-sm font-semibold text-[#40564b]">
-              {scope === "all" ? "No quote history yet" : `No ${scope} quotes`}
-            </p>
-            <p className="mt-1 text-xs text-[#879087]">
-              {scope === "all" ? "Quotes for this representative will appear here." : "There are no quotes in this part of the history."}
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[650px] text-left">
-              <thead>
-                <tr className="bg-[#f5f5ef] text-[10px] font-semibold uppercase tracking-[0.12em] text-[#78857c]">
-                  <th className="px-4 py-3 sm:px-5">Quote</th>
-                  <th className="px-4 py-3 sm:px-5">Client / stage</th>
-                  <th className="px-4 py-3 text-right sm:px-5">Total</th>
-                  <th className="hidden px-4 py-3 md:table-cell sm:px-5">Last activity</th>
-                  <th className="px-4 py-3 text-right sm:px-5">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[...visibleQuotes].sort((a, b) => {
-                  const dateA = new Date(a.createdAt).getTime();
-                  const dateB = new Date(b.createdAt).getTime();
-                  return dateB - dateA;
-                }).map((quote) => <QuoteRow key={quote.id} quote={quote} />)}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <div className="flex items-center gap-2 border-t border-[#e7e8e0] px-5 py-3 text-[10px] text-[#889188]">
-          <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
-          Activity dates reflect the latest available quote milestone.
-        </div>
-      </section>
+      <DashboardSectionCard
+        kicker="Active Pipeline · Invoices"
+        title="Open Invoices"
+        subtitle="Issued invoices awaiting their first payment, with invoice age in days."
+        count={openInvoices.length}
+        emptyTitle="No open unpaid invoices"
+        emptyHint="Unpaid invoices awaiting a first payment will appear here with their age."
+        testId="section-open-invoices"
+      >
+        <AgingPipelineTable items={openInvoices} ageField="invoicedAt" ageLabel="Invoice Age" />
+      </DashboardSectionCard>
+
+      <DashboardSectionCard
+        kicker="Active Pipeline · Partial Payments"
+        title="Invoices with Payments Received"
+        subtitle="Open invoices with at least one recorded payment and their progress toward Paid in Full."
+        count={partialPaidInvoices.length}
+        emptyTitle="No partially paid invoices"
+        emptyHint="Invoices with at least one payment recorded will track their percentage to paid in full here."
+        testId="section-partial-paid-invoices"
+      >
+        <PartialPaymentInvoicesTable items={partialPaidInvoices} />
+      </DashboardSectionCard>
+
+      <DashboardSectionCard
+        kicker="Completed & Archived"
+        title="Closed Quotes & Invoices"
+        subtitle={`Paid-in-full sales, lost opportunities, and closed drafts for ${rep.fullName}.`}
+        count={closedItems.length}
+        emptyTitle="No closed quotes or invoices yet"
+        emptyHint="Completed sales, lost quotes, and closed drafts will appear here."
+        testId="section-closed-quotes-invoices"
+      >
+        <table className="w-full min-w-[650px] text-left">
+          <thead>
+            <tr className="bg-[#f5f5ef] text-[10px] font-semibold uppercase tracking-[0.12em] text-[#78857c]">
+              <th className="px-4 py-3 sm:px-5">Quote / Invoice</th>
+              <th className="px-4 py-3 sm:px-5">Client / stage</th>
+              <th className="px-4 py-3 text-right sm:px-5">Total</th>
+              <th className="hidden px-4 py-3 md:table-cell sm:px-5">Last activity</th>
+              <th className="px-4 py-3 text-right sm:px-5">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {closedItems.map((quote) => (
+              <QuoteRow key={quote.id} quote={quote} />
+            ))}
+          </tbody>
+        </table>
+      </DashboardSectionCard>
     </main>
   );
 }

@@ -27,4 +27,8 @@ export interface SalesRepQuote {
   /** @nullable */
   paidAt?: Date | null;
   createdAt: Date;
+  paymentCount?: number;
+  amountPaid?: number;
+  balanceDue?: number;
+  percentPaid?: number;
 }

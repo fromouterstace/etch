@@ -1282,6 +1282,10 @@ export interface SalesRepQuote {
   /** @nullable */
   paidAt?: string | null;
   createdAt: string;
+  paymentCount?: number;
+  amountPaid?: number;
+  balanceDue?: number;
+  percentPaid?: number;
 }
 
 export interface SalesGoal {

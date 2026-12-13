@@ -3631,6 +3631,10 @@ components:
         cancelledAt: { type: ["string", "null"], format: date-time }
         paidAt: { type: ["string", "null"], format: date-time }
         createdAt: { type: string, format: date-time }
+        paymentCount: { type: integer }
+        amountPaid: { type: number }
+        balanceDue: { type: number }
+        percentPaid: { type: number }
 
     SalesGoal:
       type: object
