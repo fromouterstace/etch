@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Search, ChevronRight, Container as Ship, Package, Square, Layers, MapPin } from "lucide-react";
+import { Search, ChevronRight, Container as Ship, Package, Square, Layers, MapPin } from "lucide-react";
 import {
   useListContainers, useListPhysicalContainers, useListBundles, useListSlabs, useListBirthstones, useCreateContainer, useCreateBundle,
   useAdvancePhysicalContainerStage, useAdvanceBundleStage, type Birthstone, type Bundle, type BundleInput, type Container, type ContainerInput, type PhysicalContainer, type Slab,
@@ -192,20 +192,18 @@ function InventoryPhysicalContainersTab({
   inventory,
   physicalContainers,
   advPending,
-  onCreateOpen,
   onWarehouseNav,
   onAdvanceContainer,
 }: {
   inventory: ReturnType<typeof useListPhysicalContainers>;
   physicalContainers: PhysicalContainerRow[];
   advPending: boolean;
-  onCreateOpen: () => void;
   onWarehouseNav: () => void;
   onAdvanceContainer: (id: number, containerId: string) => void;
 }) {
   if (inventory.isError) return <ErrorState onRetry={() => inventory.refetch()} msg={errMsg(inventory.error)} />;
   if (inventory.isLoading) return <TableSkeleton />;
-  if (!physicalContainers.length) return <Empty title="No containers on the water" hint="Open a container order to start the 1-3-7 chain."><Button className="rounded-sm" onClick={onCreateOpen}>New container order</Button></Empty>;
+  if (!physicalContainers.length) return <Empty title="No containers on the water" hint="Ingest a supplier invoice to start the 1-3-7 chain." />;
   return (
     <div className="bg-card border border-card-border rounded-sm overflow-x-auto"><table className="w-full text-sm">
       <thead><tr><th className={th}>Physical Container</th><th className={th}>Vendor inv.</th><th className={th}>Material Orders</th><th className={th}>Materials</th><th className={th}>Status</th><th className={th}>ETA</th><th className={th + " text-right"}>Bdl / Slab</th><th className={th}></th></tr></thead>
@@ -418,10 +416,6 @@ export default function Inventory() {
 
   return (
     <div>
-      <div className="flex flex-wrap justify-end gap-2 mb-4">
-        <Button data-testid="button-new-bundle" variant="outline" className="rounded-sm bg-card" onClick={() => setBOpen(true)}><Package className="w-4 h-4" />New bundle</Button>
-        <Button data-testid="button-new-container" className="rounded-sm" onClick={() => setCOpen(true)}><Plus className="w-4 h-4" />New container order</Button>
-      </div>
       <div className="flex flex-col md:flex-row gap-3 mb-4">
         <div className="relative flex-1"><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" /><Input data-testid="input-search-inventory" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Material Code, Material Order, container, Den" className="pl-9 rounded-sm bg-card font-mono text-sm" /></div>
         <WhFilter v={wh} set={setWh} />
@@ -464,7 +458,6 @@ export default function Inventory() {
             inventory={canonicalInventory}
             physicalContainers={physicalContainers}
             advPending={advC.isPending}
-            onCreateOpen={() => setCOpen(true)}
             onWarehouseNav={() => nav("/warehouse")}
             onAdvanceContainer={(id, num) => advC.mutate({ id, data: { performedBy: code } }, { onSuccess: () => ok("Physical container advanced", num), onError: fail })}
           />
