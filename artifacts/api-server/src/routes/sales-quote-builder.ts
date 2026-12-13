@@ -1003,4 +1003,82 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
   }
 });
 
+function extractRatePercent(description: string | undefined, fallback: number): number {
+  const match = description?.match(/(\d+(?:\.\d+)?)\s*%/);
+  return match ? Number(match[1]) : fallback;
+}
+
+function buildResendEmailPayload(
+  tenant: { organizationId: number; organizationSlug: string; organizationName: string },
+  quote: typeof salesQuotesTable.$inferSelect,
+  items: NonNullable<Awaited<ReturnType<typeof buildBuilderDetail>>>["lineItems"],
+) {
+  const taxItem = items.find((i) => i.lineType === "sales_metadata" && i.description.toLowerCase().includes("sales tax"));
+  const feeItem = items.find((i) => i.lineType === "sales_metadata" && i.description.toLowerCase().includes("processing fee"));
+  const salesTaxAmount = taxItem?.amount ?? 0;
+  const processingFeeAmount = feeItem?.amount ?? 0;
+  const firstSlabDen = items.find((i) => i.lineType === "inventory" && i.denCode)?.denCode ?? `2.0.4.${quote.quoteCode}`;
+  return {
+    organizationId: tenant.organizationId,
+    organizationSlug: tenant.organizationSlug,
+    companyName: tenant.organizationName,
+    toEmail: quote.clientEmail!.trim(),
+    clientName: quote.clientName,
+    quoteCode: quote.quoteCode,
+    quoteDen: firstSlabDen,
+    salesRepName: quote.salesRepUserId || "Sales Representative",
+    salesRepInitials: quote.employeeInitials || "REP",
+    subtotal: quote.subtotal,
+    discountTotal: quote.discountTotal,
+    salesTaxRatePercent: extractRatePercent(taxItem?.description, 8.25),
+    salesTaxAmount,
+    cashTotal: Math.round((quote.totalAmount - processingFeeAmount) * 100) / 100,
+    paymentProcessingFeePercent: extractRatePercent(feeItem?.description, 3.0),
+    processingFeeAmount,
+    totalAmount: quote.totalAmount,
+    paymentUrl: quote.paymentUrl ?? null,
+    paymentProviderName: quote.paymentProviderName ?? null,
+    lineItems: items.map((i) => ({
+      qbrSlabId: i.qbrSlabId,
+      description: i.description,
+      amount: i.amount,
+      lineType: i.lineType,
+    })),
+  };
+}
+
+router.post("/quotes/:id/resend-email", async (req, res, next) => {
+  try {
+    const quoteId = Number(req.params.id);
+    if (!Number.isInteger(quoteId) || quoteId <= 0) {
+      res.status(400).json({ error: "Invalid quote id" });
+      return;
+    }
+    const orgId = req.tenant!.organizationId;
+    const [quote] = await db
+      .select()
+      .from(salesQuotesTable)
+      .where(and(eq(salesQuotesTable.organizationId, orgId), eq(salesQuotesTable.id, quoteId)))
+      .limit(1);
+    if (!quote) {
+      res.status(404).json({ error: "Sales quote not found" });
+      return;
+    }
+    if (!quote.clientEmail?.trim()) {
+      res.status(400).json({ error: "This quote has no client email address on file." });
+      return;
+    }
+
+    const detail = await buildBuilderDetail(quoteId, orgId);
+    if (!detail) {
+      res.status(404).json({ error: "Sales quote not found" });
+      return;
+    }
+    const emailResult = await sendSalesQuoteEmail(buildResendEmailPayload(req.tenant!, quote, detail.lineItems));
+    res.json({ emailResult });
+  } catch (err) {
+    next(err);
+  }
+});
+
 export default router;

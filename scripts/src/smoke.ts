@@ -87,6 +87,7 @@ const PROTECTED_POST_ROUTES = [
   "/api/finance/inventory-issues",
   "/api/files/request-upload",
   "/api/storage/uploads/request-url",
+  "/api/quotes/1/resend-email",
 ];
 
 const CORE_WEB_ROUTES = [
