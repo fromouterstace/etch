@@ -1,9 +1,10 @@
-import { and, count, eq, gte, sql } from "drizzle-orm";
+import { and, count, eq, gt, gte, isNull, or, sql } from "drizzle-orm";
 import {
   db,
   organizationInvitationsTable,
   organizationsTable,
   organizationUsageEventsTable,
+  platformQuotaOverridesTable,
   slabsTable,
   systemUsersTable,
   type PlanTier,
@@ -139,6 +140,22 @@ export interface OrganizationUsageSnapshot {
   };
 }
 
+function applyQuotaOverrides(
+  baseLimits: PlanLimits,
+  override?: {
+    maxSeats: number | null;
+    maxActiveSlabs: number | null;
+    maxMonthlyAiIngests: number | null;
+  },
+): PlanLimits {
+  return {
+    label: baseLimits.label,
+    maxSeats: override?.maxSeats ?? baseLimits.maxSeats,
+    maxActiveSlabs: override?.maxActiveSlabs ?? baseLimits.maxActiveSlabs,
+    maxMonthlyAiIngests: override?.maxMonthlyAiIngests ?? baseLimits.maxMonthlyAiIngests,
+  };
+}
+
 export async function getOrganizationUsageSnapshot(
   organizationId: number,
   now: Date = new Date(),
@@ -152,7 +169,7 @@ export async function getOrganizationUsageSnapshot(
 
   const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0));
 
-  const [seatRows, pendingInviteRows, slabRows, aiRows] = await Promise.all([
+  const [seatRows, pendingInviteRows, slabRows, aiRows, overrideRows] = await Promise.all([
     db
       .select({ total: count() })
       .from(systemUsersTable)
@@ -183,13 +200,23 @@ export async function getOrganizationUsageSnapshot(
           gte(organizationUsageEventsTable.createdAt, periodStart),
         ),
       ),
+    db
+      .select()
+      .from(platformQuotaOverridesTable)
+      .where(
+        and(
+          eq(platformQuotaOverridesTable.organizationId, organizationId),
+          or(isNull(platformQuotaOverridesTable.expiresAt), gt(platformQuotaOverridesTable.expiresAt, now)),
+        ),
+      )
+      .limit(1),
   ]);
 
   const planTier = resolveEffectivePlanTier({
     storedTier: org.planTier,
     stripeSubscriptionId: org.stripeSubscriptionId,
   });
-  const limits = PLAN_LIMITS[planTier];
+  const limits = applyQuotaOverrides(PLAN_LIMITS[planTier], overrideRows[0]);
   const trialExpired = isTrialExpired(org, now);
   const trialDaysRemaining =
     planTier === "trial" ? computeTrialDaysRemaining(org.trialEndsAt, now) : null;

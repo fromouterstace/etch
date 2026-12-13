@@ -18,6 +18,7 @@ export * from "./invitations";
 export * from "./usage";
 export * from "./activity";
 export * from "./platform-admin";
+export * from "./platform-operations";
 export * from "./clients";
 export * from "./settings";
 export * from "./payments";

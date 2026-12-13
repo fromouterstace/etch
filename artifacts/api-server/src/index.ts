@@ -6,6 +6,7 @@ import { seedDatabaseIfEmpty } from "./lib/seed";
 import { backfillSupplierContactOrganizations } from "./lib/tenant-bootstrap";
 import { getStripeSync } from "./lib/stripeClient";
 import { startInvoiceRefundWindowScheduler } from "./lib/refund-window-transitions";
+import { runTrackedBackgroundJob } from "./lib/platformJobs";
 
 const rawPort = process.env["PORT"];
 
@@ -37,10 +38,21 @@ async function initStripe(): Promise<void> {
       logger.info({ webhookUrl }, "Stripe managed webhook ready");
     }
 
-    stripeSync
-      .syncBackfill()
-      .then(() => logger.info("Stripe data backfill complete"))
-      .catch((err) => logger.warn({ err }, "Stripe data backfill failed"));
+    void runTrackedBackgroundJob({
+      jobKey: "stripe_backfill_sync",
+      safeRetry: false,
+      initiatedBy: "startup",
+      skipIfRunning: true,
+      execute: async () => {
+        await stripeSync.syncBackfill();
+        return { synced: true };
+      },
+    })
+      .then((res) => {
+        if (res?.status === "succeeded") logger.info("Stripe data backfill complete");
+        else if (res?.status === "failed") logger.warn({ error: res.errorSummary }, "Stripe data backfill failed");
+      })
+      .catch((err) => logger.warn({ err }, "Stripe data backfill tracking failed"));
   } catch (err) {
     logger.warn({ err }, "Stripe initialization skipped or failed");
   }

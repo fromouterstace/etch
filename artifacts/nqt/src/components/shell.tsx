@@ -398,6 +398,43 @@ function OnboardingFinishBanner() {
   );
 }
 
+function PlatformAnnouncementBanner() {
+  const { data } = useQuery<{
+    announcements: Array<{ id: number; title: string; message: string; severity: "info" | "warning" | "critical" }>;
+  }>({
+    queryKey: ["platform-active-announcements"],
+    queryFn: async () => {
+      const res = await fetch(apiUrl("/api/announcements/active"), { credentials: "include" });
+      if (!res.ok) return { announcements: [] };
+      return (await res.json()) as {
+        announcements: Array<{ id: number; title: string; message: string; severity: "info" | "warning" | "critical" }>;
+      };
+    },
+    staleTime: 60_000,
+  });
+
+  if (!data?.announcements.length) return null;
+
+  return (
+    <div className="mb-4 space-y-2" data-testid="platform-announcements-banner">
+      {data.announcements.map((item) => {
+        const cls =
+          item.severity === "critical"
+            ? "border-red-300 bg-red-50 text-red-950"
+            : item.severity === "warning"
+              ? "border-amber-300 bg-amber-50 text-amber-950"
+              : "border-sky-300 bg-sky-50 text-sky-950";
+        return (
+          <div key={item.id} role="status" className={`rounded-lg border px-4 py-2.5 text-xs ${cls}`}>
+            <strong className="mr-2">{item.title}</strong>
+            <span>{item.message}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [endingImpersonation, setEndingImpersonation] = useState(false);
@@ -482,6 +519,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         )}
         <main className="flex-1 px-4 md:px-7 py-6 max-w-[1400px] w-full mx-auto">
+          <PlatformAnnouncementBanner />
           <OnboardingFinishBanner />
           {children}
         </main>

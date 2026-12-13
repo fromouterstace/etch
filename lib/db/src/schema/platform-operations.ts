@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   check,
   index,
@@ -106,7 +107,7 @@ export const platformJobRunsTable = pgTable(
     startedAt: timestamp("started_at", { withTimezone: true }).defaultNow().notNull(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     initiatedBy: text("initiated_by"),
-    retryOfId: integer("retry_of_id").references((): any => platformJobRunsTable.id, { onDelete: "set null" }),
+    retryOfId: integer("retry_of_id").references((): AnyPgColumn => platformJobRunsTable.id, { onDelete: "set null" }),
     details: jsonb("details").notNull().default({}),
     errorSummary: text("error_summary"),
   },

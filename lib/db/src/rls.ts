@@ -20,6 +20,9 @@ export const TENANT_RLS_TABLES = [
   "public.organization_invitations",
   "public.organization_usage_events",
   "public.user_activity_events",
+  "public.platform_feature_flags",
+  "public.platform_quota_overrides",
+  "public.platform_rate_limit_windows",
   // procurement
   "procurement.orders",
   "procurement.supplier_invoices",

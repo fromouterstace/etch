@@ -7,6 +7,7 @@ import { logger } from "./lib/logger";
 import { authMiddleware, supportImpersonationReadOnlyGuard } from "./middlewares/authMiddleware";
 import { WebhookHandlers } from "./lib/webhookHandlers";
 import { handleMerchantPaymentWebhook } from "./lib/payment-webhooks";
+import { recordApplicationError } from "./lib/platformOperations";
 
 const app: Express = express();
 
@@ -88,6 +89,14 @@ app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
         : "Uploaded file is too large. Please upload a smaller PDF or image (under 20MB)."
       : e.message || "Internal server error";
   req.log?.error({ err, status }, "Unhandled API error");
+  if (status >= 500) {
+    void recordApplicationError({
+      requestId: String(req.id ?? "unknown"),
+      method: req.method,
+      route: req.originalUrl || req.path || "unknown",
+      statusCode: status,
+    });
+  }
   res.status(status).json({ error: message });
 });
 

@@ -27,6 +27,8 @@ import { cn } from "@/lib/utils";
 import { useOperator } from "@/lib/operator";
 import { AdminAccountActions } from "@/components/admin-account-actions";
 import { AdminBillingControls } from "@/components/admin-billing-controls";
+import { AdminProductControls } from "@/components/admin-product-controls";
+import { AdminOperationsPanel } from "@/components/admin-operations-panel";
 
 const apiUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
 
@@ -1071,6 +1073,20 @@ export default function SuperAdminPage() {
         isLoading={auditEvents.isLoading}
         error={auditEvents.error}
         onRetry={() => auditEvents.refetch()}
+      />
+
+      <AdminProductControls
+        hasReason={hasAdminReason}
+        reason={adminReason}
+        role={platformAdminRole}
+        onAuditChanged={() => void qc.invalidateQueries({ queryKey: ["super-admin-audit-events"] })}
+      />
+
+      <AdminOperationsPanel
+        hasReason={hasAdminReason}
+        reason={adminReason}
+        role={platformAdminRole}
+        onAuditChanged={() => void qc.invalidateQueries({ queryKey: ["super-admin-audit-events"] })}
       />
 
       <SuperAdminOverviewPanel

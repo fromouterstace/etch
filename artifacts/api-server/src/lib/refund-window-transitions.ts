@@ -10,6 +10,7 @@ import {
   withTenantTransaction,
 } from "@workspace/db";
 import { logger } from "./logger";
+import { registerSafeRetryJobExecutor, runTrackedBackgroundJob } from "./platformJobs";
 
 const SOLD_DEN = "3.0.0";
 const FINAL_DEN = "3.0.1";
@@ -160,13 +161,28 @@ export async function runInvoiceRefundWindowSweep(
   return totalMoved;
 }
 
+registerSafeRetryJobExecutor("invoice_refund_window_sweep", async () => {
+  const movedSlabs = await runInvoiceRefundWindowSweep();
+  return { movedSlabs };
+});
+
 export function startInvoiceRefundWindowScheduler(): ReturnType<typeof setInterval> {
   let running = false;
   const run = async () => {
     if (running) return;
     running = true;
     try {
-      const moved = await runInvoiceRefundWindowSweep();
+      const outcome = await runTrackedBackgroundJob({
+        jobKey: "invoice_refund_window_sweep",
+        safeRetry: true,
+        initiatedBy: "scheduler",
+        skipIfRunning: true,
+        execute: async () => {
+          const movedSlabs = await runInvoiceRefundWindowSweep();
+          return { movedSlabs };
+        },
+      });
+      const moved = Number(outcome?.details?.movedSlabs ?? 0);
       if (moved > 0) logger.info({ moved }, "Expired paid invoices moved to Den 3.0.1");
     } catch (error) {
       logger.error({ error }, "Refund-window transition sweep failed");

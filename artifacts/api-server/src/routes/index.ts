@@ -18,6 +18,7 @@ import onboardingRouter from "./onboarding";
 import invitationsRouter from "./invitations";
 import superAdminRouter from "./super-admin";
 import superAdminSupportRouter from "./super-admin-support";
+import superAdminOperationsRouter from "./super-admin-operations";
 import squareOAuthRouter from "./square-oauth";
 import stripeOAuthRouter from "./stripe-oauth";
 import authRouter from "./auth";
@@ -29,6 +30,7 @@ import bundlePhotosRouter from "./bundle-photos";
 import reportingRouter from "./reporting";
 import { requireAuth, requireTenant } from "../middlewares/tenantMiddleware";
 import { requireActiveTrialForWrites } from "../middlewares/trialEnforcementMiddleware";
+import { organizationRateLimitMiddleware } from "../middlewares/rateLimitMiddleware";
 import { tenantRlsContextMiddleware, trustedRlsContextMiddleware } from "../middlewares/rlsContextMiddleware";
 
 const router: IRouter = Router();
@@ -63,11 +65,13 @@ router.use(onboardingRouter);
 
 // Super-admin support console requires authenticated super-admin user (independent of tenant suspension)
 router.use(superAdminSupportRouter);
+router.use(superAdminOperationsRouter);
 router.use(superAdminRouter);
 
 // All operational API routes require an authenticated session, active tenant membership,
 // and an active (non-expired) trial or paid subscription for mutating writes.
 router.use(requireAuth, requireTenant, tenantRlsContextMiddleware, requireActiveTrialForWrites);
+router.use(organizationRateLimitMiddleware);
 
 router.use(storageRouter);
 router.use(bundlePhotosRouter);
