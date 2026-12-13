@@ -32,7 +32,11 @@ import {
 } from "@workspace/api-zod";
 import { buildMaterialCode, buildMaterialOrderCode, getStageDef } from "../lib/nqt-standards";
 import { buildInventoryRollups } from "../lib/inventory-rollups";
-import { ensureMaterialCatalogEntry, listMaterialCatalog } from "../lib/material-catalog";
+import {
+  ensureMaterialCatalogEntry,
+  listMaterialCatalog,
+  type MaterialCatalogEntry,
+} from "../lib/material-catalog";
 
 const router: IRouter = Router();
 
@@ -161,6 +165,57 @@ router.get("/suppliers", async (req, res, next) => {
 
 function trimOrNull(value: string | null | undefined): string | null {
   return value?.trim() || null;
+}
+
+function projectLegacyMaterial(
+  legacy: typeof birthstonesTable.$inferSelect,
+): MaterialCatalogEntry {
+  return {
+    id: legacy.id,
+    organizationId: legacy.organizationId,
+    stoneSupplierId: legacy.supplierId,
+    supplierName: legacy.supplierName,
+    stoneClassId: legacy.stoneClassId,
+    stoneClassName: legacy.stoneClassName,
+    stoneSpeciesId: legacy.stoneSpeciesId,
+    stoneSpeciesName: legacy.stoneSpeciesName,
+    stoneFinishId: legacy.stoneFinishId,
+    stoneFinishName: legacy.stoneFinishName,
+    materialCode: buildMaterialCode(
+      legacy.stoneClassId,
+      legacy.stoneSpeciesId,
+      legacy.stoneFinishId,
+    ),
+    materialOrderCode: legacy.birthstoneCode,
+    materialName: `${legacy.stoneSpeciesName} ${legacy.stoneFinishName}`,
+    materialDescription: "",
+    defaultPricePerSqFt: legacy.defaultPricePerSqFt,
+  };
+}
+
+function formatMaterialCatalogRow(
+  legacy: typeof birthstonesTable.$inferSelect,
+  material: MaterialCatalogEntry,
+  slabCount: number,
+) {
+  return {
+    id: legacy.id,
+    supplierId: material.stoneSupplierId,
+    supplierName: material.supplierName,
+    stoneClassId: material.stoneClassId,
+    stoneClassName: material.stoneClassName,
+    stoneSpeciesId: material.stoneSpeciesId,
+    stoneSpeciesName: material.stoneSpeciesName,
+    stoneFinishId: material.stoneFinishId,
+    stoneFinishName: material.stoneFinishName,
+    materialCode: material.materialCode,
+    materialOrderCode: material.materialOrderCode,
+    materialName: material.materialName,
+    materialDescription: material.materialDescription,
+    birthstoneCode: material.materialOrderCode,
+    defaultPricePerSqFt: material.defaultPricePerSqFt ?? legacy.defaultPricePerSqFt,
+    slabCount,
+  };
 }
 
 function formatSupplierSummary(
@@ -1079,36 +1134,19 @@ router.get("/birthstones", async (req, res, next) => {
       db.select().from(slabsTable).where(and(eq(slabsTable.organizationId, orgId), eq(slabsTable.status, 1))),
     ]);
 
-    // The normalized TCF catalog is authoritative. The legacy row remains a
-    // temporary ID crosswalk while inventory foreign keys are being migrated.
-    const legacyByCode = new Map(legacyRows.map((row) => [row.birthstoneCode, row]));
+    // Prefer the normalized TCF catalog. Legacy-only rows remain readable
+    // until all existing writers have moved over and their foreign keys are cut over.
+    const catalogByCode = new Map(catalogRows.map((row) => [row.materialOrderCode, row]));
     const countByBs = new Map<number, number>();
     for (const s of slabs) {
       countByBs.set(s.birthstoneId, (countByBs.get(s.birthstoneId) ?? 0) + 1);
     }
 
-    let result = catalogRows.flatMap((material) => {
-      const legacy = legacyByCode.get(material.materialOrderCode);
-      if (!legacy) return [];
-      return [{
-        id: legacy.id,
-        supplierId: material.stoneSupplierId,
-        supplierName: material.supplierName,
-        stoneClassId: material.stoneClassId,
-        stoneClassName: material.stoneClassName,
-        stoneSpeciesId: material.stoneSpeciesId,
-        stoneSpeciesName: material.stoneSpeciesName,
-        stoneFinishId: material.stoneFinishId,
-        stoneFinishName: material.stoneFinishName,
-        materialCode: material.materialCode,
-        materialOrderCode: material.materialOrderCode,
-        materialName: material.materialName,
-        materialDescription: material.materialDescription,
-        birthstoneCode: material.materialOrderCode,
-        defaultPricePerSqFt: material.defaultPricePerSqFt,
-        slabCount: countByBs.get(legacy.id) ?? 0,
-      }];
-    });
+    let result = legacyRows.map((legacy) => formatMaterialCatalogRow(
+      legacy,
+      catalogByCode.get(legacy.birthstoneCode) ?? projectLegacyMaterial(legacy),
+      countByBs.get(legacy.id) ?? 0,
+    ));
 
     if (parsed.data.stoneClass) {
       const cls = parsed.data.stoneClass.toUpperCase();

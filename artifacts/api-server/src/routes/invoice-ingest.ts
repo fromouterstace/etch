@@ -28,6 +28,7 @@ import {
   buildMaterialOrderCode,
 } from "../lib/nqt-standards";
 import { nextOrderOrdinalForYear } from "../lib/procurement";
+import { ensureMaterialCatalogEntry } from "../lib/material-catalog";
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
@@ -711,6 +712,19 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
           item.stoneFinishId,
         ),
       );
+
+      await db.transaction((tx) => ensureMaterialCatalogEntry(tx, {
+        organizationId: orgId,
+        stoneSupplierId: supplierCode,
+        supplierName,
+        stoneClassId: item.stoneClassId,
+        stoneClassName: item.stoneClassName,
+        stoneSpeciesId: item.stoneSpeciesId,
+        stoneSpeciesName: item.stoneSpeciesName,
+        stoneFinishId: item.stoneFinishId,
+        stoneFinishName: item.stoneFinishName,
+        defaultPricePerSqFt: item.pricePerSqFt,
+      }));
 
       let [bs] = await db
         .select()

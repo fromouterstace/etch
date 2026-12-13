@@ -2549,7 +2549,7 @@ export const getListBirthstonesUrl = (params?: ListBirthstonesParams,) => {
 }
 
 /**
- * @summary List all Birthstone material definitions
+ * @summary List material-order codes through the legacy Birthstones route
  */
 export const listBirthstones = async (params?: ListBirthstonesParams, options?: Parameters<typeof customFetch>[1]): Promise<Birthstone[]> => {
 
@@ -2595,7 +2595,7 @@ export type ListBirthstonesQueryResult = NonNullable<Awaited<ReturnType<typeof l
 export type ListBirthstonesQueryError = ErrorType<unknown>
 
 
-/** @summary List all Birthstone material definitions */
+/** @summary List material-order codes through the legacy Birthstones route */
 export function useListBirthstones<TData = Awaited<ReturnType<typeof listBirthstones>>, TError = ErrorType<unknown>>(
  params: undefined |  ListBirthstonesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBirthstones>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -2606,7 +2606,7 @@ export function useListBirthstones<TData = Awaited<ReturnType<typeof listBirthst
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/** @summary List all Birthstone material definitions */
+/** @summary List material-order codes through the legacy Birthstones route */
 export function useListBirthstones<TData = Awaited<ReturnType<typeof listBirthstones>>, TError = ErrorType<unknown>>(
  params?: ListBirthstonesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBirthstones>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -2617,12 +2617,12 @@ export function useListBirthstones<TData = Awaited<ReturnType<typeof listBirthst
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/** @summary List all Birthstone material definitions */
+/** @summary List material-order codes through the legacy Birthstones route */
 export function useListBirthstones<TData = Awaited<ReturnType<typeof listBirthstones>>, TError = ErrorType<unknown>>(
  params?: ListBirthstonesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBirthstones>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/** @summary List all Birthstone material definitions */
+/** @summary List material-order codes through the legacy Birthstones route */
 export function useListBirthstones<TData = Awaited<ReturnType<typeof listBirthstones>>, TError = ErrorType<unknown>>(
  params?: ListBirthstonesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBirthstones>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -2650,7 +2650,7 @@ export const getCreateBirthstoneUrl = () => {
 }
 
 /**
- * @summary Register a new Birthstone material code
+ * @summary Register a material-order code through the legacy Birthstones route
  */
 export const createBirthstone = async (birthstoneInput: BirthstoneInput, options?: Parameters<typeof customFetch>[1]): Promise<Birthstone> => {
 
@@ -2701,7 +2701,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateBirthstoneMutationError = ErrorType<unknown>
     export type CreateBirthstoneMutationVariables = {data: BodyType<BirthstoneInput>}
 
-    /** @summary Register a new Birthstone material code */
+    /** @summary Register a material-order code through the legacy Birthstones route */
 export const useCreateBirthstone = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createBirthstone>>, TError,CreateBirthstoneMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<

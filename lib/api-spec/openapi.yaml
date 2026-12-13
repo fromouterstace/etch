@@ -645,7 +645,7 @@ paths:
     get:
       operationId: listBirthstones
       tags: [birthstones]
-      summary: List all Birthstone material definitions
+      summary: List material-order codes through the legacy Birthstones route
       parameters:
         - name: search
           in: query
@@ -669,7 +669,7 @@ paths:
     post:
       operationId: createBirthstone
       tags: [birthstones]
-      summary: Register a new Birthstone material code
+      summary: Register a material-order code through the legacy Birthstones route
       requestBody:
         required: true
         content:
@@ -2369,6 +2369,10 @@ components:
         - stoneSpeciesName
         - stoneFinishId
         - stoneFinishName
+        - materialCode
+        - materialOrderCode
+        - materialName
+        - materialDescription
         - birthstoneCode
         - defaultPricePerSqFt
         - slabCount
@@ -2382,6 +2386,10 @@ components:
         stoneSpeciesName: { type: string }
         stoneFinishId: { type: string }
         stoneFinishName: { type: string }
+        materialCode: { type: string, pattern: "^[A-Z0-9]{9}$" }
+        materialOrderCode: { type: string, pattern: "^[A-Z0-9]{12}$" }
+        materialName: { type: string }
+        materialDescription: { type: string }
         birthstoneCode: { type: string }
         defaultPricePerSqFt: { type: number }
         slabCount: { type: integer }

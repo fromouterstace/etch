@@ -37,7 +37,7 @@ Multi-tenant SaaS natural stone inventory, warehouse Den tracking, 23-stage Move
 - `artifacts/api-server/src/routes/inventory.ts` — containers, bundles (`POST /api/bundles/:id/advance`), slabs, and Movement Memos
 - `artifacts/api-server/src/routes/invoice-ingest.ts` — Claude supplier invoice ingestion and commit
 - `artifacts/api-server/src/routes/packing-list-ingest.ts` — Claude packing-list ingestion, deterministic slab mapping, and signed commit revalidation
-- `artifacts/api-server/src/routes/birthstones.ts` — suppliers, POCs, Birthstones, and supplier performance (`supplierInvoiceRef`, `supplierPackingListRef`)
+- `artifacts/api-server/src/routes/birthstones.ts` — supplier records, POCs, transitional material-catalog endpoint, and supplier performance refs
 - `artifacts/api-server/src/routes/dashboard.ts` — `/api/dens/map` and `/api/dashboard/summary`
 - `artifacts/api-server/src/lib/inventory-rollups.ts` — shared tenant-scoped order, material-order, bundle, slab, and square-foot rollups
 - `artifacts/nqt/src/pages/warehouse.tsx` — Interactive Warehouse Grid and Den drawers
@@ -48,7 +48,7 @@ Multi-tenant SaaS natural stone inventory, warehouse Den tracking, 23-stage Move
 ## Architecture decisions
 
 - **Single Source of Truth (SSOT) via 1-3-7 Double Play Movement Memos:** Every container, bundle, and slab transition writes an auditable Movement Memo and keeps `whId` strictly equal to the leading integer of `denCode`.
-- **Physical Container vs. Material Order Separation:** The legacy `containers` table still stores one row per material line item, and UI views group those rows by physical container. The normalized TCF catalog and canonical business-ID builders are the target; do not drop legacy tables until every application reader and writer has cut over.
+- **Physical Container vs. Material Order Separation:** The legacy `containers` table still stores one row per material line item, and UI views group those rows by physical container. Material catalog listing and new catalog/invoice-ingest writes now use normalized TCF tables, with legacy rows retained as a compatibility bridge. Procurement, inventory, quote, invoice, and physical-container references still need migration; do not drop legacy tables until all consumers switch and data integrity is verified.
 - **Deterministic Signed Packing-List Commit:** Claude packing-list analysis returns a 30-minute HMAC-signed token; `commit-packing-list` revalidates identity, counts, and row-sorted `comparePackingList` hashes before writing `supplier_packing_list_items` and advancing from `1.0.1` to `1.0.2`.
 - **Direct Bundle Moves (`targetStage`):** `POST /api/bundles/:id/advance` defaults to `+1` stage when `targetStage` is omitted and supports direct moves across stages `7..15` (`1.0.2`, `1.(1-N).(0-M)`, `1.0.4.<bundle_id>`, `1.0.5.<bundle_id>`, `1.0.6.<bundle_id>`, `2.0.0`).
 - **Soft-Delete Hierarchy:** Records are soft-deleted via `status = -1` (never hard-deleted), and parent rows must never remain active (`status = 1`) with 0 active children.

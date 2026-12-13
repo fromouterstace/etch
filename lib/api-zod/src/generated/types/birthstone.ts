@@ -16,6 +16,12 @@ export interface Birthstone {
   stoneSpeciesName: string;
   stoneFinishId: string;
   stoneFinishName: string;
+  /** @pattern ^[A-Z0-9]{9}$ */
+  materialCode: string;
+  /** @pattern ^[A-Z0-9]{12}$ */
+  materialOrderCode: string;
+  materialName: string;
+  materialDescription: string;
   birthstoneCode: string;
   defaultPricePerSqFt: number;
   slabCount: number;

@@ -251,6 +251,10 @@ export const GetSupplierPerformanceParams = zod.object({
   "supplierName": zod.coerce.string()
 })
 
+export const getSupplierPerformanceResponseBirthstonesItemMaterialCodeRegExp = new RegExp('^[A-Z0-9]{9}$');
+export const getSupplierPerformanceResponseBirthstonesItemMaterialOrderCodeRegExp = new RegExp('^[A-Z0-9]{12}$');
+
+
 export const GetSupplierPerformanceResponse = zod.object({
   "supplier": zod.object({
   "id": zod.int(),
@@ -292,6 +296,10 @@ export const GetSupplierPerformanceResponse = zod.object({
   "stoneSpeciesName": zod.string(),
   "stoneFinishId": zod.string(),
   "stoneFinishName": zod.string(),
+  "materialCode": zod.string().regex(getSupplierPerformanceResponseBirthstonesItemMaterialCodeRegExp),
+  "materialOrderCode": zod.string().regex(getSupplierPerformanceResponseBirthstonesItemMaterialOrderCodeRegExp),
+  "materialName": zod.string(),
+  "materialDescription": zod.string(),
   "birthstoneCode": zod.string(),
   "defaultPricePerSqFt": zod.number(),
   "slabCount": zod.int()
@@ -1076,12 +1084,16 @@ export const CommitSupplierPackingListResponse = zod.object({
 
 
 /**
- * @summary List all Birthstone material definitions
+ * @summary List material-order codes through the legacy Birthstones route
  */
 export const ListBirthstonesQueryParams = zod.object({
   "search": zod.coerce.string().optional(),
   "stoneClass": zod.coerce.string().optional()
 })
+
+export const listBirthstonesResponseMaterialCodeRegExp = new RegExp('^[A-Z0-9]{9}$');
+export const listBirthstonesResponseMaterialOrderCodeRegExp = new RegExp('^[A-Z0-9]{12}$');
+
 
 export const ListBirthstonesResponseItem = zod.object({
   "id": zod.int(),
@@ -1093,6 +1105,10 @@ export const ListBirthstonesResponseItem = zod.object({
   "stoneSpeciesName": zod.string(),
   "stoneFinishId": zod.string(),
   "stoneFinishName": zod.string(),
+  "materialCode": zod.string().regex(listBirthstonesResponseMaterialCodeRegExp),
+  "materialOrderCode": zod.string().regex(listBirthstonesResponseMaterialOrderCodeRegExp),
+  "materialName": zod.string(),
+  "materialDescription": zod.string(),
   "birthstoneCode": zod.string(),
   "defaultPricePerSqFt": zod.number(),
   "slabCount": zod.int()
@@ -1101,7 +1117,7 @@ export const ListBirthstonesResponse = zod.array(ListBirthstonesResponseItem)
 
 
 /**
- * @summary Register a new Birthstone material code
+ * @summary Register a material-order code through the legacy Birthstones route
  */
 export const createBirthstoneBodySupplierIdMin = 2;
 export const createBirthstoneBodySupplierIdMax = 6;
@@ -1139,6 +1155,10 @@ export const CreateBirthstoneBody = zod.object({
   "defaultPricePerSqFt": zod.number().min(createBirthstoneBodyDefaultPricePerSqFtMin)
 })
 
+export const createBirthstoneResponseMaterialCodeRegExp = new RegExp('^[A-Z0-9]{9}$');
+export const createBirthstoneResponseMaterialOrderCodeRegExp = new RegExp('^[A-Z0-9]{12}$');
+
+
 export const CreateBirthstoneResponse = zod.object({
   "id": zod.int(),
   "supplierId": zod.string(),
@@ -1149,6 +1169,10 @@ export const CreateBirthstoneResponse = zod.object({
   "stoneSpeciesName": zod.string(),
   "stoneFinishId": zod.string(),
   "stoneFinishName": zod.string(),
+  "materialCode": zod.string().regex(createBirthstoneResponseMaterialCodeRegExp),
+  "materialOrderCode": zod.string().regex(createBirthstoneResponseMaterialOrderCodeRegExp),
+  "materialName": zod.string(),
+  "materialDescription": zod.string(),
   "birthstoneCode": zod.string(),
   "defaultPricePerSqFt": zod.number(),
   "slabCount": zod.int()
