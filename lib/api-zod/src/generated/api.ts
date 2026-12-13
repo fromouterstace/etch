@@ -3592,6 +3592,19 @@ export const CreateQuotePaymentLinkResponse = zod.object({
 
 
 /**
+ * @summary List canonical tenant roles from tcf.user_roles
+ */
+export const ListGovernanceRolesResponseItem = zod.object({
+  "roleCode": zod.string(),
+  "name": zod.string(),
+  "description": zod.string().nullish(),
+  "team": zod.enum(['SALES', 'WH', 'OPS', 'FIN', 'EXEC']),
+  "sortOrder": zod.int()
+})
+export const ListGovernanceRolesResponse = zod.array(ListGovernanceRolesResponseItem)
+
+
+/**
  * @summary List TCF System Users following (TEAM)_(INITIALS)_(ROLE) standard
  */
 export const ListSystemUsersResponseItem = zod.object({
@@ -3643,7 +3656,7 @@ export const CreateSystemUserBody = zod.object({
   "email": zod.email().max(createSystemUserBodyEmailMax),
   "phoneNumber": zod.string().max(createSystemUserBodyPhoneNumberMax).nullish(),
   "team": zod.enum(['SALES', 'WH', 'OPS', 'FIN', 'EXEC']),
-  "role": zod.enum(['REP', 'LEAD', 'DIR', 'MGR', 'ADM', 'OWN']),
+  "role": zod.enum(['OWN', 'ADM', 'ACC', 'PRO', 'WHM', 'WHA', 'SLM', 'SLS', 'VWR', 'EXT', 'REP', 'LEAD', 'DIR', 'MGR']),
   "createdBy": zod.string().min(createSystemUserBodyCreatedByMin)
 })
 
@@ -3699,7 +3712,7 @@ export const UpdateSystemUserBody = zod.object({
   "email": zod.email().max(updateSystemUserBodyEmailMax).nullable(),
   "phoneNumber": zod.string().max(updateSystemUserBodyPhoneNumberMax).nullish(),
   "team": zod.enum(['SALES', 'WH', 'OPS', 'FIN', 'EXEC']),
-  "role": zod.enum(['REP', 'LEAD', 'DIR', 'MGR', 'ADM', 'OWN']),
+  "role": zod.enum(['OWN', 'ADM', 'ACC', 'PRO', 'WHM', 'WHA', 'SLM', 'SLS', 'VWR', 'EXT', 'REP', 'LEAD', 'DIR', 'MGR']),
   "updatedBy": zod.string().min(updateSystemUserBodyUpdatedByMin)
 })
 

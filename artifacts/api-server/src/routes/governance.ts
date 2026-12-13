@@ -1,10 +1,11 @@
 import { Router, type IRouter } from "express";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 import { checkSeatQuota } from "../lib/usageQuotas";
-import { and, desc, eq, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, ne, or } from "drizzle-orm";
 import {
   db,
   systemUsersTable,
+  userRolesTable,
   deletionRequestsTable,
   containersTable,
   materialOrdersTable,
@@ -36,20 +37,44 @@ import {
   ReactivateSystemUserResponse,
   PermanentlyDeleteSystemUserParams,
   PermanentlyDeleteSystemUserBody,
+  ListGovernanceRolesResponse,
   ListSystemUsersResponse,
   CreateSystemUserResponse,
 } from "@workspace/api-zod";
 
 const router: IRouter = Router();
 
+const ROLE_TO_TEAM: Record<string, "SALES" | "WH" | "OPS" | "FIN" | "EXEC"> = {
+  OWN: "EXEC",
+  ADM: "FIN",
+  ACC: "FIN",
+  PRO: "OPS",
+  WHM: "WH",
+  WHA: "WH",
+  SLM: "SALES",
+  SLS: "SALES",
+  VWR: "OPS",
+  EXT: "OPS",
+};
+
 const SYSTEM_USER_ASSIGNMENTS = new Set([
+  // Canonical tcf.user_roles assignments
+  "EXEC:OWN",
+  "FIN:ADM",
+  "FIN:ACC",
+  "OPS:PRO",
+  "WH:WHM",
+  "WH:WHA",
+  "SALES:SLM",
+  "SALES:SLS",
+  "OPS:VWR",
+  "OPS:EXT",
+  // Legacy assignments retained for backwards compatibility
   "SALES:REP",
   "SALES:LEAD",
   "SALES:DIR",
   "WH:LEAD",
   "OPS:MGR",
-  "FIN:ADM",
-  "EXEC:OWN",
 ]);
 
 function mapSystemUser(u: typeof systemUsersTable.$inferSelect) {
@@ -88,7 +113,7 @@ function canCreateSeat(
   if (!actor.isActive) return false;
   if (isSystemAdmin(actor)) return true;
   return actor.team === "SALES" &&
-    (actor.role === "LEAD" || actor.role === "DIR") &&
+    (actor.role === "LEAD" || actor.role === "DIR" || actor.role === "SLM") &&
     seatTeam === "SALES" &&
     destinationTeam === "SALES";
 }
@@ -101,11 +126,11 @@ function canManageSeat(
   if (!actor.isActive) return false;
   if (isSystemAdmin(actor)) return true;
   if (
-    (actor.team === "WH" && actor.role === "LEAD") ||
+    (actor.team === "WH" && (actor.role === "LEAD" || actor.role === "WHM")) ||
     (actor.team === "OPS" && actor.role === "MGR")
   ) return true;
   return actor.team === "SALES" &&
-    (actor.role === "LEAD" || actor.role === "DIR") &&
+    (actor.role === "LEAD" || actor.role === "DIR" || actor.role === "SLM") &&
     seatTeam === "SALES" &&
     destinationTeam === "SALES";
 }
@@ -130,6 +155,35 @@ function mapDeletionRow(r: typeof deletionRequestsTable.$inferSelect) {
     createdAt: r.createdAt.toISOString(),
   };
 }
+
+router.get("/governance/roles", async (_req, res, next) => {
+  try {
+    const roles = await db
+      .select({
+        roleCode: userRolesTable.roleCode,
+        name: userRolesTable.name,
+        description: userRolesTable.description,
+        sortOrder: userRolesTable.sortOrder,
+      })
+      .from(userRolesTable)
+      .where(eq(userRolesTable.scope, "tenant"))
+      .orderBy(asc(userRolesTable.sortOrder), asc(userRolesTable.id));
+
+    res.json(
+      ListGovernanceRolesResponse.parse(
+        roles.map((r) => ({
+          roleCode: r.roleCode,
+          name: r.name,
+          description: r.description ?? null,
+          team: ROLE_TO_TEAM[r.roleCode] ?? "OPS",
+          sortOrder: r.sortOrder,
+        })),
+      ),
+    );
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.get("/governance/users", async (req, res, next) => {
   try {
@@ -351,10 +405,6 @@ router.patch("/governance/users/:id", async (req, res, next): Promise<void> => {
       res.status(404).json({ error: "System-user profile not found." });
       return;
     }
-    if (input.team !== seat.team) {
-      res.status(400).json({ error: "A seat's team cannot be changed; create a new profile and deactivate the old one." });
-      return;
-    }
     const [actor] = await db
       .select()
       .from(systemUsersTable)
@@ -362,6 +412,10 @@ router.patch("/governance/users/:id", async (req, res, next): Promise<void> => {
       .limit(1);
     if (!actor || !canManageSeat(actor, seat.team, input.team)) {
       res.status(403).json({ error: "You cannot edit this seat or assign that role." });
+      return;
+    }
+    if (input.team !== seat.team && !isSystemAdmin(actor)) {
+      res.status(403).json({ error: "Only Owners and Finance Admins can reassign a seat to a different team." });
       return;
     }
 

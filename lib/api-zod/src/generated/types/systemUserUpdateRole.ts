@@ -10,10 +10,18 @@ export type SystemUserUpdateRole = typeof SystemUserUpdateRole[keyof typeof Syst
 
 
 export const SystemUserUpdateRole = {
+  OWN: 'OWN',
+  ADM: 'ADM',
+  ACC: 'ACC',
+  PRO: 'PRO',
+  WHM: 'WHM',
+  WHA: 'WHA',
+  SLM: 'SLM',
+  SLS: 'SLS',
+  VWR: 'VWR',
+  EXT: 'EXT',
   REP: 'REP',
   LEAD: 'LEAD',
   DIR: 'DIR',
   MGR: 'MGR',
-  ADM: 'ADM',
-  OWN: 'OWN',
 } as const;

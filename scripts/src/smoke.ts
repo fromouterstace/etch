@@ -34,6 +34,7 @@ const PROTECTED_API_ROUTES = [
   "/api/invitations",
   "/api/super-admin/overview",
   "/api/super-admin/seo-audits",
+  "/api/governance/roles",
   "/api/governance/users",
   "/api/governance/deletions",
   "/api/standards/stages",

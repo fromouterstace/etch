@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Trash2, Undo2, ChevronRight, Check, UserPlus, Mail, ShieldCheck, Users, Pencil, RotateCcw, CircleOff } from "lucide-react";
-import { useListMovementMemos, useListLifecycleStages, useListSystemUsers, useListDeletionRequests, useRequestSoftDelete, useApproveDeletionKey, useCreateSystemUser, useUpdateSystemUser, useDeactivateSystemUser, useReactivateSystemUser, usePermanentlyDeleteSystemUser, getListSystemUsersQueryKey, type DeletionRequest, type LifecycleStageRef, type MovementMemo, type SoftDeleteInputEntityType, type SystemUser, type SystemUserInput, type SystemUserUpdate } from "@workspace/api-client-react";
+import { useListMovementMemos, useListLifecycleStages, useListGovernanceRoles, useListSystemUsers, useListDeletionRequests, useRequestSoftDelete, useApproveDeletionKey, useCreateSystemUser, useUpdateSystemUser, useDeactivateSystemUser, useReactivateSystemUser, usePermanentlyDeleteSystemUser, getListSystemUsersQueryKey, type DeletionRequest, type GovernanceRole, type LifecycleStageRef, type MovementMemo, type SoftDeleteInputEntityType, type SystemUser, type SystemUserInput, type SystemUserUpdate } from "@workspace/api-client-react";
 import { PageHeader, Panel, Empty, ErrorState, TableSkeleton, Den, th, td, rowCls } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -217,15 +217,30 @@ function SystemUserCard({
   );
 }
 
-const SEAT_ROLES = [
-  { key: "SALES/REP", team: "SALES", role: "REP", label: "Sales Representative" },
-  { key: "SALES/LEAD", team: "SALES", role: "LEAD", label: "Sales Leader" },
-  { key: "SALES/DIR", team: "SALES", role: "DIR", label: "Sales Director" },
-  { key: "WH/LEAD", team: "WH", role: "LEAD", label: "Warehouse Lead" },
-  { key: "OPS/MGR", team: "OPS", role: "MGR", label: "Operations Manager" },
-  { key: "FIN/ADM", team: "FIN", role: "ADM", label: "Finance Admin" },
+type SeatRoleChoice = { key: string; team: string; role: string; label: string };
+
+const FALLBACK_SEAT_ROLES: SeatRoleChoice[] = [
   { key: "EXEC/OWN", team: "EXEC", role: "OWN", label: "Owner" },
+  { key: "FIN/ADM", team: "FIN", role: "ADM", label: "Admin" },
+  { key: "FIN/ACC", team: "FIN", role: "ACC", label: "Finance" },
+  { key: "OPS/PRO", team: "OPS", role: "PRO", label: "Procurement" },
+  { key: "WH/WHM", team: "WH", role: "WHM", label: "Warehouse Manager" },
+  { key: "WH/WHA", team: "WH", role: "WHA", label: "Warehouse Associate" },
+  { key: "SALES/SLM", team: "SALES", role: "SLM", label: "Sales Manager" },
+  { key: "SALES/SLS", team: "SALES", role: "SLS", label: "Sales Rep" },
+  { key: "OPS/VWR", team: "OPS", role: "VWR", label: "Viewer" },
+  { key: "OPS/EXT", team: "OPS", role: "EXT", label: "External" },
 ];
+
+function toSeatRoleChoices(roles: GovernanceRole[] | undefined): SeatRoleChoice[] {
+  if (!roles?.length) return FALLBACK_SEAT_ROLES;
+  return roles.map((r) => ({
+    key: `${r.team}/${r.roleCode}`,
+    team: r.team,
+    role: r.roleCode,
+    label: r.name,
+  }));
+}
 
 function canSubmitPermanentDelete(
   user: SystemUser | null,
@@ -237,12 +252,30 @@ function canSubmitPermanentDelete(
   return user.userCode !== code && confirmationCode === user.userCode;
 }
 
+const SALES_MANAGER_ROLES = new Set(["LEAD", "DIR", "SLM"]);
+const WAREHOUSE_MANAGER_ROLES = new Set(["LEAD", "WHM"]);
+
+function buildEditRoleChoices(
+  allRoles: SeatRoleChoice[],
+  editingUser: SystemUser | null,
+  canManageAllRoles: boolean,
+): SeatRoleChoice[] {
+  const baseRoles = canManageAllRoles
+    ? allRoles
+    : allRoles.filter((choice) => choice.team === editingUser?.team && choice.team === "SALES");
+  if (!editingUser) return baseRoles;
+  const currentKey = `${editingUser.team}/${editingUser.role}`;
+  if (baseRoles.some((choice) => choice.key === currentKey)) return baseRoles;
+  return [{ key: currentKey, team: editingUser.team, role: editingUser.role, label: `${editingUser.role} (current)` }, ...baseRoles];
+}
+
 function getSeatPermissions(user: ReturnType<typeof useOperator>["user"], code: string) {
   const canManageAllRoles = user?.canApproveDeletionKey === "finance_admin" || user?.canApproveDeletionKey === "owner";
-  const isSalesManager = user?.team === "SALES" && (user.role === "LEAD" || user.role === "DIR");
-  const canManageAllSeats = Boolean(
-    user && (canManageAllRoles || (user.team === "WH" && user.role === "LEAD") || (user.team === "OPS" && user.role === "MGR")),
+  const isSalesManager = Boolean(user && user.team === "SALES" && SALES_MANAGER_ROLES.has(user.role));
+  const isSiteLead = Boolean(
+    user && ((user.team === "WH" && WAREHOUSE_MANAGER_ROLES.has(user.role)) || (user.team === "OPS" && user.role === "MGR")),
   );
+  const canManageAllSeats = Boolean(user && (canManageAllRoles || isSiteLead));
   const canAddSeats = Boolean(code && (canManageAllRoles || isSalesManager));
   return { canManageAllRoles, isSalesManager, canManageAllSeats, canAddSeats };
 }
@@ -435,7 +468,7 @@ function GovernanceSeatLifecycleDialogs({
   editingUser: SystemUser | null;
   editForm: { firstName: string; middleName: string; lastName: string; email: string; roleKey: string };
   setEditForm: (f: { firstName: string; middleName: string; lastName: string; email: string; roleKey: string }) => void;
-  editRoles: typeof SEAT_ROLES;
+  editRoles: SeatRoleChoice[];
   editFormValid: boolean;
   canManageAllRoles: boolean;
   updatePending: boolean;
@@ -492,7 +525,7 @@ function GovernanceSeatLifecycleDialogs({
             </div>
             <div className="flex items-start gap-2.5 border border-primary/20 bg-primary/[0.04] p-3 rounded-sm">
               <ShieldCheck className="w-4 h-4 text-primary mt-0.5 shrink-0" />
-              <p className="text-xs text-muted-foreground">Changes update this internal profile only. Its team and stable user code stay fixed; its role can change within that team. Quote and audit records are preserved.</p>
+              <p className="text-xs text-muted-foreground">Changes update this internal profile only. Its stable user code stays fixed across quote and audit history. Owners and Admins can reassign a seat to any role from tcf.user_roles.</p>
             </div>
             <DialogFooter className="gap-2 sm:gap-2">
               <Button type="button" data-testid="button-cancel-edit-profile" variant="outline" className="rounded-sm" disabled={updatePending} onClick={onResetEdit}>Cancel</Button>
@@ -574,7 +607,7 @@ function GovernanceAddSeatDialog({
   open: boolean;
   seatForm: { firstName: string; middleName: string; lastName: string; email: string; roleKey: string };
   setSeatForm: (f: { firstName: string; middleName: string; lastName: string; email: string; roleKey: string }) => void;
-  availableSeatRoles: typeof SEAT_ROLES;
+  availableSeatRoles: SeatRoleChoice[];
   seatFormValid: boolean;
   isPending: boolean;
   onOpenChange: (next: boolean) => void;
@@ -669,6 +702,7 @@ function GovernanceSoftDeleteDialog({
 export default function Governance() {
   const memos = useListMovementMemos({ limit: 200 });
   const stages = useListLifecycleStages();
+  const governanceRoles = useListGovernanceRoles();
   const users = useListSystemUsers();
   const dels = useListDeletionRequests();
   const req = useRequestSoftDelete();
@@ -693,7 +727,8 @@ export default function Governance() {
   const [df, setDf] = useState<{ entityType: SoftDeleteInputEntityType; entityId: string; reason: string }>({ entityType: "slab", entityId: "", reason: "" });
   const pending = (dels.data ?? []).filter((d) => d.status === "pending_keys").length;
   const { canManageAllRoles, isSalesManager, canManageAllSeats, canAddSeats } = getSeatPermissions(user, code);
-  const availableSeatRoles = canManageAllRoles ? SEAT_ROLES : SEAT_ROLES.filter((choice) => choice.team === "SALES");
+  const allSeatRoles = toSeatRoleChoices(governanceRoles.data);
+  const availableSeatRoles = canManageAllRoles ? allSeatRoles : allSeatRoles.filter((choice) => choice.team === "SALES");
   const selectedSeatRole = availableSeatRoles.find((choice) => choice.key === seatForm.roleKey);
   const emailIsValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(seatForm.email.trim());
   const seatFormValid = Boolean(seatForm.firstName.trim() && seatForm.lastName.trim() && emailIsValid && selectedSeatRole && code);
@@ -701,8 +736,7 @@ export default function Governance() {
   const canManageProfile = (profile: SystemUser) => Boolean(
     code && (canManageAllSeats || (isSalesManager && profile.team === "SALES")),
   );
-  const editRoles = SEAT_ROLES.filter((choice) =>
-    choice.team === editingUser?.team && (canManageAllRoles || choice.team === "SALES"));
+  const editRoles = buildEditRoleChoices(allSeatRoles, editingUser, canManageAllRoles);
   const selectedEditRole = editRoles.find((choice) => choice.key === editForm.roleKey);
   const editEmailIsValid = !editForm.email.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(editForm.email.trim());
   const editFormValid = Boolean(editingUser && code && editForm.firstName.trim() && editForm.lastName.trim() && editEmailIsValid && selectedEditRole);

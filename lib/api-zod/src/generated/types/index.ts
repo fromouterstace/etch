@@ -46,6 +46,8 @@ export * from './getDenMapWarehouseId';
 export * from './getInventoryRollupsParams';
 export * from './getPlatformOrganizationBillingParams';
 export * from './getSalesInvoice200';
+export * from './governanceRole';
+export * from './governanceRoleTeam';
 export * from './healthStatus';
 export * from './ingestedInvoiceMeta';
 export * from './ingestedLineItem';

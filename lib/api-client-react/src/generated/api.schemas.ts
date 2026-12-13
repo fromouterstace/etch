@@ -1450,6 +1450,26 @@ export interface SystemUser {
   deactivatedAt: string | null;
 }
 
+export type GovernanceRoleTeam = typeof GovernanceRoleTeam[keyof typeof GovernanceRoleTeam];
+
+
+export const GovernanceRoleTeam = {
+  SALES: 'SALES',
+  WH: 'WH',
+  OPS: 'OPS',
+  FIN: 'FIN',
+  EXEC: 'EXEC',
+} as const;
+
+export interface GovernanceRole {
+  roleCode: string;
+  name: string;
+  /** @nullable */
+  description?: string | null;
+  team: GovernanceRoleTeam;
+  sortOrder: number;
+}
+
 export type SystemUserInputTeam = typeof SystemUserInputTeam[keyof typeof SystemUserInputTeam];
 
 
@@ -1465,12 +1485,20 @@ export type SystemUserInputRole = typeof SystemUserInputRole[keyof typeof System
 
 
 export const SystemUserInputRole = {
+  OWN: 'OWN',
+  ADM: 'ADM',
+  ACC: 'ACC',
+  PRO: 'PRO',
+  WHM: 'WHM',
+  WHA: 'WHA',
+  SLM: 'SLM',
+  SLS: 'SLS',
+  VWR: 'VWR',
+  EXT: 'EXT',
   REP: 'REP',
   LEAD: 'LEAD',
   DIR: 'DIR',
   MGR: 'MGR',
-  ADM: 'ADM',
-  OWN: 'OWN',
 } as const;
 
 export interface SystemUserInput {
@@ -1514,12 +1542,20 @@ export type SystemUserUpdateRole = typeof SystemUserUpdateRole[keyof typeof Syst
 
 
 export const SystemUserUpdateRole = {
+  OWN: 'OWN',
+  ADM: 'ADM',
+  ACC: 'ACC',
+  PRO: 'PRO',
+  WHM: 'WHM',
+  WHA: 'WHA',
+  SLM: 'SLM',
+  SLS: 'SLS',
+  VWR: 'VWR',
+  EXT: 'EXT',
   REP: 'REP',
   LEAD: 'LEAD',
   DIR: 'DIR',
   MGR: 'MGR',
-  ADM: 'ADM',
-  OWN: 'OWN',
 } as const;
 
 export interface SystemUserUpdate {

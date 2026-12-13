@@ -49,6 +49,7 @@ import type {
   GetInventoryRollupsParams,
   GetPlatformOrganizationBillingParams,
   GetSalesInvoice200,
+  GovernanceRole,
   HealthStatus,
   InventoryRollups,
   InvoiceCommitInput,
@@ -7415,6 +7416,107 @@ export const useCreateQuotePaymentLink = <TError = ErrorType<ErrorEnvelope>,
       > => {
       return useMutation(getCreateQuotePaymentLinkMutationOptions(options), queryClient);
     }
+
+export const getListGovernanceRolesUrl = () => {
+
+
+
+
+  return `/api/governance/roles`
+}
+
+/**
+ * @summary List canonical tenant roles from tcf.user_roles
+ */
+export const listGovernanceRoles = async ( options?: Parameters<typeof customFetch>[1]): Promise<GovernanceRole[]> => {
+
+  return customFetch<GovernanceRole[]>(getListGovernanceRolesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListGovernanceRolesQueryKey = () => {
+    return [
+    `/api/governance/roles`
+    ] as const;
+    }
+
+
+export const getListGovernanceRolesQueryOptions = <TData = Awaited<ReturnType<typeof listGovernanceRoles>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listGovernanceRoles>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListGovernanceRolesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listGovernanceRoles>>> = ({ signal }) => listGovernanceRoles({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listGovernanceRoles>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListGovernanceRolesQueryResult = NonNullable<Awaited<ReturnType<typeof listGovernanceRoles>>>
+export type ListGovernanceRolesQueryError = ErrorType<unknown>
+
+
+/** @summary List canonical tenant roles from tcf.user_roles */
+export function useListGovernanceRoles<TData = Awaited<ReturnType<typeof listGovernanceRoles>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listGovernanceRoles>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listGovernanceRoles>>,
+          TError,
+          Awaited<ReturnType<typeof listGovernanceRoles>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List canonical tenant roles from tcf.user_roles */
+export function useListGovernanceRoles<TData = Awaited<ReturnType<typeof listGovernanceRoles>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listGovernanceRoles>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listGovernanceRoles>>,
+          TError,
+          Awaited<ReturnType<typeof listGovernanceRoles>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List canonical tenant roles from tcf.user_roles */
+export function useListGovernanceRoles<TData = Awaited<ReturnType<typeof listGovernanceRoles>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listGovernanceRoles>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List canonical tenant roles from tcf.user_roles */
+export function useListGovernanceRoles<TData = Awaited<ReturnType<typeof listGovernanceRoles>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listGovernanceRoles>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListGovernanceRolesQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getListSystemUsersUrl = () => {
 

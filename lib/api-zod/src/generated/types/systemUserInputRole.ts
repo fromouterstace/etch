@@ -10,10 +10,18 @@ export type SystemUserInputRole = typeof SystemUserInputRole[keyof typeof System
 
 
 export const SystemUserInputRole = {
+  OWN: 'OWN',
+  ADM: 'ADM',
+  ACC: 'ACC',
+  PRO: 'PRO',
+  WHM: 'WHM',
+  WHA: 'WHA',
+  SLM: 'SLM',
+  SLS: 'SLS',
+  VWR: 'VWR',
+  EXT: 'EXT',
   REP: 'REP',
   LEAD: 'LEAD',
   DIR: 'DIR',
   MGR: 'MGR',
-  ADM: 'ADM',
-  OWN: 'OWN',
 } as const;

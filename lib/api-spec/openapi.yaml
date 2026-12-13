@@ -2019,6 +2019,21 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
 
+  /governance/roles:
+    get:
+      operationId: listGovernanceRoles
+      tags: [governance]
+      summary: List canonical tenant roles from tcf.user_roles
+      responses:
+        "200":
+          description: Canonical tenant roles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/GovernanceRole"
+
   /governance/users:
     get:
       operationId: listSystemUsers
@@ -3788,6 +3803,16 @@ components:
         deactivatedBy: { type: ["string", "null"] }
         deactivatedAt: { type: ["string", "null"], format: date-time }
 
+    GovernanceRole:
+      type: object
+      required: [roleCode, name, team, sortOrder]
+      properties:
+        roleCode: { type: string }
+        name: { type: string }
+        description: { type: ["string", "null"] }
+        team: { type: string, enum: [SALES, WH, OPS, FIN, EXEC] }
+        sortOrder: { type: integer }
+
     SystemUserInput:
       type: object
       required: [firstName, lastName, email, team, role, createdBy]
@@ -3798,7 +3823,7 @@ components:
         email: { type: string, format: email, maxLength: 254 }
         phoneNumber: { type: ["string", "null"], maxLength: 60 }
         team: { type: string, enum: [SALES, WH, OPS, FIN, EXEC] }
-        role: { type: string, enum: [REP, LEAD, DIR, MGR, ADM, OWN] }
+        role: { type: string, enum: [OWN, ADM, ACC, PRO, WHM, WHA, SLM, SLS, VWR, EXT, REP, LEAD, DIR, MGR] }
         createdBy: { type: string, minLength: 1 }
 
     SystemUserUpdate:
@@ -3811,7 +3836,7 @@ components:
         email: { type: ["string", "null"], format: email, maxLength: 254 }
         phoneNumber: { type: ["string", "null"], maxLength: 60 }
         team: { type: string, enum: [SALES, WH, OPS, FIN, EXEC] }
-        role: { type: string, enum: [REP, LEAD, DIR, MGR, ADM, OWN] }
+        role: { type: string, enum: [OWN, ADM, ACC, PRO, WHM, WHA, SLM, SLS, VWR, EXT, REP, LEAD, DIR, MGR] }
         updatedBy: { type: string, minLength: 1 }
 
     SystemUserStatusInput:
