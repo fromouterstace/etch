@@ -1435,6 +1435,8 @@ export interface SupplierOrderMaterial {
 
 export interface SupplierOrderSummary {
   id: number;
+  /** @nullable */
+  physicalContainerRowId: number | null;
   orderCode: string;
   vendorInvoiceNumber: string;
   containerNumber: string;

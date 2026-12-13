@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Grid3x3, LayoutDashboard, BarChart3, RotateCw, Filter, Package, Search, ArrowRight, FileText, Sparkles, ChevronDown, ChevronRight } from "lucide-react";
-import { useGetDenMap, getGetDenMapQueryKey, useListBirthstones, useGetDashboardSummary, useListSlabs, getListSlabsQueryKey, useListBundles, useListQuotes, useAdvanceContainerStage, useAdvanceBundleStage, useAdvanceSlabStage, type Bundle, type DenSlotSummary, type SalesQuote } from "@workspace/api-client-react";
+import { useGetDenMap, getGetDenMapQueryKey, useListBirthstones, useGetDashboardSummary, useListSlabs, getListSlabsQueryKey, useListBundles, useListQuotes, useAdvanceContainerStage, useAdvancePhysicalContainerStage, useAdvanceBundleStage, useAdvanceSlabStage, type Bundle, type DenSlotSummary, type SalesQuote } from "@workspace/api-client-react";
 import { PageHeader, Panel, Qbr, Den, Stage, Birth, ErrorState, TableSkeleton, Empty, th, td, rowCls } from "@/components/bits";
 import { SupplierPackingListIngestDialog } from "@/components/supplier-packing-list-ingest-dialog";
 import { TcfBundleConfirmDialog } from "@/components/tcf-bundle-confirm-dialog";
@@ -111,7 +111,8 @@ function getWarehouseOrderActionLabel(stage: number, nextDen: string | null): st
 
 function getWarehouseOrderHelperText(order: { id: number; stage: number; packingListMapped?: boolean; materials: unknown[] }): string {
   if (order.stage === 5) {
-    return "Approval moves the supplier order and four material orders to Den 1.0.1; each material's bundles and slabs stay nested.";
+    const count = order.materials.length;
+    return `Approval moves the supplier order and ${count} ${count === 1 ? "material order" : "material orders"} to Den 1.0.1; each material's bundles and slabs stay nested.`;
   }
   if (order.stage === 6 && order.id > 0 && !order.packingListMapped) {
     return "Ingest the supplier packing list with Claude to assign bundle_id and slab_id to each item, then report the unpacked bundles and nested slabs in Den 1.0.2.";
@@ -872,6 +873,11 @@ function nextDenForStage(stage: number): string | null {
   return null;
 }
 
+function canAdvanceWarehouseOrder(order: DenSlotSummary["orders"][number]): boolean {
+  if (!nextDenForStage(order.stage) || order.materials.length === 0) return false;
+  return order.physicalContainerRowId != null || (order.materials[0]?.id ?? 0) > 0;
+}
+
 function WarehouseDenOrdersList({
   orders,
   selectedDenCode,
@@ -902,7 +908,7 @@ function WarehouseDenOrdersList({
             </div>
             <Stage n={order.stage} label={order.stageLabel} />
           </div>
-          {nextDenForStage(order.stage) && order.materials.length > 0 && (
+          {canAdvanceWarehouseOrder(order) && (
             <div className="rounded-md border border-blue-200 bg-white p-2.5">
               {order.stage === 5 && (
                 <div className="mb-2 rounded-md bg-amber-50 p-2 text-xs leading-relaxed text-amber-900">
@@ -1096,6 +1102,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
   const bundles = useListBundles();
   const { data: allQuotes = [] } = useListQuotes();
   const advanceContainer = useAdvanceContainerStage();
+  const advancePhysicalContainer = useAdvancePhysicalContainerStage();
   const advanceBundle = useAdvanceBundleStage();
   const advanceSlab = useAdvanceSlabStage();
   const { code } = useOperator();
@@ -1237,12 +1244,13 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
         .sort((a, b) => a.containerId - b.containerId || a.bundleSeq - b.bundleSeq),
     [bundles.data, supplier, supplierCodes],
   );
-  const open = (code: string) =>
+  const open = (denCode: string) => {
+    void refetch();
     setSel(
-      rollupMap.get(code) ??
-        map.get(code) ?? {
-          denCode: code,
-          whId: Number(code[0]),
+      rollupMap.get(denCode) ??
+        map.get(denCode) ?? {
+          denCode,
+          whId: Number(denCode[0]),
           label: "Empty Den",
           isVirtual: false,
           slabCount: 0,
@@ -1251,31 +1259,34 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
           orders: [],
         },
     );
+  };
   const advanceOrder = (order: DenSlotSummary["orders"][number]) => {
     const firstMaterial = order.materials[0];
     const targetDen = nextDenForStage(order.stage);
     if (!firstMaterial || !targetDen || (order.stage === 5 && !invoiceReviewed[order.id])) return;
-    advanceContainer.mutate(
-      {
-        id: firstMaterial.id,
-        data: {
-          performedBy: code,
-          ...(order.stage === 5 ? { invoiceReviewConfirmed: true } : {}),
-        },
+    const transitionData = {
+      performedBy: code,
+      ...(order.stage === 5 ? { invoiceReviewConfirmed: true } : {}),
+    };
+    const callbacks = {
+      onSuccess: (updated: { denCode: string }) => {
+        invalidate();
+        setInvoiceReviewed((current) => ({ ...current, [order.id]: false }));
+        setSel((current) => current ? { ...current, denCode: updated.denCode } : current);
+        toast({
+          title: order.stage === 5 ? "Invoice approved; material orders received" : "Order advanced",
+          description: `${order.orderCode} and ${order.materials.length} ${order.materials.length === 1 ? "material order" : "material orders"} moved to ${updated.denCode}.`,
+        });
       },
-      {
-        onSuccess: (updated) => {
-          invalidate();
-          setInvoiceReviewed((current) => ({ ...current, [order.id]: false }));
-          setSel((current) => current ? { ...current, denCode: updated.denCode } : current);
-          toast({
-            title: order.stage === 5 ? "Invoice approved; material orders received" : "Order advanced",
-            description: `${order.orderCode} and ${order.materials.length} material orders moved to ${updated.denCode}.`,
-          });
-        },
-        onError: (e) => toast({ title: "Order advance refused", description: errMsg(e), variant: "destructive" }),
-      },
-    );
+      onError: (e: unknown) => toast({ title: "Order advance refused", description: errMsg(e), variant: "destructive" }),
+    };
+    if (order.physicalContainerRowId != null) {
+      advancePhysicalContainer.mutate({ id: order.physicalContainerRowId, data: transitionData }, callbacks);
+      return;
+    }
+    if (firstMaterial.id > 0) {
+      advanceContainer.mutate({ id: firstMaterial.id, data: transitionData }, callbacks);
+    }
   };
   const moveBundleToDestination = (
     bundle: { id: number; qbrBundleId: string },
@@ -1592,7 +1603,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
               invoiceReviewed={invoiceReviewed}
               setInvoiceReviewed={setInvoiceReviewed}
               setPackingListOrder={setPackingListOrder}
-              advanceContainerPending={advanceContainer.isPending}
+              advanceContainerPending={advancePhysicalContainer.isPending || advanceContainer.isPending}
               onAdvanceOrder={advanceOrder}
               isSalesOrderDen={isSalesOrderDen}
               isUnpackedSlabDen={isUnpackedSlabDen}

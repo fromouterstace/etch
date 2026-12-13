@@ -3348,9 +3348,10 @@ components:
 
     SupplierOrderSummary:
       type: object
-      required: [id, orderCode, vendorInvoiceNumber, containerNumber, supplierCode, supplierName, denCode, stage, stageLabel, totalCrates, totalSlabs, invoiceDocumentUrl, packingListId, packingListMapped, materials]
+      required: [id, physicalContainerRowId, orderCode, vendorInvoiceNumber, containerNumber, supplierCode, supplierName, denCode, stage, stageLabel, totalCrates, totalSlabs, invoiceDocumentUrl, packingListId, packingListMapped, materials]
       properties:
         id: { type: integer }
+        physicalContainerRowId: { type: ["integer", "null"] }
         orderCode: { type: string }
         vendorInvoiceNumber: { type: string }
         containerNumber: { type: string }

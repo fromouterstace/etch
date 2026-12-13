@@ -136,6 +136,7 @@ export const GetDenMapResponse = zod.object({
 })),
   "orders": zod.array(zod.object({
   "id": zod.int(),
+  "physicalContainerRowId": zod.int().nullable(),
   "orderCode": zod.string(),
   "vendorInvoiceNumber": zod.string(),
   "containerNumber": zod.string(),

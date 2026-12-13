@@ -252,6 +252,13 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
       assert.equal(bundle?.orderId, parent?.id);
       const [physicalBefore] = await db.select().from(physicalContainersTable)
         .where(eq(physicalContainersTable.organizationId, org.id));
+      const mapBefore = await fetch(`${baseUrl}/api/dens/map`, { headers: session.headers });
+      assert.equal(mapBefore.status, 200);
+      const denMapBefore = await mapBefore.json() as {
+        slots: Array<{ denCode: string; orders: Array<{ physicalContainerRowId: number | null }> }>;
+      };
+      const slot000 = denMapBefore.slots.find((slot) => slot.denCode === "0.0.0");
+      assert.equal(slot000?.orders[0]?.physicalContainerRowId, physicalBefore!.id);
       const advance = await fetch(`${baseUrl}/api/physical-containers/${physicalBefore!.id}/advance`, {
         method: "POST",
         headers: { ...session.headers, "Content-Type": "application/json" },
