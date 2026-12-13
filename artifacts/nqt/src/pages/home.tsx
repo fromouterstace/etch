@@ -113,58 +113,9 @@ export function EtchLandingSurface({ mode = "home" }: { mode?: EtchLandingMode }
     navigateAuthUrl(`/api/auth/${provider}?returnTo=${encodeURIComponent(returnTo)}`);
   };
 
-  const triggerReplitAuth = () => {
-    const loginUrl = `/api/login?returnTo=${encodeURIComponent("/inventory")}`;
-    try {
-      if (window.self !== window.top) {
-        window.open(loginUrl, "_blank", "noopener,noreferrer");
-        return;
-      }
-    } catch {
-      window.open(loginUrl, "_blank", "noopener,noreferrer");
-      return;
-    }
-    auth.login("/inventory");
-  };
-
   return (
     <div className="min-h-[100dvh] flex flex-col bg-white text-[#181818] overflow-x-hidden">
-      <header className="sticky top-0 z-30 h-16 bg-[#141414] px-5 sm:px-8 flex items-center justify-end gap-3">
-        {isAuthPage ? (
-          <>
-            <button
-              type="button"
-              onClick={triggerReplitAuth}
-              data-testid="button-landing-login"
-              className="inline-flex items-center justify-center rounded-full border border-white/85 px-5 py-1.5 text-sm font-medium text-white transition-colors hover:bg-white/10"
-            >
-              Log In
-            </button>
-            <Link
-              href="/onboarding"
-              data-testid="button-landing-trial"
-              className="inline-flex items-center justify-center rounded-full bg-[#DF3E2E] px-5 py-1.5 text-sm font-medium text-white transition-colors hover:bg-[#C93425]"
-            >Start Your 30 Day Free Trial</Link>
-          </>
-        ) : (
-          <>
-            <Link
-              href="/login"
-              data-testid="button-landing-login"
-              className="inline-flex items-center justify-center rounded-full border border-white/85 px-5 py-1.5 text-sm font-medium text-white transition-colors hover:bg-white/10"
-            >
-              Log In
-            </Link>
-            <Link
-              href="/onboarding"
-              data-testid="button-landing-trial"
-              className="inline-flex items-center justify-center rounded-full bg-[#DF3E2E] px-5 py-1.5 text-sm font-medium text-white transition-colors hover:bg-[#C93425]"
-            >
-              Start your Organization&apos;s Freeish Trial
-            </Link>
-          </>
-        )}
-      </header>
+      <LandingHeader />
       <main className="relative flex-1 flex items-end sm:items-center">
         <EtchPattern className="pointer-events-none absolute inset-0 h-full w-full" />
 

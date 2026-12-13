@@ -1,31 +1,13 @@
-import { Link } from "wouter";
-import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { LandingFooter } from "@/components/landing-footer";
+import { LandingHeader } from "@/components/landing-header";
 
 const DISPLAY_FONT = { fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif" };
 
 export default function OwnYourDataPage() {
   return (
     <div className="min-h-[100dvh] flex flex-col bg-white text-[#161616]">
-      <header className="sticky top-0 z-30 bg-[#161616] border-b border-white/10">
-        <div className="mx-auto flex h-16 max-w-3xl items-center justify-between px-5 sm:px-8">
-          <Link
-            href="/"
-            className="text-[22px] font-bold tracking-[-0.04em] leading-none"
-            style={DISPLAY_FONT}
-          >
-            <span className="text-[#E13D2A]">e</span>
-            <span className="text-white">tch</span>
-          </Link>
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-white/80 transition-colors hover:text-white"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Back to home
-          </Link>
-        </div>
-      </header>
+      <LandingHeader />
 
       <main className="flex-1 mx-auto w-full max-w-3xl px-5 sm:px-8 py-12 sm:py-16">
         <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 mb-8 text-xs sm:text-sm text-amber-900 leading-relaxed">
