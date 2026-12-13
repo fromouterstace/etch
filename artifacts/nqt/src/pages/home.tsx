@@ -410,8 +410,8 @@ export default function Home() {
         </section>
       </main>
       {/* Footer */}
-      <footer className="bg-[#0E0E0E] border-t border-white/10 py-6 text-white">
-        <div className="mx-auto flex max-w-[1060px] flex-col items-center justify-between gap-3 px-5 sm:flex-row sm:px-8 text-[12px] text-white/55">
+      <footer className="bg-[#0E0E0E] border-t border-white/10 py-8 text-white">
+        <div className="mx-auto flex max-w-[1060px] flex-col items-center justify-between gap-6 px-5 sm:flex-row sm:items-start sm:px-8 text-[12px] text-white/55">
           <a
             href="#top"
             className="text-[16px] font-bold tracking-[-0.04em] leading-none"
@@ -420,38 +420,48 @@ export default function Home() {
             <span className="text-[#E13D2A]">e</span>
             <span className="text-white">tch</span>
           </a>
-          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 font-mono text-[11px]">
-            <a
-              href="/llms.txt"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="transition-colors hover:text-white"
-            >
-              llms.txt
-            </a>
-            <a
-              href="/sitemap.xml"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="transition-colors hover:text-white"
-            >
-              sitemap.xml
-            </a>
-            <a
-              href="/robots.txt"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="transition-colors hover:text-white"
-            >
-              robots.txt
-            </a>
-            <Link href="/faq" className="transition-colors hover:text-white">
-              FAQ
-            </Link>
-            <Link href="/own-your-data" className="transition-colors hover:text-white">
-              Own Your Data
-            </Link>
+
+          <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start sm:gap-10">
+            <div className="flex flex-col items-center sm:items-start">
+              <p className="text-[12px] font-bold text-white">For Discovery</p>
+              <div className="mt-1.5 flex flex-col items-center gap-1 font-mono text-[11px] sm:items-start">
+                <a
+                  href="/llms.txt"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="transition-colors hover:text-white"
+                >
+                  llms.txt
+                </a>
+                <a
+                  href="/sitemap.xml"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="transition-colors hover:text-white"
+                >
+                  sitemap.xml
+                </a>
+                <a
+                  href="/robots.txt"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="transition-colors hover:text-white"
+                >
+                  robots.txt
+                </a>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 font-mono text-[11px] sm:pt-0.5">
+              <Link href="/faq" className="transition-colors hover:text-white">
+                FAQ
+              </Link>
+              <Link href="/own-your-data" className="transition-colors hover:text-white">
+                Own Your Data
+              </Link>
+            </div>
           </div>
+
           <p>© 2026 etch · Solutions Lifecycle Manager</p>
         </div>
       </footer>
