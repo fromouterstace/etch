@@ -1,8 +1,8 @@
-import { pgTable, serial, integer, text, doublePrecision, boolean, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { serial, integer, text, doublePrecision, boolean, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { organizationsTable } from "./organizations";
-import { paymentsSchema } from "./schemas";
+import { paymentsSchema, tenantsSchema } from "./schemas";
 
-export const appSettingsTable = pgTable(
+export const appSettingsTable = tenantsSchema.table(
   "app_settings",
   {
     id: serial("id").primaryKey(),
@@ -43,7 +43,7 @@ export const paymentProviderConfigsTable = paymentsSchema.table("payment_provide
 
 export type PaymentProviderConfigRow = typeof paymentProviderConfigsTable.$inferSelect;
 
-export const emailProviderConfigsTable = pgTable(
+export const emailProviderConfigsTable = tenantsSchema.table(
   "email_provider_configs",
   {
     id: serial("id").primaryKey(),

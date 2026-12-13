@@ -1,5 +1,7 @@
 import { pgSchema } from "drizzle-orm/pg-core";
 
+export const tenantsSchema = pgSchema("tenants");
+export const usersSchema = pgSchema("users");
 export const procurementSchema = pgSchema("procurement");
 export const inventorySchema = pgSchema("inventory");
 export const salesSchema = pgSchema("sales");

@@ -1,7 +1,8 @@
-import { pgTable, serial, integer, text, timestamp, index } from "drizzle-orm/pg-core";
+import { serial, integer, text, timestamp, index } from "drizzle-orm/pg-core";
 import { organizationsTable } from "./organizations";
+import { tenantsSchema } from "./schemas";
 
-export const organizationInvitationsTable = pgTable(
+export const organizationInvitationsTable = tenantsSchema.table(
   "organization_invitations",
   {
     id: serial("id").primaryKey(),

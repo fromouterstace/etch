@@ -1,7 +1,8 @@
-import { pgTable, serial, integer, text, timestamp, uniqueIndex, boolean } from "drizzle-orm/pg-core";
+import { serial, integer, text, timestamp, uniqueIndex, boolean } from "drizzle-orm/pg-core";
 import { organizationsTable } from "./organizations";
+import { tenantsSchema, usersSchema } from "./schemas";
 
-export const systemUsersTable = pgTable(
+export const systemUsersTable = usersSchema.table(
   "system_users",
   {
     id: serial("id").primaryKey(),
@@ -34,7 +35,7 @@ export const systemUsersTable = pgTable(
   ],
 );
 
-export const deletionRequestsTable = pgTable("deletion_requests", {
+export const deletionRequestsTable = tenantsSchema.table("deletion_requests", {
   id: serial("id").primaryKey(),
   organizationId: integer("organization_id")
     .notNull()

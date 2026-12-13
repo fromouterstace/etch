@@ -49,6 +49,7 @@ Every contract test, regression test, and smoke run must protect these codified 
 15. **Paid Invoice Refund Window:** Only fully paid invoice inventory in Den `3.0.0` with an elapsed, non-null snapshotted refund window moves automatically to `3.0.1`; the transition closes the invoice and quote and writes Movement Memos, while a no-refund window remains manual.
 16. **Real Operational Metrics & Zero Test-Data Leakage:** Automated tests must always clean up their `user_activity_events`, `platform_admin_audit_events`, and `test-org-*` records so DAU/WAU/MAU, signups, and audit logs never report synthetic data; `smoke` fails if any leaked test rows remain in dev Postgres.
 17. **Master-Admin Operations, Pricing & Incomplete-Signup Attribution:** `/api/super-admin/operations/*` routes require authentication, platform-admin role, trusted RLS context, and a required reason; mutations (feature flags, quota/rate-limit overrides, announcements, Stripe pricing updates, safe job retries) require `master_admin`; incomplete signups expose founder name and email.
+18. **Dedicated Identity Schemas, Non-Null Tenant Columns & Composite Foreign Keys:** `tenants.*` and `users.*` house tenant and user identity tables; zero nullable `organization_id` columns may exist anywhere in PostgreSQL (`canon-check`, `smoke`, and contract tests all enforce this); and composite `(organization_id, <fk>)` foreign keys must reject cross-tenant parent references even outside RLS.
 
 ## Commands & Validation Gates
 

@@ -1,7 +1,6 @@
 import {
   boolean,
   integer,
-  pgTable,
   serial,
   text,
   timestamp,
@@ -11,8 +10,9 @@ import {
 import { usersTable } from "./auth";
 import { systemUsersTable } from "./governance";
 import { organizationsTable, type OrganizationRole } from "./organizations";
+import { tenantsSchema } from "./schemas";
 
-export const organizationMembershipsTable = pgTable(
+export const organizationMembershipsTable = tenantsSchema.table(
   "organization_memberships",
   {
     id: serial("id").primaryKey(),

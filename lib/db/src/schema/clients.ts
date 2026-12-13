@@ -1,4 +1,4 @@
-import { serial, integer, text, timestamp, jsonb, uniqueIndex } from "drizzle-orm/pg-core";
+import { serial, integer, text, timestamp, jsonb, unique, uniqueIndex } from "drizzle-orm/pg-core";
 import { organizationsTable } from "./organizations";
 import { communitySchema } from "./schemas";
 
@@ -30,7 +30,10 @@ export const clientsTable = communitySchema.table(
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull().$onUpdate(() => new Date()),
   },
-  (table) => [uniqueIndex("clients_org_name_key_unique").on(table.organizationId, table.nameKey)],
+  (table) => [
+    uniqueIndex("clients_org_name_key_unique").on(table.organizationId, table.nameKey),
+    unique("clients_org_id_uq").on(table.organizationId, table.id),
+  ],
 );
 
 export type ClientRow = typeof clientsTable.$inferSelect;

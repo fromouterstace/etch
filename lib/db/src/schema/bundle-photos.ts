@@ -1,4 +1,5 @@
 import {
+  foreignKey,
   index,
   integer,
   serial,
@@ -29,6 +30,11 @@ export const bundlePhotosTable = inventorySchema.table(
   (table) => [
     index("bundle_photos_org_bundle_idx").on(table.organizationId, table.bundleId),
     uniqueIndex("bundle_photos_org_path_uidx").on(table.organizationId, table.objectPath),
+    foreignKey({
+      columns: [table.organizationId, table.bundleId],
+      foreignColumns: [bundlesTable.organizationId, bundlesTable.id],
+      name: "bundle_photos_org_bundle_fk",
+    }).onDelete("cascade"),
   ],
 );
 

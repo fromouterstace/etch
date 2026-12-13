@@ -7,6 +7,7 @@ import {
   platformAnnouncementsTable,
   platformFeatureFlagsTable,
   platformQuotaOverridesTable,
+  tenantFeatureFlagOverridesTable,
   usersTable,
 } from "@workspace/db";
 import { getPlatformAdminRole } from "../lib/superAdmin";
@@ -176,14 +177,31 @@ async function verifyFlagScopeTarget(scopeType: FeatureFlagScope, organizationId
   return null;
 }
 
-function serializeFlag(row: typeof platformFeatureFlagsTable.$inferSelect) {
+function serializePlatformFlag(row: typeof platformFeatureFlagsTable.$inferSelect) {
   return {
     id: row.id,
     flagKey: row.flagKey,
     scopeType: row.scopeType as FeatureFlagScope,
     scopeKey: row.scopeKey,
-    organizationId: row.organizationId,
+    organizationId: null as number | null,
     userId: row.userId,
+    enabled: row.enabled,
+    killSwitch: row.killSwitch,
+    rolloutPercent: row.rolloutPercent,
+    description: row.description,
+    updatedBy: row.updatedBy,
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function serializeTenantFlag(row: typeof tenantFeatureFlagOverridesTable.$inferSelect) {
+  return {
+    id: row.id,
+    flagKey: row.flagKey,
+    scopeType: "organization" as FeatureFlagScope,
+    scopeKey: row.scopeKey,
+    organizationId: row.organizationId as number | null,
+    userId: null as string | null,
     enabled: row.enabled,
     killSwitch: row.killSwitch,
     rolloutPercent: row.rolloutPercent,
@@ -211,11 +229,19 @@ router.use("/super-admin/operations", requirePlatformAdmin, trustedRlsContextMid
 
 router.get("/super-admin/operations/feature-flags", async (_req, res, next) => {
   try {
-    const rows = await db
-      .select()
-      .from(platformFeatureFlagsTable)
-      .orderBy(asc(platformFeatureFlagsTable.flagKey), asc(platformFeatureFlagsTable.scopeType), asc(platformFeatureFlagsTable.id));
-    res.json({ flags: rows.map(serializeFlag) });
+    const [platformRows, tenantRows] = await Promise.all([
+      db
+        .select()
+        .from(platformFeatureFlagsTable)
+        .orderBy(asc(platformFeatureFlagsTable.flagKey), asc(platformFeatureFlagsTable.scopeType), asc(platformFeatureFlagsTable.id)),
+      db
+        .select()
+        .from(tenantFeatureFlagOverridesTable)
+        .orderBy(asc(tenantFeatureFlagOverridesTable.flagKey), asc(tenantFeatureFlagOverridesTable.id)),
+    ]);
+    const flags = [...platformRows.map(serializePlatformFlag), ...tenantRows.map(serializeTenantFlag)]
+      .sort((a, b) => a.flagKey.localeCompare(b.flagKey) || a.scopeType.localeCompare(b.scopeType) || a.id - b.id);
+    res.json({ flags });
   } catch (err) {
     next(err);
   }
@@ -230,19 +256,36 @@ router.get("/super-admin/operations/feature-flags/evaluate", async (req, res, ne
     }
     const organizationId = req.query.organizationId ? parsePositiveInt(req.query.organizationId) : null;
     const userId = typeof req.query.userId === "string" && req.query.userId.trim() ? req.query.userId.trim() : null;
-    const rows = await db
-      .select()
-      .from(platformFeatureFlagsTable)
-      .where(eq(platformFeatureFlagsTable.flagKey, flagKey));
-    const rules: FeatureFlagRule[] = rows.map((row) => ({
-      flagKey: row.flagKey,
-      scopeType: row.scopeType as FeatureFlagScope,
-      organizationId: row.organizationId,
-      userId: row.userId,
-      enabled: row.enabled,
-      killSwitch: row.killSwitch,
-      rolloutPercent: row.rolloutPercent,
-    }));
+    const [platformRows, tenantRows] = await Promise.all([
+      db
+        .select()
+        .from(platformFeatureFlagsTable)
+        .where(eq(platformFeatureFlagsTable.flagKey, flagKey)),
+      db
+        .select()
+        .from(tenantFeatureFlagOverridesTable)
+        .where(eq(tenantFeatureFlagOverridesTable.flagKey, flagKey)),
+    ]);
+    const rules: FeatureFlagRule[] = [
+      ...platformRows.map((row) => ({
+        flagKey: row.flagKey,
+        scopeType: row.scopeType as FeatureFlagScope,
+        organizationId: null,
+        userId: row.userId,
+        enabled: row.enabled,
+        killSwitch: row.killSwitch,
+        rolloutPercent: row.rolloutPercent,
+      })),
+      ...tenantRows.map((row) => ({
+        flagKey: row.flagKey,
+        scopeType: "organization" as FeatureFlagScope,
+        organizationId: row.organizationId,
+        userId: null,
+        enabled: row.enabled,
+        killSwitch: row.killSwitch,
+        rolloutPercent: row.rolloutPercent,
+      })),
+    ];
     res.json(evaluateFeatureFlag({ flagKey, userId, organizationId, rules }));
   } catch (err) {
     next(err);
@@ -263,31 +306,73 @@ router.put("/super-admin/operations/feature-flags", requireMasterAdminRole, asyn
       return;
     }
     const actor = actorInfo(req, res);
-    const saved = await db.transaction(async (tx) => {
-      const [row] = await tx
-        .insert(platformFeatureFlagsTable)
-        .values({ ...input, createdBy: actor.email, updatedBy: actor.email })
-        .onConflictDoUpdate({
-          target: [platformFeatureFlagsTable.flagKey, platformFeatureFlagsTable.scopeKey],
-          set: {
+    const serialized = await db.transaction(async (tx) => {
+      let result;
+      if (input.scopeType === "organization" && input.organizationId !== null) {
+        const [row] = await tx
+          .insert(tenantFeatureFlagOverridesTable)
+          .values({
+            organizationId: input.organizationId,
+            flagKey: input.flagKey,
+            scopeKey: input.scopeKey,
             enabled: input.enabled,
             killSwitch: input.killSwitch,
             rolloutPercent: input.rolloutPercent,
             description: input.description,
+            createdBy: actor.email,
             updatedBy: actor.email,
-            updatedAt: new Date(),
-          },
-        })
-        .returning();
+          })
+          .onConflictDoUpdate({
+            target: [tenantFeatureFlagOverridesTable.organizationId, tenantFeatureFlagOverridesTable.flagKey],
+            set: {
+              enabled: input.enabled,
+              killSwitch: input.killSwitch,
+              rolloutPercent: input.rolloutPercent,
+              description: input.description,
+              updatedBy: actor.email,
+              updatedAt: new Date(),
+            },
+          })
+          .returning();
+        result = serializeTenantFlag(row!);
+      } else {
+        const [row] = await tx
+          .insert(platformFeatureFlagsTable)
+          .values({
+            flagKey: input.flagKey,
+            scopeType: input.scopeType,
+            scopeKey: input.scopeKey,
+            userId: input.userId,
+            enabled: input.enabled,
+            killSwitch: input.killSwitch,
+            rolloutPercent: input.rolloutPercent,
+            description: input.description,
+            createdBy: actor.email,
+            updatedBy: actor.email,
+          })
+          .onConflictDoUpdate({
+            target: [platformFeatureFlagsTable.flagKey, platformFeatureFlagsTable.scopeKey],
+            set: {
+              enabled: input.enabled,
+              killSwitch: input.killSwitch,
+              rolloutPercent: input.rolloutPercent,
+              description: input.description,
+              updatedBy: actor.email,
+              updatedAt: new Date(),
+            },
+          })
+          .returning();
+        result = serializePlatformFlag(row!);
+      }
       await tx.insert(platformAdminAuditEventsTable).values(auditRow(req, res, {
         action: "ops.feature_flag_upsert",
         targetType: "feature_flag",
         targetId: `${input.flagKey}:${input.scopeKey}`,
         changes: input,
       }));
-      return row!;
+      return result;
     });
-    res.json({ flag: serializeFlag(saved) });
+    res.json({ flag: serialized });
   } catch (err) {
     next(err);
   }
@@ -301,10 +386,17 @@ router.delete("/super-admin/operations/feature-flags/:id", requireMasterAdminRol
       return;
     }
     const deleted = await db.transaction(async (tx) => {
-      const [row] = await tx
+      const [platformRow] = await tx
         .delete(platformFeatureFlagsTable)
         .where(eq(platformFeatureFlagsTable.id, id))
         .returning();
+      const [tenantRow] = platformRow
+        ? [undefined]
+        : await tx
+            .delete(tenantFeatureFlagOverridesTable)
+            .where(eq(tenantFeatureFlagOverridesTable.id, id))
+            .returning();
+      const row = platformRow ?? tenantRow;
       if (!row) return null;
       await tx.insert(platformAdminAuditEventsTable).values(auditRow(req, res, {
         action: "ops.feature_flag_delete",

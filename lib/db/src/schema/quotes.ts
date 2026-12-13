@@ -1,4 +1,4 @@
-import { serial, integer, text, doublePrecision, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { foreignKey, index, serial, integer, text, doublePrecision, timestamp, unique, uniqueIndex } from "drizzle-orm/pg-core";
 import { organizationsTable } from "./organizations";
 import { salesSchema } from "./schemas";
 import { clientsTable } from "./clients";
@@ -36,25 +36,47 @@ export const salesQuotesTable = salesSchema.table(
   },
   (table) => [
     uniqueIndex("sales_quotes_org_code_uidx").on(table.organizationId, table.quoteCode),
+    unique("sales_quotes_org_id_uq").on(table.organizationId, table.id),
+    foreignKey({
+      columns: [table.organizationId, table.clientId],
+      foreignColumns: [clientsTable.organizationId, clientsTable.id],
+      name: "sales_quotes_org_client_fk",
+    }),
   ],
 );
 
-export const quoteLineItemsTable = salesSchema.table("quote_line_items", {
-  id: serial("id").primaryKey(),
-  organizationId: integer("organization_id")
-    .notNull()
-    .default(1)
-    .references(() => organizationsTable.id),
-  quoteId: integer("quote_id")
-    .notNull()
-    .references(() => salesQuotesTable.id, { onDelete: "cascade" }),
-  lineNumber: integer("line_number").notNull(), // ODD = inventory, EVEN = sales_metadata
-  lineType: text("line_type").notNull(), // inventory | sales_metadata
-  slabId: integer("slab_id").references(() => slabsTable.id),
-  description: text("description").notNull(),
-  amount: doublePrecision("amount").notNull(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+export const quoteLineItemsTable = salesSchema.table(
+  "quote_line_items",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .default(1)
+      .references(() => organizationsTable.id),
+    quoteId: integer("quote_id")
+      .notNull()
+      .references(() => salesQuotesTable.id, { onDelete: "cascade" }),
+    lineNumber: integer("line_number").notNull(), // ODD = inventory, EVEN = sales_metadata
+    lineType: text("line_type").notNull(), // inventory | sales_metadata
+    slabId: integer("slab_id").references(() => slabsTable.id),
+    description: text("description").notNull(),
+    amount: doublePrecision("amount").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("quote_line_items_org_quote_idx").on(table.organizationId, table.quoteId),
+    foreignKey({
+      columns: [table.organizationId, table.quoteId],
+      foreignColumns: [salesQuotesTable.organizationId, salesQuotesTable.id],
+      name: "quote_line_items_org_quote_fk",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.organizationId, table.slabId],
+      foreignColumns: [slabsTable.organizationId, slabsTable.id],
+      name: "quote_line_items_org_slab_fk",
+    }),
+  ],
+);
 
 export type SalesQuoteRow = typeof salesQuotesTable.$inferSelect;
 export type QuoteLineItemRow = typeof quoteLineItemsTable.$inferSelect;

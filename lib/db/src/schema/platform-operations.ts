@@ -16,6 +16,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { organizationsTable } from "./organizations";
 import { usersTable } from "./auth";
+import { tenantsSchema } from "./schemas";
 
 export const platformFeatureFlagsTable = pgTable(
   "platform_feature_flags",
@@ -24,7 +25,6 @@ export const platformFeatureFlagsTable = pgTable(
     flagKey: text("flag_key").notNull(),
     scopeType: text("scope_type").notNull(),
     scopeKey: text("scope_key").notNull(),
-    organizationId: integer("organization_id").references(() => organizationsTable.id, { onDelete: "cascade" }),
     userId: varchar("user_id").references(() => usersTable.id, { onDelete: "cascade" }),
     enabled: boolean("enabled").notNull().default(true),
     killSwitch: boolean("kill_switch").notNull().default(false),
@@ -37,14 +37,41 @@ export const platformFeatureFlagsTable = pgTable(
   },
   (table) => [
     unique("platform_feature_flag_key_scope_unique").on(table.flagKey, table.scopeKey),
-    index("platform_feature_flags_scope_idx").on(table.scopeType, table.organizationId, table.userId),
+    index("platform_feature_flags_scope_idx").on(table.scopeType, table.userId),
     check("platform_feature_flags_key_check", sql`length(trim(${table.flagKey})) between 2 and 100`),
     check("platform_feature_flags_scope_check", sql`
-      (${table.scopeType} = 'global' AND ${table.scopeKey} = 'global' AND ${table.organizationId} IS NULL AND ${table.userId} IS NULL)
-      OR (${table.scopeType} = 'organization' AND ${table.organizationId} IS NOT NULL AND ${table.userId} IS NULL)
-      OR (${table.scopeType} = 'user' AND ${table.userId} IS NOT NULL AND ${table.organizationId} IS NULL)
+      (${table.scopeType} = 'global' AND ${table.scopeKey} = 'global' AND ${table.userId} IS NULL)
+      OR (${table.scopeType} = 'user' AND ${table.userId} IS NOT NULL)
     `),
     check("platform_feature_flags_rollout_check", sql`${table.rolloutPercent} BETWEEN 0 AND 100`),
+  ],
+);
+
+export const tenantFeatureFlagOverridesTable = tenantsSchema.table(
+  "tenant_feature_flag_overrides",
+  {
+    id: integer("id")
+      .primaryKey()
+      .default(sql`nextval('public.platform_feature_flags_id_seq'::regclass)`),
+    organizationId: integer("organization_id")
+      .notNull()
+      .references(() => organizationsTable.id, { onDelete: "cascade" }),
+    flagKey: text("flag_key").notNull(),
+    scopeKey: text("scope_key").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    killSwitch: boolean("kill_switch").notNull().default(false),
+    rolloutPercent: integer("rollout_percent").notNull().default(100),
+    description: text("description"),
+    createdBy: text("created_by").notNull(),
+    updatedBy: text("updated_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique("tenant_feature_flag_org_key_unique").on(table.organizationId, table.flagKey),
+    index("tenant_feature_flag_overrides_org_idx").on(table.organizationId, table.flagKey),
+    check("tenant_feature_flag_overrides_key_check", sql`length(trim(${table.flagKey})) between 2 and 100`),
+    check("tenant_feature_flag_overrides_rollout_check", sql`${table.rolloutPercent} BETWEEN 0 AND 100`),
   ],
 );
 

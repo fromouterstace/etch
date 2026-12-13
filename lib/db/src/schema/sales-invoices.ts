@@ -2,10 +2,13 @@ import {
   boolean,
   check,
   doublePrecision,
+  foreignKey,
+  index,
   integer,
   serial,
   text,
   timestamp,
+  unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
@@ -60,6 +63,17 @@ export const salesInvoicesTable = salesSchema.table(
     ),
     uniqueIndex("sales_invoices_org_code_uidx").on(table.organizationId, table.invoiceCode),
     uniqueIndex("sales_invoices_org_source_quote_uidx").on(table.organizationId, table.sourceQuoteId),
+    unique("sales_invoices_org_id_uq").on(table.organizationId, table.id),
+    foreignKey({
+      columns: [table.organizationId, table.sourceQuoteId],
+      foreignColumns: [salesQuotesTable.organizationId, salesQuotesTable.id],
+      name: "sales_invoices_org_source_quote_fk",
+    }).onDelete("restrict"),
+    foreignKey({
+      columns: [table.organizationId, table.clientId],
+      foreignColumns: [clientsTable.organizationId, clientsTable.id],
+      name: "sales_invoices_org_client_fk",
+    }),
   ],
 );
 
@@ -93,6 +107,17 @@ export const salesInvoiceItemsTable = salesSchema.table(
       table.invoiceId,
       table.lineNumber,
     ),
+    index("sales_invoice_items_org_invoice_idx").on(table.organizationId, table.invoiceId),
+    foreignKey({
+      columns: [table.organizationId, table.invoiceId],
+      foreignColumns: [salesInvoicesTable.organizationId, salesInvoicesTable.id],
+      name: "sales_invoice_items_org_invoice_fk",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.organizationId, table.slabId],
+      foreignColumns: [slabsTable.organizationId, slabsTable.id],
+      name: "sales_invoice_items_org_slab_fk",
+    }),
   ],
 );
 

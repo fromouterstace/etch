@@ -54,17 +54,18 @@ const REQUIRED_RLS_TABLES = [
   "public.suppliers",
   "public.birthstones",
   "public.supplier_contacts",
-  "community.clients",
-  "public.system_users",
-  "public.deletion_requests",
-  "public.app_settings",
-  "public.email_provider_configs",
-  "public.organization_invitations",
-  "public.organization_usage_events",
-  "public.user_activity_events",
-  "public.platform_feature_flags",
   "public.platform_quota_overrides",
   "public.platform_rate_limit_windows",
+  "tenants.deletion_requests",
+  "tenants.app_settings",
+  "tenants.email_provider_configs",
+  "tenants.organization_invitations",
+  "tenants.organization_usage_events",
+  "tenants.tenant_feature_flag_overrides",
+  "tenants.tenant_seo_audits",
+  "users.system_users",
+  "users.user_activity_events",
+  "community.clients",
   "procurement.orders",
   "procurement.supplier_invoices",
   "procurement.supplier_invoice_items",
@@ -94,13 +95,15 @@ const RLS_SCHEMA_FILES: Record<string, string> = {
   "public.suppliers": "lib/db/src/schema/birthstones.ts",
   "public.birthstones": "lib/db/src/schema/birthstones.ts",
   "public.supplier_contacts": "lib/db/src/schema/supplier-contacts.ts",
-  "public.system_users": "lib/db/src/schema/memberships.ts",
-  "public.deletion_requests": "lib/db/src/schema/governance.ts",
-  "public.app_settings": "lib/db/src/schema/settings.ts",
-  "public.email_provider_configs": "lib/db/src/schema/settings.ts",
-  "public.organization_invitations": "lib/db/src/schema/invitations.ts",
-  "public.organization_usage_events": "lib/db/src/schema/usage.ts",
-  "public.user_activity_events": "lib/db/src/schema/activity.ts",
+  "users.system_users": "lib/db/src/schema/governance.ts",
+  "tenants.deletion_requests": "lib/db/src/schema/governance.ts",
+  "tenants.app_settings": "lib/db/src/schema/settings.ts",
+  "tenants.email_provider_configs": "lib/db/src/schema/settings.ts",
+  "tenants.organization_invitations": "lib/db/src/schema/invitations.ts",
+  "tenants.organization_usage_events": "lib/db/src/schema/usage.ts",
+  "tenants.tenant_feature_flag_overrides": "lib/db/src/schema/platform-operations.ts",
+  "tenants.tenant_seo_audits": "lib/db/src/schema/activity.ts",
+  "users.user_activity_events": "lib/db/src/schema/activity.ts",
   "community.clients": "lib/db/src/schema/clients.ts",
   "procurement.orders": "lib/db/src/schema/procurement.ts",
   "procurement.supplier_invoices": "lib/db/src/schema/birthstones.ts",
@@ -236,10 +239,11 @@ if (!/Failed to seed database or apply RLS policies[\s\S]{0,120}process\.exit\(1
 
 // Guardrail: every Drizzle schema table declaring organization_id (except platform/auth tables) must be in TENANT_RLS_TABLES
 const NON_TENANT_RLS_EXEMPT = new Set([
-  "public.organization_memberships",
-  "public.super_admin_seo_audits",
+  "tenants.organization_memberships",
 ]);
 const SCHEMA_VAR_TO_NAME: Record<string, string> = {
+  tenantsSchema: "tenants",
+  usersSchema: "users",
   communitySchema: "community",
   procurementSchema: "procurement",
   inventorySchema: "inventory",
@@ -263,6 +267,9 @@ for (const fileName of readdirSync(schemaDir)) {
     const end = tableDecls[i + 1]?.index ?? content.length;
     const block = content.slice(start, end);
     if (!block.includes('"organization_id"')) continue;
+    if (!/integer\(\s*"organization_id"\s*\)[\s\S]{0,80}\.notNull\(\)/.test(block)) {
+      failures.push(`Nullable tenant column violation: "${match[3]}" (in lib/db/src/schema/${fileName}) must declare organization_id .notNull()`);
+    }
     const schemaName = match[1] === "pgTable" ? "public" : (SCHEMA_VAR_TO_NAME[match[2] ?? ""] ?? "public");
     const qualified = `${schemaName}.${match[3]}`;
     if (NON_TENANT_RLS_EXEMPT.has(qualified)) continue;

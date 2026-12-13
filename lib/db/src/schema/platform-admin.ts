@@ -4,7 +4,6 @@ import {
   index,
   integer,
   jsonb,
-  pgTable,
   serial,
   text,
   timestamp,
@@ -14,13 +13,14 @@ import {
 } from "drizzle-orm/pg-core";
 import { usersTable } from "./auth";
 import { organizationsTable } from "./organizations";
+import { usersSchema } from "./schemas";
 
 export const PLATFORM_ADMIN_ROLES = ["master_admin", "support", "read_only"] as const;
 export type PlatformAdminRole = (typeof PLATFORM_ADMIN_ROLES)[number];
 export const PLATFORM_ACCOUNT_STATUSES = ["active", "suspended", "banned", "deleted", "merged"] as const;
 export type PlatformAccountStatus = (typeof PLATFORM_ACCOUNT_STATUSES)[number];
 
-export const platformAdminRolesTable = pgTable(
+export const platformAdminRolesTable = usersSchema.table(
   "platform_admin_roles",
   {
     id: serial("id").primaryKey(),
@@ -41,7 +41,7 @@ export const platformAdminRolesTable = pgTable(
   ],
 );
 
-export const platformAdminAuditEventsTable = pgTable(
+export const platformAdminAuditEventsTable = usersSchema.table(
   "platform_admin_audit_events",
   {
     id: serial("id").primaryKey(),
@@ -63,7 +63,7 @@ export const platformAdminAuditEventsTable = pgTable(
   ],
 );
 
-export const platformAdminAccountControlsTable = pgTable(
+export const platformAdminAccountControlsTable = usersSchema.table(
   "platform_admin_account_controls",
   {
     userId: varchar("user_id")
@@ -87,7 +87,7 @@ export const platformAdminAccountControlsTable = pgTable(
   ],
 );
 
-export const platformAdminAccountMergesTable = pgTable(
+export const platformAdminAccountMergesTable = usersSchema.table(
   "platform_admin_account_merges",
   {
     id: serial("id").primaryKey(),
@@ -116,7 +116,7 @@ export const platformAdminAccountMergesTable = pgTable(
   ],
 );
 
-export const platformAdminImpersonationSessionsTable = pgTable(
+export const platformAdminImpersonationSessionsTable = usersSchema.table(
   "platform_admin_impersonation_sessions",
   {
     id: serial("id").primaryKey(),

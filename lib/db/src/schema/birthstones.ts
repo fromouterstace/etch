@@ -22,38 +22,43 @@ export const suppliersTable = pgTable(
   (table) => [
     uniqueIndex("suppliers_org_code_uidx").on(table.organizationId, table.supplierCode),
     unique("suppliers_org_code_uq").on(table.organizationId, table.supplierCode),
+    unique("suppliers_org_id_uq").on(table.organizationId, table.id),
   ],
 );
 
 export type SupplierRow = typeof suppliersTable.$inferSelect;
 export type NewSupplierRow = typeof suppliersTable.$inferInsert;
 
-export const supplierInvoicesTable = procurementSchema.table("supplier_invoices", {
-  id: serial("id").primaryKey(),
-  organizationId: integer("organization_id")
-    .notNull()
-    .default(1)
-    .references(() => organizationsTable.id),
-  orderId: integer("order_id"),
-  supplierId: integer("supplier_id").references(() => suppliersTable.id),
-  orderCode: text("order_code"),
-  supplierCode: text("supplier_code").notNull(),
-  supplierName: text("supplier_name").notNull(),
-  vendorInvoiceNumber: text("vendor_invoice_number").notNull(),
-  containerNumber: text("container_number").notNull(),
-  denCode: text("den_code").notNull().default("0.0.1"),
-  movementStage: integer("movement_stage").notNull().default(-1),
-  documentObjectPath: text("document_object_path"),
-  documentFileName: text("document_file_name"),
-  documentMimeType: text("document_mime_type"),
-  documentSize: integer("document_size"),
-  invoiceDate: text("invoice_date"),
-  etaDate: text("eta_date"),
-  currency: text("currency").notNull().default("USD"),
-  totalAmount: doublePrecision("total_amount"),
-  ingestedBy: text("ingested_by").notNull(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+export const supplierInvoicesTable = procurementSchema.table(
+  "supplier_invoices",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .default(1)
+      .references(() => organizationsTable.id),
+    orderId: integer("order_id"),
+    supplierId: integer("supplier_id").references(() => suppliersTable.id),
+    orderCode: text("order_code"),
+    supplierCode: text("supplier_code").notNull(),
+    supplierName: text("supplier_name").notNull(),
+    vendorInvoiceNumber: text("vendor_invoice_number").notNull(),
+    containerNumber: text("container_number").notNull(),
+    denCode: text("den_code").notNull().default("0.0.1"),
+    movementStage: integer("movement_stage").notNull().default(-1),
+    documentObjectPath: text("document_object_path"),
+    documentFileName: text("document_file_name"),
+    documentMimeType: text("document_mime_type"),
+    documentSize: integer("document_size"),
+    invoiceDate: text("invoice_date"),
+    etaDate: text("eta_date"),
+    currency: text("currency").notNull().default("USD"),
+    totalAmount: doublePrecision("total_amount"),
+    ingestedBy: text("ingested_by").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [unique("supplier_invoices_org_id_uq").on(table.organizationId, table.id)],
+);
 
 export type SupplierInvoiceRow = typeof supplierInvoicesTable.$inferSelect;
 
@@ -79,6 +84,7 @@ export const birthstonesTable = pgTable(
   },
   (table) => [
     uniqueIndex("birthstones_org_code_uidx").on(table.organizationId, table.birthstoneCode),
+    unique("birthstones_org_id_uq").on(table.organizationId, table.id),
   ],
 );
 

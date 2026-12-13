@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { boolean, index, jsonb, pgTable, timestamp, varchar } from 'drizzle-orm/pg-core';
+import { usersSchema } from './schemas';
 
 // (IMPORTANT) This table is mandatory for Replit Auth, don't drop it.
 export const sessionsTable = pgTable(
@@ -13,7 +14,7 @@ export const sessionsTable = pgTable(
 );
 
 // (IMPORTANT) This table is mandatory for Replit Auth, don't drop it.
-export const usersTable = pgTable('users', {
+export const usersTable = usersSchema.table('users', {
   id: varchar('id')
     .primaryKey()
     .default(sql`gen_random_uuid()`),

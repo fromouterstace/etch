@@ -12,6 +12,7 @@ import {
   platformJobRunsTable,
   platformQuotaOverridesTable,
   platformRateLimitWindowsTable,
+  tenantFeatureFlagOverridesTable,
   userActivityEventsTable,
 } from "@workspace/db";
 import app from "../app.js";
@@ -261,7 +262,10 @@ describe("Platform Product Controls & Operations — API Safeguards", () => {
       assert.ok(actions.includes("ops.announcement_create"));
       assert.ok(actions.includes("ops.job_retry"));
     } finally {
-      for (const id of createdFlagIds) await db.delete(platformFeatureFlagsTable).where(eq(platformFeatureFlagsTable.id, id));
+      for (const id of createdFlagIds) {
+        await db.delete(platformFeatureFlagsTable).where(eq(platformFeatureFlagsTable.id, id));
+        await db.delete(tenantFeatureFlagOverridesTable).where(eq(tenantFeatureFlagOverridesTable.id, id));
+      }
       for (const id of createdAnnouncementIds) await db.delete(platformAnnouncementsTable).where(eq(platformAnnouncementsTable.id, id));
       for (const id of createdJobIds) await db.delete(platformJobRunsTable).where(eq(platformJobRunsTable.id, id));
       await db.delete(platformRateLimitWindowsTable).where(eq(platformRateLimitWindowsTable.organizationId, org.id));

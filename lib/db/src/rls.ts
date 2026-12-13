@@ -2,9 +2,23 @@ import { sql } from "drizzle-orm";
 import { db } from "./index";
 
 export const TENANT_RLS_TABLES = [
-  // public (core tenant & master catalogs)
+  // public (legacy master catalogs & platform-scoped tenant overrides)
   "public.suppliers",
   "public.birthstones",
+  "public.supplier_contacts",
+  "public.platform_quota_overrides",
+  "public.platform_rate_limit_windows",
+  // tenants schema
+  "tenants.deletion_requests",
+  "tenants.app_settings",
+  "tenants.email_provider_configs",
+  "tenants.organization_invitations",
+  "tenants.organization_usage_events",
+  "tenants.tenant_feature_flag_overrides",
+  "tenants.tenant_seo_audits",
+  // users schema
+  "users.system_users",
+  "users.user_activity_events",
   // TCF normalized material catalog
   "tcf.stone_suppliers",
   "tcf.stone_classes",
@@ -13,21 +27,10 @@ export const TENANT_RLS_TABLES = [
   "tcf.material_codes",
   "tcf.material_order_codes",
   "community.clients",
-  "public.system_users",
-  "public.deletion_requests",
-  "public.app_settings",
-  "public.email_provider_configs",
-  "public.organization_invitations",
-  "public.organization_usage_events",
-  "public.user_activity_events",
-  "public.platform_feature_flags",
-  "public.platform_quota_overrides",
-  "public.platform_rate_limit_windows",
   // procurement
   "procurement.orders",
   "procurement.supplier_invoices",
   "procurement.supplier_invoice_items",
-  "public.supplier_contacts",
   "procurement.containers",
   "procurement.physical_containers",
   "procurement.material_orders",

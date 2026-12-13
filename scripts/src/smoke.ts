@@ -130,6 +130,8 @@ function findDatabaseInvariantProblems(values: number[], expectedRlsTables: numb
     leakedActivity,
     leakedAudit,
     leakedOrgs,
+    nullableOrgIdColumns,
+    compositeTenantFks,
   ] = values;
   const problems: string[] = [];
   if (orphanBundles !== 0) problems.push(`${orphanBundles} orphaned active bundle(s)`);
@@ -143,6 +145,12 @@ function findDatabaseInvariantProblems(values: number[], expectedRlsTables: numb
   if (superAdminTcfMemberships !== 0) problems.push(`etch.rocks@gmail.com must not hold membership in TCF (found ${superAdminTcfMemberships})`);
   if (enforcedRlsTables !== expectedRlsTables) {
     problems.push(`forced RLS policies on ${enforcedRlsTables}/${expectedRlsTables} tenant tables`);
+  }
+  if (nullableOrgIdColumns !== 0) {
+    problems.push(`${nullableOrgIdColumns} nullable organization_id column(s) found in PostgreSQL`);
+  }
+  if (compositeTenantFks < 20) {
+    problems.push(`expected >=20 composite tenant foreign keys, found ${compositeTenantFks}`);
   }
   return [...problems, ...findSyntheticDataProblems(leakedActivity, leakedAudit, leakedOrgs)];
 }
@@ -285,23 +293,31 @@ async function main() {
         (SELECT COUNT(*) FROM inventory.slabs WHERE status NOT IN (-1, 1)) AS invalid_slab_status,
         (SELECT COUNT(*) FROM inventory.bundles WHERE status NOT IN (-1, 1)) AS invalid_bundle_status,
         (SELECT COUNT(*) FROM public.supplier_contacts WHERE organization_id IS NULL) AS orphan_supplier_contacts,
-        (SELECT COUNT(*) FROM public.organization_memberships m
-          LEFT JOIN public.system_users s
+        (SELECT COUNT(*) FROM tenants.organization_memberships m
+          LEFT JOIN users.system_users s
             ON s.id = m.system_user_id AND s.organization_id = m.organization_id
           WHERE m.is_active = true AND (m.system_user_id IS NULL OR s.id IS NULL OR s.is_active = false)) AS ghost_memberships,
         (SELECT COUNT(*) FROM pg_constraint
           WHERE conname = 'organization_memberships_active_requires_seat') AS seat_constraint_count,
-        (SELECT COUNT(*) FROM public.organization_memberships m
-          JOIN public.users u ON u.id = m.user_id
+        (SELECT COUNT(*) FROM tenants.organization_memberships m
+          JOIN users.users u ON u.id = m.user_id
           WHERE m.organization_id = 1 AND lower(u.email) = 'etch.rocks@gmail.com') AS super_admin_tcf_memberships,
         (SELECT COUNT(*) FROM pg_class c
           JOIN pg_namespace n ON n.oid = c.relnamespace
           JOIN pg_policy p ON p.polrelid = c.oid AND p.polname = 'tenant_isolation_policy'
           WHERE CONCAT(n.nspname, '.', c.relname) IN (${tableListSql})
             AND c.relrowsecurity AND c.relforcerowsecurity) AS enforced_rls_tables,
-        (SELECT COUNT(*) FROM public.user_activity_events WHERE user_id LIKE 'test-%') AS leaked_test_activity,
-        (SELECT COUNT(*) FROM public.platform_admin_audit_events WHERE actor_email LIKE '%@example.test' OR actor_id LIKE 'test-%') AS leaked_test_audit,
-        (SELECT COUNT(*) FROM public.organizations WHERE slug LIKE 'test-org-%') AS leaked_test_orgs;
+        (SELECT COUNT(*) FROM users.user_activity_events WHERE user_id LIKE 'test-%') AS leaked_test_activity,
+        (SELECT COUNT(*) FROM users.platform_admin_audit_events WHERE actor_email LIKE '%@example.test' OR actor_id LIKE 'test-%') AS leaked_test_audit,
+        (SELECT COUNT(*) FROM tenants.organizations WHERE slug LIKE 'test-org-%') AS leaked_test_orgs,
+        (SELECT COUNT(*) FROM information_schema.columns
+          WHERE table_schema NOT IN ('pg_catalog', 'information_schema', 'stripe')
+            AND column_name = 'organization_id'
+            AND is_nullable = 'YES') AS nullable_org_id_columns,
+        (SELECT COUNT(*) FROM pg_constraint
+          WHERE contype = 'f'
+            AND array_length(conkey, 1) >= 2
+            AND pg_get_constraintdef(oid) LIKE 'FOREIGN KEY (organization_id,%') AS composite_tenant_fks;
     `;
     const raw = execFileSync("psql", [databaseUrl, "-t", "-A", "-F", "|", "-c", query], {
       encoding: "utf8",
@@ -309,12 +325,13 @@ async function main() {
     }).trim();
     const values = raw.split("|").map(Number);
     const enforcedRlsTables = values[9];
+    const compositeTenantFks = values[14];
 
     const problems = findDatabaseInvariantProblems(values, rlsTables.length);
     if (problems.length > 0) {
       throw new Error(problems.join("; "));
     }
-    return `0 orphan bundles, 0 Den/status drift, 0 unscoped contacts, 0 ghost memberships, 0 leaked test records, seat constraint active, ${enforcedRlsTables}/${rlsTables.length} forced RLS tables`;
+    return `0 orphan bundles, 0 Den/status drift, 0 nullable org_id cols, ${compositeTenantFks} composite tenant FKs, 0 leaked test records, ${enforcedRlsTables}/${rlsTables.length} forced RLS tables`;
   });
 
   const failed = results.filter((r) => !r.ok);

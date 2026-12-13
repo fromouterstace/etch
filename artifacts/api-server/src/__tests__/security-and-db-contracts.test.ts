@@ -69,6 +69,7 @@ describe("Database Contracts — RLS Context & Cascade Integrity", () => {
         .returning();
 
       await db.insert(quoteLineItemsTable).values({
+        organizationId: org.id,
         quoteId: quote!.id,
         lineNumber: 1,
         lineType: "inventory",

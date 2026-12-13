@@ -10,6 +10,7 @@ import {
   platformAdminRolesTable,
   salesQuotesTable,
   superAdminSeoAuditsTable,
+  tenantSeoAuditsTable,
   userActivityEventsTable,
   usersTable,
 } from "@workspace/db";
@@ -232,6 +233,7 @@ describe("Super-Admin Console — Auth Guard, Overview, Suspend, Export & Delete
       const listAudits = (await listAuditsRes.json()) as { audits: Array<{ id: number }> };
       assert.ok(listAudits.audits.some((a) => a.id === savedAudit.id));
       await db.delete(superAdminSeoAuditsTable).where(eq(superAdminSeoAuditsTable.id, savedAudit.id));
+      await db.delete(tenantSeoAuditsTable).where(eq(tenantSeoAuditsTable.id, savedAudit.id));
 
       // 5. Delete targetOrg with matching confirmSlug
       const deleteRes = await fetch(`${baseUrl}/api/super-admin/organizations/${targetOrg.id}`, {

@@ -1,4 +1,5 @@
-import { boolean, integer, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, integer, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { tenantsSchema } from "./schemas";
 
 export const DEFAULT_ORG_SLUG = "tcf";
 
@@ -17,7 +18,7 @@ export type OrganizationRole = (typeof ORGANIZATION_ROLES)[number];
 export const PLAN_TIERS = ["trial", "starter", "pro", "enterprise"] as const;
 export type PlanTier = (typeof PLAN_TIERS)[number];
 
-export const organizationsTable = pgTable("organizations", {
+export const organizationsTable = tenantsSchema.table("organizations", {
   id: serial("id").primaryKey(),
   slug: text("slug").notNull().unique(),
   name: text("name").notNull(),

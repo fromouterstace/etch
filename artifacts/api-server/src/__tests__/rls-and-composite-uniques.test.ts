@@ -25,6 +25,7 @@ import {
   salesInvoicesTable,
   salesQuotesTable,
   suppliersTable,
+  supplierContactsTable,
   slabsTable,
   TENANT_RLS_TABLES,
   ordersTable,
@@ -475,6 +476,61 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
       await db.delete(suppliersTable).where(eq(suppliersTable.organizationId, orgB.id));
       await db.delete(organizationFacilitiesTable).where(eq(organizationFacilitiesTable.organizationId, orgB.id));
       await sessionB.cleanup();
+      await cleanupB();
+    }
+  });
+
+  it("enforces zero nullable organization_id columns across all schemas and houses identity in tenants/users", async () => {
+    const nullableCols = await db.execute(sql`
+      SELECT table_schema, table_name
+      FROM information_schema.columns
+      WHERE table_schema NOT IN ('pg_catalog', 'information_schema', 'stripe')
+        AND column_name = 'organization_id'
+        AND is_nullable = 'YES'
+    `);
+    assert.deepEqual(nullableCols.rows, []);
+
+    const identityTables = await db.execute(sql`
+      SELECT CONCAT(table_schema, '.', table_name) AS qualified_name
+      FROM information_schema.tables
+      WHERE (table_schema, table_name) IN (
+        ('tenants', 'organizations'),
+        ('tenants', 'organization_memberships'),
+        ('tenants', 'tenant_feature_flag_overrides'),
+        ('tenants', 'tenant_seo_audits'),
+        ('users', 'users'),
+        ('users', 'system_users'),
+        ('users', 'platform_admin_roles')
+      )
+    `);
+    assert.equal(identityTables.rows.length, 7);
+  });
+
+  it("blocks cross-tenant parent references via composite foreign keys even outside RLS", async () => {
+    const { org: orgA, cleanup: cleanupA } = await createTestOrganization("Composite FK Tenant A");
+    const { org: orgB, cleanup: cleanupB } = await createTestOrganization("Composite FK Tenant B");
+    try {
+      const [supA] = await db
+        .insert(suppliersTable)
+        .values({ organizationId: orgA.id, supplierCode: "CFK", name: "Tenant A Supplier" })
+        .returning();
+      await assert.rejects(
+        () =>
+          db.insert(supplierContactsTable).values({
+            organizationId: orgB.id,
+            supplierId: supA!.id,
+            name: "Cross-Tenant Contact",
+          }),
+        (err: unknown) => {
+          const e = err as { message?: string; cause?: { message?: string; constraint?: string } };
+          const text = `${e?.message ?? ""} ${e?.cause?.message ?? ""} ${e?.cause?.constraint ?? ""}`;
+          return /supplier_contacts_org_supplier_fk/i.test(text);
+        },
+      );
+    } finally {
+      await db.delete(supplierContactsTable).where(eq(supplierContactsTable.organizationId, orgA.id));
+      await db.delete(suppliersTable).where(eq(suppliersTable.organizationId, orgA.id));
+      await cleanupA();
       await cleanupB();
     }
   });

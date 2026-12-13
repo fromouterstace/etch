@@ -1,5 +1,6 @@
-import { index, integer, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { index, integer, serial, text, timestamp } from "drizzle-orm/pg-core";
 import { organizationsTable } from "./organizations";
+import { tenantsSchema } from "./schemas";
 
 export const USAGE_METRICS = [
   "ai_invoice_ingest",
@@ -10,7 +11,7 @@ export const USAGE_METRICS = [
 
 export type UsageMetric = (typeof USAGE_METRICS)[number];
 
-export const organizationUsageEventsTable = pgTable(
+export const organizationUsageEventsTable = tenantsSchema.table(
   "organization_usage_events",
   {
     id: serial("id").primaryKey(),

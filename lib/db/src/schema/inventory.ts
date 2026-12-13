@@ -1,11 +1,14 @@
 import { sql } from "drizzle-orm";
 import {
   check,
+  foreignKey,
+  index,
   serial,
   integer,
   text,
   doublePrecision,
   timestamp,
+  unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { birthstonesTable, supplierInvoicesTable } from "./birthstones";
@@ -39,6 +42,7 @@ export const containersTable = procurementSchema.table(
   },
   (table) => [
     uniqueIndex("containers_org_number_uidx").on(table.organizationId, table.containerNumber),
+    unique("containers_org_id_uq").on(table.organizationId, table.id),
   ],
 );
 
@@ -71,6 +75,23 @@ export const bundlesTable = inventorySchema.table(
   },
   (table) => [
     uniqueIndex("bundles_org_qbr_uidx").on(table.organizationId, table.qbrBundleId),
+    unique("bundles_org_id_uq").on(table.organizationId, table.id),
+    index("bundles_org_container_idx").on(table.organizationId, table.containerId),
+    foreignKey({
+      columns: [table.organizationId, table.containerId],
+      foreignColumns: [containersTable.organizationId, containersTable.id],
+      name: "bundles_org_container_fk",
+    }),
+    foreignKey({
+      columns: [table.organizationId, table.materialOrderRowId],
+      foreignColumns: [materialOrdersTable.organizationId, materialOrdersTable.id],
+      name: "bundles_org_material_order_fk",
+    }),
+    foreignKey({
+      columns: [table.organizationId, table.physicalContainerRowId],
+      foreignColumns: [physicalContainersTable.organizationId, physicalContainersTable.id],
+      name: "bundles_org_physical_container_fk",
+    }),
     check(
       "bundles_wh_den_parity_chk",
       sql`CASE
@@ -141,6 +162,24 @@ export const slabsTable = inventorySchema.table(
   },
   (table) => [
     uniqueIndex("slabs_org_qbr_uidx").on(table.organizationId, table.qbrSlabId),
+    unique("slabs_org_id_uq").on(table.organizationId, table.id),
+    index("slabs_org_bundle_idx").on(table.organizationId, table.bundleId),
+    index("slabs_org_den_code_idx").on(table.organizationId, table.denCode),
+    foreignKey({
+      columns: [table.organizationId, table.bundleId],
+      foreignColumns: [bundlesTable.organizationId, bundlesTable.id],
+      name: "slabs_org_bundle_fk",
+    }),
+    foreignKey({
+      columns: [table.organizationId, table.containerId],
+      foreignColumns: [containersTable.organizationId, containersTable.id],
+      name: "slabs_org_container_fk",
+    }),
+    foreignKey({
+      columns: [table.organizationId, table.activeQuoteId],
+      foreignColumns: [salesQuotesTable.organizationId, salesQuotesTable.id],
+      name: "slabs_org_active_quote_fk",
+    }),
     check(
       "slabs_wh_den_parity_chk",
       sql`CASE

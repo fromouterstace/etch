@@ -3,10 +3,12 @@ import {
   date,
   doublePrecision,
   foreignKey,
+  index,
   integer,
   serial,
   text,
   timestamp,
+  unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
@@ -38,6 +40,7 @@ export const procurementPlansTable = procurementSchema.table(
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (table) => [
+    unique("procurement_plans_org_id_uq").on(table.organizationId, table.id),
     foreignKey({
       columns: [table.organizationId, table.supplierCode],
       foreignColumns: [suppliersTable.organizationId, suppliersTable.supplierCode],
@@ -46,24 +49,35 @@ export const procurementPlansTable = procurementSchema.table(
   ],
 );
 
-export const procurementPlanLinesTable = procurementSchema.table("procurement_plan_lines", {
-  id: serial("id").primaryKey(),
-  organizationId: integer("organization_id")
-    .notNull()
-    .default(1)
-    .references(() => organizationsTable.id),
-  planId: integer("plan_id")
-    .notNull()
-    .references(() => procurementPlansTable.id),
-  lineNumber: integer("line_number").notNull(),
-  birthstoneId: integer("birthstone_id")
-    .notNull()
-    .references(() => birthstonesTable.id),
-  bundleCount: integer("bundle_count").notNull(),
-  slabsPerBundle: integer("slabs_per_bundle").notNull(),
-  sqFtPerSlab: doublePrecision("sq_ft_per_slab").notNull(),
-  pricePerSqFt: doublePrecision("price_per_sq_ft").notNull(),
-});
+export const procurementPlanLinesTable = procurementSchema.table(
+  "procurement_plan_lines",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .default(1)
+      .references(() => organizationsTable.id),
+    planId: integer("plan_id")
+      .notNull()
+      .references(() => procurementPlansTable.id),
+    lineNumber: integer("line_number").notNull(),
+    birthstoneId: integer("birthstone_id")
+      .notNull()
+      .references(() => birthstonesTable.id),
+    bundleCount: integer("bundle_count").notNull(),
+    slabsPerBundle: integer("slabs_per_bundle").notNull(),
+    sqFtPerSlab: doublePrecision("sq_ft_per_slab").notNull(),
+    pricePerSqFt: doublePrecision("price_per_sq_ft").notNull(),
+  },
+  (table) => [
+    index("procurement_plan_lines_org_plan_idx").on(table.organizationId, table.planId),
+    foreignKey({
+      columns: [table.organizationId, table.planId],
+      foreignColumns: [procurementPlansTable.organizationId, procurementPlansTable.id],
+      name: "procurement_plan_lines_org_plan_fk",
+    }),
+  ],
+);
 
 export const ordersTable = procurementSchema.table(
   "orders",
@@ -87,6 +101,7 @@ export const ordersTable = procurementSchema.table(
   },
   (table) => [
     uniqueIndex("procurement_orders_org_code_uidx").on(table.organizationId, table.orderCode),
+    unique("procurement_orders_org_id_uq").on(table.organizationId, table.id),
   ],
 );
 
@@ -112,6 +127,12 @@ export const physicalContainersTable = procurementSchema.table(
       table.organizationId,
       table.containerId,
     ),
+    unique("physical_containers_org_id_uq").on(table.organizationId, table.id),
+    foreignKey({
+      columns: [table.organizationId, table.orderRowId],
+      foreignColumns: [ordersTable.organizationId, ordersTable.id],
+      name: "physical_containers_org_order_fk",
+    }),
     check("physical_containers_id_format_chk", sql`${table.containerId} ~ '^[A-Z]{4}[0-9]{7}$'`),
     check("physical_containers_status_chk", sql`${table.status} IN (-1, 1)`),
   ],
@@ -145,6 +166,12 @@ export const materialOrdersTable = procurementSchema.table(
       table.organizationId,
       table.legacyContainerRowId,
     ),
+    unique("material_orders_org_id_uq").on(table.organizationId, table.id),
+    foreignKey({
+      columns: [table.organizationId, table.physicalContainerRowId],
+      foreignColumns: [physicalContainersTable.organizationId, physicalContainersTable.id],
+      name: "material_orders_org_physical_container_fk",
+    }),
     foreignKey({
       columns: [table.organizationId, table.materialOrderCode],
       foreignColumns: [
@@ -189,6 +216,12 @@ export const supplierInvoiceItemsTable = procurementSchema.table(
   },
   (table) => [
     uniqueIndex("supplier_invoice_items_inv_line_uidx").on(table.supplierInvoiceId, table.lineNumber),
+    index("supplier_invoice_items_org_inv_idx").on(table.organizationId, table.supplierInvoiceId),
+    foreignKey({
+      columns: [table.organizationId, table.supplierInvoiceId],
+      foreignColumns: [supplierInvoicesTable.organizationId, supplierInvoicesTable.id],
+      name: "supplier_invoice_items_org_inv_fk",
+    }).onDelete("cascade"),
   ],
 );
 

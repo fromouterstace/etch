@@ -30,6 +30,7 @@ import {
   stoneSpeciesTable,
   stoneSuppliersTable,
   superAdminSeoAuditsTable,
+  tenantSeoAuditsTable,
   supplierInvoicesTable,
   supplierInvoiceItemsTable,
   supplierPackingListItemsTable,
@@ -1336,11 +1337,24 @@ router.delete("/super-admin/organizations/:orgId", requireMasterAdminRole, async
 
 router.get("/super-admin/seo-audits", async (req, res, next) => {
   try {
-    const audits = await db
-      .select()
-      .from(superAdminSeoAuditsTable)
-      .orderBy(desc(superAdminSeoAuditsTable.auditedAt))
-      .limit(40);
+    const [platformAudits, tenantAudits] = await Promise.all([
+      db
+        .select()
+        .from(superAdminSeoAuditsTable)
+        .orderBy(desc(superAdminSeoAuditsTable.auditedAt))
+        .limit(40),
+      db
+        .select()
+        .from(tenantSeoAuditsTable)
+        .orderBy(desc(tenantSeoAuditsTable.auditedAt))
+        .limit(40),
+    ]);
+    const audits = [
+      ...platformAudits.map((a) => ({ ...a, organizationId: null as number | null })),
+      ...tenantAudits,
+    ]
+      .sort((a, b) => b.auditedAt.getTime() - a.auditedAt.getTime())
+      .slice(0, 40);
 
     const avgSeo =
       audits.length > 0
@@ -1443,19 +1457,35 @@ router.post("/super-admin/seo-audits/run", requireMasterAdminRole, async (req, r
     const analysis = await runSeoAeoGeoAudit({ targetUrl, orgName, useClaude });
 
     const saved = await db.transaction(async (tx) => {
-      const [row] = await tx
-        .insert(superAdminSeoAuditsTable)
-        .values({
-          organizationId,
-          targetUrl,
-          seoScore: analysis.seoScore,
-          aeoScore: analysis.aeoScore,
-          geoScore: analysis.geoScore,
-          checksJson: analysis.checks,
-          recommendationsJson: analysis.recommendations,
-          claudeSummary: analysis.claudeSummary,
-        })
-        .returning();
+      const row = organizationId != null
+        ? (await tx
+            .insert(tenantSeoAuditsTable)
+            .values({
+              organizationId,
+              targetUrl,
+              seoScore: analysis.seoScore,
+              aeoScore: analysis.aeoScore,
+              geoScore: analysis.geoScore,
+              checksJson: analysis.checks,
+              recommendationsJson: analysis.recommendations,
+              claudeSummary: analysis.claudeSummary,
+            })
+            .returning())[0]!
+        : {
+            ...(await tx
+              .insert(superAdminSeoAuditsTable)
+              .values({
+                targetUrl,
+                seoScore: analysis.seoScore,
+                aeoScore: analysis.aeoScore,
+                geoScore: analysis.geoScore,
+                checksJson: analysis.checks,
+                recommendationsJson: analysis.recommendations,
+                claudeSummary: analysis.claudeSummary,
+              })
+              .returning())[0]!,
+            organizationId: null as number | null,
+          };
       await tx.insert(platformAdminAuditEventsTable).values(
         auditValues(req, res, {
           action: "seo_audit.run",
@@ -1464,7 +1494,7 @@ router.post("/super-admin/seo-audits/run", requireMasterAdminRole, async (req, r
           changes: { targetUrl, seoScore: analysis.seoScore, aeoScore: analysis.aeoScore, geoScore: analysis.geoScore },
         }),
       );
-      return row!;
+      return row;
     });
 
     res.status(201).json({
