@@ -30,7 +30,10 @@ function collectUniqueSlabs<TSlab extends GridSlabLike>(
     seen.add(slab.id);
     slabs.push(slab);
   };
-  for (const slab of slotSlabs) add(slab);
+  for (const slab of slotSlabs) {
+    if (reservedStage != null && slab.movementStage != null && slab.movementStage !== reservedStage) continue;
+    add(slab);
+  }
   if (reservedStage != null) {
     for (const slab of allSlabs) {
       if (slab.activeQuoteId != null && slab.movementStage === reservedStage) add(slab);

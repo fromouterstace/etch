@@ -101,6 +101,7 @@ function computeDenCellBadge(input: {
 }
 
 function isSalesInvoiceOrderGroup(quote: { invoiceCode?: string | null } | undefined, denCode: string | undefined): boolean {
+  if (denCode === "2.0.4" || denCode?.startsWith("2.0.4.")) return false;
   if (quote?.invoiceCode) return true;
   if (!denCode) return false;
   return denCode === "2.0.5" || denCode.startsWith("2.0.5.") || denCode === "2.0.6" || denCode.startsWith("2.12.");
@@ -285,6 +286,7 @@ function WarehouseUnpackedSlabCard({
   selectedTarget,
   showroomOptions,
   wh2,
+  memos,
   advancePending,
   onTargetChange,
   onMoveSlab,
@@ -294,6 +296,7 @@ function WarehouseUnpackedSlabCard({
   selectedTarget: string;
   showroomOptions: string[];
   wh2: { code: string; zoneCount: number; baysPerZone: number };
+  memos: MovementMemo[];
   advancePending: boolean;
   onTargetChange: (val: string) => void;
   onMoveSlab: () => void;
@@ -309,7 +312,7 @@ function WarehouseUnpackedSlabCard({
         </div>
         <div className="text-right text-xs font-mono">
           <div className="font-semibold">{usd(s.salesQuotePrice)}</div>
-          <div className="text-muted-foreground">{s.sqFt.toFixed(1)} ft²</div>
+          <div className="text-muted-foreground">{s.sqFt.toFixed(4)} ft²</div>
         </div>
       </div>
       <div className="flex items-center justify-between gap-2">
@@ -321,6 +324,7 @@ function WarehouseUnpackedSlabCard({
           Held by an open Quote Builder draft — unavailable for showroom slotting until the draft is closed or finalized.
         </div>
       )}
+      <BundleMovementMemosSection memos={memos} />
       {canMoveSlab && (
         <div className="grid grid-cols-[1fr_auto] gap-2 pt-1">
           <Select value={selectedTarget} onValueChange={onTargetChange}>
@@ -355,6 +359,7 @@ function WarehouseUnpackedSlabsList({
   slabTargets,
   wh2StorefrontDens,
   wh2,
+  memosBySlabId,
   isPhysicalDenOccupied,
   advancePending,
   onTargetChange,
@@ -365,6 +370,7 @@ function WarehouseUnpackedSlabsList({
   slabTargets: Record<number, string>;
   wh2StorefrontDens: string[];
   wh2: { code: string; zoneCount: number; baysPerZone: number };
+  memosBySlabId: Map<number, MovementMemo[]>;
   isPhysicalDenOccupied: (denCode: string) => boolean;
   advancePending: boolean;
   onTargetChange: (slabId: number, val: string) => void;
@@ -381,6 +387,7 @@ function WarehouseUnpackedSlabsList({
         selectedTarget={selectedTarget}
         showroomOptions={showroomOptions}
         wh2={wh2}
+        memos={memosBySlabId.get(s.id) ?? []}
         advancePending={advancePending}
         onTargetChange={(val) => onTargetChange(s.id, val)}
         onMoveSlab={() => { if (selectedTarget) onMoveSlab(s, selectedTarget); }}
@@ -409,6 +416,17 @@ function WarehouseUnpackedSlabsList({
   return <>{slabs.map(renderCard)}</>;
 }
 
+function resolveSalesOrderGroupHeader(
+  quote: SalesQuote | null | undefined,
+  groupKey: string,
+  selectedDenCode: string | undefined,
+) {
+  const isInvoice = isSalesInvoiceOrderGroup(quote ?? undefined, selectedDenCode);
+  const primaryId = isInvoice ? (quote?.invoiceCode ?? quote?.quoteCode ?? groupKey) : (quote?.quoteCode ?? groupKey);
+  const secondaryQuoteId = isInvoice && quote?.invoiceCode ? quote.quoteCode : null;
+  return { isInvoice, primaryId, secondaryQuoteId };
+}
+
 function WarehouseSalesOrderGroupCard({
   groupKey,
   quote,
@@ -418,6 +436,7 @@ function WarehouseSalesOrderGroupCard({
   slabTargets,
   wh2StorefrontDens,
   wh2,
+  memosBySlabId,
   isPhysicalDenOccupied,
   advancePending,
   onTargetChange,
@@ -431,14 +450,13 @@ function WarehouseSalesOrderGroupCard({
   slabTargets: Record<number, string>;
   wh2StorefrontDens: string[];
   wh2: { code: string; zoneCount: number; baysPerZone: number };
+  memosBySlabId: Map<number, MovementMemo[]>;
   isPhysicalDenOccupied: (denCode: string) => boolean;
   advancePending: boolean;
   onTargetChange: (slabId: number, val: string) => void;
   onMoveSlab: (s: DenSlotSummary["slabs"][number], target: string) => void;
 }) {
-  const isInvoice = isSalesInvoiceOrderGroup(quote ?? undefined, selectedDenCode);
-  const primaryId = quote?.invoiceCode ?? quote?.quoteCode ?? groupKey;
-  const secondaryQuoteId = quote?.invoiceCode ? quote.quoteCode : null;
+  const { isInvoice, primaryId, secondaryQuoteId } = resolveSalesOrderGroupHeader(quote, groupKey, selectedDenCode);
   return (
     <div data-testid={`den-sales-order-card-${primaryId}`} className="rounded-lg border border-amber-200 bg-amber-50/50 p-3 space-y-2.5">
       <div className="flex items-start justify-between gap-2">
@@ -455,7 +473,7 @@ function WarehouseSalesOrderGroupCard({
         <div className="text-right text-xs font-mono shrink-0">
           {quote && <div className="font-bold text-sm">{usd(quote.totalAmount)}</div>}
           <div className="text-muted-foreground">{orderSlabs.length} {orderSlabs.length === 1 ? "nested slab" : "nested slabs"}</div>
-          <div className="text-muted-foreground">{totalSqFt.toFixed(1)} ft²</div>
+          <div className="text-muted-foreground">{totalSqFt.toFixed(4)} ft²</div>
         </div>
       </div>
 
@@ -473,9 +491,10 @@ function WarehouseSalesOrderGroupCard({
                 </div>
                 <div className="text-right text-xs font-mono">
                   <div className="font-semibold">{usd(s.salesQuotePrice)}</div>
-                  <div className="text-muted-foreground">{s.sqFt.toFixed(1)} ft²</div>
+                  <div className="text-muted-foreground">{s.sqFt.toFixed(4)} ft²</div>
                 </div>
               </div>
+              <BundleMovementMemosSection memos={memosBySlabId.get(s.id) ?? []} />
               {canMoveSlab && (
                 <div className="grid grid-cols-[1fr_auto] gap-2">
                   <Select value={selectedTarget} onValueChange={(value) => onTargetChange(s.id, value)}>
@@ -1194,6 +1213,7 @@ function WarehouseDenDrawerBody(props: {
   bundles: ReturnType<typeof useListBundles>;
   den102Bundles: Bundle[];
   memosByBundleId: Map<number, MovementMemo[]>;
+  memosBySlabId: Map<number, MovementMemo[]>;
   wh1: FacilityConfigSummary;
   wh2: FacilityConfigSummary;
   invoiceReviewed: Record<number, boolean>;
@@ -1253,6 +1273,7 @@ function WarehouseDenDrawerBody(props: {
             slabTargets={props.slabTargets}
             wh2StorefrontDens={props.wh2StorefrontDens}
             wh2={props.wh2}
+            memosBySlabId={props.memosBySlabId}
             isPhysicalDenOccupied={props.isPhysicalDenOccupied}
             advancePending={props.advanceSlabPending}
             onTargetChange={(id, val) => props.setSlabTargets((cur) => ({ ...cur, [id]: val }))}
@@ -1266,6 +1287,7 @@ function WarehouseDenDrawerBody(props: {
           slabTargets={props.slabTargets}
           wh2StorefrontDens={props.wh2StorefrontDens}
           wh2={props.wh2}
+          memosBySlabId={props.memosBySlabId}
           isPhysicalDenOccupied={props.isPhysicalDenOccupied}
           advancePending={props.advanceSlabPending}
           onTargetChange={(id, val) => props.setSlabTargets((cur) => ({ ...cur, [id]: val }))}
@@ -1337,17 +1359,19 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
     [facilitiesRes, wh1, wh2],
   );
   const bundles = useListBundles();
-  const { data: bundleMemosData = [] } = useListMovementMemos({ limit: 200 });
-  const memosByBundleId = useMemo(() => {
-    const map = new Map<number, MovementMemo[]>();
-    for (const memo of bundleMemosData) {
-      if (memo.entityType !== "bundle") continue;
-      const list = map.get(memo.entityId) ?? [];
+  const { data: allMemosData = [] } = useListMovementMemos({ limit: 500 });
+  const { memosByBundleId, memosBySlabId } = useMemo(() => {
+    const byBundle = new Map<number, MovementMemo[]>();
+    const bySlab = new Map<number, MovementMemo[]>();
+    for (const memo of allMemosData) {
+      const target = memo.entityType === "bundle" ? byBundle : memo.entityType === "slab" ? bySlab : null;
+      if (!target) continue;
+      const list = target.get(memo.entityId) ?? [];
       list.push(memo);
-      map.set(memo.entityId, list);
+      target.set(memo.entityId, list);
     }
-    return map;
-  }, [bundleMemosData]);
+    return { memosByBundleId: byBundle, memosBySlabId: bySlab };
+  }, [allMemosData]);
   const { data: allQuotes = [] } = useListQuotes();
   const advanceContainer = useAdvanceContainerStage();
   const advancePhysicalContainer = useAdvancePhysicalContainerStage();
@@ -1848,6 +1872,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
               bundles={bundles}
               den102Bundles={den102Bundles}
               memosByBundleId={memosByBundleId}
+              memosBySlabId={memosBySlabId}
               wh1={wh1}
               wh2={wh2}
               invoiceReviewed={invoiceReviewed}
