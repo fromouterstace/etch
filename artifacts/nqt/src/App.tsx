@@ -101,6 +101,14 @@ function Router() {
       <Route path="/pricing">{() => <WipPage title="Pricing" />}</Route>
       <Route path="/blog">{() => <WipPage title="Blog" />}</Route>
       <Route path="/faq">{() => <WipPage title="FAQ" />}</Route>
+      <Route path="/inventory-tracking">{() => <WipPage title="End-To-End Inventory Tracking" />}</Route>
+      <Route path="/byopp">{() => <WipPage title="Bring Your Own Payment Processor" />}</Route>
+      <Route path="/ai-data-entry">{() => <WipPage title="AI-Powered Data Entry" />}</Route>
+      <Route path="/etch-procurement">{() => <WipPage title="etch. Procurement" />}</Route>
+      <Route path="/etch-public-showrooms">{() => <WipPage title="Public Showrooms" />}</Route>
+      <Route path="/sales-crm">{() => <WipPage title="Sales CRM" />}</Route>
+      <Route path="/fraud-prevention-measures">{() => <WipPage title="Fraud Prevention Measures" />}</Route>
+      <Route path="/coming-soon">{() => <WipPage title="Coming Soon" />}</Route>
       <Route path="/login" component={Login} />
       <Route path="/own-your-data" component={OwnYourDataPage} />
       <Route path="/onboarding" component={OnboardingPage} />

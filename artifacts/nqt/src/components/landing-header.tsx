@@ -6,20 +6,20 @@ const DISPLAY_FONT = { fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif" };
 
 interface FeatureMenuItem {
   label: string;
-  href?: string;
+  href: string;
   comingSoon?: boolean;
 }
 
 const FEATURE_ITEMS: FeatureMenuItem[] = [
-  { label: "End-To-End Inventory Tracking", href: "/#platform" },
-  { label: "Bring Your Own Payment Processor", href: "/#integrations" },
-  { label: "AI-Powered Data Entry", href: "/#procurement" },
-  { label: "etch. Procurement", href: "/#procurement" },
-  { label: "Public Showrooms", href: "/#theatre" },
-  { label: "Sales CRM", href: "/#sales" },
-  { label: "Fraud Prevention Measures", href: "/#warehouse" },
-  { label: "Docusign Signature Integration", comingSoon: true },
-  { label: "QuickBooks Integration", comingSoon: true },
+  { label: "End-To-End Inventory Tracking", href: "/inventory-tracking" },
+  { label: "Bring Your Own Payment Processor", href: "/byopp" },
+  { label: "AI-Powered Data Entry", href: "/ai-data-entry" },
+  { label: "etch. Procurement", href: "/etch-procurement" },
+  { label: "Public Showrooms", href: "/etch-public-showrooms" },
+  { label: "Sales CRM", href: "/sales-crm" },
+  { label: "Fraud Prevention Measures", href: "/fraud-prevention-measures" },
+  { label: "Docusign Signature Integration", href: "/coming-soon", comingSoon: true },
+  { label: "QuickBooks Integration", href: "/coming-soon", comingSoon: true },
 ];
 
 export function LandingHeader() {
@@ -91,33 +91,24 @@ export function LandingHeader() {
                 className="absolute left-0 top-full w-72 pt-1.5"
               >
                 <div className="rounded-xl border border-white/10 bg-[#161616] p-2 shadow-2xl">
-                  {FEATURE_ITEMS.map((item) =>
-                    item.comingSoon ? (
-                      <div
-                        key={item.label}
-                        role="menuitem"
-                        aria-disabled="true"
-                        className="flex flex-col rounded-lg px-3 py-2 text-left text-white/55"
-                      >
-                        <span className="text-[13px] font-medium leading-snug text-white/75">
-                          {item.label}
-                        </span>
+                  {FEATURE_ITEMS.map((item) => (
+                    <Link
+                      key={item.label}
+                      href={item.href}
+                      role="menuitem"
+                      onClick={() => setFeaturesOpen(false)}
+                      className="flex flex-col rounded-lg px-3 py-2 text-left text-white/85 transition-colors hover:bg-white/10 hover:text-white"
+                    >
+                      <span className="text-[13px] font-medium leading-snug">
+                        {item.label}
+                      </span>
+                      {item.comingSoon ? (
                         <span className="mt-0.5 text-[11px] font-medium tracking-[0.02em] text-[#E13D2A]">
                           Coming Soon
                         </span>
-                      </div>
-                    ) : (
-                      <a
-                        key={item.label}
-                        href={item.href}
-                        role="menuitem"
-                        onClick={() => setFeaturesOpen(false)}
-                        className="block rounded-lg px-3 py-2 text-[13px] font-medium leading-snug text-white/85 transition-colors hover:bg-white/10 hover:text-white"
-                      >
-                        {item.label}
-                      </a>
-                    ),
-                  )}
+                      ) : null}
+                    </Link>
+                  ))}
                 </div>
               </div>
             ) : null}
