@@ -8,8 +8,10 @@ import {
   organizationMembershipsTable,
   organizationsTable,
   paymentProviderConfigsTable,
+  platformAdminAuditEventsTable,
   sessionsTable,
   systemUsersTable,
+  userActivityEventsTable,
   usersTable,
   type OrganizationRole,
 } from "@workspace/db";
@@ -137,6 +139,8 @@ export async function createTestSession(options?: TestSessionOptions): Promise<T
     cookieHeader,
     headers: { Cookie: cookieHeader },
     cleanup: async () => {
+      await db.delete(userActivityEventsTable).where(eq(userActivityEventsTable.userId, userId));
+      await db.delete(platformAdminAuditEventsTable).where(eq(platformAdminAuditEventsTable.actorId, userId));
       await db.delete(sessionsTable).where(eq(sessionsTable.sid, sid));
       if (membershipId != null) {
         await db
@@ -162,6 +166,7 @@ export async function createTestOrganization(name = "Test Stone Co") {
   return {
     org: org!,
     cleanup: async () => {
+      await db.delete(userActivityEventsTable).where(eq(userActivityEventsTable.organizationId, org!.id));
       await db.delete(emailProviderConfigsTable).where(eq(emailProviderConfigsTable.organizationId, org!.id));
       await db.delete(paymentProviderConfigsTable).where(eq(paymentProviderConfigsTable.organizationId, org!.id));
       await db.delete(organizationFacilitiesTable).where(eq(organizationFacilitiesTable.organizationId, org!.id));

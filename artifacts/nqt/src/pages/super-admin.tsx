@@ -74,6 +74,8 @@ type SuperAdminOverview = {
     id: number;
     slug: string;
     name: string;
+    ownerEmail: string | null;
+    ownerName: string | null;
     createdAt: string;
   }>;
 };
@@ -836,7 +838,14 @@ function SuperAdminOverviewPanel(props: {
           <div className="divide-y divide-border" data-testid="panel-incomplete-signups">
             {incompleteSignups.map((signup) => (
               <div key={signup.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0" data-testid={`super-admin-incomplete-${signup.slug}`}>
-                <div><div className="font-semibold">{signup.name}</div><div className="text-xs font-mono text-muted-foreground">/{signup.slug} · ID {signup.id}</div></div>
+                <div>
+                  <div className="font-semibold">{signup.name}</div>
+                  <div className="text-xs font-mono text-muted-foreground">/{signup.slug} · ID {signup.id}</div>
+                  <div className="text-xs text-muted-foreground mt-0.5">
+                    {signup.ownerName ?? "Unnamed founder"}
+                    {signup.ownerEmail ? ` · ${signup.ownerEmail}` : " · No email on file"}
+                  </div>
+                </div>
                 <div className="text-xs text-muted-foreground">Onboarding not launched · Started {new Date(signup.createdAt).toLocaleDateString()}</div>
               </div>
             ))}

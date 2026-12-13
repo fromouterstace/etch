@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { db, organizationsTable } from "@workspace/db";
-import { getUncachableStripeClient } from "./stripeClient";
+import { getStripeSync, getUncachableStripeClient } from "./stripeClient";
 
 export type BillingPrice = {
   id: string;
@@ -82,6 +82,81 @@ export async function listSyncedBillingPlans(): Promise<BillingPlan[]> {
     }
     throw err;
   }
+}
+
+export async function listLiveStripeBillingPlans(): Promise<{ plans: BillingPlan[]; liveStripeConnected: boolean }> {
+  try {
+    const stripe = await getUncachableStripeClient();
+    const [products, prices] = await Promise.all([
+      stripe.products.list({ active: true, limit: 25 }),
+      stripe.prices.list({ active: true, limit: 100 }),
+    ]);
+    const pricesByProduct = new Map<string, BillingPrice[]>();
+    for (const pr of prices.data) {
+      const productId = typeof pr.product === "string" ? pr.product : pr.product.id;
+      const list = pricesByProduct.get(productId) ?? [];
+      list.push({
+        id: pr.id,
+        unitAmount: pr.unit_amount,
+        currency: pr.currency,
+        interval: pr.recurring?.interval ?? null,
+        intervalCount: pr.recurring?.interval_count ?? null,
+        active: pr.active,
+      });
+      pricesByProduct.set(productId, list);
+    }
+    const plans: BillingPlan[] = products.data.map((p) => ({
+      id: p.id,
+      name: p.name,
+      description: p.description ?? null,
+      metadata: p.metadata ?? null,
+      prices: (pricesByProduct.get(p.id) ?? []).sort((a, b) => (a.unitAmount ?? 0) - (b.unitAmount ?? 0)),
+    }));
+    return { plans, liveStripeConnected: true };
+  } catch {
+    return { plans: await listSyncedBillingPlans(), liveStripeConnected: false };
+  }
+}
+
+export async function updateStripeProductPrice(params: {
+  productId: string;
+  unitAmountCents: number;
+  currency: string;
+  interval: "month" | "year";
+  nickname?: string | null;
+}) {
+  const stripe = await getUncachableStripeClient();
+  const existingPrices = await stripe.prices.list({ product: params.productId, active: true, limit: 50 });
+  const createdPrice = await stripe.prices.create({
+    product: params.productId,
+    unit_amount: params.unitAmountCents,
+    currency: params.currency.toLowerCase(),
+    recurring: { interval: params.interval },
+    nickname: params.nickname || undefined,
+  });
+
+  await stripe.products.update(params.productId, { default_price: createdPrice.id });
+
+  const archivedPriceIds: string[] = [];
+  for (const oldPrice of existingPrices.data) {
+    if (oldPrice.id === createdPrice.id) continue;
+    if (oldPrice.recurring?.interval !== params.interval) continue;
+    await stripe.prices.update(oldPrice.id, { active: false });
+    archivedPriceIds.push(oldPrice.id);
+  }
+
+  void getStripeSync()
+    .then((sync) => sync.syncBackfill())
+    .catch(() => {});
+
+  return {
+    productId: params.productId,
+    newPriceId: createdPrice.id,
+    unitAmountCents: createdPrice.unit_amount ?? params.unitAmountCents,
+    currency: createdPrice.currency,
+    interval: params.interval,
+    archivedPriceIds,
+  };
 }
 
 type StripeOrganization = typeof organizationsTable.$inferSelect;

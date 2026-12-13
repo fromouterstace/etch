@@ -606,6 +606,28 @@ router.get("/super-admin/lookup", async (req, res, next) => {
   }
 });
 
+async function loadOrganizationOwnersMap() {
+  const ownerMembers = await db
+    .select({
+      organizationId: organizationMembershipsTable.organizationId,
+      role: organizationMembershipsTable.role,
+      email: usersTable.email,
+      firstName: usersTable.firstName,
+      lastName: usersTable.lastName,
+    })
+    .from(organizationMembershipsTable)
+    .innerJoin(usersTable, eq(usersTable.id, organizationMembershipsTable.userId));
+
+  const ownerByOrg = new Map<number, { ownerEmail: string | null; ownerName: string | null }>();
+  for (const m of ownerMembers) {
+    if (!ownerByOrg.has(m.organizationId) || m.role === "owner") {
+      const fullName = [m.firstName, m.lastName].filter(Boolean).join(" ").trim() || null;
+      ownerByOrg.set(m.organizationId, { ownerEmail: m.email ?? null, ownerName: fullName });
+    }
+  }
+  return ownerByOrg;
+}
+
 router.get("/super-admin/overview", async (req, res, next) => {
   try {
     const now = new Date();
@@ -668,6 +690,8 @@ router.get("/super-admin/overview", async (req, res, next) => {
         .where(eq(salesQuotesTable.status, 1)),
     ]);
 
+    const ownerByOrg = await loadOrganizationOwnersMap();
+
     const seatMap = new Map<number, number>();
     for (const r of seats) seatMap.set(r.organizationId, (seatMap.get(r.organizationId) ?? 0) + Number(r.total));
     for (const r of invites) seatMap.set(r.organizationId, (seatMap.get(r.organizationId) ?? 0) + Number(r.total));
@@ -679,12 +703,17 @@ router.get("/super-admin/overview", async (req, res, next) => {
     const incompleteSignups = orgs
       .filter((org) => !org.onboardingComplete)
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-      .map((org) => ({
-        id: org.id,
-        slug: org.slug,
-        name: org.name,
-        createdAt: org.createdAt.toISOString(),
-      }));
+      .map((org) => {
+        const owner = ownerByOrg.get(org.id);
+        return {
+          id: org.id,
+          slug: org.slug,
+          name: org.name,
+          ownerEmail: owner?.ownerEmail ?? null,
+          ownerName: owner?.ownerName ?? null,
+          createdAt: org.createdAt.toISOString(),
+        };
+      });
     const activeMetrics = computeActiveUserMetrics(
       activityEvents.filter((event) => completedOrganizationIds.has(event.organizationId)),
       now,

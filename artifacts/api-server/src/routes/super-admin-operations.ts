@@ -24,6 +24,7 @@ import {
   PlatformJobError,
   retryFailedPlatformJobRun,
 } from "../lib/platformJobs";
+import { listLiveStripeBillingPlans, updateStripeProductPrice } from "../lib/stripeBilling";
 import "../lib/refund-window-transitions";
 
 const router: IRouter = Router();
@@ -655,6 +656,49 @@ router.post("/super-admin/operations/jobs/:runId/retry", requireMasterAdminRole,
 router.get("/super-admin/operations/health", async (_req, res, next) => {
   try {
     res.json(await getPlatformSystemHealth());
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/super-admin/operations/pricing", async (_req, res, next) => {
+  try {
+    res.json(await listLiveStripeBillingPlans());
+  } catch (err) {
+    next(err);
+  }
+});
+
+function parsePricingUpdateBody(body: Record<string, unknown>) {
+  const productId = typeof body.productId === "string" ? body.productId.trim() : "";
+  const unitAmountCents = Number(body.unitAmountCents);
+  const currency = typeof body.currency === "string" ? body.currency.trim().toLowerCase() : "usd";
+  const interval: "month" | "year" | null = body.interval === "year" ? "year" : body.interval === "month" ? "month" : null;
+  const nickname = typeof body.nickname === "string" ? body.nickname.trim().slice(0, 120) : null;
+  if (!productId || !interval || !Number.isInteger(unitAmountCents) || unitAmountCents < 0 || unitAmountCents > 100_000_000) {
+    return { error: "Provide a valid Stripe productId, interval (month or year), and amount in cents." };
+  }
+  if (!/^[a-z]{3}$/.test(currency)) {
+    return { error: "Currency must be a 3-letter ISO code (e.g. usd)." };
+  }
+  return { data: { productId, unitAmountCents, currency, interval, nickname } };
+}
+
+router.post("/super-admin/operations/pricing/update", requireMasterAdminRole, async (req, res, next) => {
+  try {
+    const parsed = parsePricingUpdateBody((req.body ?? {}) as Record<string, unknown>);
+    if ("error" in parsed) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const updated = await updateStripeProductPrice(parsed.data);
+    await db.insert(platformAdminAuditEventsTable).values(auditRow(req, res, {
+      action: "ops.pricing_update",
+      targetType: "stripe_product",
+      targetId: parsed.data.productId,
+      changes: updated,
+    }));
+    res.json({ pricing: updated });
   } catch (err) {
     next(err);
   }

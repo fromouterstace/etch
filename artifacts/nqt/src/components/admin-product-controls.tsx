@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Flag, Gauge, Megaphone, ShieldAlert, Trash2 } from "lucide-react";
+import { DollarSign, Flag, Gauge, Megaphone, ShieldAlert, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
-import { errMsg } from "@/lib/fmt";
+import { errMsg, usd } from "@/lib/fmt";
 
 type AdminRole = "master_admin" | "support" | "read_only" | null;
 type FlagScope = "global" | "organization" | "user";
@@ -475,6 +475,138 @@ function AnnouncementsSection({
   );
 }
 
+interface PricingPlanItem {
+  id: string;
+  name: string;
+  description: string | null;
+  prices: Array<{
+    id: string;
+    unitAmount: number | null;
+    currency: string;
+    interval: string | null;
+    active: boolean;
+  }>;
+}
+
+function PlanPricingSection({
+  plans,
+  liveStripeConnected,
+  hasReason,
+  canWrite,
+  reason,
+  onChanged,
+}: {
+  plans: PricingPlanItem[];
+  liveStripeConnected: boolean;
+  hasReason: boolean;
+  canWrite: boolean;
+  reason: string;
+  onChanged: () => void;
+}) {
+  const { toast } = useToast();
+  const [amounts, setAmounts] = useState<Record<string, string>>({});
+  const [intervals, setIntervals] = useState<Record<string, "month" | "year">>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const updatePrice = async (plan: PricingPlanItem) => {
+    const rawUsd = Number(amounts[plan.id] ?? "");
+    const interval = intervals[plan.id] ?? "month";
+    if (!Number.isFinite(rawUsd) || rawUsd < 0) {
+      toast({ title: "Enter a valid USD amount", variant: "destructive" });
+      return;
+    }
+    setBusyId(plan.id);
+    try {
+      await sendOpsRequest("/api/super-admin/operations/pricing/update", "POST", reason, {
+        productId: plan.id,
+        unitAmountCents: Math.round(rawUsd * 100),
+        currency: "usd",
+        interval,
+      });
+      toast({
+        title: `Updated ${plan.name} price in Stripe`,
+        description: `New checkouts will charge ${usd(rawUsd)}/${interval}. Existing subscribers stay on their current price.`,
+      });
+      setAmounts((prev) => ({ ...prev, [plan.id]: "" }));
+      onChanged();
+    } catch (err) {
+      toast({ title: "Could not update Stripe price", description: errMsg(err), variant: "destructive" });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <Card className="p-4 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <DollarSign className="h-4 w-4 text-primary" />
+          <h3 className="text-sm font-semibold">Plan Pricing (Stripe)</h3>
+        </div>
+        {hasReason && (
+          <span className="text-[11px] text-muted-foreground">
+            {liveStripeConnected ? "Connected to live Stripe API" : "Showing synced Stripe catalog"}
+          </span>
+        )}
+      </div>
+
+      {!hasReason ? (
+        <p className="text-xs text-muted-foreground">Apply a reason above to load Stripe plan pricing and update rates.</p>
+      ) : plans.length === 0 ? (
+        <p className="text-xs text-muted-foreground">No active Stripe products found yet.</p>
+      ) : (
+        <div className="divide-y divide-border text-xs">
+          {plans.map((plan) => (
+            <div key={plan.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div className="space-y-0.5">
+                <div className="font-medium">{plan.name} <span className="font-mono text-[11px] text-muted-foreground">({plan.id})</span></div>
+                {plan.description && <p className="text-muted-foreground">{plan.description}</p>}
+                <div className="flex flex-wrap gap-2 pt-0.5">
+                  {plan.prices.length === 0 ? (
+                    <span className="text-muted-foreground">No active prices</span>
+                  ) : (
+                    plan.prices.map((pr) => (
+                      <span key={pr.id} className="rounded bg-secondary px-2 py-0.5 font-medium">
+                        {pr.unitAmount != null ? usd(pr.unitAmount / 100) : "Custom"}/{pr.interval ?? "once"}
+                      </span>
+                    ))
+                  )}
+                </div>
+              </div>
+              {canWrite && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    placeholder="New USD"
+                    className="h-8 w-28 text-xs"
+                    value={amounts[plan.id] ?? ""}
+                    onChange={(e) => setAmounts((prev) => ({ ...prev, [plan.id]: e.target.value }))}
+                    aria-label={`New USD price for ${plan.name}`}
+                  />
+                  <select
+                    aria-label={`Billing interval for ${plan.name}`}
+                    className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                    value={intervals[plan.id] ?? "month"}
+                    onChange={(e) => setIntervals((prev) => ({ ...prev, [plan.id]: e.target.value as "month" | "year" }))}
+                  >
+                    <option value="month">/ month</option>
+                    <option value="year">/ year</option>
+                  </select>
+                  <Button size="sm" disabled={busyId === plan.id || !(amounts[plan.id] ?? "").trim()} onClick={() => void updatePrice(plan)}>
+                    {busyId === plan.id ? "Updating..." : "Update price"}
+                  </Button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export function AdminProductControls({
   hasReason,
   reason,
@@ -518,8 +650,29 @@ export function AdminProductControls({
     enabled: hasReason,
   });
 
+  const pricing = useQuery<{ plans: PricingPlanItem[]; liveStripeConnected: boolean }>({
+    queryKey: ["super-admin-ops-pricing", reason],
+    queryFn: async () => {
+      const res = await fetch(apiUrl(withReason("/api/super-admin/operations/pricing", reason)), { credentials: "include" });
+      if (!res.ok) throw new Error(`Failed to load Stripe pricing (HTTP ${res.status})`);
+      return (await res.json()) as { plans: PricingPlanItem[]; liveStripeConnected: boolean };
+    },
+    enabled: hasReason,
+  });
+
   return (
     <div className="space-y-4">
+      <PlanPricingSection
+        plans={pricing.data?.plans ?? []}
+        liveStripeConnected={Boolean(pricing.data?.liveStripeConnected)}
+        hasReason={hasReason}
+        canWrite={canWrite}
+        reason={reason}
+        onChanged={() => {
+          void pricing.refetch();
+          onAuditChanged();
+        }}
+      />
       <FeatureFlagsSection
         flags={flags.data?.flags ?? []}
         hasReason={hasReason}
