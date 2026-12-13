@@ -43,6 +43,7 @@ import { mapMemoRow } from "./dashboard";
 import { getOrCreateAppSettings, loadDecryptedPaymentProvider } from "./settings";
 import { PAYMENT_PROVIDER_REGISTRY } from "../lib/payment-providers";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
+import { assertSalesObjectOwner } from "../lib/sales-ownership";
 import { createSalesInvoiceSnapshot, ensureQuoteClientLink } from "../lib/sales-invoice-ledger";
 import type { FrozenInvoiceLine } from "../lib/sales-invoice-ledger";
 
@@ -566,6 +567,11 @@ router.post("/quotes/:id/line-items", async (req, res, next) => {
       res.status(404).json({ error: "Quote not found" });
       return;
     }
+    const ownerCheck = await assertSalesObjectOwner(req, quote.salesRepUserId, "sales quote");
+    if (!ownerCheck.ok) {
+      res.status(ownerCheck.status).json({ error: ownerCheck.error });
+      return;
+    }
     if (quote.stage !== -1) {
       res.status(400).json({ error: "Line items can only be added to an Open Sales Draft (Stage -1)." });
       return;
@@ -953,6 +959,11 @@ router.post("/quotes/:id/transition", async (req, res, next) => {
       res.status(404).json({ error: "Quote not found" });
       return;
     }
+    const ownerCheck = await assertSalesObjectOwner(req, quote.salesRepUserId, "sales quote");
+    if (!ownerCheck.ok) {
+      res.status(ownerCheck.status).json({ error: ownerCheck.error });
+      return;
+    }
     if (quote.status !== 1) {
       res.status(409).json({ error: "Archived quotes cannot be transitioned." });
       return;
@@ -1140,6 +1151,26 @@ router.post("/quotes/:id/payment-link", async (req, res, next) => {
     const params = CreateQuotePaymentLinkParams.safeParse({ id: Number(req.params.id) });
     if (!params.success || params.data.id <= 0) {
       res.status(400).json({ error: "Invalid quote ID." });
+      return;
+    }
+
+    const [quote] = await db
+      .select({ salesRepUserId: salesQuotesTable.salesRepUserId })
+      .from(salesQuotesTable)
+      .where(
+        and(
+          eq(salesQuotesTable.id, params.data.id),
+          eq(salesQuotesTable.organizationId, req.tenant!.organizationId),
+        ),
+      )
+      .limit(1);
+    if (!quote) {
+      res.status(404).json({ error: "Quote not found." });
+      return;
+    }
+    const ownerCheck = await assertSalesObjectOwner(req, quote.salesRepUserId, "sales quote");
+    if (!ownerCheck.ok) {
+      res.status(ownerCheck.status).json({ error: ownerCheck.error });
       return;
     }
 

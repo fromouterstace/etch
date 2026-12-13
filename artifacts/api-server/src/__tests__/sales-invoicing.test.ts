@@ -39,8 +39,10 @@ describe("Sales Invoicing — NMMDDYYYYABC Sequencing & Gmail Payload", () => {
       ],
     });
     const decoded = Buffer.from(raw, "base64url").toString("utf8");
+    const subjectMatch = decoded.match(/^Subject: =\?UTF-8\?B\?([A-Za-z0-9+/=]+)\?=$/m);
+    const decodedSubject = subjectMatch ? Buffer.from(subjectMatch[1], "base64").toString("utf8") : "";
 
-    assert.match(decoded, /Subject: Texas Counter Fitters — Sales Invoice 112102026SBR/);
+    assert.equal(decodedSubject, "Texas Counter Fitters — Sales Invoice 112102026SBR");
     assert.match(decoded, /2\.0\.5\.112102026SBR/);
     assert.match(decoded, /Cash Price \(No Processing Fee\)/);
   });

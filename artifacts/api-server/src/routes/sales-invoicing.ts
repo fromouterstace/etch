@@ -36,6 +36,7 @@ import {
   resolveDenForStage,
 } from "../lib/nqt-standards";
 import { sendSalesInvoiceEmail, type QuoteEmailResult } from "../lib/gmail-sender";
+import { assertSalesObjectOwner } from "../lib/sales-ownership";
 import { computeQuotePricing } from "./sales-quote-builder";
 import { getOrCreateAppSettings, loadDecryptedPaymentProvider } from "./settings";
 import { PAYMENT_PROVIDER_REGISTRY } from "../lib/payment-providers";
@@ -550,6 +551,11 @@ router.post("/invoices/:invoiceId/payments", async (req, res, next): Promise<voi
       res.status(404).json({ error: "Sales invoice not found." });
       return;
     }
+    const ownerCheck = await assertSalesObjectOwner(req, invoice.salesRepUserId, "sales invoice");
+    if (!ownerCheck.ok) {
+      res.status(ownerCheck.status).json({ error: ownerCheck.error });
+      return;
+    }
     if (await hasDuplicateExternalPayment(organizationId, provider, externalReference)) {
       res.status(409).json({ error: "A payment with that provider reference already exists." });
       return;
@@ -657,6 +663,11 @@ router.post("/invoices/:quoteId/add-slab", async (req, res, next) => {
       res.status(400).json({ error: "Additional slabs can only be added to an open Sales Quote (stage 1)." });
       return;
     }
+    const ownerCheck = await assertSalesObjectOwner(req, quote.salesRepUserId, "sales quote");
+    if (!ownerCheck.ok) {
+      res.status(ownerCheck.status).json({ error: ownerCheck.error });
+      return;
+    }
 
     const locked = await lockAvailableShowroomSlabs(req.tenant!.organizationId, [slabId]);
     if (!locked.ok) {
@@ -757,6 +768,11 @@ router.delete("/invoices/:quoteId/remove-slab/:slabId", async (req, res, next) =
       .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, req.tenant!.organizationId)));
     if (!quote || quote.status !== 1 || quote.stage !== 1) {
       res.status(400).json({ error: "Slabs can only be removed from an open Sales Quote (stage 1)." });
+      return;
+    }
+    const ownerCheck = await assertSalesObjectOwner(req, quote.salesRepUserId, "sales quote");
+    if (!ownerCheck.ok) {
+      res.status(ownerCheck.status).json({ error: ownerCheck.error });
       return;
     }
 
@@ -1039,6 +1055,11 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
       .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, req.tenant!.organizationId)));
     if (!quote || quote.status !== 1 || quote.stage !== 1) {
       res.status(400).json({ error: "Only an open Sales Quote (stage 1) can be finalized into a Sales Invoice." });
+      return;
+    }
+    const ownerCheck = await assertSalesObjectOwner(req, quote.salesRepUserId, "sales quote");
+    if (!ownerCheck.ok) {
+      res.status(ownerCheck.status).json({ error: ownerCheck.error });
       return;
     }
 

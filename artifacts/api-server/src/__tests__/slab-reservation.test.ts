@@ -2,7 +2,7 @@ import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import {
   birthstonesTable,
   bundlesTable,
@@ -13,6 +13,7 @@ import {
   quoteLineItemsTable,
   salesQuotesTable,
   slabsTable,
+  systemUsersTable,
 } from "@workspace/db";
 import app from "../app.js";
 import { createTestOrganization, createTestSession } from "./helpers/test-auth.js";
@@ -37,7 +38,12 @@ describe("API Contract — Atomic Slab Reservation (Location vs. Availability)",
 
   it("keeps physical bay denCode unchanged on reservation, blocks concurrent double-booking, and releases availability cleanly", async () => {
     const { org, cleanup } = await createTestOrganization();
-    const session = await createTestSession({ organizationId: org.id, role: "sales_rep" });
+    const repEmail = `reservation-rep-${org.id}@example.test`;
+    const session = await createTestSession({ organizationId: org.id, role: "sales_rep", email: repEmail });
+    await db
+      .update(systemUsersTable)
+      .set({ userCode: "SAL_SR_1" })
+      .where(and(eq(systemUsersTable.organizationId, org.id), eq(systemUsersTable.email, repEmail)));
     try {
       const [bs] = await db
         .insert(birthstonesTable)
@@ -114,7 +120,7 @@ describe("API Contract — Atomic Slab Reservation (Location vs. Availability)",
       });
       const bodyB = JSON.stringify({
         clientName: "Bob Kitchens",
-        salesRepUserId: "SAL_SR_2",
+        salesRepUserId: "SAL_SR_1",
         slabIds: [slab!.id],
       });
       const [resA, resB] = await Promise.all([

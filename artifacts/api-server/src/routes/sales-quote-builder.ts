@@ -27,6 +27,7 @@ import {
   resolveDenForStage,
 } from "../lib/nqt-standards";
 import { sendSalesQuoteEmail, type QuoteEmailResult } from "../lib/gmail-sender";
+import { assertSalesObjectOwner, resolveAuthenticatedSeat } from "../lib/sales-ownership";
 import { getOrCreateAppSettings, loadDecryptedPaymentProvider } from "./settings";
 import { PAYMENT_PROVIDER_REGISTRY } from "../lib/payment-providers";
 import { getFacilityZoneCounts } from "../lib/facilities";
@@ -271,11 +272,17 @@ async function buildBuilderDetail(quoteId: number, organizationId: number) {
 
 router.post("/quotes/draft", async (req, res, next) => {
   try {
+    const authSeat = await resolveAuthenticatedSeat(req);
     const body = req.body as { salesRepUserId?: unknown };
-    const salesRepUserId =
+    const requestedRepId =
       typeof body.salesRepUserId === "string" && body.salesRepUserId.trim()
         ? body.salesRepUserId.trim()
         : "";
+    if (authSeat && requestedRepId && requestedRepId !== authSeat.userCode) {
+      res.status(403).json({ error: "You can only create sales quotes under your own user account." });
+      return;
+    }
+    const salesRepUserId = authSeat?.userCode || requestedRepId;
     if (!salesRepUserId) {
       res.status(400).json({ error: "salesRepUserId is required to start a draft quote." });
       return;
@@ -337,6 +344,11 @@ router.patch("/quotes/:id/contact", async (req, res, next) => {
       .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, req.tenant!.organizationId)));
     if (!quote || quote.status !== 1) {
       res.status(404).json({ error: "Draft quote not found." });
+      return;
+    }
+    const ownerCheck = await assertSalesObjectOwner(req, quote.salesRepUserId, "sales quote");
+    if (!ownerCheck.ok) {
+      res.status(ownerCheck.status).json({ error: ownerCheck.error });
       return;
     }
 
@@ -424,6 +436,11 @@ router.post("/quotes/:id/attach-slab", async (req, res, next) => {
       res.status(400).json({ error: "Slabs can only be attached to an Open Sales Draft." });
       return;
     }
+    const ownerCheck = await assertSalesObjectOwner(req, quote.salesRepUserId, "sales quote");
+    if (!ownerCheck.ok) {
+      res.status(ownerCheck.status).json({ error: ownerCheck.error });
+      return;
+    }
 
     const locked = await lockAvailableShowroomSlabs(req.tenant!.organizationId, [slabId]);
     if (!locked.ok) {
@@ -506,6 +523,11 @@ router.delete("/quotes/:id/attach-slab/:slabId", async (req, res, next) => {
       res.status(400).json({ error: "Slabs can only be removed from an Open Sales Draft." });
       return;
     }
+    const ownerCheck = await assertSalesObjectOwner(req, quote.salesRepUserId, "sales quote");
+    if (!ownerCheck.ok) {
+      res.status(ownerCheck.status).json({ error: ownerCheck.error });
+      return;
+    }
 
     const [slab] = await db
       .select()
@@ -579,6 +601,11 @@ router.post("/quotes/:id/cancel-draft", async (req, res, next) => {
     }
     if (quote.stage !== -1) {
       res.status(400).json({ error: "Only an unfinalized Open Sales Draft can be cancelled." });
+      return;
+    }
+    const ownerCheck = await assertSalesObjectOwner(req, quote.salesRepUserId, "sales quote");
+    if (!ownerCheck.ok) {
+      res.status(ownerCheck.status).json({ error: ownerCheck.error });
       return;
     }
 
@@ -877,6 +904,11 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
       res.status(400).json({ error: quoteError ?? "Only an Open Sales Draft can be finalized." });
       return;
     }
+    const ownerCheck = await assertSalesObjectOwner(req, quote.salesRepUserId, "sales quote");
+    if (!ownerCheck.ok) {
+      res.status(ownerCheck.status).json({ error: ownerCheck.error });
+      return;
+    }
 
     const heldSlabs = await db
       .select()
@@ -1082,6 +1114,11 @@ router.post("/quotes/:id/resend-email", async (req, res, next) => {
     }
     if (!quote.clientEmail?.trim()) {
       res.status(400).json({ error: "This quote has no client email address on file." });
+      return;
+    }
+    const ownerCheck = await assertSalesObjectOwner(req, quote.salesRepUserId, "sales quote");
+    if (!ownerCheck.ok) {
+      res.status(ownerCheck.status).json({ error: ownerCheck.error });
       return;
     }
 

@@ -96,9 +96,11 @@ function isQuoteClosed(q: QuoteListRow): boolean {
 
 function SalesQuoteRowsTable({
   rows,
+  currentRepCode,
   onResumeDraft,
 }: {
   rows: QuoteListRow[];
+  currentRepCode: string;
   onResumeDraft: (id: number) => void;
 }) {
   return (
@@ -149,8 +151,10 @@ function SalesQuoteRowsTable({
                 <td className={td + " text-right font-mono font-semibold"}>{usd(q.totalAmount)}</td>
                 <td className={td + " text-xs"}>{day(q.createdAt)}</td>
                 <td className={td}>
-                  {q.stage === -1 ? (
+                  {q.stage === -1 && q.salesRepUserId === currentRepCode ? (
                     <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onResumeDraft(q.id)}>Resume Draft</Button>
+                  ) : q.stage === -1 ? (
+                    <span className="text-[11px] font-mono text-muted-foreground">Read-only</span>
                   ) : (
                     <Link href={"/quotes/" + q.id} className="text-xs font-medium text-primary hover:underline">View</Link>
                   )}
@@ -170,6 +174,7 @@ function SalesQuotesTable({
   isLoading,
   visibleQuotes,
   scope,
+  currentRepCode,
   onRetry,
   onStartDraft,
   onResumeDraft,
@@ -179,6 +184,7 @@ function SalesQuotesTable({
   isLoading: boolean;
   visibleQuotes: QuoteListRow[];
   scope: "mine" | "all";
+  currentRepCode: string;
   onRetry: () => void;
   onStartDraft: () => void;
   onResumeDraft: (id: number) => void;
@@ -215,7 +221,7 @@ function SalesQuotesTable({
             No open sales quotes.
           </div>
         ) : (
-          <SalesQuoteRowsTable rows={openQuotes} onResumeDraft={onResumeDraft} />
+          <SalesQuoteRowsTable rows={openQuotes} currentRepCode={currentRepCode} onResumeDraft={onResumeDraft} />
         )}
       </section>
 
@@ -234,7 +240,7 @@ function SalesQuotesTable({
             No closed sales quotes yet.
           </div>
         ) : (
-          <SalesQuoteRowsTable rows={closedQuotes} onResumeDraft={onResumeDraft} />
+          <SalesQuoteRowsTable rows={closedQuotes} currentRepCode={currentRepCode} onResumeDraft={onResumeDraft} />
         )}
       </section>
     </div>
@@ -446,6 +452,7 @@ export default function SalesQuoteBuilder() {
         isLoading={isLoading}
         visibleQuotes={visibleQuotes}
         scope={scope}
+        currentRepCode={salesRepCode}
         onRetry={() => refetch()}
         onStartDraft={() => void startNewDraft()}
         onResumeDraft={(id) => void resumeDraft(id)}

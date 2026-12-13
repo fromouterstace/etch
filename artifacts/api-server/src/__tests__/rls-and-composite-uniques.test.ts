@@ -23,6 +23,7 @@ import {
   suppliersTable,
   supplierContactsTable,
   slabsTable,
+  systemUsersTable,
   TENANT_RLS_TABLES,
   ordersTable,
 } from "@workspace/db";
@@ -293,7 +294,12 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
 
   it("serves invoice snapshots and records a payment through the API contract", async () => {
     const { org, cleanup } = await createTestOrganization("Invoice Snapshot Tenant");
-    const session = await createTestSession({ organizationId: org.id, role: "owner" });
+    const repEmail = `invoice-rep-${org.id}@example.test`;
+    const session = await createTestSession({ organizationId: org.id, role: "owner", email: repEmail });
+    await db
+      .update(systemUsersTable)
+      .set({ userCode: "TST" })
+      .where(and(eq(systemUsersTable.organizationId, org.id), eq(systemUsersTable.email, repEmail)));
     const inventory = await createInvoiceBundle(org.id);
     const [slab] = await db
       .select({ id: slabsTable.id, qbrSlabId: slabsTable.qbrSlabId })

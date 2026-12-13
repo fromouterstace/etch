@@ -268,7 +268,10 @@ export default function SalesInvoicing() {
   const invoiceDenLoc = (facilitiesPayload?.facilities.find((f) => f.whId === 2)?.zoneCount ?? 10) + 2;
 
   const invoices = invoicePayload?.invoices ?? [];
-  const openQuotes = useMemo(() => allQuotes.filter((q) => q.stage === 1), [allQuotes]);
+  const openQuotes = useMemo(
+    () => allQuotes.filter((q) => q.stage === 1 && q.salesRepUserId === salesRepCode),
+    [allQuotes, salesRepCode],
+  );
   const myInvoices = useMemo(
     () => invoices.filter((q) => q.salesRepUserId === salesRepCode),
     [invoices, salesRepCode],
