@@ -307,6 +307,7 @@ router.post("/procurement/plans", async (req, res, next): Promise<void> => {
       return;
     }
     const stage = getProcurementStage("draft");
+    const normalizedSupplier = supplierCode.trim().toUpperCase();
     const [existingInvoices, existingPlans] = await Promise.all([
       db
         .select({ orderCode: supplierInvoicesTable.orderCode })
@@ -315,10 +316,13 @@ router.post("/procurement/plans", async (req, res, next): Promise<void> => {
       db
         .select({ orderOrdinal: procurementPlansTable.orderOrdinal })
         .from(procurementPlansTable)
-        .where(eq(procurementPlansTable.organizationId, orgId)),
+        .where(and(eq(procurementPlansTable.organizationId, orgId), eq(procurementPlansTable.supplierCode, normalizedSupplier))),
     ]);
+    const matchingInvoiceCodes = existingInvoices
+      .map((r) => r.orderCode)
+      .filter((code) => code?.toUpperCase().endsWith(`.${normalizedSupplier}`));
     const orderOrdinal = nextOrderOrdinalForYear([
-      ...existingInvoices.map((r) => r.orderCode),
+      ...matchingInvoiceCodes,
       ...existingPlans.map((r) => r.orderOrdinal),
     ]);
     const planCode = buildProcurementPlanCode({

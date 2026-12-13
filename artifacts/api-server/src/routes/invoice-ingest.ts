@@ -649,9 +649,14 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
     };
     await createSupplierIfMissing();
 
-    // 2. Create one supplier order parent and keep material lines beneath it.
+    // 2. Create one supplier order parent (N-one is per-supplier per tenant per calendar year).
     const resolveOrderCode = async () => {
-      const [previousInvoices, previousPlans] = await Promise.all([
+      const normalizedSupplier = supplierCode.trim().toUpperCase();
+      const [previousOrders, previousInvoices, previousPlans] = await Promise.all([
+        db
+          .select({ orderCode: ordersTable.orderCode })
+          .from(ordersTable)
+          .where(and(eq(ordersTable.organizationId, orgId), eq(ordersTable.supplierCode, normalizedSupplier))),
         db
           .select({ orderCode: supplierInvoicesTable.orderCode })
           .from(supplierInvoicesTable)
@@ -659,10 +664,14 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         db
           .select({ orderOrdinal: procurementPlansTable.orderOrdinal })
           .from(procurementPlansTable)
-          .where(eq(procurementPlansTable.organizationId, orgId)),
+          .where(and(eq(procurementPlansTable.organizationId, orgId), eq(procurementPlansTable.supplierCode, normalizedSupplier))),
       ]);
+      const matchingInvoiceCodes = previousInvoices
+        .map((row) => row.orderCode)
+        .filter((code) => code?.toUpperCase().endsWith(`.${normalizedSupplier}`));
       return nextOrderOrdinalForYear([
-        ...previousInvoices.map((row) => row.orderCode),
+        ...previousOrders.map((row) => row.orderCode),
+        ...matchingInvoiceCodes,
         ...previousPlans.map((row) => row.orderOrdinal),
       ]);
     };

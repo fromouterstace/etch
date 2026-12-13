@@ -1273,7 +1273,7 @@ router.post(
         const existingOrders = await tx
           .select({ orderCode: ordersTable.orderCode })
           .from(ordersTable)
-          .where(eq(ordersTable.organizationId, orgId));
+          .where(and(eq(ordersTable.organizationId, orgId), eq(ordersTable.supplierCode, "ONB")));
         const orderOrdinal = nextOrderOrdinalForYear(
           existingOrders.map((row) => row.orderCode),
           now,

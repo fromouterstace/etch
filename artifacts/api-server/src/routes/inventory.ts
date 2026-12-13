@@ -819,11 +819,14 @@ async function findOrCreateParentOrderForContainer(input: {
       .from(suppliersTable)
       .where(and(eq(suppliersTable.organizationId, input.orgId), eq(suppliersTable.supplierCode, input.bs.supplierId)))
       .limit(1),
-    db.select({ orderCode: ordersTable.orderCode }).from(ordersTable).where(eq(ordersTable.organizationId, input.orgId)),
+    db
+      .select({ orderCode: ordersTable.orderCode })
+      .from(ordersTable)
+      .where(and(eq(ordersTable.organizationId, input.orgId), eq(ordersTable.supplierCode, input.bs.supplierId))),
     db
       .select({ orderOrdinal: procurementPlansTable.orderOrdinal })
       .from(procurementPlansTable)
-      .where(eq(procurementPlansTable.organizationId, input.orgId)),
+      .where(and(eq(procurementPlansTable.organizationId, input.orgId), eq(procurementPlansTable.supplierCode, input.bs.supplierId))),
   ]);
   const orderOrdinal = nextOrderOrdinalForYear([
     ...existingOrders.map((row) => row.orderCode),
