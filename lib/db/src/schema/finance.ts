@@ -1,8 +1,53 @@
-import { doublePrecision, foreignKey, index, integer, serial, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  check,
+  doublePrecision,
+  foreignKey,
+  index,
+  integer,
+  numeric,
+  serial,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+import { supplierInvoicesTable } from "./birthstones";
 import { organizationsTable } from "./organizations";
-import { slabsTable } from "./inventory";
+import { bundlesTable, remnantsTable, slabsTable } from "./inventory";
 import { supplierInvoiceItemsTable } from "./procurement";
+import { salesInvoicesTable } from "./sales-invoices";
 import { financeSchema } from "./schemas";
+
+export const LANDED_COST_TYPES = ["freight", "duties", "handling", "customs", "other"] as const;
+export type LandedCostType = (typeof LANDED_COST_TYPES)[number];
+
+export const COST_LAYER_TYPES = [
+  "purchase",
+  "freight",
+  "duties",
+  "handling",
+  "customs",
+  "other",
+  "remnant_split",
+  "correction",
+] as const;
+export type CostLayerType = (typeof COST_LAYER_TYPES)[number];
+
+export const COGS_ENTRY_TYPES = ["sale", "job_consumption", "adjustment", "reversal"] as const;
+export type CogsEntryType = (typeof COGS_ENTRY_TYPES)[number];
+
+export const PRICING_VARIANCE_TYPES = ["purchase_price", "freight", "yield_waste", "pricing"] as const;
+export type PricingVarianceType = (typeof PRICING_VARIANCE_TYPES)[number];
+
+export const VARIANCE_BASELINE_SOURCES = [
+  "standard_cost",
+  "po_price",
+  "quote_price",
+  "expected_yield",
+] as const;
+export type VarianceBaselineSource = (typeof VARIANCE_BASELINE_SOURCES)[number];
 
 export const slabCostLedgerTable = financeSchema.table(
   "slab_cost_ledger",
@@ -37,3 +82,167 @@ export const slabCostLedgerTable = financeSchema.table(
 
 export type SlabCostLedgerRow = typeof slabCostLedgerTable.$inferSelect;
 export type NewSlabCostLedgerRow = typeof slabCostLedgerTable.$inferInsert;
+
+export const landedCostAllocationsTable = financeSchema.table(
+  "landed_cost_allocations",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .references(() => organizationsTable.id),
+    supplierInvoiceId: integer("supplier_invoice_id").references(() => supplierInvoicesTable.id),
+    bundleId: integer("bundle_id").references(() => bundlesTable.id),
+    costType: text("cost_type").$type<LandedCostType>().notNull(),
+    totalAmountCents: bigint("total_amount_cents", { mode: "number" }).notNull(),
+    currency: text("currency").notNull().default("USD"),
+    allocationMethod: text("allocation_method").notNull().default("by_sqft"),
+    totalSqftBasis: numeric("total_sqft_basis", { precision: 12, scale: 4 }).notNull(),
+    reference: text("reference"),
+    notes: text("notes"),
+    recordedBy: text("recorded_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique("landed_cost_allocations_org_id_uq").on(table.organizationId, table.id),
+    index("landed_cost_allocations_org_created_idx").on(table.organizationId, table.createdAt),
+    foreignKey({
+      columns: [table.organizationId, table.supplierInvoiceId],
+      foreignColumns: [supplierInvoicesTable.organizationId, supplierInvoicesTable.id],
+      name: "landed_cost_allocations_org_supplier_inv_fk",
+    }),
+    foreignKey({
+      columns: [table.organizationId, table.bundleId],
+      foreignColumns: [bundlesTable.organizationId, bundlesTable.id],
+      name: "landed_cost_allocations_org_bundle_fk",
+    }),
+    check("landed_cost_allocations_type_chk", sql`${table.costType} IN ('freight', 'duties', 'handling', 'customs', 'other')`),
+    check("landed_cost_allocations_amount_chk", sql`${table.totalAmountCents} > 0 AND ${table.totalSqftBasis} > 0`),
+  ],
+);
+
+export const costLayersTable = financeSchema.table(
+  "cost_layers",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .references(() => organizationsTable.id),
+    slabId: integer("slab_id")
+      .notNull()
+      .references(() => slabsTable.id, { onDelete: "cascade" }),
+    landedCostAllocationId: integer("landed_cost_allocation_id").references(() => landedCostAllocationsTable.id),
+    layerType: text("layer_type").$type<CostLayerType>().notNull(),
+    amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+    currency: text("currency").notNull().default("USD"),
+    sqftBasis: numeric("sqft_basis", { precision: 10, scale: 4 }).notNull(),
+    notes: text("notes"),
+    recordedBy: text("recorded_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("cost_layers_org_slab_created_idx").on(table.organizationId, table.slabId, table.createdAt),
+    foreignKey({
+      columns: [table.organizationId, table.slabId],
+      foreignColumns: [slabsTable.organizationId, slabsTable.id],
+      name: "cost_layers_org_slab_fk",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.organizationId, table.landedCostAllocationId],
+      foreignColumns: [landedCostAllocationsTable.organizationId, landedCostAllocationsTable.id],
+      name: "cost_layers_org_landed_alloc_fk",
+    }),
+    check(
+      "cost_layers_type_chk",
+      sql`${table.layerType} IN ('purchase', 'freight', 'duties', 'handling', 'customs', 'other', 'remnant_split', 'correction')`,
+    ),
+    check("cost_layers_sqft_positive_chk", sql`${table.sqftBasis} > 0`),
+  ],
+);
+
+export const cogsEntriesTable = financeSchema.table(
+  "cogs_entries",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .references(() => organizationsTable.id),
+    slabId: integer("slab_id")
+      .notNull()
+      .references(() => slabsTable.id),
+    salesInvoiceId: integer("sales_invoice_id").references(() => salesInvoicesTable.id),
+    remnantId: integer("remnant_id").references(() => remnantsTable.id),
+    entryType: text("entry_type").$type<CogsEntryType>().notNull().default("sale"),
+    consumedSqft: numeric("consumed_sqft", { precision: 10, scale: 4 }).notNull(),
+    costCents: bigint("cost_cents", { mode: "number" }).notNull(),
+    revenueCents: bigint("revenue_cents", { mode: "number" }).notNull().default(0),
+    grossMarginCents: bigint("gross_margin_cents", { mode: "number" }).notNull().default(0),
+    currency: text("currency").notNull().default("USD"),
+    notes: text("notes"),
+    recordedBy: text("recorded_by").notNull(),
+    recognizedAt: timestamp("recognized_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("cogs_entries_org_recognized_idx").on(table.organizationId, table.recognizedAt),
+    foreignKey({
+      columns: [table.organizationId, table.slabId],
+      foreignColumns: [slabsTable.organizationId, slabsTable.id],
+      name: "cogs_entries_org_slab_fk",
+    }),
+    foreignKey({
+      columns: [table.organizationId, table.salesInvoiceId],
+      foreignColumns: [salesInvoicesTable.organizationId, salesInvoicesTable.id],
+      name: "cogs_entries_org_sales_inv_fk",
+    }),
+    foreignKey({
+      columns: [table.organizationId, table.remnantId],
+      foreignColumns: [remnantsTable.organizationId, remnantsTable.id],
+      name: "cogs_entries_org_remnant_fk",
+    }),
+    check("cogs_entries_type_chk", sql`${table.entryType} IN ('sale', 'job_consumption', 'adjustment', 'reversal')`),
+    check("cogs_entries_sqft_positive_chk", sql`${table.consumedSqft} > 0`),
+  ],
+);
+
+export const pricingVariancesTable = financeSchema.table(
+  "pricing_variances",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .references(() => organizationsTable.id),
+    slabId: integer("slab_id").references(() => slabsTable.id),
+    salesInvoiceId: integer("sales_invoice_id").references(() => salesInvoicesTable.id),
+    varianceType: text("variance_type").$type<PricingVarianceType>().notNull(),
+    baselineSource: text("baseline_source").$type<VarianceBaselineSource>().notNull(),
+    expectedCents: bigint("expected_cents", { mode: "number" }).notNull(),
+    actualCents: bigint("actual_cents", { mode: "number" }).notNull(),
+    varianceCents: bigint("variance_cents", { mode: "number" }).notNull(),
+    currency: text("currency").notNull().default("USD"),
+    notes: text("notes"),
+    recordedBy: text("recorded_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("pricing_variances_org_type_created_idx").on(table.organizationId, table.varianceType, table.createdAt),
+    foreignKey({
+      columns: [table.organizationId, table.slabId],
+      foreignColumns: [slabsTable.organizationId, slabsTable.id],
+      name: "pricing_variances_org_slab_fk",
+    }),
+    foreignKey({
+      columns: [table.organizationId, table.salesInvoiceId],
+      foreignColumns: [salesInvoicesTable.organizationId, salesInvoicesTable.id],
+      name: "pricing_variances_org_sales_inv_fk",
+    }),
+    check("pricing_variances_type_chk", sql`${table.varianceType} IN ('purchase_price', 'freight', 'yield_waste', 'pricing')`),
+    check(
+      "pricing_variances_baseline_chk",
+      sql`${table.baselineSource} IN ('standard_cost', 'po_price', 'quote_price', 'expected_yield')`,
+    ),
+  ],
+);
+
+export type LandedCostAllocationRow = typeof landedCostAllocationsTable.$inferSelect;
+export type CostLayerRow = typeof costLayersTable.$inferSelect;
+export type CogsEntryRow = typeof cogsEntriesTable.$inferSelect;
+export type PricingVarianceRow = typeof pricingVariancesTable.$inferSelect;

@@ -1,8 +1,10 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   check,
   foreignKey,
   index,
+  numeric,
   serial,
   integer,
   text,
@@ -192,6 +194,46 @@ export const slabsTable = inventorySchema.table(
   ],
 );
 
+export const remnantsTable = inventorySchema.table(
+  "remnants",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .references(() => organizationsTable.id),
+    parentSlabId: integer("parent_slab_id")
+      .notNull()
+      .references(() => slabsTable.id),
+    remnantCode: text("remnant_code").notNull(),
+    originalSlabSqft: numeric("original_slab_sqft", { precision: 10, scale: 4 }).notNull(),
+    consumedSqft: numeric("consumed_sqft", { precision: 10, scale: 4 }).notNull(),
+    remnantSqft: numeric("remnant_sqft", { precision: 10, scale: 4 }).notNull(),
+    allocatedCostCents: bigint("allocated_cost_cents", { mode: "number" }).notNull(),
+    consumedCostCents: bigint("consumed_cost_cents", { mode: "number" }).notNull(),
+    currency: text("currency").notNull().default("USD"),
+    denCode: text("den_code").notNull(),
+    status: integer("status").notNull().default(1),
+    notes: text("notes"),
+    createdBy: text("created_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique("remnants_org_id_uq").on(table.organizationId, table.id),
+    uniqueIndex("remnants_org_code_uidx").on(table.organizationId, table.remnantCode),
+    index("remnants_org_parent_slab_idx").on(table.organizationId, table.parentSlabId),
+    foreignKey({
+      columns: [table.organizationId, table.parentSlabId],
+      foreignColumns: [slabsTable.organizationId, slabsTable.id],
+      name: "remnants_org_parent_slab_fk",
+    }),
+    check("remnants_sqft_positive_chk", sql`${table.originalSlabSqft} > 0 AND ${table.remnantSqft} > 0 AND ${table.consumedSqft} >= 0`),
+    check("remnants_cost_nonnegative_chk", sql`${table.allocatedCostCents} >= 0 AND ${table.consumedCostCents} >= 0`),
+    check("remnants_status_chk", sql`${table.status} IN (-1, 1)`),
+  ],
+);
+
 export type ContainerRow = typeof containersTable.$inferSelect;
 export type BundleRow = typeof bundlesTable.$inferSelect;
 export type SlabRow = typeof slabsTable.$inferSelect;
+export type RemnantRow = typeof remnantsTable.$inferSelect;
+export type NewRemnantRow = typeof remnantsTable.$inferInsert;

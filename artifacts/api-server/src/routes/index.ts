@@ -28,6 +28,7 @@ import procurementRouter from "./procurement";
 import shipmentDocumentsRouter from "./shipment-documents";
 import bundlePhotosRouter from "./bundle-photos";
 import reportingRouter from "./reporting";
+import financeRouter from "./finance";
 import { requireAuth, requireTenant } from "../middlewares/tenantMiddleware";
 import { requireActiveTrialForWrites } from "../middlewares/trialEnforcementMiddleware";
 import { organizationRateLimitMiddleware } from "../middlewares/rateLimitMiddleware";
@@ -95,5 +96,6 @@ router.use(stripeOAuthRouter);
 router.use(governanceRouter);
 router.use(salesDashboardRouter);
 router.use(reportingRouter);
+router.use(financeRouter);
 
 export default router;

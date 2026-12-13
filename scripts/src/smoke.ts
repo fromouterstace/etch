@@ -41,6 +41,7 @@ const PROTECTED_API_ROUTES = [
   "/api/reporting/export",
   "/api/reporting/saved",
   "/api/reporting/views/inventory_summary",
+  "/api/finance/summary",
   "/api/suppliers/invoices/1/bundle-photos",
   "/api/storage/bundle-photos/1",
   "/api/onboarding/status",
@@ -67,6 +68,9 @@ const PROTECTED_POST_ROUTES = [
   "/api/onboarding/audit-public-inventory",
   "/api/onboarding/seed-inventory",
   "/api/super-admin/operations/pricing/update",
+  "/api/finance/landed-costs",
+  "/api/finance/remnants",
+  "/api/finance/variances",
 ];
 
 const CORE_WEB_ROUTES = [

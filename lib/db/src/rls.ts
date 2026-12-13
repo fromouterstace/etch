@@ -43,6 +43,7 @@ export const TENANT_RLS_TABLES = [
   "inventory.bundles",
   "inventory.slabs",
   "inventory.bundle_photos",
+  "inventory.remnants",
   // sales
   "sales.sales_quotes",
   "sales.quote_line_items",
@@ -56,6 +57,10 @@ export const TENANT_RLS_TABLES = [
   "payments.payment_transactions",
   // finance
   "finance.slab_cost_ledger",
+  "finance.landed_cost_allocations",
+  "finance.cost_layers",
+  "finance.cogs_entries",
+  "finance.pricing_variances",
   // warehouse
   "warehouse.organization_facilities",
   "warehouse.dens",
