@@ -74,5 +74,11 @@ describe("Order Cost Basis & COGS Engine (Order 126.7.THR)", () => {
     assert.equal(moSum, report.order.grossCost);
     assert.equal(bundleSum, report.order.grossCost);
     assert.equal(slabSum, report.order.grossCost);
+
+    const bundlePpvSum = Math.round(report.bundles.reduce((s, r) => s + r.purchasePriceVariance, 0) * 100) / 100;
+    const slabPpvSum = Math.round(report.slabs.reduce((s, r) => s + r.purchasePriceVariance, 0) * 100) / 100;
+    assert.equal(bundlePpvSum, report.order.purchasePriceVariance);
+    assert.equal(slabPpvSum, report.order.purchasePriceVariance);
+    assert.equal(report.order.ppvPerSqft, 0.0006);
   });
 });

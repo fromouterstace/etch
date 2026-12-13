@@ -22,6 +22,7 @@ interface CostMetrics {
   grossCost: number;
   cogsBasis: number;
   fobPerSqft: number;
+  ppvPerSqft?: number;
   landedCostPerSqft: number;
   grossCostPerSqft: number;
 }
@@ -78,6 +79,40 @@ function fmtSignedUsd(val: number): string {
   if (val > 0) return `+${abs}`;
   if (val < 0) return `−${abs}`;
   return abs;
+}
+
+function fmtSignedPerSqft(val: number): string {
+  const abs = Math.abs(val);
+  const digits = abs > 0 && abs < 0.01 ? 4 : 2;
+  const formatted = `$${abs.toFixed(digits)}/ft²`;
+  if (val > 0) return `+${formatted}`;
+  if (val < 0) return `−${formatted}`;
+  return formatted;
+}
+
+function resolvePpvPerSqft(m: Pick<CostMetrics, "purchasePriceVariance" | "sqFt" | "ppvPerSqft">): number {
+  if (typeof m.ppvPerSqft === "number" && Number.isFinite(m.ppvPerSqft)) return m.ppvPerSqft;
+  return m.sqFt > 0 ? m.purchasePriceVariance / m.sqFt : 0;
+}
+
+function PpvTableCell({ metrics, tdCls }: { metrics: CostMetrics; tdCls: string }) {
+  const perSqft = resolvePpvPerSqft(metrics);
+  return (
+    <td
+      className={cn(
+        tdCls,
+        "text-right",
+        metrics.purchasePriceVariance > 0
+          ? "text-amber-700"
+          : metrics.purchasePriceVariance < 0
+            ? "text-emerald-700"
+            : "text-muted-foreground",
+      )}
+    >
+      <div>{fmtSignedUsd(metrics.purchasePriceVariance)}</div>
+      <div className="text-[9px] opacity-80">{fmtSignedPerSqft(perSqft)}</div>
+    </td>
+  );
 }
 
 function CostKpiTile({
@@ -145,9 +180,7 @@ function CostHierarchyTable({
                 </td>
                 <td className={tdCls + " text-right"}>{mo.sqFt.toFixed(2)}</td>
                 <td className={tdCls + " text-right"}>{usd(mo.fobCost)}</td>
-                <td className={cn(tdCls, "text-right", mo.purchasePriceVariance > 0 ? "text-amber-700" : "text-emerald-700")}>
-                  {fmtSignedUsd(mo.purchasePriceVariance)}
-                </td>
+                <PpvTableCell metrics={mo} tdCls={tdCls} />
                 <td className={tdCls + " text-right"}>{usd(mo.customsDutyCost + mo.freightLogisticsCost)}</td>
                 <td className={tdCls + " text-right font-semibold"}>{usd(mo.landedCost)}</td>
                 <td className={tdCls + " text-right"}>{usd(mo.equipmentWearCost + mo.employmentCost)}</td>
@@ -170,6 +203,7 @@ function CostHierarchyTable({
               <th className={thCls}>Bundle</th>
               <th className={thCls + " text-right"}>Slabs · Sq Ft</th>
               <th className={thCls + " text-right"}>FOB</th>
+              <th className={thCls + " text-right"}>PPV</th>
               <th className={thCls + " text-right"}>Duty + Freight</th>
               <th className={thCls + " text-right"}>Landed</th>
               <th className={thCls + " text-right"}>Equip + Emp</th>
@@ -189,6 +223,7 @@ function CostHierarchyTable({
                 </td>
                 <td className={tdCls + " text-right"}>{b.slabCount} · {b.sqFt.toFixed(1)}</td>
                 <td className={tdCls + " text-right"}>{usd(b.fobCost)}</td>
+                <PpvTableCell metrics={b} tdCls={tdCls} />
                 <td className={tdCls + " text-right"}>{usd(b.customsDutyCost + b.freightLogisticsCost)}</td>
                 <td className={tdCls + " text-right font-semibold"}>{usd(b.landedCost)}</td>
                 <td className={tdCls + " text-right"}>{usd(b.equipmentWearCost + b.employmentCost)}</td>
@@ -211,6 +246,7 @@ function CostHierarchyTable({
             <th className={thCls}>Den</th>
             <th className={thCls + " text-right"}>Sq Ft</th>
             <th className={thCls + " text-right"}>FOB</th>
+            <th className={thCls + " text-right"}>PPV</th>
             <th className={thCls + " text-right"}>Duty + Freight</th>
             <th className={thCls + " text-right"}>Landed</th>
             <th className={thCls + " text-right"}>Equip + Emp</th>
@@ -225,6 +261,7 @@ function CostHierarchyTable({
               <td className={tdCls + " text-muted-foreground"}>{s.denCode}</td>
               <td className={tdCls + " text-right"}>{s.sqFt.toFixed(2)}</td>
               <td className={tdCls + " text-right"}>{usd(s.fobCost)}</td>
+              <PpvTableCell metrics={s} tdCls={tdCls} />
               <td className={tdCls + " text-right"}>{usd(s.customsDutyCost + s.freightLogisticsCost)}</td>
               <td className={tdCls + " text-right font-semibold"}>{usd(s.landedCost)}</td>
               <td className={tdCls + " text-right"}>{usd(s.equipmentWearCost + s.employmentCost)}</td>
@@ -296,7 +333,7 @@ export function OrderCostBasisCard({ invoiceId }: { invoiceId: number }) {
             <CostKpiTile
               label="Purchase Price Variance"
               value={fmtSignedUsd(report.order.purchasePriceVariance)}
-              sub="Invoice FOB − Proforma"
+              sub={`Invoice FOB − Proforma · ${fmtSignedPerSqft(resolvePpvPerSqft(report.order))}`}
               tone={Math.abs(report.order.purchasePriceVariance) > 5 ? "warn" : "default"}
             />
             <CostKpiTile

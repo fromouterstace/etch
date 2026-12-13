@@ -12,6 +12,7 @@ export interface CostBreakdownMetrics {
   grossCost: number;
   cogsBasis: number;
   fobPerSqft: number;
+  ppvPerSqft: number;
   landedCostPerSqft: number;
   grossCostPerSqft: number;
 }
@@ -159,6 +160,7 @@ function finalizeMetrics(parts: {
   const employmentCost = r2(parts.employmentCost);
   const grossCost = r2(landedCost + equipmentWearCost + employmentCost);
   const fobPerSqft = sqFt > 0 ? r4(fobCost / sqFt) : 0;
+  const ppvPerSqft = sqFt > 0 ? r4(purchasePriceVariance / sqFt) : 0;
   const landedCostPerSqft = sqFt > 0 ? r4(landedCost / sqFt) : 0;
   const grossCostPerSqft = sqFt > 0 ? r4(grossCost / sqFt) : 0;
   return {
@@ -175,6 +177,7 @@ function finalizeMetrics(parts: {
     grossCost,
     cogsBasis: grossCost,
     fobPerSqft,
+    ppvPerSqft,
     landedCostPerSqft,
     grossCostPerSqft,
   };
