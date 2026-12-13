@@ -486,11 +486,13 @@ export default function Home() {
             <a href="#sales" className="transition-colors hover:text-white">
               Pricing
             </a>
-            <a href="#nigel" className="transition-colors hover:text-white">
+            <a
+              href="https://calendar.notion.so/meet/stacybradford/chat"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="transition-colors hover:text-white"
+            >
               Book a Demo
-            </a>
-            <a href="#integrations" className="transition-colors hover:text-white">
-              BYOPP
             </a>
           </nav>
 
