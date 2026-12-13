@@ -418,7 +418,7 @@ export default function Home() {
             style={DISPLAY_FONT}
           >
             <span className="text-[#E13D2A]">e</span>
-            <span className="text-white">tch</span>
+            <span className="text-white">tch.</span>
           </a>
 
           <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start sm:gap-10">
@@ -452,10 +452,30 @@ export default function Home() {
               </div>
             </div>
 
+            <div className="flex flex-col items-center sm:items-start">
+              <p className="text-[12px] font-bold text-white">For Clients</p>
+              <div className="mt-1.5 flex flex-col items-center gap-1 font-mono text-[11px] sm:items-start">
+                <Link href="/faq" className="transition-colors hover:text-white">
+                  FAQ
+                </Link>
+                <Link href="/blog" className="transition-colors hover:text-white">
+                  Blog
+                </Link>
+                <a
+                  href="https://calendar.notion.so/meet/stacybradford/chat"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="transition-colors hover:text-white"
+                >
+                  Book a Demo
+                </a>
+                <Link href="/login?mode=trial" className="transition-colors hover:text-white">
+                  Start Your Free 30 Day Trial
+                </Link>
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 font-mono text-[11px] sm:pt-0.5">
-              <Link href="/faq" className="transition-colors hover:text-white">
-                FAQ
-              </Link>
               <Link href="/own-your-data" className="transition-colors hover:text-white">
                 Own Your Data
               </Link>
