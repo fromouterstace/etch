@@ -102,7 +102,7 @@ export default function InviteAcceptPage({ token }: { token: string }) {
           <Button
             className="w-full"
             onClick={() => {
-              window.location.href = apiUrl(`/api/login?returnTo=${returnTo}`);
+              window.location.href = apiUrl(`/login?returnTo=${returnTo}`);
             }}
             data-testid="button-invite-signin"
           >
