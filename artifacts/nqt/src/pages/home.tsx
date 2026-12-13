@@ -144,9 +144,7 @@ export function EtchLandingSurface({ mode = "home" }: { mode?: EtchLandingMode }
               href="/onboarding"
               data-testid="button-landing-trial"
               className="inline-flex items-center justify-center rounded-full bg-[#DF3E2E] px-5 py-1.5 text-sm font-medium text-white transition-colors hover:bg-[#C93425]"
-            >
-              Start your Organization&apos;s Freeish Trial
-            </Link>
+            >Start Your 30 Day Free Trial</Link>
           </>
         ) : (
           <>
