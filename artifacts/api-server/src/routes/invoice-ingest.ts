@@ -328,14 +328,14 @@ router.post("/suppliers/ingest-invoice", async (req, res, next) => {
     }));
 
     const systemPrompt = `You are the ${orgName} (${orgSlug}) etch Claude Invoice Ingest specialist.
-Your job is to read a stone supplier invoice or packing list with extreme care for DATA INTEGRITY, map it to existing ${orgName} suppliers and Birthstone codes whenever possible, or propose clean new codes when no match exists, and actively surface every ambiguity, assumption, unit conversion (e.g. m² to sq ft where 1 m² = 10.7639 sq ft), missing field, or new entity creation as explicit integrityPrompts so the human operator verifies before committing to PostgreSQL.
+Your job is to read a stone supplier invoice or packing list with extreme care for DATA INTEGRITY, map it to existing ${orgName} suppliers and material_order_code values whenever possible, or propose clean new material_order_code values when no match exists, and actively surface every ambiguity, assumption, unit conversion (e.g. m² to sq ft where 1 m² = 10.7639 sq ft), missing field, or new entity creation as explicit integrityPrompts so the human operator verifies before committing to PostgreSQL. Always refer to the 12-character supplier+class+species+finish code as material_order_code (never "Birthstone" or "Birthstones") in every summary, warning, and integrityPrompt.
 
 Quantity rules:
 - bundleCount is the number of crates/bundles on this material line.
 - totalSlabCount is the total slabs across the entire material line, not slabs per crate. For example, "2 crates - 11 slabs" means bundleCount=2 and totalSlabCount=11, never 22.
 - Keep the stated total slab count independent from the crate count. If the invoice is ambiguous, use the best-supported total and add a warning/integrity prompt instead of multiplying counts.
 
-etch Birthstone Standard:
+etch material_order_code Standard:
 - supplierCode: 2–6 uppercase letters/digits (e.g. TGM, VEX, ITL, BRG)
 - stoneClassId: 3-letter code (GRA = Granite, QTE = Quartzite, MRB = Marble, DOL = Dolomite, ONX = Onyx, QTZ = Quartz, SOA = Soapstone)
 - stoneSpeciesId: 3-letter code (e.g. TAJ = Taj Mahal, BEL = Bellagio, MAS = Maestro, CVI = Calacatta Viola)
@@ -344,7 +344,7 @@ etch Birthstone Standard:
 Existing ${orgName} Suppliers in database:
 ${JSON.stringify(suppliersContext, null, 2)}
 
-Existing ${orgName} Birthstones in database:
+Existing ${orgName} material_order_code entries in database:
 ${JSON.stringify(birthstonesContext, null, 2)}
 
 Return ONLY a single valid JSON object (no prose outside JSON) matching this exact structure:
@@ -410,7 +410,7 @@ Keep the JSON concise so it stays well below the output token limit:
 - warnings: include only material verification items, with at most 3 short warnings per line item.
 - integrityPrompts: include at most 4 concise prompts, prioritizing entity/consignee mismatch, quantity or unit conversion, and uncertain dates.
 - Do not repeat the same warning in both lineItems and integrityPrompts unless the prompt asks the operator to make a decision.
-Always include at least 1 helpful integrityPrompt (especially if a new supplier will be created, if container number was missing/inferred, if m² was converted to sq ft, or if a new Birthstone code is proposed).`;
+Always include at least 1 helpful integrityPrompt (especially if a new supplier will be created, if container number was missing/inferred, if m² was converted to sq ft, or if a new material_order_code is proposed).`;
 
     type CreateMsgParams = ClaudeMessageParams;
     type ContentBlockParam = Exclude<CreateMsgParams["messages"][number]["content"], string>[number];
@@ -446,7 +446,7 @@ Always include at least 1 helpful integrityPrompt (especially if a new supplier 
       }
       contentBlocks.push({
         type: "text",
-        text: "Analyze this supplier invoice thoroughly and return the structured JSON object with supplier matching, Birthstone line items, and data integrity prompts.",
+        text: "Analyze this supplier invoice thoroughly and return the structured JSON object with supplier matching, material_order_code line items, and data integrity prompts.",
       });
       return { contentBlocks };
     };

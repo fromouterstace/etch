@@ -143,7 +143,7 @@ function InvoiceDoneStep({
         </div>
         {commitResult.birthstonesCreated.length > 0 && (
           <div className="text-xs text-emerald-900">
-            New Birthstones registered:{" "}
+            New material_order_code entries registered:{" "}
             <span className="font-mono font-semibold">{commitResult.birthstonesCreated.join(", ")}</span>
           </div>
         )}
@@ -408,7 +408,7 @@ function InvoiceLineItemsGate({
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-foreground text-background">{previewCode}</span>
                   <span className={cn("text-[11px] px-2 py-0.5 rounded-full font-medium", item.existingBirthstoneId ? "bg-emerald-50 text-emerald-700" : "bg-blue-50 text-blue-700")}>
-                    {item.existingBirthstoneId ? "Existing Birthstone" : "New Birthstone"}
+                    {item.existingBirthstoneId ? "Existing material_order_code" : "New material_order_code"}
                   </span>
                   <span className="text-xs text-muted-foreground">{item.rawDescription}</span>
                 </div>
@@ -447,7 +447,7 @@ function InvoiceLineItemsGate({
 
       <label className="flex items-center gap-2.5 pt-2 border-t border-border/60 cursor-pointer text-xs font-medium">
         <Checkbox data-testid="check-confirm-items" checked={itemsConfirmed} onCheckedChange={(v) => setItemsConfirmed(Boolean(v))} />
-        <span>I confirm all Birthstone codes, crate and total slab quantities, and $/sq ft pricing.</span>
+        <span>I confirm all material_order_code values, crate and total slab quantities, and $/sq ft pricing.</span>
       </label>
     </div>
   );
