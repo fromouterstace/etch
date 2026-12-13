@@ -6,6 +6,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
 import Home from '@/pages/home';
 import Login from '@/pages/login';
+import WipPage from '@/pages/wip-page';
 import OwnYourDataPage from '@/pages/own-your-data';
 import OnsiteInventory from '@/pages/onsite-inventory';
 import OnboardingPage from '@/pages/onboarding';
@@ -97,6 +98,9 @@ function Router() {
   return (
     <Switch>
       <Route path="/" component={Home} />
+      <Route path="/pricing">{() => <WipPage title="Pricing" />}</Route>
+      <Route path="/blog">{() => <WipPage title="Blog" />}</Route>
+      <Route path="/faq">{() => <WipPage title="FAQ" />}</Route>
       <Route path="/login" component={Login} />
       <Route path="/own-your-data" component={OwnYourDataPage} />
       <Route path="/onboarding" component={OnboardingPage} />
