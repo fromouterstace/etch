@@ -14,23 +14,46 @@ import { useOperator } from "@/lib/operator";
 import { useInvalidateAll } from "@/lib/invalidate";
 import { usd, when, errMsg, phaseOf } from "@/lib/fmt";
 
-type SlabDetailPayload = SlabDetailType;
+type SlabCostBasisBreakdown = {
+  orderCode: string;
+  fobCost: number;
+  allocatedFreight: number;
+  allocatedDuty: number;
+  landedCost: number;
+  landedCostPerSqft: number;
+  equipmentWearCost: number;
+  employmentCost: number;
+  grossCost: number;
+  grossCostPerSqft: number;
+  rates: {
+    equipmentWearCostPerSqft: number;
+    employmentCostPerSqft: number;
+    combinedOverheadPerSqft: number;
+  };
+};
+
+type SlabDetailPayload = SlabDetailType & { costBasisBreakdown?: SlabCostBasisBreakdown | null };
 type SlabRecord = SlabDetailPayload["slab"];
 
-function buildSlabSummarySpecs(s: SlabRecord): Array<[string, string]> {
+function buildSlabSummarySpecs(
+  s: SlabRecord,
+  cost: SlabCostBasisBreakdown | null | undefined,
+): Array<[string, string]> {
   return [
-    ["QBR right", s.qbrRightRef],
     ["Dimensions", (s.slabWidth ?? s.lengthIn) + " x " + (s.slabHeight ?? s.widthIn) + " in"],
     ["Area", (s.slabSqft ?? s.sqFt).toFixed(2) + " sf"],
+    ["Landed cost basis", cost ? `${usd(cost.landedCost)} (${usd(cost.landedCostPerSqft)}/sf)` : usd(s.slabCostBasis)],
+    ["Gross / COGS basis", cost ? `${usd(cost.grossCost)} (${usd(cost.grossCostPerSqft)}/sf)` : "—"],
     ["Quote price", usd(s.salesQuotePrice)],
-    ["Bundle", "#" + s.bundleId],
-    ["Container", "#" + s.containerId],
     ["Origin Den", s.originalDenCode ?? "—"],
     ["Active quote", s.activeQuoteCode ?? "none"],
   ];
 }
 
-function buildSlabPackingListSpecs(s: SlabRecord): Array<[string, string]> {
+function buildSlabPackingListSpecs(
+  s: SlabRecord,
+  cost: SlabCostBasisBreakdown | null | undefined,
+): Array<[string, string]> {
   const fmt = (value: number | null | undefined, digits: number, suffix: string) =>
     value != null ? `${value.toFixed(digits)} ${suffix}` : "—";
   return [
@@ -45,13 +68,20 @@ function buildSlabPackingListSpecs(s: SlabRecord): Array<[string, string]> {
     ["slab_sqm", fmt(s.slabSqm, 4, "m²")],
     ["slab_net_kg", fmt(s.slabNetKg, 2, "kg")],
     ["slab_gross_kg", fmt(s.slabGrossKg, 2, "kg")],
-    ["slab_cost_basis", usd(s.slabCostBasis)],
+    ["supplier_fob_cost", usd(cost?.fobCost ?? s.slabCostBasis)],
+    ["allocated_freight", cost ? usd(cost.allocatedFreight) : "—"],
+    ["allocated_duty", cost ? usd(cost.allocatedDuty) : "—"],
+    ["landed_cost_basis", cost ? usd(cost.landedCost) : "—"],
+    ["equipment_depreciation", cost ? usd(cost.equipmentWearCost) : "—"],
+    ["cost_of_labor", cost ? usd(cost.employmentCost) : "—"],
+    ["gross_cogs_basis", cost ? usd(cost.grossCost) : "—"],
     ["slab_set_retail_price", usd(s.slabSetRetailPrice)],
   ];
 }
 
 function SlabHeroCard({
   s,
+  cost,
   next,
   canRollback,
   awaitingOrderUnpack,
@@ -59,6 +89,7 @@ function SlabHeroCard({
   onOpenRollback,
 }: {
   s: SlabRecord;
+  cost: SlabCostBasisBreakdown | null | undefined;
   next: SlabDetailPayload["nextStage"];
   canRollback: boolean;
   awaitingOrderUnpack: boolean;
@@ -77,7 +108,7 @@ function SlabHeroCard({
           <div className="font-display text-xl mt-1">{s.speciesName} <span className="text-muted-foreground">{s.finishName}</span></div>
           <div className="flex flex-wrap gap-2 mt-3 items-center"><Birth code={s.birthstoneCode} /><span className="text-xs text-muted-foreground">{s.stoneClassName} · {s.supplierName}</span></div>
           <dl className="grid grid-cols-2 md:grid-cols-4 gap-x-4 gap-y-3 mt-5 text-sm">
-            {buildSlabSummarySpecs(s).map(([k, v]) => (
+            {buildSlabSummarySpecs(s, cost).map(([k, v]) => (
               <div key={k} className="min-w-0">
                 <dt className="font-mono text-[9.5px] uppercase tracking-widest text-muted-foreground">{k}</dt>
                 <dd className="font-mono text-[12.5px] mt-0.5 break-all">
@@ -231,7 +262,8 @@ export default function SlabDetail() {
 
   if (isError) return <ErrorState onRetry={() => refetch()} msg={errMsg(error)} />;
   if (isLoading || !data) return <div className="space-y-4"><div className="h-28 bg-foreground/5 animate-pulse rounded-sm" /><TableSkeleton rows={8} /></div>;
-  const { slab: s, movementMemos, nextStage: next, canRollback } = data;
+  const detailData = data as SlabDetailPayload;
+  const { slab: s, costBasisBreakdown: cost, movementMemos, nextStage: next, canRollback } = detailData;
   const awaitingOrderUnpack = s.movementStage >= 5 && s.movementStage < 8;
   const needsDen = Boolean(next && next.denPattern.startsWith("2.("));
   const needsPrice = Boolean(next && /quote|price|sale/i.test(next.warehouseEvent + " " + (next.salesQuoteEvent ?? "")));
@@ -251,6 +283,7 @@ export default function SlabDetail() {
       <Link href="/inventory" data-testid="link-back-inventory" className="inline-flex items-center gap-1.5 text-xs font-mono text-muted-foreground hover:text-foreground mb-4"><ArrowLeft className="w-3.5 h-3.5" />INVENTORY</Link>
       <SlabHeroCard
         s={s}
+        cost={cost}
         next={next}
         canRollback={canRollback}
         awaitingOrderUnpack={awaitingOrderUnpack}
@@ -258,9 +291,9 @@ export default function SlabDetail() {
         onOpenRollback={() => setROpen(true)}
       />
 
-      <Panel title="Supplier Packing List Line Item" meta={s.bundleCode ? `Bundle ${s.bundleCode} · Slab ${s.slabNo ?? "—"}` : "Pending packing list"} className="mb-6">
+      <Panel title="Supplier Packing List Line Item & Cost Basis" meta={s.bundleCode ? `Bundle ${s.bundleCode} · Slab ${s.slabNo ?? "—"}` : "Pending packing list"} className="mb-6">
         <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-3.5 text-sm" data-testid="slab-packing-list-specs">
-          {buildSlabPackingListSpecs(s).map(([label, value]) => (
+          {buildSlabPackingListSpecs(s, cost).map(([label, value]) => (
             <div key={label} className="min-w-0">
               <dt className="font-mono text-[10px] tracking-wide text-muted-foreground">{label}</dt>
               <dd className="font-mono text-[13px] font-medium mt-0.5 break-all" data-testid={`spec-${label}`}>{value}</dd>

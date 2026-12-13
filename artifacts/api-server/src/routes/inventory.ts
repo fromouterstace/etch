@@ -45,6 +45,7 @@ import {
   resolveDenForStage,
 } from "../lib/nqt-standards";
 import { mapMemoRow } from "./dashboard";
+import { loadOrderCostBasisForInvoice } from "./finance-costing";
 import { getFacilityZoneCounts } from "../lib/facilities";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 import {
@@ -2079,18 +2080,45 @@ router.get("/slabs/:id", async (req, res, next) => {
       )
       .orderBy(desc(movementMemosTable.version), desc(movementMemosTable.id));
 
-    const materialMap = slab.materialOrderRowId == null
-      ? new Map<number, MaterialCatalogEntry>()
-      : await listMaterialCatalogByOrderRowIds(
-          getTenantOrgId(req),
-          [slab.materialOrderRowId],
-        );
+    const orgId = getTenantOrgId(req);
+    const [materialMap, [parentContainer]] = await Promise.all([
+      slab.materialOrderRowId == null
+        ? Promise.resolve(new Map<number, MaterialCatalogEntry>())
+        : listMaterialCatalogByOrderRowIds(orgId, [slab.materialOrderRowId]),
+      db
+        .select({ supplierInvoiceId: containersTable.supplierInvoiceId })
+        .from(containersTable)
+        .where(and(eq(containersTable.organizationId, orgId), eq(containersTable.id, slab.containerId)))
+        .limit(1),
+    ]);
     const formatted = await formatSlab(slab, undefined, undefined, undefined, materialMap);
     const nextStage =
       slab.movementStage < 20 ? getStageDef(slab.movementStage + 1) : null;
 
+    let costBasisBreakdown: Record<string, unknown> | null = null;
+    if (parentContainer?.supplierInvoiceId) {
+      const orderReport = await loadOrderCostBasisForInvoice(orgId, parentContainer.supplierInvoiceId);
+      const slabCost = orderReport?.slabs.find((row) => row.slabId === slab.id);
+      if (orderReport && slabCost) {
+        costBasisBreakdown = {
+          orderCode: orderReport.orderCode,
+          fobCost: slabCost.fobCost,
+          allocatedFreight: slabCost.freightLogisticsCost,
+          allocatedDuty: slabCost.customsDutyCost,
+          landedCost: slabCost.landedCost,
+          landedCostPerSqft: slabCost.landedCostPerSqft,
+          equipmentWearCost: slabCost.equipmentWearCost,
+          employmentCost: slabCost.employmentCost,
+          grossCost: slabCost.grossCost,
+          grossCostPerSqft: slabCost.grossCostPerSqft,
+          rates: orderReport.rates,
+        };
+      }
+    }
+
     res.json({
       slab: formatted,
+      costBasisBreakdown,
       movementMemos: memos.map(mapMemoRow),
       nextStage,
       canRollback: slab.movementStage > -2 && slab.activeQuoteId == null,

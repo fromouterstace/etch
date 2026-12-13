@@ -535,14 +535,7 @@ async function loadInvoiceHierarchyForCostBasis(organizationId: number, invoiceI
   };
 }
 
-router.get("/finance/invoices/:invoiceId/cost-basis", async (req: Request, res: Response) => {
-  const organizationId = getTenantOrgId(req);
-  const invoiceId = Number(req.params.invoiceId);
-  if (!Number.isInteger(invoiceId) || invoiceId <= 0) {
-    res.status(400).json({ error: "Invalid supplier invoice ID." });
-    return;
-  }
-
+export async function loadOrderCostBasisForInvoice(organizationId: number, invoiceId: number) {
   const [[org], [invoice]] = await Promise.all([
     db
       .select({
@@ -559,10 +552,7 @@ router.get("/finance/invoices/:invoiceId/cost-basis", async (req: Request, res: 
       .limit(1),
   ]);
 
-  if (!invoice) {
-    res.status(404).json({ error: "Supplier invoice not found." });
-    return;
-  }
+  if (!invoice) return null;
 
   const normalizedContainer = invoice.containerNumber.replace(/[\s-]/g, "").toUpperCase();
   const [lines, shipmentDocs, hierarchy] = await Promise.all([
@@ -602,7 +592,7 @@ router.get("/finance/invoices/:invoiceId/cost-basis", async (req: Request, res: 
     hierarchy.slabs.reduce((s, sl) => s + sl.sqFt, 0);
   const landed = reconcileLandedCost(matchingDocs, fobTotalUsd, totalSqFt);
 
-  const report = computeOrderCostBasis({
+  return computeOrderCostBasis({
     orderCode: invoice.orderCode ?? invoice.vendorInvoiceNumber,
     containerNumber: normalizedContainer,
     vendorInvoiceNumber: invoice.vendorInvoiceNumber,
@@ -627,6 +617,21 @@ router.get("/finance/invoices/:invoiceId/cost-basis", async (req: Request, res: 
     bundles: hierarchy.bundles,
     slabs: hierarchy.slabs,
   });
+}
+
+router.get("/finance/invoices/:invoiceId/cost-basis", async (req: Request, res: Response) => {
+  const organizationId = getTenantOrgId(req);
+  const invoiceId = Number(req.params.invoiceId);
+  if (!Number.isInteger(invoiceId) || invoiceId <= 0) {
+    res.status(400).json({ error: "Invalid supplier invoice ID." });
+    return;
+  }
+
+  const report = await loadOrderCostBasisForInvoice(organizationId, invoiceId);
+  if (!report) {
+    res.status(404).json({ error: "Supplier invoice not found." });
+    return;
+  }
 
   res.json(report);
 });
