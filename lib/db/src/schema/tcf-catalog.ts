@@ -81,6 +81,46 @@ export const stoneSpeciesTable = tcfSchema.table(
   ],
 );
 
+export const stonesTable = tcfSchema.table(
+  "stones",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .references(() => organizationsTable.id),
+    stoneId: text("stone_id").notNull(),
+    stoneClassId: text("stone_class_id").notNull(),
+    stoneSpeciesId: text("stone_species_id").notNull(),
+    name: text("name").notNull(),
+    category: text("category").notNull().default(""),
+    description: text("description").notNull().default(""),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("stones_org_stone_id_uidx").on(table.organizationId, table.stoneId),
+    uniqueIndex("stones_org_class_species_uidx").on(
+      table.organizationId,
+      table.stoneClassId,
+      table.stoneSpeciesId,
+    ),
+    foreignKey({
+      columns: [table.organizationId, table.stoneClassId],
+      foreignColumns: [stoneClassesTable.organizationId, stoneClassesTable.stoneClassId],
+      name: "stones_org_class_fk",
+    }),
+    foreignKey({
+      columns: [table.organizationId, table.stoneSpeciesId],
+      foreignColumns: [stoneSpeciesTable.organizationId, stoneSpeciesTable.stoneSpeciesId],
+      name: "stones_org_species_fk",
+    }),
+    check("stones_stone_id_format_chk", sql`${table.stoneId} ~ '^[A-Z0-9]{6}$'`),
+    check(
+      "stones_stone_id_composition_chk",
+      sql`${table.stoneId} = ${table.stoneClassId} || ${table.stoneSpeciesId}`,
+    ),
+  ],
+);
+
 export const stoneFinishesTable = tcfSchema.table(
   "stone_finishes",
   {
@@ -183,6 +223,7 @@ export const materialOrderCodesTable = tcfSchema.table(
 export type StoneSupplierRow = typeof stoneSuppliersTable.$inferSelect;
 export type StoneClassRow = typeof stoneClassesTable.$inferSelect;
 export type StoneSpeciesRow = typeof stoneSpeciesTable.$inferSelect;
+export type StoneRow = typeof stonesTable.$inferSelect;
 export type StoneFinishRow = typeof stoneFinishesTable.$inferSelect;
 export type MaterialCodeRow = typeof materialCodesTable.$inferSelect;
 export type MaterialOrderCodeRow = typeof materialOrderCodesTable.$inferSelect;

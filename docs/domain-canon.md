@@ -17,7 +17,7 @@ Authoritative engineering reference translating the **etch Foundational Standard
 | Stone Class ID (`stone_class_id`) | 3 uppercase alphanumeric characters | `QTE` | `tcf.stone_classes` |
 | Stone Species ID (`stone_species_id`) | 3 uppercase alphanumeric characters; each species is tied to its scientific class | `TAJ` | `tcf.stone_species` |
 | Stone Finish ID (`stone_finish_id`) | 3 uppercase alphanumeric characters | `POL` | `tcf.stone_finishes` |
-| Natural Stone ID (`natural_stone_id`) | `<CLS><SPE>` (6 characters) | `QTETAJ` | Class + species |
+| Natural Stone ID (`stone_id`) | `<CLS><SPE>` (6 characters) | `QTETAJ` | `tcf.stones` (Class + species) |
 | Material Code (`material_code`) | `<CLS><SPE><FIN>` (9 characters); the table stores its name and description | `QTETAJPOL` | `tcf.material_codes` |
 | Material Order Code (`material_order_code`) | `<SUP><material_code>` (12 characters) | `THRQTETAJPOL` | `tcf.material_order_codes` |
 | Physical Container ID (`container_id`) | Supplier-assigned identifier (4 letters + 7 digits) | `FCIU6384095` | `procurement.physical_containers` |

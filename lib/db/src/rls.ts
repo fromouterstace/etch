@@ -23,6 +23,7 @@ export const TENANT_RLS_TABLES = [
   "tcf.stone_suppliers",
   "tcf.stone_classes",
   "tcf.stone_species",
+  "tcf.stones",
   "tcf.stone_finishes",
   "tcf.material_codes",
   "tcf.material_order_codes",
