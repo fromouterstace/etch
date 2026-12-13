@@ -74,10 +74,12 @@ function formatTimestampStatus(entry: { status: "known" | "unknown"; timestamp: 
 }
 
 function OperationalMetricsCard({
+  hasReason,
   metrics,
   range,
   onRangeChange,
 }: {
+  hasReason: boolean;
   metrics: OperationalMetrics | undefined;
   range: MetricsRange;
   onRangeChange: (next: MetricsRange) => void;
@@ -103,7 +105,10 @@ function OperationalMetricsCard({
         </div>
       </div>
 
-      {metrics && (
+      {!hasReason && (
+        <p className="text-xs text-muted-foreground">Apply a reason above to load signups, active users, revenue, churn, and 5xx error metrics.</p>
+      )}
+      {hasReason && metrics && (
         <>
           <p className="text-[11px] text-muted-foreground">
             Window: {new Date(metrics.windowStart).toLocaleDateString()} – {new Date(metrics.windowEnd).toLocaleDateString()}
@@ -164,11 +169,13 @@ function OperationalMetricsCard({
 }
 
 function BackgroundJobsCard({
+  hasReason,
   jobsData,
   canRetry,
   reason,
   onRetried,
 }: {
+  hasReason: boolean;
   jobsData: JobsResponse | undefined;
   canRetry: boolean;
   reason: string;
@@ -204,7 +211,10 @@ function BackgroundJobsCard({
         <h3 className="text-sm font-semibold">Background Jobs & Queues</h3>
       </div>
 
-      {jobsData && (
+      {!hasReason && (
+        <p className="text-xs text-muted-foreground">Apply a reason above to load background job status and retry failed safe-retry runs.</p>
+      )}
+      {hasReason && jobsData && (
         <>
           <div className="grid gap-2 sm:grid-cols-2 text-xs">
             {jobsData.jobs.map((job) => (
@@ -255,7 +265,7 @@ function BackgroundJobsCard({
   );
 }
 
-function SystemHealthCard({ health }: { health: HealthResponse | undefined }) {
+function SystemHealthCard({ hasReason, health }: { hasReason: boolean; health: HealthResponse | undefined }) {
   return (
     <Card className="p-4 space-y-3">
       <div className="flex items-center gap-2">
@@ -263,7 +273,10 @@ function SystemHealthCard({ health }: { health: HealthResponse | undefined }) {
         <h3 className="text-sm font-semibold">System Health & Deploy / Migration History</h3>
       </div>
 
-      {health && (
+      {!hasReason && (
+        <p className="text-xs text-muted-foreground">Apply a reason above to check live app uptime, database latency, and deploy/migration history.</p>
+      )}
+      {hasReason && health && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
           <div className="rounded-md border border-border p-3 space-y-1">
             <div className="text-muted-foreground">Application</div>
@@ -335,12 +348,11 @@ export function AdminOperationsPanel({
     enabled: hasReason,
   });
 
-  if (!hasReason) return null;
-
   return (
     <div className="space-y-4">
-      <OperationalMetricsCard metrics={metrics.data} range={range} onRangeChange={setRange} />
+      <OperationalMetricsCard hasReason={hasReason} metrics={metrics.data} range={range} onRangeChange={setRange} />
       <BackgroundJobsCard
+        hasReason={hasReason}
         jobsData={jobs.data}
         canRetry={role === "master_admin"}
         reason={reason}
@@ -349,7 +361,7 @@ export function AdminOperationsPanel({
           onAuditChanged();
         }}
       />
-      <SystemHealthCard health={health.data} />
+      <SystemHealthCard hasReason={hasReason} health={health.data} />
     </div>
   );
 }

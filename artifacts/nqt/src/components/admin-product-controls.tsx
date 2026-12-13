@@ -75,11 +75,13 @@ async function sendOpsRequest<T>(
 
 function FeatureFlagsSection({
   flags,
+  hasReason,
   canWrite,
   reason,
   onChanged,
 }: {
   flags: FeatureFlagItem[];
+  hasReason: boolean;
   canWrite: boolean;
   reason: string;
   onChanged: () => void;
@@ -196,7 +198,9 @@ function FeatureFlagsSection({
         </form>
       )}
 
-      {flags.length === 0 ? (
+      {!hasReason ? (
+        <p className="text-xs text-muted-foreground">Apply a reason above to load feature flags and enable editing.</p>
+      ) : flags.length === 0 ? (
         <p className="text-xs text-muted-foreground">No feature flags configured yet.</p>
       ) : (
         <div className="divide-y divide-border text-xs">
@@ -240,11 +244,13 @@ function FeatureFlagsSection({
 
 function QuotaOverridesSection({
   overrides,
+  hasReason,
   canWrite,
   reason,
   onChanged,
 }: {
   overrides: QuotaOverrideItem[];
+  hasReason: boolean;
   canWrite: boolean;
   reason: string;
   onChanged: () => void;
@@ -312,7 +318,9 @@ function QuotaOverridesSection({
         </form>
       )}
 
-      {overrides.length === 0 ? (
+      {!hasReason ? (
+        <p className="text-xs text-muted-foreground">Apply a reason above to load quota and rate-limit overrides.</p>
+      ) : overrides.length === 0 ? (
         <p className="text-xs text-muted-foreground">No active quota or rate-limit overrides.</p>
       ) : (
         <div className="divide-y divide-border text-xs">
@@ -340,11 +348,13 @@ function QuotaOverridesSection({
 
 function AnnouncementsSection({
   announcements,
+  hasReason,
   canWrite,
   reason,
   onChanged,
 }: {
   announcements: AnnouncementItem[];
+  hasReason: boolean;
   canWrite: boolean;
   reason: string;
   onChanged: () => void;
@@ -429,7 +439,9 @@ function AnnouncementsSection({
         </form>
       )}
 
-      {announcements.length === 0 ? (
+      {!hasReason ? (
+        <p className="text-xs text-muted-foreground">Apply a reason above to load and publish maintenance announcements.</p>
+      ) : announcements.length === 0 ? (
         <p className="text-xs text-muted-foreground">No announcements configured.</p>
       ) : (
         <div className="divide-y divide-border text-xs">
@@ -506,12 +518,11 @@ export function AdminProductControls({
     enabled: hasReason,
   });
 
-  if (!hasReason) return null;
-
   return (
     <div className="space-y-4">
       <FeatureFlagsSection
         flags={flags.data?.flags ?? []}
+        hasReason={hasReason}
         canWrite={canWrite}
         reason={reason}
         onChanged={() => {
@@ -521,6 +532,7 @@ export function AdminProductControls({
       />
       <QuotaOverridesSection
         overrides={overrides.data?.overrides ?? []}
+        hasReason={hasReason}
         canWrite={canWrite}
         reason={reason}
         onChanged={() => {
@@ -530,6 +542,7 @@ export function AdminProductControls({
       />
       <AnnouncementsSection
         announcements={announcements.data?.announcements ?? []}
+        hasReason={hasReason}
         canWrite={canWrite}
         reason={reason}
         onChanged={() => {

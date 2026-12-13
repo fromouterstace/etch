@@ -556,11 +556,18 @@ function SuperAdminKpiGrid({ summary }: { summary: SuperAdminOverview["summary"]
   );
 }
 
+const QUICK_ADMIN_REASONS = [
+  "Routine operations review",
+  "Customer support lookup",
+  "Billing and account review",
+] as const;
+
 function AdminReasonPanel(props: {
   reason: string;
   reasonInput: string;
   onInput: (value: string) => void;
   onApply: (event: React.FormEvent<HTMLFormElement>) => void;
+  onQuickApply: (value: string) => void;
 }) {
   return (
     <Panel title="Required reason" icon={ShieldAlert}>
@@ -575,9 +582,24 @@ function AdminReasonPanel(props: {
         />
         <Button type="submit" disabled={props.reasonInput.trim().length < 5}>Apply reason</Button>
       </form>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <span className="text-xs text-muted-foreground">Quick unlock:</span>
+        {QUICK_ADMIN_REASONS.map((preset) => (
+          <Button
+            key={preset}
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 text-xs"
+            onClick={() => props.onQuickApply(preset)}
+          >
+            {preset}
+          </Button>
+        ))}
+      </div>
       <p className="mt-2 text-xs text-muted-foreground">
         Enter at least five characters. The reason is recorded with each search, view, and change.
-        {props.reason && <span className="ml-1">Current reason: “{props.reason}”</span>}
+        {props.reason && <span className="ml-1 font-medium text-foreground">Current reason: “{props.reason}”</span>}
       </p>
     </Panel>
   );
@@ -770,7 +792,18 @@ function SuperAdminOverviewPanel(props: {
   onExport: (org: OrgHealthRow) => void;
   onRequestDelete: (org: OrgHealthRow) => void;
 }) {
-  if (!props.hasReason) return <Panel title="Admin data locked" icon={ShieldAlert}><p className="text-sm text-muted-foreground">Enter a reason above to load platform metrics and support tools.</p></Panel>;
+  if (!props.hasReason) {
+    return (
+      <div className="space-y-4">
+        <Panel title="Completed Organizations — Health, Engagement & Support Actions" icon={Building2}>
+          <p className="text-xs text-muted-foreground">Apply a reason above to load organization health, engagement (DAU/WAU/MAU), billing controls, and tenant export/delete actions.</p>
+        </Panel>
+        <Panel title="SEO / AEO / GEO Monitoring" icon={Globe}>
+          <p className="text-xs text-muted-foreground">Apply a reason above to view and run site visibility audits.</p>
+        </Panel>
+      </div>
+    );
+  }
   if (props.overview.isError) return <ErrorState msg={errMsg(props.overview.error)} onRetry={() => props.overview.refetch()} />;
   if (!props.overview.data) return <TableSkeleton rows={6} />;
   const { summary, organizations, incompleteSignups } = props.overview.data;
@@ -1035,6 +1068,10 @@ export default function SuperAdminPage() {
         reasonInput={reasonInput}
         onInput={setReasonInput}
         onApply={applyAdminReason}
+        onQuickApply={(preset) => {
+          setReasonInput(preset);
+          setAdminReason(preset);
+        }}
       />
 
       <AdminLookupPanel

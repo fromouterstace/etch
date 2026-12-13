@@ -436,6 +436,7 @@ function PlatformAnnouncementBanner() {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
+  const [location] = useLocation();
   const [open, setOpen] = useState(false);
   const [endingImpersonation, setEndingImpersonation] = useState(false);
   const { organization, supportImpersonation } = useOperator();
@@ -520,7 +521,7 @@ export function Shell({ children }: { children: ReactNode }) {
         )}
         <main className="flex-1 px-4 md:px-7 py-6 max-w-[1400px] w-full mx-auto">
           <PlatformAnnouncementBanner />
-          <OnboardingFinishBanner />
+          {location !== "/super-admin" && <OnboardingFinishBanner />}
           {children}
         </main>
       </div>
