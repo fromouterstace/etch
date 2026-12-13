@@ -86,7 +86,7 @@ describe("Sales Quote Builder — Canonical IDs, Hold Rollback & Gmail Payload",
 
     assert.match(decoded, /To: client@example\.com/);
     assert.match(decoded, /Reply-To: stacy@texascounterfitters\.com/);
-    assert.equal(decodedSubject, "Texas Counter Fitters — Sales Quote SBR121020261");
+    assert.equal(decodedSubject, "👋 Highland - Texas Counter Fitters Sales Quote SBR121020261");
     assert.match(decoded, /909 N Bowser Rd, Richardson, TX 75081/);
     assert.match(decoded, /Stacy Bradford/);
     assert.match(decoded, /stacy@texascounterfitters\.com/);

@@ -174,9 +174,16 @@ function buildRfc2822Message(params: {
   return Buffer.from(headers.join("\r\n"), "utf8").toString("base64url");
 }
 
+function clientFirstName(fullName: string): string {
+  const trimmed = fullName.trim();
+  if (!trimmed) return "there";
+  return trimmed.split(/\s+/)[0] || trimmed;
+}
+
 export function buildQuoteEmailRaw(input: QuoteEmailPayload): string {
   const companyName = input.companyName?.trim() || "Texas Counter Fitters";
-  const subject = `${companyName} — Sales Quote ${input.quoteCode}`;
+  const firstName = clientFirstName(input.clientName);
+  const subject = `👋 ${firstName} - ${companyName} Sales Quote ${input.quoteCode}`;
   const rowsHtml = lineItemsHtml(input);
   const discount = discountRow(input);
   const tax = salesTaxRow(input);
