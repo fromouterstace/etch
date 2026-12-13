@@ -89,6 +89,73 @@ type InvoiceQuoteDetail = {
 
 type SalesInvoiceRow = SalesInvoiceSummary[][number];
 
+function isInvoiceClosed(invRow: SalesInvoiceRow): boolean {
+  return (
+    invRow.stage === 0 ||
+    invRow.stage >= 4 ||
+    /paid|refunded|void|cancel|closed/i.test(invRow.stageLabel ?? "")
+  );
+}
+
+function SalesInvoiceRowsTable({ rows }: { rows: SalesInvoiceRow[] }) {
+  return (
+    <div className="bg-card border border-card-border rounded-sm overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr>
+            <th className={th}>Sales Invoice ID</th><th className={th}>Source Quote</th><th className={th}>Client</th>
+            <th className={th}>Rep</th><th className={th}>Status &amp; Stage</th><th className={th + " text-right"}>Slabs</th>
+            <th className={th + " text-right"}>Total</th><th className={th}>Created</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((invRow) => {
+            const isClosed = isInvoiceClosed(invRow);
+            const closedLabel = invRow.stage >= 4 || /paid/i.test(invRow.stageLabel ?? "")
+              ? "Closed · Paid"
+              : "Closed · Lost";
+            return (
+              <tr key={invRow.id} className={rowCls} data-testid={`row-invoice-${invRow.id}`}>
+                <td className={td}>
+                  <Link href={`/quotes/${invRow.sourceQuoteId}`} className="font-mono text-[12px] font-semibold text-primary hover:underline">
+                    {invRow.invoiceCode ?? "—"}
+                  </Link>
+                </td>
+                <td className={td + " font-mono text-[11px] text-muted-foreground"}>{invRow.quoteCode}</td>
+                <td className={td}>
+                  <div>{invRow.clientName}</div>
+                  {invRow.clientEmail && <div className="text-[11px] text-muted-foreground">{invRow.clientEmail}</div>}
+                </td>
+                <td className={td + " font-mono text-[11px]"}>{invRow.employeeInitials}</td>
+                <td className={td}>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      data-testid={`badge-invoice-open-closed-${invRow.id}`}
+                      className={
+                        isClosed
+                          ? "font-mono text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded-sm bg-rose-50 text-rose-700 border border-rose-200"
+                          : "font-mono text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded-sm bg-emerald-50 text-emerald-800 border border-emerald-200"
+                      }
+                    >
+                      {isClosed ? closedLabel : "Open"}
+                    </span>
+                    <span className="text-xs px-1.5 py-0.5 rounded-sm bg-primary/10 text-primary">
+                      <span className="font-mono mr-1">{invRow.stage}</span>{invRow.stageLabel}
+                    </span>
+                  </div>
+                </td>
+                <td className={td + " text-right font-mono"}>{invRow.slabCount}</td>
+                <td className={td + " text-right font-mono font-semibold"}>{usd(invRow.totalAmount)}</td>
+                <td className={td + " text-xs"}>{day(invRow.createdAt)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function SalesInvoicesTable({
   isError,
   error,
@@ -116,42 +183,48 @@ function SalesInvoicesTable({
       </Empty>
     );
   }
+  const openInvoices = visibleInvoices.filter((invRow) => !isInvoiceClosed(invRow));
+  const closedInvoices = visibleInvoices.filter((invRow) => isInvoiceClosed(invRow));
+
   return (
-    <div className="bg-card border border-card-border rounded-sm overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr>
-            <th className={th}>Sales Invoice ID</th><th className={th}>Source Quote</th><th className={th}>Client</th>
-            <th className={th}>Rep</th><th className={th}>Stage</th><th className={th + " text-right"}>Slabs</th>
-            <th className={th + " text-right"}>Total</th><th className={th}>Created</th>
-          </tr>
-        </thead>
-        <tbody>
-          {visibleInvoices.map((invRow) => (
-            <tr key={invRow.id} className={rowCls} data-testid={`row-invoice-${invRow.id}`}>
-              <td className={td}>
-                <Link href={`/quotes/${invRow.sourceQuoteId}`} className="font-mono text-[12px] font-semibold text-primary hover:underline">
-                  {invRow.invoiceCode ?? "—"}
-                </Link>
-              </td>
-              <td className={td + " font-mono text-[11px] text-muted-foreground"}>{invRow.quoteCode}</td>
-              <td className={td}>
-                <div>{invRow.clientName}</div>
-                {invRow.clientEmail && <div className="text-[11px] text-muted-foreground">{invRow.clientEmail}</div>}
-              </td>
-              <td className={td + " font-mono text-[11px]"}>{invRow.employeeInitials}</td>
-              <td className={td}>
-                <span className="text-xs px-1.5 py-0.5 rounded-sm bg-primary/10 text-primary">
-                  <span className="font-mono mr-1">{invRow.stage}</span>{invRow.stageLabel}
-                </span>
-              </td>
-              <td className={td + " text-right font-mono"}>{invRow.slabCount}</td>
-              <td className={td + " text-right font-mono font-semibold"}>{usd(invRow.totalAmount)}</td>
-              <td className={td + " text-xs"}>{day(invRow.createdAt)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="space-y-6">
+      <section className="space-y-2.5" data-testid="section-open-sales-invoices">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold">Open Sales Invoices</h2>
+            <span className="font-mono text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+              {openInvoices.length}
+            </span>
+          </div>
+          <span className="text-xs text-muted-foreground">Issued invoices awaiting full payment</span>
+        </div>
+        {openInvoices.length === 0 ? (
+          <div className="rounded-sm border border-dashed border-card-border bg-card/50 px-4 py-5 text-center text-xs text-muted-foreground">
+            No open sales invoices.
+          </div>
+        ) : (
+          <SalesInvoiceRowsTable rows={openInvoices} />
+        )}
+      </section>
+
+      <section className="space-y-2.5" data-testid="section-closed-sales-invoices">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold">Closed Sales Invoices</h2>
+            <span className="font-mono text-[11px] px-2 py-0.5 rounded-full bg-secondary text-muted-foreground border border-border">
+              {closedInvoices.length}
+            </span>
+          </div>
+          <span className="text-xs text-muted-foreground">Paid-in-full, cancelled/lost, and archived invoices</span>
+        </div>
+        {closedInvoices.length === 0 ? (
+          <div className="rounded-sm border border-dashed border-card-border bg-card/50 px-4 py-5 text-center text-xs text-muted-foreground">
+            No closed sales invoices yet.
+          </div>
+        ) : (
+          <SalesInvoiceRowsTable rows={closedInvoices} />
+        )}
+      </section>
     </div>
   );
 }

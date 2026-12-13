@@ -90,6 +90,80 @@ type BuilderDetail = {
 
 type QuoteListRow = SalesQuote;
 
+function isQuoteClosed(q: QuoteListRow): boolean {
+  return q.stage === 0 || q.stage >= 4 || Boolean(q.paidAt || q.cancelledAt);
+}
+
+function SalesQuoteRowsTable({
+  rows,
+  onResumeDraft,
+}: {
+  rows: QuoteListRow[];
+  onResumeDraft: (id: number) => void;
+}) {
+  return (
+    <div className="bg-card border border-card-border rounded-sm overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr>
+            <th className={th}>Sales Quote ID</th><th className={th}>Sales Invoice ID</th><th className={th}>Contact</th>
+            <th className={th}>Rep</th><th className={th}>Status &amp; Stage</th><th className={th + " text-right"}>Slabs</th>
+            <th className={th + " text-right"}>Discount</th><th className={th + " text-right"}>Total</th>
+            <th className={th}>Created</th><th className={th}>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((q) => {
+            const isClosed = isQuoteClosed(q);
+            const closedReason = q.paidAt || q.stage >= 4 ? "Closed · Won" : q.cancelledAt || q.stage === 0 ? "Closed · Lost" : "Closed";
+            return (
+              <tr key={q.id} className={rowCls} data-testid={"row-quote-" + q.id}>
+                <td className={td}>
+                  <Link href={"/quotes/" + q.id} className="font-mono text-[12px] font-medium text-primary hover:underline">{q.quoteCode}</Link>
+                </td>
+                <td className={td + " font-mono text-[11px] text-muted-foreground"}>{q.invoiceCode ?? "—"}</td>
+                <td className={td}>
+                  <div>{q.clientName}</div>
+                  {q.clientEmail && <div className="text-[11px] text-muted-foreground">{q.clientEmail}</div>}
+                </td>
+                <td className={td + " font-mono text-[11px]"}>{q.employeeInitials}</td>
+                <td className={td}>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      data-testid={`badge-quote-open-closed-${q.id}`}
+                      className={
+                        isClosed
+                          ? "font-mono text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded-sm bg-rose-50 text-rose-700 border border-rose-200"
+                          : "font-mono text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded-sm bg-emerald-50 text-emerald-800 border border-emerald-200"
+                      }
+                    >
+                      {isClosed ? closedReason : "Open"}
+                    </span>
+                    <span className="text-xs px-1.5 py-0.5 rounded-sm bg-primary/10 text-primary">
+                      <span className="font-mono mr-1">{q.stage}</span>{q.stageLabel}
+                    </span>
+                  </div>
+                </td>
+                <td className={td + " text-right font-mono"}>{q.slabCount}</td>
+                <td className={td + " text-right font-mono text-muted-foreground"}>{q.discountTotal ? "-" + usd(q.discountTotal) : "—"}</td>
+                <td className={td + " text-right font-mono font-semibold"}>{usd(q.totalAmount)}</td>
+                <td className={td + " text-xs"}>{day(q.createdAt)}</td>
+                <td className={td}>
+                  {q.stage === -1 ? (
+                    <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onResumeDraft(q.id)}>Resume Draft</Button>
+                  ) : (
+                    <Link href={"/quotes/" + q.id} className="text-xs font-medium text-primary hover:underline">View</Link>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function SalesQuotesTable({
   isError,
   error,
@@ -121,67 +195,48 @@ function SalesQuotesTable({
       </Empty>
     );
   }
+  const openQuotes = visibleQuotes.filter((q) => !isQuoteClosed(q));
+  const closedQuotes = visibleQuotes.filter((q) => isQuoteClosed(q));
+
   return (
-    <div className="bg-card border border-card-border rounded-sm overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr>
-            <th className={th}>Sales Quote ID</th><th className={th}>Sales Invoice ID</th><th className={th}>Contact</th>
-            <th className={th}>Rep</th><th className={th}>Stage</th><th className={th + " text-right"}>Slabs</th>
-            <th className={th + " text-right"}>Discount</th><th className={th + " text-right"}>Total</th>
-            <th className={th}>Created</th><th className={th}>Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          {visibleQuotes.map((q) => (
-            <tr key={q.id} className={rowCls} data-testid={"row-quote-" + q.id}>
-              <td className={td}>
-                <Link href={"/quotes/" + q.id} className="font-mono text-[12px] font-medium text-primary hover:underline">{q.quoteCode}</Link>
-              </td>
-              <td className={td + " font-mono text-[11px] text-muted-foreground"}>{q.invoiceCode ?? "—"}</td>
-              <td className={td}>
-                <div>{q.clientName}</div>
-                {q.clientEmail && <div className="text-[11px] text-muted-foreground">{q.clientEmail}</div>}
-              </td>
-              <td className={td + " font-mono text-[11px]"}>{q.employeeInitials}</td>
-              <td className={td}>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(() => {
-                    const isClosed = q.stage === 0 || q.stage >= 4 || Boolean(q.paidAt || q.cancelledAt);
-                    const closedReason = q.paidAt || q.stage >= 4 ? "Closed · Won" : q.cancelledAt || q.stage === 0 ? "Closed · Lost" : "Closed";
-                    return (
-                      <span
-                        data-testid={`badge-quote-open-closed-${q.id}`}
-                        className={
-                          isClosed
-                            ? "font-mono text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded-sm bg-rose-50 text-rose-700 border border-rose-200"
-                            : "font-mono text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded-sm bg-emerald-50 text-emerald-800 border border-emerald-200"
-                        }
-                      >
-                        {isClosed ? closedReason : "Open"}
-                      </span>
-                    );
-                  })()}
-                  <span className="text-xs px-1.5 py-0.5 rounded-sm bg-primary/10 text-primary">
-                    <span className="font-mono mr-1">{q.stage}</span>{q.stageLabel}
-                  </span>
-                </div>
-              </td>
-              <td className={td + " text-right font-mono"}>{q.slabCount}</td>
-              <td className={td + " text-right font-mono text-muted-foreground"}>{q.discountTotal ? "-" + usd(q.discountTotal) : "—"}</td>
-              <td className={td + " text-right font-mono font-semibold"}>{usd(q.totalAmount)}</td>
-              <td className={td + " text-xs"}>{day(q.createdAt)}</td>
-              <td className={td}>
-                {q.stage === -1 ? (
-                  <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onResumeDraft(q.id)}>Resume Draft</Button>
-                ) : (
-                  <Link href={"/quotes/" + q.id} className="text-xs font-medium text-primary hover:underline">View</Link>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="space-y-6">
+      <section className="space-y-2.5" data-testid="section-builder-open-quotes">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold">Open Sales Quotes</h2>
+            <span className="font-mono text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+              {openQuotes.length}
+            </span>
+          </div>
+          <span className="text-xs text-muted-foreground">Active drafts, sent quotes, and open orders</span>
+        </div>
+        {openQuotes.length === 0 ? (
+          <div className="rounded-sm border border-dashed border-card-border bg-card/50 px-4 py-5 text-center text-xs text-muted-foreground">
+            No open sales quotes.
+          </div>
+        ) : (
+          <SalesQuoteRowsTable rows={openQuotes} onResumeDraft={onResumeDraft} />
+        )}
+      </section>
+
+      <section className="space-y-2.5" data-testid="section-builder-closed-quotes">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold">Closed Sales Quotes</h2>
+            <span className="font-mono text-[11px] px-2 py-0.5 rounded-full bg-secondary text-muted-foreground border border-border">
+              {closedQuotes.length}
+            </span>
+          </div>
+          <span className="text-xs text-muted-foreground">Won, lost/cancelled, and closed quotes</span>
+        </div>
+        {closedQuotes.length === 0 ? (
+          <div className="rounded-sm border border-dashed border-card-border bg-card/50 px-4 py-5 text-center text-xs text-muted-foreground">
+            No closed sales quotes yet.
+          </div>
+        ) : (
+          <SalesQuoteRowsTable rows={closedQuotes} onResumeDraft={onResumeDraft} />
+        )}
+      </section>
     </div>
   );
 }
