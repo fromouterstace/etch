@@ -3082,3 +3082,10 @@ BEGIN
     );
   END LOOP;
 END $$;
+
+-- =============================================================================
+-- 0020: Organization COGS Overhead Rates (Equipment Wear & Tear + Employment $/ft²)
+-- =============================================================================
+ALTER TABLE tenants.organizations
+  ADD COLUMN IF NOT EXISTS equipment_wear_cost_per_sqft NUMERIC(10, 4) NOT NULL DEFAULT 0.3300,
+  ADD COLUMN IF NOT EXISTS employment_cost_per_sqft NUMERIC(10, 4) NOT NULL DEFAULT 0.3300;

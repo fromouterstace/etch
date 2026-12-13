@@ -111,6 +111,8 @@ router.get("/settings/organization", async (req, res, next) => {
       employeeCount: org.employeeCount ?? null,
       companyAddress: org.companyAddress ?? null,
       phoneNumber: org.phoneNumber ?? null,
+      equipmentWearCostPerSqft: Number(org.equipmentWearCostPerSqft ?? 0.33),
+      employmentCostPerSqft: Number(org.employmentCostPerSqft ?? 0.33),
       updatedAt: org.updatedAt.toISOString(),
     });
   } catch (err) {
@@ -167,6 +169,45 @@ function parseGoogleTagIdPatch(
   return { ok: true, value: trimmed };
 }
 
+function parseCostPerSqftPatch(
+  raw: unknown,
+  fallback: string,
+  label: string,
+): { ok: true; value: string } | { ok: false; error: string } {
+  if (raw === undefined) return { ok: true, value: fallback };
+  const num = typeof raw === "string" ? Number(raw.trim()) : Number(raw);
+  if (!Number.isFinite(num) || num < 0 || num > 1000) {
+    return { ok: false, error: `${label} must be a non-negative dollar amount per ft² (0 to 1000).` };
+  }
+  return { ok: true, value: num.toFixed(4) };
+}
+
+function parseOverheadRatesPatch(
+  body: { googleTagId?: unknown; equipmentWearCostPerSqft?: unknown; employmentCostPerSqft?: unknown },
+  current: typeof organizationsTable.$inferSelect,
+) {
+  const googleTag = parseGoogleTagIdPatch(body.googleTagId, current.googleTagId ?? null);
+  if (!googleTag.ok) return googleTag;
+  const equipWear = parseCostPerSqftPatch(
+    body.equipmentWearCostPerSqft,
+    current.equipmentWearCostPerSqft ?? "0.3300",
+    "Cost of equipment wear and tear",
+  );
+  if (!equipWear.ok) return equipWear;
+  const empCost = parseCostPerSqftPatch(
+    body.employmentCostPerSqft,
+    current.employmentCostPerSqft ?? "0.3300",
+    "Cost of employment",
+  );
+  if (!empCost.ok) return empCost;
+  return {
+    ok: true as const,
+    googleTagId: googleTag.value,
+    equipmentWearCostPerSqft: equipWear.value,
+    employmentCostPerSqft: empCost.value,
+  };
+}
+
 function parseOrganizationPatchFields(
   body: {
     name?: unknown;
@@ -176,6 +217,8 @@ function parseOrganizationPatchFields(
     employeeCount?: unknown;
     companyAddress?: unknown;
     phoneNumber?: unknown;
+    equipmentWearCostPerSqft?: unknown;
+    employmentCostPerSqft?: unknown;
   },
   current: typeof organizationsTable.$inferSelect,
 ) {
@@ -212,8 +255,8 @@ function parseOrganizationPatchFields(
   );
   if (!phone.ok) return phone;
 
-  const googleTag = parseGoogleTagIdPatch(body.googleTagId, current.googleTagId ?? null);
-  if (!googleTag.ok) return googleTag;
+  const overhead = parseOverheadRatesPatch(body, current);
+  if (!overhead.ok) return overhead;
 
   return {
     ok: true as const,
@@ -221,10 +264,12 @@ function parseOrganizationPatchFields(
       name: nextName,
       logoUrl: nextLogo,
       websiteUrl: nextWebsite,
-      googleTagId: googleTag.value,
+      googleTagId: overhead.googleTagId,
       employeeCount: employeeCount.value,
       companyAddress: address.value,
       phoneNumber: phone.value,
+      equipmentWearCostPerSqft: overhead.equipmentWearCostPerSqft,
+      employmentCostPerSqft: overhead.employmentCostPerSqft,
     },
   };
 }
@@ -281,6 +326,8 @@ router.patch("/settings/organization", async (req, res, next) => {
       employeeCount?: unknown;
       companyAddress?: unknown;
       phoneNumber?: unknown;
+      equipmentWearCostPerSqft?: unknown;
+      employmentCostPerSqft?: unknown;
     };
 
     const [current] = await db
@@ -332,6 +379,8 @@ router.patch("/settings/organization", async (req, res, next) => {
       employeeCount: updated!.employeeCount ?? null,
       companyAddress: updated!.companyAddress ?? null,
       phoneNumber: updated!.phoneNumber ?? null,
+      equipmentWearCostPerSqft: Number(updated!.equipmentWearCostPerSqft ?? 0.33),
+      employmentCostPerSqft: Number(updated!.employmentCostPerSqft ?? 0.33),
       updatedAt: updated!.updatedAt.toISOString(),
     });
   } catch (err) {

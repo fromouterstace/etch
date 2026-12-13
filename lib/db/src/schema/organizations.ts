@@ -1,4 +1,4 @@
-import { boolean, integer, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, integer, numeric, serial, text, timestamp } from "drizzle-orm/pg-core";
 import { tenantsSchema } from "./schemas";
 
 export const DEFAULT_ORG_SLUG = "tcf";
@@ -35,6 +35,8 @@ export const organizationsTable = tenantsSchema.table("organizations", {
   planTier: text("plan_tier").notNull().default("trial"), // trial | starter | pro | enterprise
   trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }),
   storageBucket: text("storage_bucket"), // NULL = shared default bucket (tenants/{org_id}/...); set for dedicated enterprise bucket
+  equipmentWearCostPerSqft: numeric("equipment_wear_cost_per_sqft", { precision: 10, scale: 4 }).notNull().default("0.3300"),
+  employmentCostPerSqft: numeric("employment_cost_per_sqft", { precision: 10, scale: 4 }).notNull().default("0.3300"),
   status: text("status").notNull().default("active"), // active | suspended
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true })

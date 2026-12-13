@@ -43,6 +43,7 @@ import {
 import { SupplierInvoiceIngestDialog } from "@/components/supplier-invoice-ingest-dialog";
 import { ShipmentDocumentPacket, type ShipmentDocumentRecord } from "@/components/shipment-document-packet";
 import { BundlePhotoAssignment } from "@/components/bundle-photo-assignment";
+import { OrderCostBasisCard } from "@/components/order-cost-basis-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -380,6 +381,10 @@ function SupplierOrderDetailsDialog({
                 supplierId={supplier.id}
                 supplierCode={supplier.supplierCode}
               />
+
+              {activeOrder.invoices.map((invRow) => (
+                <OrderCostBasisCard key={`cost-basis-${invRow.id}`} invoiceId={invRow.id} />
+              ))}
 
               {activeOrder.invoices.map((invRow) => (
                 <BundlePhotoAssignment

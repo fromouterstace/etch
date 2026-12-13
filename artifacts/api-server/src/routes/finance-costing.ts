@@ -1,10 +1,15 @@
-import { and, desc, eq, inArray, lte, or, isNull, gte } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lte, or, isNull, gte } from "drizzle-orm";
 import { Router, type IRouter, type Request, type Response } from "express";
 import {
+  bundlesTable,
+  containersTable,
   costAllocationsTable,
   db,
   inventoryIssuesTable,
   inventoryReceiptsTable,
+  materialOrdersTable,
+  organizationsTable,
+  shipmentDocumentsTable,
   slabCostLedgerTable,
   slabsTable,
   standardCostsTable,
@@ -28,6 +33,8 @@ import {
   computePartialSlabCogsRelief,
   computePurchasePriceVariance,
 } from "../lib/line-item-costing";
+import { computeOrderCostBasis } from "../lib/order-cost-basis";
+import { reconcileLandedCost } from "../lib/shipment-documents-domain";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 
 const router: IRouter = Router();
@@ -415,6 +422,212 @@ router.get("/finance/invoices/:invoiceId/line-item-costs", async (req: Request, 
     totalPurchasePriceVariance,
     lines: lineSummaries,
   });
+});
+
+async function loadInvoiceHierarchyForCostBasis(organizationId: number, invoiceId: number) {
+  const materialOrders = await db
+    .select({
+      id: materialOrdersTable.id,
+      materialOrderCode: materialOrdersTable.materialOrderCode,
+    })
+    .from(materialOrdersTable)
+    .where(
+      and(
+        eq(materialOrdersTable.organizationId, organizationId),
+        eq(materialOrdersTable.status, 1),
+        eq(materialOrdersTable.supplierInvoiceId, invoiceId),
+      ),
+    );
+  const moCodeById = new Map(materialOrders.map((m) => [m.id, m.materialOrderCode]));
+  const moIds = materialOrders.map((m) => m.id);
+
+  const bundles = moIds.length > 0
+    ? await db
+        .select({
+          bundleId: bundlesTable.id,
+          bundleQbrId: bundlesTable.qbrBundleId,
+          materialOrderRowId: bundlesTable.materialOrderRowId,
+          crateCode: bundlesTable.supplierBundleCode,
+          blockCode: bundlesTable.supplierBlockCode,
+          denCode: bundlesTable.denCode,
+        })
+        .from(bundlesTable)
+        .where(
+          and(
+            eq(bundlesTable.organizationId, organizationId),
+            eq(bundlesTable.status, 1),
+            inArray(bundlesTable.materialOrderRowId, moIds),
+          ),
+        )
+        .orderBy(asc(bundlesTable.id))
+    : await db
+        .select({
+          bundleId: bundlesTable.id,
+          bundleQbrId: bundlesTable.qbrBundleId,
+          materialOrderRowId: bundlesTable.materialOrderRowId,
+          crateCode: bundlesTable.supplierBundleCode,
+          blockCode: bundlesTable.supplierBlockCode,
+          denCode: bundlesTable.denCode,
+        })
+        .from(bundlesTable)
+        .innerJoin(containersTable, eq(containersTable.id, bundlesTable.containerId))
+        .where(
+          and(
+            eq(bundlesTable.organizationId, organizationId),
+            eq(bundlesTable.status, 1),
+            eq(containersTable.organizationId, organizationId),
+            eq(containersTable.supplierInvoiceId, invoiceId),
+          ),
+        )
+        .orderBy(asc(bundlesTable.id));
+
+  const bundleIds = bundles.map((b) => b.bundleId);
+  const bundleMoCode = new Map(
+    bundles.map((b) => [
+      b.bundleId,
+      (b.materialOrderRowId ? moCodeById.get(b.materialOrderRowId) : null) ??
+        b.bundleQbrId.replace(/\.\d+$/, ""),
+    ]),
+  );
+  const slabs = bundleIds.length > 0
+    ? await db
+        .select({
+          slabId: slabsTable.id,
+          qbrSlabId: slabsTable.qbrSlabId,
+          bundleId: slabsTable.bundleId,
+          slabSqft: slabsTable.slabSqft,
+          sqFt: slabsTable.sqFt,
+          denCode: slabsTable.denCode,
+        })
+        .from(slabsTable)
+        .where(
+          and(
+            eq(slabsTable.organizationId, organizationId),
+            eq(slabsTable.status, 1),
+            inArray(slabsTable.bundleId, bundleIds),
+          ),
+        )
+        .orderBy(asc(slabsTable.qbrSlabId))
+    : [];
+
+  return {
+    bundles: bundles.map((b) => ({
+      bundleId: b.bundleId,
+      bundleQbrId: b.bundleQbrId,
+      materialOrderCode: bundleMoCode.get(b.bundleId) ?? b.bundleQbrId.replace(/\.\d+$/, ""),
+      crateCode: b.crateCode ?? null,
+      blockCode: b.blockCode ?? null,
+      denCode: b.denCode,
+    })),
+    slabs: slabs.map((s) => {
+      const areaSqft = Number(s.slabSqft ?? s.sqFt ?? 0);
+      return {
+        slabId: s.slabId,
+        qbrSlabId: s.qbrSlabId,
+        bundleId: s.bundleId,
+        materialOrderCode: bundleMoCode.get(s.bundleId) ?? s.qbrSlabId.replace(/\.\d+\.\d+$/, ""),
+        sqFt: areaSqft,
+        sqM: areaSqft / SQFT_PER_SQM,
+        denCode: s.denCode,
+      };
+    }),
+  };
+}
+
+router.get("/finance/invoices/:invoiceId/cost-basis", async (req: Request, res: Response) => {
+  const organizationId = getTenantOrgId(req);
+  const invoiceId = Number(req.params.invoiceId);
+  if (!Number.isInteger(invoiceId) || invoiceId <= 0) {
+    res.status(400).json({ error: "Invalid supplier invoice ID." });
+    return;
+  }
+
+  const [[org], [invoice]] = await Promise.all([
+    db
+      .select({
+        equipmentWearCostPerSqft: organizationsTable.equipmentWearCostPerSqft,
+        employmentCostPerSqft: organizationsTable.employmentCostPerSqft,
+      })
+      .from(organizationsTable)
+      .where(eq(organizationsTable.id, organizationId))
+      .limit(1),
+    db
+      .select()
+      .from(supplierInvoicesTable)
+      .where(and(eq(supplierInvoicesTable.organizationId, organizationId), eq(supplierInvoicesTable.id, invoiceId)))
+      .limit(1),
+  ]);
+
+  if (!invoice) {
+    res.status(404).json({ error: "Supplier invoice not found." });
+    return;
+  }
+
+  const normalizedContainer = invoice.containerNumber.replace(/[\s-]/g, "").toUpperCase();
+  const [lines, shipmentDocs, hierarchy] = await Promise.all([
+    db
+      .select()
+      .from(supplierInvoiceItemsTable)
+      .where(
+        and(
+          eq(supplierInvoiceItemsTable.organizationId, organizationId),
+          eq(supplierInvoiceItemsTable.supplierInvoiceId, invoiceId),
+        ),
+      )
+      .orderBy(asc(supplierInvoiceItemsTable.lineNumber), asc(supplierInvoiceItemsTable.id)),
+    db
+      .select()
+      .from(shipmentDocumentsTable)
+      .where(
+        and(
+          eq(shipmentDocumentsTable.organizationId, organizationId),
+          eq(shipmentDocumentsTable.status, 1),
+        ),
+      ),
+    loadInvoiceHierarchyForCostBasis(organizationId, invoiceId),
+  ]);
+
+  const matchingDocs = shipmentDocs.filter(
+    (d) =>
+      (invoice.orderId != null && d.orderId === invoice.orderId) ||
+      (d.containerNumber ?? "").replace(/[\s-]/g, "").toUpperCase() === normalizedContainer,
+  );
+  const proformaDoc = matchingDocs.find((d) => d.docType === "proforma_invoice" && d.totalAmountUsd != null);
+  const fobTotalUsd =
+    Number(invoice.totalFob ?? invoice.totalAmount ?? 0) ||
+    lines.reduce((s, l) => s + Number(l.lineTotal ?? 0), 0);
+  const totalSqFt =
+    lines.reduce((s, l) => s + Number(l.invoicedSqft ?? 0), 0) ||
+    hierarchy.slabs.reduce((s, sl) => s + sl.sqFt, 0);
+  const landed = reconcileLandedCost(matchingDocs, fobTotalUsd, totalSqFt);
+
+  const report = computeOrderCostBasis({
+    orderCode: invoice.orderCode ?? invoice.vendorInvoiceNumber,
+    containerNumber: normalizedContainer,
+    vendorInvoiceNumber: invoice.vendorInvoiceNumber,
+    fobTotalUsd,
+    proformaTotalUsd: proformaDoc?.totalAmountUsd != null ? Number(proformaDoc.totalAmountUsd) : null,
+    customsDutyUsd: landed.customsDutyUsd,
+    freightLogisticsUsd: landed.freightLogisticsUsd,
+    dutyDeduplicated: landed.dutyDeduplicated,
+    equipmentWearCostPerSqft: Number(org?.equipmentWearCostPerSqft ?? 0.33),
+    employmentCostPerSqft: Number(org?.employmentCostPerSqft ?? 0.33),
+    lines: lines.map((l) => ({
+      lineId: l.id,
+      lineNumber: l.lineNumber,
+      materialOrderCode: l.materialOrderId ?? `LINE-${l.lineNumber}`,
+      productDescription: l.productDescription,
+      invoicedSqm: Number(l.invoicedSqm ?? 0),
+      invoicedSqft: Number(l.invoicedSqft ?? 0),
+      unitPricePerSqm: l.unitPricePerSqm != null ? Number(l.unitPricePerSqm) : null,
+      unitPricePerSqft: l.unitPricePerSqft != null ? Number(l.unitPricePerSqft) : null,
+      lineTotal: Number(l.lineTotal ?? 0),
+    })),
+    bundles: hierarchy.bundles,
+    slabs: hierarchy.slabs,
+  });
+
+  res.json(report);
 });
 
 export default router;
