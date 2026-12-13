@@ -1,12 +1,15 @@
 import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
-import { Grid3x3, LayoutDashboard, BarChart3, RotateCw, Filter, Package, Search, ArrowRight, FileText, Sparkles, ChevronDown, ChevronRight } from "lucide-react";
+import { Grid3x3, LayoutDashboard, BarChart3, RotateCw, Filter, Package, Search, ArrowRight, FileText, Sparkles, ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
 import { useGetDenMap, getGetDenMapQueryKey, useListBirthstones, useGetDashboardSummary, useListSlabs, getListSlabsQueryKey, useListBundles, useListQuotes, useAdvanceContainerStage, useAdvancePhysicalContainerStage, useAdvanceBundleStage, useAdvanceSlabStage, type Bundle, type DenSlotSummary, type SalesQuote } from "@workspace/api-client-react";
 import { PageHeader, Panel, Qbr, Den, Stage, Birth, ErrorState, TableSkeleton, Empty, th, td, rowCls } from "@/components/bits";
 import { SupplierPackingListIngestDialog } from "@/components/supplier-packing-list-ingest-dialog";
 import { TcfBundleConfirmDialog } from "@/components/tcf-bundle-confirm-dialog";
 import { ShipmentDocumentPacket } from "@/components/shipment-document-packet";
+import { OrderCostBasisCard } from "@/components/order-cost-basis-card";
+import { BundlePhotoAssignment } from "@/components/bundle-photo-assignment";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -878,6 +881,54 @@ function canAdvanceWarehouseOrder(order: DenSlotSummary["orders"][number]): bool
   return order.physicalContainerRowId != null || (order.materials[0]?.id ?? 0) > 0;
 }
 
+function WarehouseDenOrderAdvanceBlock({
+  order,
+  invoiceReviewed,
+  setInvoiceReviewed,
+  setPackingListOrder,
+  advancePending,
+  onAdvanceOrder,
+}: {
+  order: DenSlotSummary["orders"][number];
+  invoiceReviewed: Record<number, boolean>;
+  setInvoiceReviewed: React.Dispatch<React.SetStateAction<Record<number, boolean>>>;
+  setPackingListOrder: (order: DenSlotSummary["orders"][number]) => void;
+  advancePending: boolean;
+  onAdvanceOrder: (order: DenSlotSummary["orders"][number]) => void;
+}) {
+  if (!canAdvanceWarehouseOrder(order)) return null;
+  const needsPackingList = order.stage === 6 && order.id > 0 && !order.packingListMapped;
+  return (
+    <div className="rounded-lg border border-border bg-muted/30 p-3.5">
+      {order.stage === 5 && (
+        <>
+          <div className="mb-2 rounded-md bg-amber-50 p-2 text-xs leading-relaxed text-amber-900">
+            Arrival review at 1.0.0. Check the supplier invoice against the material orders before unpacking.
+          </div>
+          <label htmlFor={`invoice-reviewed-${order.id}`} className="mb-2 flex items-start gap-2 text-xs leading-relaxed text-foreground">
+            <Checkbox
+              id={`invoice-reviewed-${order.id}`}
+              checked={invoiceReviewed[order.id] ?? false}
+              onCheckedChange={(checked) => setInvoiceReviewed((current) => ({ ...current, [order.id]: checked === true }))}
+            />
+            <span>I reviewed the supplier invoice and confirmed it matches these material orders.</span>
+          </label>
+        </>
+      )}
+      {needsPackingList ? (
+        <Button data-testid={`button-ingest-packing-list-${order.id}`} size="sm" className="w-full" onClick={() => setPackingListOrder(order)}>
+          <Sparkles className="w-4 h-4" />Ingest Supplier Packing List with Claude
+        </Button>
+      ) : (
+        <Button data-testid={`button-advance-order-${order.id}`} size="sm" className="w-full" disabled={advancePending || (order.stage === 5 && !invoiceReviewed[order.id])} onClick={() => onAdvanceOrder(order)}>
+          <ArrowRight className="w-4 h-4" />{getWarehouseOrderActionLabel(order.stage, nextDenForStage(order.stage))}
+        </Button>
+      )}
+      <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">{getWarehouseOrderHelperText(order)}</p>
+    </div>
+  );
+}
+
 function WarehouseDenOrdersList({
   orders,
   selectedDenCode,
@@ -896,61 +947,98 @@ function WarehouseDenOrdersList({
   onAdvanceOrder: (order: DenSlotSummary["orders"][number]) => void;
 }) {
   return (
-    <>
+    <div className="space-y-4">
       {orders.map((order) => (
-        <div key={`order-${order.id}`} className="border border-blue-200 bg-blue-50/60 rounded-lg p-3 space-y-2">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <div className="font-mono font-semibold text-sm">{order.orderCode}</div>
-              <div className="text-xs text-muted-foreground">{order.supplierName} · Invoice {order.vendorInvoiceNumber}</div>
-              <OrderInvoiceStatusLink order={order} />
-              <div className="text-xs text-muted-foreground">Container {order.containerNumber} · {order.totalCrates} crates · {order.totalSlabs} slabs ordered</div>
+        <div key={`order-${order.id}`} className="rounded-xl border border-border bg-card p-4 space-y-4 shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2 font-mono">
+                <span className="text-base font-semibold text-foreground">Order {order.orderCode}</span>
+                {order.containerNumber && (
+                  <Badge variant="outline" className="text-xs font-mono">{order.containerNumber}</Badge>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Unified order documentation packet for {order.supplierName} · Vendor Invoice {order.vendorInvoiceNumber} · {order.totalCrates} crates · {order.totalSlabs} slabs ordered
+              </p>
             </div>
             <Stage n={order.stage} label={order.stageLabel} />
           </div>
-          <div className="space-y-1">
-            {order.materials.map((material) => (
-              <div key={material.id} className="rounded-md bg-white border border-blue-100 px-2.5 py-2 text-xs">
-                <div className="font-mono font-medium">{material.materialOrderCode}</div>
-                <div className="text-muted-foreground">{material.speciesName} · {material.finishName} · {material.crateCount} crates · {material.slabCount} slabs ordered</div>
+
+          <div className="rounded-lg border border-border bg-background p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <FileText className="h-4 w-4 text-primary" />
+                Supplier Invoice
               </div>
-            ))}
-          </div>
-          {order.containerNumber && (
-            <ShipmentDocumentPacket mode="order" containerNumber={order.containerNumber} supplierCode={order.supplierCode} highlightDenStage={selectedDenCode ?? null} compact />
-          )}
-          {canAdvanceWarehouseOrder(order) && (
-            <div className="rounded-md border border-blue-200 bg-white p-2.5">
-              {order.stage === 5 && (
-                <div className="mb-2 rounded-md bg-amber-50 p-2 text-xs leading-relaxed text-amber-900">
-                  Arrival review at 1.0.0. Check the supplier invoice against the material orders before unpacking.
-                </div>
-              )}
-              {order.stage === 5 && (
-                <label htmlFor={`invoice-reviewed-${order.id}`} className="mb-2 flex items-start gap-2 text-xs leading-relaxed text-foreground">
-                  <Checkbox
-                    id={`invoice-reviewed-${order.id}`}
-                    checked={invoiceReviewed[order.id] ?? false}
-                    onCheckedChange={(checked) => setInvoiceReviewed((current) => ({ ...current, [order.id]: checked === true }))}
-                  />
-                  <span>I reviewed the supplier invoice and confirmed it matches these material orders.</span>
-                </label>
-              )}
-              {order.stage === 6 && order.id > 0 && !order.packingListMapped ? (
-                <Button data-testid={`button-ingest-packing-list-${order.id}`} size="sm" className="w-full" onClick={() => setPackingListOrder(order)}>
-                  <Sparkles className="w-4 h-4" />Ingest Supplier Packing List with Claude
-                </Button>
-              ) : (
-                <Button data-testid={`button-advance-order-${order.id}`} size="sm" className="w-full" disabled={advancePending || (order.stage === 5 && !invoiceReviewed[order.id])} onClick={() => onAdvanceOrder(order)}>
-                  <ArrowRight className="w-4 h-4" />{getWarehouseOrderActionLabel(order.stage, nextDenForStage(order.stage))}
-                </Button>
-              )}
-              <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">{getWarehouseOrderHelperText(order)}</p>
+              <Badge variant="secondary" className="text-[10px] font-mono">Den 0.0.1 / 1.0.0</Badge>
             </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="space-y-0.5">
+                <div className="font-mono font-semibold">{order.vendorInvoiceNumber}</div>
+                <div className="text-[11px] text-muted-foreground">
+                  {order.supplierName} · {order.totalCrates} crates · {order.totalSlabs} slabs ordered
+                </div>
+              </div>
+              {order.invoiceDocumentUrl ? (
+                <a
+                  href={order.invoiceDocumentUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid={`link-order-invoice-${order.id}`}
+                  className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-muted"
+                >
+                  View Invoice PDF
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              ) : (
+                <OrderInvoiceStatusLink order={order} />
+              )}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-border bg-background p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <Package className="h-4 w-4 text-primary" />
+                Material Orders ({order.materials.length})
+              </div>
+              <Badge variant="secondary" className="text-[10px] font-mono">{order.totalCrates} crates · {order.totalSlabs} slabs</Badge>
+            </div>
+            <div className="divide-y divide-border/60">
+              {order.materials.map((material) => (
+                <div key={material.id} className="py-2 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="space-y-0.5">
+                    <div className="font-mono font-semibold">{material.materialOrderCode}</div>
+                    <div className="text-[11px] text-muted-foreground">{material.speciesName} · {material.finishName}</div>
+                  </div>
+                  <div className="font-mono text-[11px] text-muted-foreground">
+                    {material.crateCount} crates · {material.slabCount} slabs
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {order.containerNumber && (
+            <ShipmentDocumentPacket mode="order" containerNumber={order.containerNumber} supplierCode={order.supplierCode} highlightDenStage={selectedDenCode ?? null} />
           )}
+
+          {order.id > 0 && <OrderCostBasisCard invoiceId={order.id} />}
+
+          {order.id > 0 && <BundlePhotoAssignment invoiceId={order.id} />}
+
+          <WarehouseDenOrderAdvanceBlock
+            order={order}
+            invoiceReviewed={invoiceReviewed}
+            setInvoiceReviewed={setInvoiceReviewed}
+            setPackingListOrder={setPackingListOrder}
+            advancePending={advancePending}
+            onAdvanceOrder={onAdvanceOrder}
+          />
         </div>
       ))}
-    </>
+    </div>
   );
 }
 
@@ -1580,7 +1668,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
         renderCell={(cellProps) => <Cell {...cellProps} />}
       />
       <Sheet open={!!sel} onOpenChange={(o) => !o && setSel(null)}>
-        <SheetContent className="w-full sm:max-w-md">
+        <SheetContent className={cn("w-full", (selected?.orders?.length ?? 0) > 0 ? "sm:max-w-3xl" : "sm:max-w-md")}>
           <SheetHeader>
             <SheetTitle className="font-mono text-2xl">{selected?.denCode}</SheetTitle>
             <p className="text-sm text-muted-foreground">
@@ -1593,7 +1681,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
               })}
             </p>
           </SheetHeader>
-          <div className="mt-4 space-y-2 overflow-y-auto max-h-[80vh]">
+          <div className="mt-4 space-y-2 overflow-y-auto max-h-[calc(100vh-8rem)] pr-1">
             <WarehouseDenDrawerBody
               selected={selected}
               bundles={bundles}
