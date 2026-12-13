@@ -1758,6 +1758,12 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
           if (!open) setPackingListOrder(null);
         }}
         existingSuppliers={supplierList}
+        advanceToDen102={true}
+        onCommitted={(result) => {
+          if (result.movedToDen) {
+            setSel((current) => (current ? { ...current, denCode: result.movedToDen! } : current));
+          }
+        }}
       />
       <TcfBundleConfirmDialog
         bundle={confirmBundle}

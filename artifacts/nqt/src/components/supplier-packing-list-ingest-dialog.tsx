@@ -559,20 +559,50 @@ function PackingListReviewStep({
   );
 }
 
+function formatSupplierPackingListId(
+  containerNumber: string | null | undefined,
+  orderCode: string | null | undefined,
+): string | null {
+  if (!containerNumber || !orderCode) return null;
+  const normalizedContainer = containerNumber.replace(/[\s-]/g, "").toUpperCase();
+  const match = orderCode.trim().match(/^(\d+)\.\d+\.([A-Z0-9]+)$/i);
+  if (!match) return `${normalizedContainer}_${orderCode.trim()}`;
+  return `${normalizedContainer}_${match[1]}.8.${match[2].toUpperCase()}`;
+}
+
 function PackingListDoneStep({
-  invoiceNumber,
+  supplierPackingListId,
+  analysis,
   savedPackingList,
 }: {
-  invoiceNumber: string | undefined;
+  supplierPackingListId: string | null;
+  analysis: PackingListIngestResult | null;
   savedPackingList: PackingListCommitResult;
 }) {
+  const invoiceNumber = analysis?.invoiceNumber;
+  const packingListNumber = analysis?.packingListNumber;
   return (
     <div className="space-y-4">
       <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900 dark:bg-emerald-950/30">
-        <div className="font-semibold">{invoiceNumber ?? "Linked invoice"}</div>
-        <div className="mt-1 text-sm text-muted-foreground">
+        {supplierPackingListId ? (
+          <>
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800 dark:text-emerald-300">
+              supplier_packing_list_id
+            </div>
+            <div className="mt-0.5 font-mono text-base font-bold text-foreground" data-testid="text-committed-packing-list-id">
+              {supplierPackingListId}
+            </div>
+            <div className="mt-0.5 font-mono text-xs text-muted-foreground">
+              Invoice {invoiceNumber ?? "—"}
+              {packingListNumber ? ` · Vendor PL # ${packingListNumber}` : ""}
+            </div>
+          </>
+        ) : (
+          <div className="font-semibold">{invoiceNumber ?? "Linked invoice"}</div>
+        )}
+        <div className="mt-1.5 text-sm text-muted-foreground">
           {savedPackingList.mappedBundleCount} bundles · {savedPackingList.mappedSlabCount} slabs assigned
-          {savedPackingList.movedToDen ? ` · Moved to Den ${savedPackingList.movedToDen}` : ""}
+          {savedPackingList.movedToDen ? ` · Unpacked to Den ${savedPackingList.movedToDen}` : ""}
         </div>
       </div>
       <a
@@ -583,7 +613,7 @@ function PackingListDoneStep({
         data-testid="link-saved-packing-list"
       >
         <FileText className="h-4 w-4" />
-        Open {savedPackingList.documentFileName}
+        Open {supplierPackingListId ? `${supplierPackingListId} (${savedPackingList.documentFileName})` : savedPackingList.documentFileName}
       </a>
       <p className="text-sm text-muted-foreground">
         {savedPackingList.movedToDen
@@ -665,7 +695,7 @@ function derivePackingListInvoices(input: {
         containerNumber: input.lockedInvoice.containerNumber,
         orderCode: input.lockedInvoice.orderCode,
       }
-    : availableInvoices.find((inv) => inv.id === input.supplierInvoiceId);
+    : all.find((inv) => inv.id === input.supplierInvoiceId);
   return { availableInvoices, mappedInvoices, activeMappedPhotoInvoiceId, effectiveInvoiceId, selectedInvoice };
 }
 
@@ -942,6 +972,47 @@ function PackingListDialogHeader({ step }: { step: Step }) {
   );
 }
 
+function patchAnalysisBundle(
+  cur: PackingListIngestResult | null,
+  bundleId: number,
+  patch: { supplierBundleCode?: string; supplierBlockCode?: string | null },
+): PackingListIngestResult | null {
+  if (!cur) return cur;
+  return {
+    ...cur,
+    slabItems: cur.slabItems.map((item) => (item.bundleId === bundleId ? { ...item, ...patch } : item)),
+  };
+}
+
+function patchAnalysisSlab(
+  cur: PackingListIngestResult | null,
+  slabId: number,
+  patch: EditableSlabPatch,
+): PackingListIngestResult | null {
+  if (!cur) return cur;
+  return {
+    ...cur,
+    slabItems: cur.slabItems.map((item) => (item.slabId === slabId ? { ...item, ...patch } : item)),
+  };
+}
+
+function patchPackingListNumber(
+  cur: PackingListIngestResult | null,
+  packingListNumber: string | null,
+): PackingListIngestResult | null {
+  return cur ? { ...cur, packingListNumber } : cur;
+}
+
+function resolveCommittedPackingListId(
+  analysis: PackingListIngestResult | null,
+  selectedInvoice: { containerNumber?: string | null; orderCode?: string | null } | undefined,
+): string | null {
+  return formatSupplierPackingListId(
+    analysis?.containerNumber ?? selectedInvoice?.containerNumber,
+    selectedInvoice?.orderCode,
+  );
+}
+
 function isPackingListBusy(a: boolean, b: boolean, c: boolean): boolean {
   return a || b || c;
 }
@@ -1164,32 +1235,10 @@ export function SupplierPackingListIngestDialog({
             qcApprovals={qcApprovals}
             resolvedPrompts={resolvedPrompts}
             onUpdatePackingListNumber={(packingListNumber) =>
-              setAnalysis((cur) => (cur ? { ...cur, packingListNumber } : cur))
+              setAnalysis((cur) => patchPackingListNumber(cur, packingListNumber))
             }
-            onUpdateBundle={(bundleId, patch) =>
-              setAnalysis((cur) =>
-                cur
-                  ? {
-                      ...cur,
-                      slabItems: cur.slabItems.map((item) =>
-                        item.bundleId === bundleId ? { ...item, ...patch } : item,
-                      ),
-                    }
-                  : cur,
-              )
-            }
-            onUpdateSlab={(slabId, patch) =>
-              setAnalysis((cur) =>
-                cur
-                  ? {
-                      ...cur,
-                      slabItems: cur.slabItems.map((item) =>
-                        item.slabId === slabId ? { ...item, ...patch } : item,
-                      ),
-                    }
-                  : cur,
-              )
-            }
+            onUpdateBundle={(bundleId, patch) => setAnalysis((cur) => patchAnalysisBundle(cur, bundleId, patch))}
+            onUpdateSlab={(slabId, patch) => setAnalysis((cur) => patchAnalysisSlab(cur, slabId, patch))}
             onQcChange={(patch) => setQcApprovals((cur) => ({ ...cur, ...patch }))}
             onTogglePrompt={(id, checked) => setResolvedPrompts((cur) => ({ ...cur, [id]: checked }))}
             onAllAssignedChange={setBundlePhotosComplete}
@@ -1198,7 +1247,8 @@ export function SupplierPackingListIngestDialog({
 
         {step === "done" && savedPackingList && (
           <PackingListDoneStep
-            invoiceNumber={analysis?.invoiceNumber}
+            supplierPackingListId={resolveCommittedPackingListId(analysis, selectedInvoice)}
+            analysis={analysis}
             savedPackingList={savedPackingList}
           />
         )}
