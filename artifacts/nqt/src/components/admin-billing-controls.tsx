@@ -127,6 +127,216 @@ function BillingInvoiceRow({
   );
 }
 
+function BillingOverview({ snapshot }: { snapshot: BillingResponse }) {
+  const stripe = snapshot.billing;
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h4 className="text-sm font-semibold">Plan and subscription</h4>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {snapshot.organization.planLabel}
+          {snapshot.organization.trialEndsAt && ` · Trial ends ${new Date(snapshot.organization.trialEndsAt).toLocaleDateString()}`}
+        </p>
+        {stripe?.subscription && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            Stripe status: <strong>{stripe.subscription.status}</strong>
+            {stripe.subscription.currentPeriodEndAt && ` · Period ends ${new Date(stripe.subscription.currentPeriodEndAt).toLocaleDateString()}`}
+            {stripe.subscription.cancelAtPeriodEnd && " · Cancels at period end"}
+          </p>
+        )}
+        {stripe?.customerDelinquent && <p className="mt-1 text-xs text-destructive">Stripe marks this customer as delinquent.</p>}
+        {stripe?.stripeCustomerEmail && <p className="mt-1 text-xs text-muted-foreground">{stripe.stripeCustomerEmail}</p>}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {stripe?.customerDashboardUrl && <a className="text-xs text-primary underline-offset-4 hover:underline" href={stripe.customerDashboardUrl} target="_blank" rel="noreferrer">Stripe customer <ExternalLink className="inline h-3 w-3" /></a>}
+        {stripe?.subscription && <a className="text-xs text-primary underline-offset-4 hover:underline" href={stripe.subscription.stripeDashboardUrl} target="_blank" rel="noreferrer">Stripe subscription <ExternalLink className="inline h-3 w-3" /></a>}
+      </div>
+    </div>
+  );
+}
+
+function PlanTrialControls({
+  organization,
+  organizationId,
+  selectedPlan,
+  setSelectedPlan,
+  trialDays,
+  setTrialDays,
+  enabled,
+  runAction,
+}: {
+  organization: BillingResponse["organization"];
+  organizationId: number;
+  selectedPlan: PlanTier;
+  setSelectedPlan: (plan: PlanTier) => void;
+  trialDays: string;
+  setTrialDays: (days: string) => void;
+  enabled: boolean;
+  runAction: (path: string, body: Record<string, unknown>, success: string) => Promise<boolean>;
+}) {
+  const validTrialDays = /^\d+$/.test(trialDays) && Number(trialDays) >= 1 && Number(trialDays) <= 365;
+  return (
+    <div className="space-y-3 rounded-md border border-border bg-background p-3">
+      <p className="text-xs font-semibold">Admin access controls</p>
+      <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+        <select className="h-9 rounded-md border border-input bg-background px-3 text-sm" value={selectedPlan} onChange={(event) => setSelectedPlan(event.target.value as PlanTier)} aria-label="Organization access plan">
+          <option value="trial">Trial</option>
+          <option value="starter">Starter</option>
+          <option value="pro">Pro</option>
+          <option value="enterprise">Enterprise</option>
+        </select>
+        <Button size="sm" disabled={!enabled || selectedPlan === organization.planTier}
+          onClick={() => void runAction(`/api/super-admin/organizations/${organizationId}/plan`, { planTier: selectedPlan }, "Organization access plan updated")}>
+          Change access plan
+        </Button>
+      </div>
+      <p className="text-[11px] text-muted-foreground">This changes etch access limits only. It does not change Stripe prices or subscription terms.</p>
+      {organization.planTier === "trial" && (
+        <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+          <Input type="number" min={1} max={365} step={1} value={trialDays} onChange={(event) => setTrialDays(event.target.value)} aria-label="Trial extension days" />
+          <Button size="sm" variant="outline" disabled={!enabled || !validTrialDays}
+            onClick={() => void runAction(`/api/super-admin/organizations/${organizationId}/trial-extension`, { days: Number(trialDays) }, "Trial extended")}>
+            Extend trial
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BillingInvoiceList({
+  stripe,
+  canManage,
+  enabled,
+  onRefund,
+}: {
+  stripe: BillingResponse["billing"];
+  canManage: boolean;
+  enabled: boolean;
+  onRefund: (invoice: AdminBillingInvoice) => void;
+}) {
+  return (
+    <div>
+      <h4 className="mb-1 flex items-center gap-2 text-sm font-semibold"><Receipt className="h-4 w-4" />Recent Stripe invoices and payment attempts</h4>
+      {!stripe?.stripeDataAvailable && <p className="text-xs text-muted-foreground">Stripe invoice data is not available in this environment.</p>}
+      {stripe?.stripeDataAvailable && stripe.invoices.length === 0 && <p className="text-xs text-muted-foreground">No invoices found for this Stripe customer.</p>}
+      {stripe?.invoices.map((invoice) => (
+        <BillingInvoiceRow key={invoice.id} invoice={invoice} canManage={canManage && enabled} onRefund={onRefund} />
+      ))}
+    </div>
+  );
+}
+
+function BillingDetailsPanel({
+  snapshot,
+  loading,
+  error,
+  fetching,
+  canManage,
+  enabled,
+  organizationId,
+  selectedPlan,
+  setSelectedPlan,
+  trialDays,
+  setTrialDays,
+  runAction,
+  onRefund,
+  onRefresh,
+}: {
+  snapshot: BillingResponse | undefined;
+  loading: boolean;
+  error: unknown;
+  fetching: boolean;
+  canManage: boolean;
+  enabled: boolean;
+  organizationId: number;
+  selectedPlan: PlanTier;
+  setSelectedPlan: (plan: PlanTier) => void;
+  trialDays: string;
+  setTrialDays: (days: string) => void;
+  runAction: (path: string, body: Record<string, unknown>, success: string) => Promise<boolean>;
+  onRefund: (invoice: AdminBillingInvoice) => void;
+  onRefresh: () => void;
+}) {
+  return (
+    <div className="mt-3 space-y-4 rounded-lg border border-border bg-secondary/10 p-3">
+      {loading && <p className="text-xs text-muted-foreground">Loading Stripe billing details…</p>}
+      {error !== null && error !== undefined && <p className="text-xs text-destructive">{errMsg(error)}</p>}
+      {snapshot && (
+        <>
+          <BillingOverview snapshot={snapshot} />
+          {canManage && (
+            <PlanTrialControls
+              organization={snapshot.organization}
+              organizationId={organizationId}
+              selectedPlan={selectedPlan}
+              setSelectedPlan={setSelectedPlan}
+              trialDays={trialDays}
+              setTrialDays={setTrialDays}
+              enabled={enabled}
+              runAction={runAction}
+            />
+          )}
+          <BillingInvoiceList stripe={snapshot.billing} canManage={canManage} enabled={enabled} onRefund={onRefund} />
+        </>
+      )}
+      <div className="flex justify-end">
+        <Button size="sm" variant="ghost" disabled={fetching} onClick={onRefresh}>
+          <RotateCw className={`mr-1 h-3.5 w-3.5 ${fetching ? "animate-spin" : ""}`} />Refresh billing
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function RefundConfirmationDialog({
+  refundTarget,
+  setRefundTarget,
+  confirmation,
+  setConfirmation,
+  busy,
+  enabled,
+  onSubmit,
+}: {
+  refundTarget: AdminBillingInvoice | null;
+  setRefundTarget: (invoice: AdminBillingInvoice | null) => void;
+  confirmation: string;
+  setConfirmation: (value: string) => void;
+  busy: boolean;
+  enabled: boolean;
+  onSubmit: () => void;
+}) {
+  const handleOpenChange = (value: boolean) => {
+    if (value || busy) return;
+    setRefundTarget(null);
+    setConfirmation("");
+  };
+  return (
+    <Dialog open={Boolean(refundTarget)} onOpenChange={handleOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2"><AlertTriangle className="h-5 w-5 text-destructive" />Confirm full refund</DialogTitle>
+          <DialogDescription>
+            This sends a full refund for invoice <strong>{refundTarget?.number || refundTarget?.id}</strong> to Stripe.
+            The payment is not reversible. The required admin reason will be saved in the audit log.
+          </DialogDescription>
+        </DialogHeader>
+        {refundTarget && <p className="text-sm font-semibold">{formatMoney(refundTarget.amountPaid, refundTarget.currency)}</p>}
+        <label className="space-y-1 text-sm">
+          <span>Type REFUND to confirm</span>
+          <Input value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="off" />
+        </label>
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" disabled={busy} onClick={() => handleOpenChange(false)}>Cancel</Button>
+          <Button variant="destructive" disabled={!enabled || confirmation !== "REFUND"} onClick={onSubmit}>
+            {busy ? "Submitting…" : "Issue full refund"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function AdminBillingControls({
   organizationId,
   role,
@@ -136,7 +346,7 @@ export function AdminBillingControls({
   organizationId: number;
   role: AdminRole;
   reason: string;
-  onRefresh: () => void;
+  onRefresh: () => Promise<unknown> | void;
 }) {
   const [open, setOpen] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<PlanTier>("trial");
@@ -147,7 +357,6 @@ export function AdminBillingControls({
   const { toast } = useToast();
   const canManage = role === "master_admin";
   const enabled = reason.trim().length >= 5 && !busy;
-
   const billing = useQuery<BillingResponse>({
     queryKey: ["super-admin-billing", organizationId, reason],
     queryFn: async () => {
@@ -186,14 +395,10 @@ export function AdminBillingControls({
       { invoiceId: refundTarget.id, confirmation: refundConfirmation },
       "Full refund submitted to Stripe",
     );
-    if (success) {
-      setRefundTarget(null);
-      setRefundConfirmation("");
-    }
+    if (!success) return;
+    setRefundTarget(null);
+    setRefundConfirmation("");
   };
-
-  const snapshot = billing.data;
-  const stripe = snapshot?.billing;
 
   return (
     <div className="mt-3">
@@ -202,111 +407,32 @@ export function AdminBillingControls({
         {open ? "Hide billing" : "Billing details"}
       </Button>
       {open && (
-        <div className="mt-3 space-y-4 rounded-lg border border-border bg-secondary/10 p-3">
-          {billing.isLoading && <p className="text-xs text-muted-foreground">Loading Stripe billing details…</p>}
-          {billing.isError && <p className="text-xs text-destructive">{errMsg(billing.error)}</p>}
-          {snapshot && (
-            <>
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h4 className="text-sm font-semibold">Plan and subscription</h4>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {snapshot.organization.planLabel}
-                    {snapshot.organization.trialEndsAt && ` · Trial ends ${new Date(snapshot.organization.trialEndsAt).toLocaleDateString()}`}
-                  </p>
-                  {stripe?.subscription && (
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Stripe status: <strong>{stripe.subscription.status}</strong>
-                      {stripe.subscription.currentPeriodEndAt && ` · Period ends ${new Date(stripe.subscription.currentPeriodEndAt).toLocaleDateString()}`}
-                      {stripe.subscription.cancelAtPeriodEnd && " · Cancels at period end"}
-                    </p>
-                  )}
-                  {stripe?.customerDelinquent && <p className="mt-1 text-xs text-destructive">Stripe marks this customer as delinquent.</p>}
-                  {stripe?.stripeCustomerEmail && <p className="mt-1 text-xs text-muted-foreground">{stripe.stripeCustomerEmail}</p>}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {stripe?.customerDashboardUrl && <a className="text-xs text-primary underline-offset-4 hover:underline" href={stripe.customerDashboardUrl} target="_blank" rel="noreferrer">Stripe customer <ExternalLink className="inline h-3 w-3" /></a>}
-                  {stripe?.subscription && <a className="text-xs text-primary underline-offset-4 hover:underline" href={stripe.subscription.stripeDashboardUrl} target="_blank" rel="noreferrer">Stripe subscription <ExternalLink className="inline h-3 w-3" /></a>}
-                </div>
-              </div>
-
-              {canManage && (
-                <div className="space-y-3 rounded-md border border-border bg-background p-3">
-                  <p className="text-xs font-semibold">Admin access controls</p>
-                  <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-                    <select className="h-9 rounded-md border border-input bg-background px-3 text-sm" value={selectedPlan} onChange={(event) => setSelectedPlan(event.target.value as PlanTier)} aria-label="Organization access plan">
-                      <option value="trial">Trial</option>
-                      <option value="starter">Starter</option>
-                      <option value="pro">Pro</option>
-                      <option value="enterprise">Enterprise</option>
-                    </select>
-                    <Button size="sm" disabled={!enabled || selectedPlan === snapshot.organization.planTier}
-                      onClick={() => void runAction(`/api/super-admin/organizations/${organizationId}/plan`, { planTier: selectedPlan }, "Organization access plan updated")}>
-                      Change access plan
-                    </Button>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground">This changes etch access limits only. It does not change Stripe prices or subscription terms.</p>
-                  {snapshot.organization.planTier === "trial" && (
-                    <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-                      <Input type="number" min={1} max={365} step={1} value={trialDays} onChange={(event) => setTrialDays(event.target.value)} aria-label="Trial extension days" />
-                      <Button size="sm" variant="outline" disabled={!enabled || !/^\d+$/.test(trialDays) || Number(trialDays) < 1 || Number(trialDays) > 365}
-                        onClick={() => void runAction(`/api/super-admin/organizations/${organizationId}/trial-extension`, { days: Number(trialDays) }, "Trial extended")}>
-                        Extend trial
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div>
-                <h4 className="mb-1 flex items-center gap-2 text-sm font-semibold"><Receipt className="h-4 w-4" />Recent Stripe invoices and payment attempts</h4>
-                {!stripe?.stripeDataAvailable && <p className="text-xs text-muted-foreground">Stripe invoice data is not available in this environment.</p>}
-                {stripe?.stripeDataAvailable && stripe.invoices.length === 0 && <p className="text-xs text-muted-foreground">No invoices found for this Stripe customer.</p>}
-                {stripe?.invoices.map((invoice) => (
-                  <BillingInvoiceRow key={invoice.id} invoice={invoice} canManage={canManage && enabled} onRefund={setRefundTarget} />
-                ))}
-              </div>
-            </>
-          )}
-          <div className="flex justify-end">
-            <Button size="sm" variant="ghost" disabled={billing.isFetching} onClick={() => void billing.refetch()}>
-              <RotateCw className={`mr-1 h-3.5 w-3.5 ${billing.isFetching ? "animate-spin" : ""}`} />Refresh billing
-            </Button>
-          </div>
-        </div>
+        <BillingDetailsPanel
+          snapshot={billing.data}
+          loading={billing.isLoading}
+          error={billing.isError ? billing.error : null}
+          fetching={billing.isFetching}
+          canManage={canManage}
+          enabled={enabled}
+          organizationId={organizationId}
+          selectedPlan={selectedPlan}
+          setSelectedPlan={setSelectedPlan}
+          trialDays={trialDays}
+          setTrialDays={setTrialDays}
+          runAction={runAction}
+          onRefund={setRefundTarget}
+          onRefresh={() => void billing.refetch()}
+        />
       )}
-
-      <Dialog open={Boolean(refundTarget)} onOpenChange={(value) => {
-        if (!value && !busy) {
-          setRefundTarget(null);
-          setRefundConfirmation("");
-        }
-      }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2"><AlertTriangle className="h-5 w-5 text-destructive" />Confirm full refund</DialogTitle>
-            <DialogDescription>
-              This sends a full refund for invoice <strong>{refundTarget?.number || refundTarget?.id}</strong> to Stripe.
-              The payment is not reversible. The required admin reason will be saved in the audit log.
-            </DialogDescription>
-          </DialogHeader>
-          {refundTarget && (
-            <p className="text-sm font-semibold">
-              {formatMoney(refundTarget.amountPaid, refundTarget.currency)}
-            </p>
-          )}
-          <label className="space-y-1 text-sm">
-            <span>Type REFUND to confirm</span>
-            <Input value={refundConfirmation} onChange={(event) => setRefundConfirmation(event.target.value)} autoComplete="off" />
-          </label>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" disabled={busy} onClick={() => setRefundTarget(null)}>Cancel</Button>
-            <Button variant="destructive" disabled={!enabled || refundConfirmation !== "REFUND"} onClick={() => void submitRefund()}>
-              {busy ? "Submitting…" : "Issue full refund"}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <RefundConfirmationDialog
+        refundTarget={refundTarget}
+        setRefundTarget={setRefundTarget}
+        confirmation={refundConfirmation}
+        setConfirmation={setRefundConfirmation}
+        busy={busy}
+        enabled={enabled}
+        onSubmit={() => void submitRefund()}
+      />
     </div>
   );
 }

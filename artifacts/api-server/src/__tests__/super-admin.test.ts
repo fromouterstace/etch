@@ -324,4 +324,68 @@ describe("Super-Admin Console — Auth Guard, Overview, Suspend, Export & Delete
       await cleanup();
     }
   });
+
+  it("allows only master admins to change plans and extend trials, with required audit reasons", async () => {
+    const { org, cleanup } = await createTestOrganization("Billing Controls Stone");
+    const master = await createTestSession({ organizationId: 1 });
+    const support = await createTestSession({ organizationId: org.id });
+    const reason = `Billing test ${org.id}`;
+    await db.insert(platformAdminRolesTable).values([
+      { userId: master.userId, email: `${master.userId}@example.test`, role: "master_admin", assignedBy: SUPER_ADMIN_EMAIL },
+      { userId: support.userId, email: `${support.userId}@example.test`, role: "support", assignedBy: SUPER_ADMIN_EMAIL },
+    ]);
+    const jsonHeaders = { ...master.headers, "Content-Type": "application/json" };
+
+    try {
+      const missingReason = await fetch(`${baseUrl}/api/super-admin/organization-billing?orgId=${org.id}`, { headers: master.headers });
+      assert.equal(missingReason.status, 400);
+      const billingRead = await fetch(`${baseUrl}/api/super-admin/organization-billing?orgId=${org.id}&reason=${encodeURIComponent(reason)}`, {
+        headers: master.headers,
+      });
+      assert.equal(billingRead.status, 200);
+      const denied = await fetch(`${baseUrl}/api/super-admin/organizations/${org.id}/plan`, {
+        method: "POST",
+        headers: { ...support.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ planTier: "pro", reason }),
+      });
+      assert.equal(denied.status, 403);
+      const unconfirmedRefund = await fetch(`${baseUrl}/api/super-admin/organizations/${org.id}/refunds`, {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ invoiceId: "in_test_no_charge", reason }),
+      });
+      assert.equal(unconfirmedRefund.status, 400);
+      const missingInvoice = await fetch(`${baseUrl}/api/super-admin/organizations/${org.id}/refunds`, {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ invoiceId: "in_test_no_charge", confirmation: "REFUND", reason }),
+      });
+      assert.equal(missingInvoice.status, 404);
+      const extended = await fetch(`${baseUrl}/api/super-admin/organizations/${org.id}/trial-extension`, {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ days: 7, reason }),
+      });
+      assert.equal(extended.status, 200);
+      const changed = await fetch(`${baseUrl}/api/super-admin/organizations/${org.id}/plan`, {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ planTier: "pro", reason }),
+      });
+      assert.equal(changed.status, 200);
+      const audit = await db.select().from(platformAdminAuditEventsTable).where(eq(platformAdminAuditEventsTable.reason, reason));
+      assert.deepEqual(audit.map((event) => event.action).sort(), [
+        "billing.plan_change",
+        "billing.trial_extend",
+        "billing.view",
+      ]);
+    } finally {
+      await db.delete(platformAdminAuditEventsTable).where(eq(platformAdminAuditEventsTable.reason, reason));
+      await db.delete(platformAdminRolesTable).where(eq(platformAdminRolesTable.userId, master.userId));
+      await db.delete(platformAdminRolesTable).where(eq(platformAdminRolesTable.userId, support.userId));
+      await master.cleanup();
+      await support.cleanup();
+      await cleanup();
+    }
+  });
 });
