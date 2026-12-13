@@ -120,7 +120,6 @@ function PackingListReviewStep({
       <BundlePhotoAssignment
         invoiceId={effectiveInvoiceId ?? 0}
         requiredBundles={photoTargets}
-        requireOnePerBundle
         onAllAssignedChange={onAllAssignedChange}
       />
 
@@ -472,7 +471,6 @@ function PackingListDialogFooter({
   selectedFile,
   fileBase64,
   analysis,
-  bundlePhotosComplete,
   advanceToDen102,
   onAnalyze,
   onBackToUpload,
@@ -486,14 +484,13 @@ function PackingListDialogFooter({
   selectedFile: File | null;
   fileBase64: string;
   analysis: PackingListIngestResult | null;
-  bundlePhotosComplete: boolean;
   advanceToDen102: boolean;
   onAnalyze: () => void;
   onBackToUpload: () => void;
   onSave: () => void;
   onClose: () => void;
 }) {
-  const canSave = Boolean(analysis && analysis.identityMatches && analysis.countsMatch && bundlePhotosComplete && !busy);
+  const canSave = Boolean(analysis && analysis.identityMatches && analysis.countsMatch && !busy);
   return (
     <DialogFooter className="gap-2 sm:gap-2">
       {step === "done" ? (
@@ -542,10 +539,9 @@ function isPackingListReadyToSave(input: {
   analysis: PackingListIngestResult | null;
   selectedFile: File | null;
   effectiveInvoiceId: number | null;
-  bundlePhotosComplete: boolean;
 }): boolean {
-  const { analysis, selectedFile, effectiveInvoiceId, bundlePhotosComplete } = input;
-  return Boolean(analysis && selectedFile && effectiveInvoiceId && bundlePhotosComplete && analysis.identityMatches && analysis.countsMatch);
+  const { analysis, selectedFile, effectiveInvoiceId } = input;
+  return Boolean(analysis && selectedFile && effectiveInvoiceId && analysis.identityMatches && analysis.countsMatch);
 }
 
 function PackingListDialogHeader({ step }: { step: Step }) {
@@ -599,7 +595,7 @@ export function SupplierPackingListIngestDialog({
   const [analysis, setAnalysis] = useState<PackingListIngestResult | null>(null);
   const [savedPackingList, setSavedPackingList] = useState<PackingListCommitResult | null>(null);
   const [error, setError] = useState("");
-  const [bundlePhotosComplete, setBundlePhotosComplete] = useState(false);
+  const [, setBundlePhotosComplete] = useState(false);
 
   const selectedSupplier = existingSuppliers.find((supplier) => supplier.supplierCode === supplierCode);
   const performanceQuery = useGetSupplierPerformance(selectedSupplier?.name ?? "", {
@@ -683,7 +679,6 @@ export function SupplierPackingListIngestDialog({
     analysis,
     selectedFile,
     effectiveInvoiceId,
-    bundlePhotosComplete,
   });
 
   const savePackingList = async () => {
@@ -806,7 +801,6 @@ export function SupplierPackingListIngestDialog({
           selectedFile={selectedFile}
           fileBase64={fileBase64}
           analysis={analysis}
-          bundlePhotosComplete={bundlePhotosComplete}
           advanceToDen102={advanceToDen102}
           onAnalyze={analyze}
           onBackToUpload={() => setStep("upload")}
