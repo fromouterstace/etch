@@ -17,6 +17,112 @@ export const HealthCheckResponse = zod.object({
 
 
 /**
+ * @summary Search platform users and organizations
+ */
+export const searchPlatformUsersAndOrganizationsQueryQMin = 2;
+export const searchPlatformUsersAndOrganizationsQueryQMax = 200;
+
+export const searchPlatformUsersAndOrganizationsQueryReasonMin = 5;
+export const searchPlatformUsersAndOrganizationsQueryReasonMax = 500;
+
+
+
+export const SearchPlatformUsersAndOrganizationsQueryParams = zod.object({
+  "q": zod.coerce.string().min(searchPlatformUsersAndOrganizationsQueryQMin).max(searchPlatformUsersAndOrganizationsQueryQMax),
+  "reason": zod.coerce.string().min(searchPlatformUsersAndOrganizationsQueryReasonMin).max(searchPlatformUsersAndOrganizationsQueryReasonMax)
+})
+
+export const SearchPlatformUsersAndOrganizationsResponse = zod.object({
+  "query": zod.string(),
+  "users": zod.array(zod.looseObject({
+
+})),
+  "organizations": zod.array(zod.looseObject({
+
+}))
+})
+
+
+/**
+ * @summary List immutable platform-admin audit events
+ */
+export const listPlatformAdminAuditEventsQueryReasonMin = 5;
+export const listPlatformAdminAuditEventsQueryReasonMax = 500;
+
+export const listPlatformAdminAuditEventsQueryLimitMin = 1;
+export const listPlatformAdminAuditEventsQueryLimitMax = 100;
+
+
+
+export const ListPlatformAdminAuditEventsQueryParams = zod.object({
+  "reason": zod.coerce.string().min(listPlatformAdminAuditEventsQueryReasonMin).max(listPlatformAdminAuditEventsQueryReasonMax),
+  "limit": zod.coerce.number().int().min(listPlatformAdminAuditEventsQueryLimitMin).max(listPlatformAdminAuditEventsQueryLimitMax).optional()
+})
+
+export const ListPlatformAdminAuditEventsResponse = zod.object({
+  "events": zod.array(zod.looseObject({
+
+}))
+})
+
+
+/**
+ * @summary List platform-admin roles
+ */
+export const listPlatformAdminRolesQueryReasonMin = 5;
+export const listPlatformAdminRolesQueryReasonMax = 500;
+
+
+
+export const ListPlatformAdminRolesQueryParams = zod.object({
+  "reason": zod.coerce.string().min(listPlatformAdminRolesQueryReasonMin).max(listPlatformAdminRolesQueryReasonMax)
+})
+
+export const ListPlatformAdminRolesResponse = zod.object({
+  "masterAdminEmail": zod.email(),
+  "roles": zod.array(zod.looseObject({
+
+}))
+})
+
+
+/**
+ * @summary Assign a platform-admin role
+ */
+export const assignPlatformAdminRoleBodyReasonMin = 5;
+export const assignPlatformAdminRoleBodyReasonMax = 500;
+
+
+
+export const AssignPlatformAdminRoleBody = zod.object({
+  "email": zod.email(),
+  "role": zod.enum(['super_admin', 'support', 'read_only']),
+  "reason": zod.string().min(assignPlatformAdminRoleBodyReasonMin).max(assignPlatformAdminRoleBodyReasonMax)
+})
+
+export const AssignPlatformAdminRoleResponse = zod.void()
+
+
+/**
+ * @summary Remove a platform-admin role
+ */
+export const RemovePlatformAdminRoleParams = zod.object({
+  "userId": zod.coerce.string()
+})
+
+export const removePlatformAdminRoleBodyReasonMin = 5;
+export const removePlatformAdminRoleBodyReasonMax = 500;
+
+
+
+export const RemovePlatformAdminRoleBody = zod.object({
+  "reason": zod.string().min(removePlatformAdminRoleBodyReasonMin).max(removePlatformAdminRoleBodyReasonMax)
+})
+
+export const RemovePlatformAdminRoleResponse = zod.unknown()
+
+
+/**
  * @summary Get etch operations and sales dashboard summary
  */
 export const GetDashboardSummaryResponse = zod.object({
@@ -544,7 +650,9 @@ export const GetCurrentAuthUserResponse = zod.object({
   "firstName": zod.string().nullable(),
   "lastName": zod.string().nullable(),
   "profileImageUrl": zod.string().nullable(),
-  "isSuperAdmin": zod.boolean().optional()
+  "isSuperAdmin": zod.boolean().optional(),
+  "platformAdminRole": zod.union([zod.literal('super_admin'),zod.literal('support'),zod.literal('read_only'),zod.literal(null)]).nullish(),
+  "isMasterAdmin": zod.boolean().optional()
 }),zod.null()]),
   "organization": zod.union([zod.object({
   "id": zod.int(),

@@ -5,6 +5,7 @@
  * etch API specification for natural stone inventory and sales operations
  * OpenAPI spec version: 0.1.0
  */
+import type { AuthUserPlatformAdminRole } from './authUserPlatformAdminRole';
 
 export interface AuthUser {
   id: string;
@@ -17,4 +18,7 @@ export interface AuthUser {
   /** @nullable */
   profileImageUrl: string | null;
   isSuperAdmin?: boolean;
+  /** @nullable */
+  platformAdminRole?: AuthUserPlatformAdminRole;
+  isMasterAdmin?: boolean;
 }

@@ -1,27 +1,48 @@
 import { eq } from "drizzle-orm";
-import { db, userActivityEventsTable, usersTable, withTenantTransaction } from "@workspace/db";
+import {
+  db,
+  platformAdminRolesTable,
+  userActivityEventsTable,
+  withTenantTransaction,
+  type PlatformAdminRole,
+} from "@workspace/db";
 
-export const SUPER_ADMIN_EMAIL = "etch.rocks@gmail.com";
+export const SUPER_ADMIN_EMAIL = "etch.rocks.admin@gmail.com";
 const ABANDONED_CART_AGE_MS = 24 * 60 * 60 * 1000;
+
+export function isMasterAdminIdentity(email?: string | null): boolean {
+  return email?.trim().toLowerCase() === SUPER_ADMIN_EMAIL;
+}
+
+export async function getPlatformAdminRole(
+  userId: string,
+  email?: string | null,
+): Promise<PlatformAdminRole | null> {
+  if (isMasterAdminIdentity(email)) return "super_admin";
+  const [row] = await db
+    .select({ role: platformAdminRolesTable.role })
+    .from(platformAdminRolesTable)
+    .where(eq(platformAdminRolesTable.userId, userId))
+    .limit(1);
+  return row?.role ?? null;
+}
 
 export async function isSuperAdminUser(
   userId: string,
   email?: string | null,
 ): Promise<boolean> {
-  if (email && email.trim().toLowerCase() === SUPER_ADMIN_EMAIL) {
-    return true;
-  }
-  const [row] = await db
-    .select({ email: usersTable.email, isSuperAdmin: usersTable.isSuperAdmin })
-    .from(usersTable)
-    .where(eq(usersTable.id, userId))
-    .limit(1);
-  if (!row) return false;
-  return Boolean(
-    row.isSuperAdmin ||
-      (row.email && row.email.trim().toLowerCase() === SUPER_ADMIN_EMAIL),
-  );
+  return (await getPlatformAdminRole(userId, email)) === "super_admin";
 }
+
+export async function hasPlatformAdminAccess(
+  userId: string,
+  email?: string | null,
+): Promise<boolean> {
+  const role = await getPlatformAdminRole(userId, email);
+  return role === "super_admin" || role === "support" || role === "read_only";
+}
+
+/* Existing analytics helpers continue below. */
 
 const recentActivityCache = new Set<string>();
 

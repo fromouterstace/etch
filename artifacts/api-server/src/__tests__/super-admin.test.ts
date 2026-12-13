@@ -6,6 +6,8 @@ import { eq } from "drizzle-orm";
 import {
   db,
   organizationsTable,
+  platformAdminAuditEventsTable,
+  platformAdminRolesTable,
   salesQuotesTable,
   superAdminSeoAuditsTable,
   userActivityEventsTable,
@@ -16,6 +18,7 @@ import { analyzeHtmlForSeoAeoGeo } from "../lib/seoAeoGeoAudit.js";
 import {
   computeActiveUserMetrics,
   isAbandonedCart,
+  isMasterAdminIdentity,
   SUPER_ADMIN_EMAIL,
 } from "../lib/superAdmin.js";
 import {
@@ -24,8 +27,15 @@ import {
 } from "./helpers/test-auth.js";
 
 const NOW = new Date("2026-12-11T15:00:00Z");
+const ADMIN_REASON = "Support case 12345";
 
 describe("Super-Admin Analytics — Pure DAU/WAU/MAU & Abandoned Carts", () => {
+  it("recognizes only the replacement master-admin email as the root identity", () => {
+    assert.equal(SUPER_ADMIN_EMAIL, "etch.rocks.admin@gmail.com");
+    assert.equal(isMasterAdminIdentity("ETCH.ROCKS.ADMIN@GMAIL.COM"), true);
+    assert.equal(isMasterAdminIdentity("etch.rocks@gmail.com"), false);
+  });
+
   it("computes overall and per-organization DAU, WAU, and MAU across 1d, 7d, and 30d windows", () => {
     const metrics = computeActiveUserMetrics(
       [
@@ -101,14 +111,7 @@ describe("Super-Admin Console — Auth Guard, Overview, Suspend, Export & Delete
     });
   });
 
-  it("seeds etch.rocks@gmail.com as super admin, blocks normal users with 403, and supports overview/suspend/export/delete", async () => {
-    const [seededAdmin] = await db
-      .select({ email: usersTable.email, isSuperAdmin: usersTable.isSuperAdmin })
-      .from(usersTable)
-      .where(eq(usersTable.email, SUPER_ADMIN_EMAIL))
-      .limit(1);
-    assert.equal(seededAdmin?.isSuperAdmin, true);
-
+  it("enforces role access, reasons, and appends audit events for admin actions", async () => {
     const { org: targetOrg, cleanup: cleanupTarget } = await createTestOrganization("Delinquent Stone");
     const { org: pendingOrg, cleanup: cleanupPending } = await createTestOrganization("Incomplete Signup");
     await db
@@ -118,11 +121,21 @@ describe("Super-Admin Console — Auth Guard, Overview, Suspend, Export & Delete
     const normalSession = await createTestSession({ organizationId: targetOrg.id, role: "owner" });
     const superSession = await createTestSession({ organizationId: 1, role: "owner" });
 
-    // Promote superSession user to super admin
+    // The old boolean must not grant access; platform roles are the authorization source.
     await db
       .update(usersTable)
       .set({ isSuperAdmin: true })
       .where(eq(usersTable.id, superSession.userId));
+    await db.insert(platformAdminRolesTable).values({
+      userId: superSession.userId,
+      email: `${superSession.userId}@example.test`,
+      role: "super_admin",
+      assignedBy: SUPER_ADMIN_EMAIL,
+    });
+    await db
+      .update(usersTable)
+      .set({ isSuperAdmin: true })
+      .where(eq(usersTable.id, normalSession.userId));
 
     // Seed 1 today activity + 1 abandoned cart (>24h old) on targetOrg
     const today = new Date().toISOString().slice(0, 10);
@@ -153,7 +166,12 @@ describe("Super-Admin Console — Auth Guard, Overview, Suspend, Export & Delete
       assert.equal(forbidden.status, 403);
 
       // 2. Super admin gets overview with DAU/WAU/MAU & abandoned carts
-      const overviewRes = await fetch(`${baseUrl}/api/super-admin/overview`, {
+      const missingReason = await fetch(`${baseUrl}/api/super-admin/overview`, {
+        headers: superSession.headers,
+      });
+      assert.equal(missingReason.status, 400);
+
+      const overviewRes = await fetch(`${baseUrl}/api/super-admin/overview?reason=${encodeURIComponent(ADMIN_REASON)}`, {
         headers: superSession.headers,
       });
       assert.equal(overviewRes.status, 200);
@@ -175,12 +193,12 @@ describe("Super-Admin Console — Auth Guard, Overview, Suspend, Export & Delete
       const suspendRes = await fetch(`${baseUrl}/api/super-admin/organizations/${targetOrg.id}/status`, {
         method: "POST",
         headers: { ...superSession.headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "suspended" }),
+        body: JSON.stringify({ status: "suspended", reason: ADMIN_REASON }),
       });
       assert.equal(suspendRes.status, 200);
 
       // 4. Export targetOrg data
-      const exportRes = await fetch(`${baseUrl}/api/super-admin/organizations/${targetOrg.id}/export`, {
+      const exportRes = await fetch(`${baseUrl}/api/super-admin/organizations/${targetOrg.id}/export?reason=${encodeURIComponent(ADMIN_REASON)}`, {
         headers: superSession.headers,
       });
       assert.equal(exportRes.status, 200);
@@ -192,14 +210,14 @@ describe("Super-Admin Console — Auth Guard, Overview, Suspend, Export & Delete
       const runAuditRes = await fetch(`${baseUrl}/api/super-admin/seo-audits/run`, {
         method: "POST",
         headers: { ...superSession.headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ organizationId: targetOrg.id, targetUrl: `${baseUrl}/api/healthz`, useClaude: false }),
+        body: JSON.stringify({ organizationId: targetOrg.id, targetUrl: `${baseUrl}/api/healthz`, useClaude: false, reason: ADMIN_REASON }),
       });
       assert.equal(runAuditRes.status, 201);
       const savedAudit = (await runAuditRes.json()) as { id: number; seoScore: number; aeoScore: number; geoScore: number };
       assert.ok(savedAudit.id > 0);
       assert.equal(typeof savedAudit.seoScore, "number");
 
-      const listAuditsRes = await fetch(`${baseUrl}/api/super-admin/seo-audits`, {
+      const listAuditsRes = await fetch(`${baseUrl}/api/super-admin/seo-audits?reason=${encodeURIComponent(ADMIN_REASON)}`, {
         headers: superSession.headers,
       });
       assert.equal(listAuditsRes.status, 200);
@@ -211,7 +229,7 @@ describe("Super-Admin Console — Auth Guard, Overview, Suspend, Export & Delete
       const deleteRes = await fetch(`${baseUrl}/api/super-admin/organizations/${targetOrg.id}`, {
         method: "DELETE",
         headers: { ...superSession.headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ confirmSlug: targetOrg.slug }),
+        body: JSON.stringify({ confirmSlug: targetOrg.slug, reason: ADMIN_REASON }),
       });
       assert.equal(deleteRes.status, 200);
 
@@ -220,11 +238,86 @@ describe("Super-Admin Console — Auth Guard, Overview, Suspend, Export & Delete
         .from(organizationsTable)
         .where(eq(organizationsTable.id, targetOrg.id));
       assert.equal(remaining.length, 0);
+
+      const auditEventsRes = await fetch(`${baseUrl}/api/super-admin/audit-events?reason=${encodeURIComponent(ADMIN_REASON)}&limit=100`, {
+        headers: superSession.headers,
+      });
+      assert.equal(auditEventsRes.status, 200);
+      const auditEvents = (await auditEventsRes.json()) as {
+        events: Array<{ action: string; actorId: string; reason: string; targetId: string | null }>;
+      };
+      assert.ok(auditEvents.events.some((event) => event.action === "organization.status_change" && event.targetId === String(targetOrg.id)));
+      assert.ok(auditEvents.events.some((event) => event.action === "organization.delete" && event.targetId === String(targetOrg.id)));
+      assert.ok(auditEvents.events.every((event) => event.reason.length >= 5));
+      assert.ok(auditEvents.events.every((event) => event.actorId === superSession.userId));
+
+      const immutableLogAttempt = await fetch(`${baseUrl}/api/super-admin/audit-events/1`, {
+        method: "DELETE",
+        headers: { ...superSession.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: ADMIN_REASON }),
+      });
+      assert.equal(immutableLogAttempt.status, 404);
     } finally {
+      await db.delete(platformAdminAuditEventsTable).where(eq(platformAdminAuditEventsTable.reason, ADMIN_REASON));
       await normalSession.cleanup();
       await superSession.cleanup();
       await cleanupTarget().catch(() => {});
       await cleanupPending().catch(() => {});
+    }
+  });
+
+  it("lets support and read-only roles search accounts but denies their write actions", async () => {
+    const { org, cleanup } = await createTestOrganization("Admin Lookup Stone");
+    const support = await createTestSession({ organizationId: org.id });
+    const reader = await createTestSession({ organizationId: org.id });
+    const reason = `${ADMIN_REASON} ${support.userId}`;
+    await db.insert(platformAdminRolesTable).values([
+      { userId: support.userId, email: `${support.userId}@example.test`, role: "support", assignedBy: SUPER_ADMIN_EMAIL },
+      { userId: reader.userId, email: `${reader.userId}@example.test`, role: "read_only", assignedBy: SUPER_ADMIN_EMAIL },
+    ]);
+
+    try {
+      const search = await fetch(`${baseUrl}/api/super-admin/lookup?q=${encodeURIComponent(support.userId)}&reason=${encodeURIComponent(reason)}`, {
+        headers: support.headers,
+      });
+      assert.equal(search.status, 200);
+      const results = (await search.json()) as { users: Array<{ id: string; linkedAccounts: unknown[] }> };
+      assert.equal(results.users[0]?.id, support.userId);
+      assert.ok((results.users[0]?.linkedAccounts.length ?? 0) > 0);
+
+      const orgSearch = await fetch(`${baseUrl}/api/super-admin/lookup?q=${org.id}&reason=${encodeURIComponent(reason)}`, {
+        headers: support.headers,
+      });
+      assert.equal(orgSearch.status, 200);
+      const orgResults = (await orgSearch.json()) as { organizations: Array<{ id: number }> };
+      assert.ok(orgResults.organizations.some((result) => result.id === org.id));
+
+      const domainSearch = await fetch(`${baseUrl}/api/super-admin/lookup?q=example.test&reason=${encodeURIComponent(reason)}`, {
+        headers: support.headers,
+      });
+      assert.equal(domainSearch.status, 200);
+      const domainResults = (await domainSearch.json()) as { users: Array<{ id: string }> };
+      assert.ok(domainResults.users.some((result) => result.id === support.userId));
+
+      const read = await fetch(`${baseUrl}/api/super-admin/overview?reason=${encodeURIComponent(reason)}`, {
+        headers: reader.headers,
+      });
+      assert.equal(read.status, 200);
+      const readOnlySearch = await fetch(`${baseUrl}/api/super-admin/lookup?q=${encodeURIComponent(reader.userId)}&reason=${encodeURIComponent(reason)}`, {
+        headers: reader.headers,
+      });
+      assert.equal(readOnlySearch.status, 403);
+      const deniedWrite = await fetch(`${baseUrl}/api/super-admin/organizations/${org.id}/status`, {
+        method: "POST",
+        headers: { ...reader.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "suspended", reason }),
+      });
+      assert.equal(deniedWrite.status, 403);
+    } finally {
+      await db.delete(platformAdminAuditEventsTable).where(eq(platformAdminAuditEventsTable.reason, reason));
+      await support.cleanup();
+      await reader.cleanup();
+      await cleanup();
     }
   });
 });

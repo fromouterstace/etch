@@ -231,8 +231,8 @@ export async function exchangeSocialCodeForProfile(input: {
 }
 
 /**
- * Links a Google or Microsoft login to an existing user account by email
- * (preserving memberships and super-admin status), or creates a new user row.
+ * Links a Google or Microsoft login to an existing account by email
+ * (preserving memberships and role-table grants), or creates a new user row.
  */
 export async function upsertSocialUser(profile: SocialUserProfile): Promise<User> {
   const emailLower = profile.email.trim().toLowerCase();
@@ -251,7 +251,7 @@ export async function upsertSocialUser(profile: SocialUserProfile): Promise<User
         firstName: existingByEmail.firstName ?? profile.firstName,
         lastName: existingByEmail.lastName ?? profile.lastName,
         profileImageUrl: existingByEmail.profileImageUrl ?? profile.profileImageUrl,
-        ...(grantSuperAdmin ? { isSuperAdmin: true } : {}),
+        isSuperAdmin: grantSuperAdmin,
         updatedAt: new Date(),
       })
       .where(eq(usersTable.id, existingByEmail.id))
@@ -277,7 +277,7 @@ export async function upsertSocialUser(profile: SocialUserProfile): Promise<User
         firstName: profile.firstName,
         lastName: profile.lastName,
         profileImageUrl: profile.profileImageUrl,
-        ...(grantSuperAdmin ? { isSuperAdmin: true } : {}),
+        isSuperAdmin: grantSuperAdmin,
         updatedAt: new Date(),
       },
     })

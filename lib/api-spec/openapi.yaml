@@ -26,6 +26,8 @@ tags:
     description: System users, 2-key deletion approvals, and etch standards reference
   - name: auth
     description: Browser authentication endpoints
+  - name: admin
+    description: Etch platform administration
   - name: storage
     description: Private invoice document storage
 paths:
@@ -41,6 +43,119 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /super-admin/lookup:
+    get:
+      operationId: searchPlatformUsersAndOrganizations
+      tags: [admin]
+      summary: Search platform users and organizations
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 2, maxLength: 200 }
+        - name: reason
+          in: query
+          required: true
+          schema: { type: string, minLength: 5, maxLength: 500 }
+      responses:
+        "200":
+          description: Matching users and organizations with linked accounts and usage
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [query, users, organizations]
+                properties:
+                  query: { type: string }
+                  users: { type: array, items: { type: object } }
+                  organizations: { type: array, items: { type: object } }
+        "400": { description: Invalid search or missing reason }
+        "403": { description: Platform-admin access required }
+
+  /super-admin/audit-events:
+    get:
+      operationId: listPlatformAdminAuditEvents
+      tags: [admin]
+      summary: List immutable platform-admin audit events
+      parameters:
+        - name: reason
+          in: query
+          required: true
+          schema: { type: string, minLength: 5, maxLength: 500 }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100 }
+      responses:
+        "200":
+          description: Recent append-only audit events
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events]
+                properties:
+                  events: { type: array, items: { type: object } }
+        "400": { description: Missing reason }
+        "403": { description: Platform-admin access required }
+
+  /super-admin/admin-roles:
+    get:
+      operationId: listPlatformAdminRoles
+      tags: [admin]
+      summary: List platform-admin roles
+      parameters:
+        - name: reason
+          in: query
+          required: true
+          schema: { type: string, minLength: 5, maxLength: 500 }
+      responses:
+        "200":
+          description: Current master admin and assigned platform roles
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [masterAdminEmail, roles]
+                properties:
+                  masterAdminEmail: { type: string, format: email }
+                  roles: { type: array, items: { type: object } }
+    post:
+      operationId: assignPlatformAdminRole
+      tags: [admin]
+      summary: Assign a platform-admin role
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformAdminRoleAssignmentInput"
+      responses:
+        "201": { description: Role assigned }
+        "400": { description: 'Invalid email, role, or reason' }
+        "403": { description: Master-admin privileges required }
+
+  /super-admin/admin-roles/{userId}:
+    delete:
+      operationId: removePlatformAdminRole
+      tags: [admin]
+      summary: Remove a platform-admin role
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformAdminRoleRemovalInput"
+      responses:
+        "200": { description: Role removed }
+        "403": { description: Master-admin privileges required }
+        "404": { description: Platform-admin role not found }
 
   /dashboard/summary:
     get:
@@ -1861,6 +1976,20 @@ components:
       schema:
         type: string
   schemas:
+    PlatformAdminRoleAssignmentInput:
+      type: object
+      required: [email, role, reason]
+      properties:
+        email: { type: string, format: email }
+        role: { type: string, enum: [super_admin, support, read_only] }
+        reason: { type: string, minLength: 5, maxLength: 500 }
+
+    PlatformAdminRoleRemovalInput:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 5, maxLength: 500 }
+
     HealthStatus:
       type: object
       required: [status]
@@ -3419,6 +3548,8 @@ components:
         lastName: { type: ["string", "null"] }
         profileImageUrl: { type: ["string", "null"] }
         isSuperAdmin: { type: boolean }
+        platformAdminRole: { type: ["string", "null"], enum: [super_admin, support, read_only, null] }
+        isMasterAdmin: { type: boolean }
 
     AuthOrganization:
       type: object

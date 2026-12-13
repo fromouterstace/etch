@@ -162,7 +162,7 @@ function SidebarBody({ close }: { close: () => void }) {
     membership,
     switchingOrg,
     switchOrganization,
-    isSuperAdmin,
+    isPlatformAdmin,
     user,
     selectionReady,
     salesUsers,
@@ -210,7 +210,7 @@ function SidebarBody({ close }: { close: () => void }) {
             </Link>
           );
         })}
-        {isSuperAdmin && (
+        {isPlatformAdmin && (
           <Link
             href="/super-admin"
             onClick={close}

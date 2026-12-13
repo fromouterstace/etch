@@ -5,6 +5,33 @@
  * etch API specification for natural stone inventory and sales operations
  * OpenAPI spec version: 0.1.0
  */
+export type PlatformAdminRoleAssignmentInputRole = typeof PlatformAdminRoleAssignmentInputRole[keyof typeof PlatformAdminRoleAssignmentInputRole];
+
+
+export const PlatformAdminRoleAssignmentInputRole = {
+  super_admin: 'super_admin',
+  support: 'support',
+  read_only: 'read_only',
+} as const;
+
+export interface PlatformAdminRoleAssignmentInput {
+  email: string;
+  role: PlatformAdminRoleAssignmentInputRole;
+  /**
+     * @minLength 5
+     * @maxLength 500
+     */
+  reason: string;
+}
+
+export interface PlatformAdminRoleRemovalInput {
+  /**
+     * @minLength 5
+     * @maxLength 500
+     */
+  reason: string;
+}
+
 export interface HealthStatus {
   status: string;
 }
@@ -1509,6 +1536,18 @@ export interface UploadUrlResponse {
   metadata: UploadUrlRequest;
 }
 
+/**
+ * @nullable
+ */
+export type AuthUserPlatformAdminRole = typeof AuthUserPlatformAdminRole[keyof typeof AuthUserPlatformAdminRole] | null;
+
+
+export const AuthUserPlatformAdminRole = {
+  super_admin: 'super_admin',
+  support: 'support',
+  read_only: 'read_only',
+} as const;
+
 export interface AuthUser {
   id: string;
   /** @nullable */
@@ -1520,6 +1559,9 @@ export interface AuthUser {
   /** @nullable */
   profileImageUrl: string | null;
   isSuperAdmin?: boolean;
+  /** @nullable */
+  platformAdminRole?: AuthUserPlatformAdminRole;
+  isMasterAdmin?: boolean;
 }
 
 export interface AuthOrganization {
@@ -1806,6 +1848,63 @@ export interface ProcurementPlan {
 }
 
 export type AuthorizationSessionHeaderParameter = string;
+
+export type SearchPlatformUsersAndOrganizationsParams = {
+  /**
+   * @minLength 2
+   * @maxLength 200
+   */
+  q: string;
+  /**
+   * @minLength 5
+   * @maxLength 500
+   */
+  reason: string;
+};
+
+export type SearchPlatformUsersAndOrganizations200UsersItem = { [key: string]: unknown };
+
+export type SearchPlatformUsersAndOrganizations200OrganizationsItem = { [key: string]: unknown };
+
+export type SearchPlatformUsersAndOrganizations200 = {
+  query: string;
+  users: SearchPlatformUsersAndOrganizations200UsersItem[];
+  organizations: SearchPlatformUsersAndOrganizations200OrganizationsItem[];
+};
+
+export type ListPlatformAdminAuditEventsParams = {
+  /**
+   * @minLength 5
+   * @maxLength 500
+   */
+  reason: string;
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+};
+
+export type ListPlatformAdminAuditEvents200EventsItem = { [key: string]: unknown };
+
+export type ListPlatformAdminAuditEvents200 = {
+  events: ListPlatformAdminAuditEvents200EventsItem[];
+};
+
+export type ListPlatformAdminRolesParams = {
+  /**
+   * @minLength 5
+   * @maxLength 500
+   */
+  reason: string;
+};
+
+export type ListPlatformAdminRoles200RolesItem = { [key: string]: unknown };
+
+export type ListPlatformAdminRoles200 = {
+  masterAdminEmail: string;
+  roles: ListPlatformAdminRoles200RolesItem[];
+};
 
 export type GetDenMapParams = {
   warehouseId?: GetDenMapWarehouseId;

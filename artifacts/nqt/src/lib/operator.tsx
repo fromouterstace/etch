@@ -23,6 +23,9 @@ type Ctx = {
   authLoading: boolean;
   isAuthenticated: boolean;
   isSuperAdmin: boolean;
+  isPlatformAdmin: boolean;
+  isMasterAdmin: boolean;
+  platformAdminRole: "super_admin" | "support" | "read_only" | null;
   hasTenantAccess: boolean;
   salesRepCode: string;
   salesRepUser: SystemUser | undefined;
@@ -45,6 +48,9 @@ const OperatorCtx = createContext<Ctx>({
   authLoading: true,
   isAuthenticated: false,
   isSuperAdmin: false,
+  isPlatformAdmin: false,
+  isMasterAdmin: false,
+  platformAdminRole: null,
   hasTenantAccess: false,
   salesRepCode: "",
   salesRepUser: undefined,
@@ -92,20 +98,29 @@ function buildFallbackSessionUser(
   };
 }
 
+function parsePlatformAdminAuth(authUser: AuthUserEnvelope["user"] | undefined) {
+  const platformAdminRole = authUser?.platformAdminRole ?? null;
+  return {
+    isSuperAdmin: platformAdminRole === "super_admin",
+    isPlatformAdmin: platformAdminRole !== null,
+    isMasterAdmin: Boolean(authUser?.isMasterAdmin),
+    platformAdminRole,
+  };
+}
+
 function parseOperatorAuth(authData: AuthUserEnvelope | undefined) {
-  const isAuthenticated = Boolean(authData?.user);
-  const isSuperAdmin = Boolean(authData?.user?.isSuperAdmin);
+  const authUser = authData?.user ?? undefined;
   const organization = authData?.organization ?? null;
   const organizations = authData?.organizations ?? [];
   const membership = authData?.membership ?? null;
   return {
-    isAuthenticated,
-    isSuperAdmin,
+    isAuthenticated: Boolean(authUser),
+    ...parsePlatformAdminAuth(authUser),
     organization,
     organizations,
     membership,
-    hasTenantAccess: isAuthenticated && Boolean(organization && membership),
-    authUser: authData?.user ?? undefined,
+    hasTenantAccess: Boolean(authUser && organization && membership),
+    authUser,
   };
 }
 
@@ -115,6 +130,9 @@ export function OperatorProvider({ children }: { children: ReactNode }) {
   const {
     isAuthenticated,
     isSuperAdmin,
+    isPlatformAdmin,
+    isMasterAdmin,
+    platformAdminRole,
     organization,
     organizations,
     membership,
@@ -193,6 +211,9 @@ export function OperatorProvider({ children }: { children: ReactNode }) {
         authLoading: auth.isLoading,
         isAuthenticated,
         isSuperAdmin,
+        isPlatformAdmin,
+        isMasterAdmin,
+        platformAdminRole,
         hasTenantAccess,
         salesRepCode,
         salesRepUser: salesUsers.find((u) => u.userCode === salesRepCode),

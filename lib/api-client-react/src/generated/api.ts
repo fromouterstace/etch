@@ -59,6 +59,10 @@ import type {
   ListBundlesParams,
   ListContainersParams,
   ListMovementMemosParams,
+  ListPlatformAdminAuditEvents200,
+  ListPlatformAdminAuditEventsParams,
+  ListPlatformAdminRoles200,
+  ListPlatformAdminRolesParams,
   ListQuotesParams,
   ListSalesInvoices200,
   ListSlabsParams,
@@ -75,6 +79,8 @@ import type {
   PaymentTransactionInput,
   PaymentTransactionResult,
   PhysicalContainer,
+  PlatformAdminRoleAssignmentInput,
+  PlatformAdminRoleRemovalInput,
   ProcurementPlan,
   ProcurementPlanApproval,
   ProcurementPlanDeleteResponse,
@@ -90,6 +96,8 @@ import type {
   SalesQuoteDetail,
   SalesQuoteInput,
   SalesRepDashboard,
+  SearchPlatformUsersAndOrganizations200,
+  SearchPlatformUsersAndOrganizationsParams,
   Slab,
   SlabDetail,
   SoftDeleteInput,
@@ -258,6 +266,475 @@ export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, 
 
 
 
+
+export const getSearchPlatformUsersAndOrganizationsUrl = (params: SearchPlatformUsersAndOrganizationsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/super-admin/lookup?${stringifiedParams}` : `/api/super-admin/lookup`
+}
+
+/**
+ * @summary Search platform users and organizations
+ */
+export const searchPlatformUsersAndOrganizations = async (params: SearchPlatformUsersAndOrganizationsParams, options?: Parameters<typeof customFetch>[1]): Promise<SearchPlatformUsersAndOrganizations200> => {
+
+  return customFetch<SearchPlatformUsersAndOrganizations200>(getSearchPlatformUsersAndOrganizationsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getSearchPlatformUsersAndOrganizationsQueryKey = (params?: SearchPlatformUsersAndOrganizationsParams,) => {
+    return [
+    `/api/super-admin/lookup`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getSearchPlatformUsersAndOrganizationsQueryOptions = <TData = Awaited<ReturnType<typeof searchPlatformUsersAndOrganizations>>, TError = ErrorType<void>>(params: SearchPlatformUsersAndOrganizationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchPlatformUsersAndOrganizations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getSearchPlatformUsersAndOrganizationsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof searchPlatformUsersAndOrganizations>>> = ({ signal }) => searchPlatformUsersAndOrganizations(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof searchPlatformUsersAndOrganizations>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type SearchPlatformUsersAndOrganizationsQueryResult = NonNullable<Awaited<ReturnType<typeof searchPlatformUsersAndOrganizations>>>
+export type SearchPlatformUsersAndOrganizationsQueryError = ErrorType<void>
+
+
+/** @summary Search platform users and organizations */
+export function useSearchPlatformUsersAndOrganizations<TData = Awaited<ReturnType<typeof searchPlatformUsersAndOrganizations>>, TError = ErrorType<void>>(
+ params: SearchPlatformUsersAndOrganizationsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchPlatformUsersAndOrganizations>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof searchPlatformUsersAndOrganizations>>,
+          TError,
+          Awaited<ReturnType<typeof searchPlatformUsersAndOrganizations>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Search platform users and organizations */
+export function useSearchPlatformUsersAndOrganizations<TData = Awaited<ReturnType<typeof searchPlatformUsersAndOrganizations>>, TError = ErrorType<void>>(
+ params: SearchPlatformUsersAndOrganizationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchPlatformUsersAndOrganizations>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof searchPlatformUsersAndOrganizations>>,
+          TError,
+          Awaited<ReturnType<typeof searchPlatformUsersAndOrganizations>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Search platform users and organizations */
+export function useSearchPlatformUsersAndOrganizations<TData = Awaited<ReturnType<typeof searchPlatformUsersAndOrganizations>>, TError = ErrorType<void>>(
+ params: SearchPlatformUsersAndOrganizationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchPlatformUsersAndOrganizations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Search platform users and organizations */
+export function useSearchPlatformUsersAndOrganizations<TData = Awaited<ReturnType<typeof searchPlatformUsersAndOrganizations>>, TError = ErrorType<void>>(
+ params: SearchPlatformUsersAndOrganizationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchPlatformUsersAndOrganizations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getSearchPlatformUsersAndOrganizationsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListPlatformAdminAuditEventsUrl = (params: ListPlatformAdminAuditEventsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/super-admin/audit-events?${stringifiedParams}` : `/api/super-admin/audit-events`
+}
+
+/**
+ * @summary List immutable platform-admin audit events
+ */
+export const listPlatformAdminAuditEvents = async (params: ListPlatformAdminAuditEventsParams, options?: Parameters<typeof customFetch>[1]): Promise<ListPlatformAdminAuditEvents200> => {
+
+  return customFetch<ListPlatformAdminAuditEvents200>(getListPlatformAdminAuditEventsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPlatformAdminAuditEventsQueryKey = (params?: ListPlatformAdminAuditEventsParams,) => {
+    return [
+    `/api/super-admin/audit-events`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListPlatformAdminAuditEventsQueryOptions = <TData = Awaited<ReturnType<typeof listPlatformAdminAuditEvents>>, TError = ErrorType<void>>(params: ListPlatformAdminAuditEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlatformAdminAuditEvents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPlatformAdminAuditEventsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPlatformAdminAuditEvents>>> = ({ signal }) => listPlatformAdminAuditEvents(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPlatformAdminAuditEvents>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListPlatformAdminAuditEventsQueryResult = NonNullable<Awaited<ReturnType<typeof listPlatformAdminAuditEvents>>>
+export type ListPlatformAdminAuditEventsQueryError = ErrorType<void>
+
+
+/** @summary List immutable platform-admin audit events */
+export function useListPlatformAdminAuditEvents<TData = Awaited<ReturnType<typeof listPlatformAdminAuditEvents>>, TError = ErrorType<void>>(
+ params: ListPlatformAdminAuditEventsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlatformAdminAuditEvents>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPlatformAdminAuditEvents>>,
+          TError,
+          Awaited<ReturnType<typeof listPlatformAdminAuditEvents>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List immutable platform-admin audit events */
+export function useListPlatformAdminAuditEvents<TData = Awaited<ReturnType<typeof listPlatformAdminAuditEvents>>, TError = ErrorType<void>>(
+ params: ListPlatformAdminAuditEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlatformAdminAuditEvents>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPlatformAdminAuditEvents>>,
+          TError,
+          Awaited<ReturnType<typeof listPlatformAdminAuditEvents>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List immutable platform-admin audit events */
+export function useListPlatformAdminAuditEvents<TData = Awaited<ReturnType<typeof listPlatformAdminAuditEvents>>, TError = ErrorType<void>>(
+ params: ListPlatformAdminAuditEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlatformAdminAuditEvents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List immutable platform-admin audit events */
+export function useListPlatformAdminAuditEvents<TData = Awaited<ReturnType<typeof listPlatformAdminAuditEvents>>, TError = ErrorType<void>>(
+ params: ListPlatformAdminAuditEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlatformAdminAuditEvents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListPlatformAdminAuditEventsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListPlatformAdminRolesUrl = (params: ListPlatformAdminRolesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/super-admin/admin-roles?${stringifiedParams}` : `/api/super-admin/admin-roles`
+}
+
+/**
+ * @summary List platform-admin roles
+ */
+export const listPlatformAdminRoles = async (params: ListPlatformAdminRolesParams, options?: Parameters<typeof customFetch>[1]): Promise<ListPlatformAdminRoles200> => {
+
+  return customFetch<ListPlatformAdminRoles200>(getListPlatformAdminRolesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPlatformAdminRolesQueryKey = (params?: ListPlatformAdminRolesParams,) => {
+    return [
+    `/api/super-admin/admin-roles`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListPlatformAdminRolesQueryOptions = <TData = Awaited<ReturnType<typeof listPlatformAdminRoles>>, TError = ErrorType<unknown>>(params: ListPlatformAdminRolesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlatformAdminRoles>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPlatformAdminRolesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPlatformAdminRoles>>> = ({ signal }) => listPlatformAdminRoles(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPlatformAdminRoles>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListPlatformAdminRolesQueryResult = NonNullable<Awaited<ReturnType<typeof listPlatformAdminRoles>>>
+export type ListPlatformAdminRolesQueryError = ErrorType<unknown>
+
+
+/** @summary List platform-admin roles */
+export function useListPlatformAdminRoles<TData = Awaited<ReturnType<typeof listPlatformAdminRoles>>, TError = ErrorType<unknown>>(
+ params: ListPlatformAdminRolesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlatformAdminRoles>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPlatformAdminRoles>>,
+          TError,
+          Awaited<ReturnType<typeof listPlatformAdminRoles>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List platform-admin roles */
+export function useListPlatformAdminRoles<TData = Awaited<ReturnType<typeof listPlatformAdminRoles>>, TError = ErrorType<unknown>>(
+ params: ListPlatformAdminRolesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlatformAdminRoles>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPlatformAdminRoles>>,
+          TError,
+          Awaited<ReturnType<typeof listPlatformAdminRoles>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List platform-admin roles */
+export function useListPlatformAdminRoles<TData = Awaited<ReturnType<typeof listPlatformAdminRoles>>, TError = ErrorType<unknown>>(
+ params: ListPlatformAdminRolesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlatformAdminRoles>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List platform-admin roles */
+export function useListPlatformAdminRoles<TData = Awaited<ReturnType<typeof listPlatformAdminRoles>>, TError = ErrorType<unknown>>(
+ params: ListPlatformAdminRolesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPlatformAdminRoles>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListPlatformAdminRolesQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getAssignPlatformAdminRoleUrl = () => {
+
+
+
+
+  return `/api/super-admin/admin-roles`
+}
+
+/**
+ * @summary Assign a platform-admin role
+ */
+export const assignPlatformAdminRole = async (platformAdminRoleAssignmentInput: PlatformAdminRoleAssignmentInput, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getAssignPlatformAdminRoleUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(platformAdminRoleAssignmentInput)
+  }
+);}
+
+
+
+
+
+export const getAssignPlatformAdminRoleMutationKey = () => ['assignPlatformAdminRole'] as const;
+
+export const getAssignPlatformAdminRoleMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof assignPlatformAdminRole>>, TError,AssignPlatformAdminRoleMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof assignPlatformAdminRole>>, TError,AssignPlatformAdminRoleMutationVariables, TContext> => {
+
+const mutationKey = getAssignPlatformAdminRoleMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof assignPlatformAdminRole>>, AssignPlatformAdminRoleMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  assignPlatformAdminRole(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AssignPlatformAdminRoleMutationResult = NonNullable<Awaited<ReturnType<typeof assignPlatformAdminRole>>>
+    export type AssignPlatformAdminRoleMutationBody = BodyType<PlatformAdminRoleAssignmentInput>
+    export type AssignPlatformAdminRoleMutationError = ErrorType<void>
+    export type AssignPlatformAdminRoleMutationVariables = {data: BodyType<PlatformAdminRoleAssignmentInput>}
+
+    /** @summary Assign a platform-admin role */
+export const useAssignPlatformAdminRole = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof assignPlatformAdminRole>>, TError,AssignPlatformAdminRoleMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof assignPlatformAdminRole>>,
+        TError,
+        AssignPlatformAdminRoleMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAssignPlatformAdminRoleMutationOptions(options), queryClient);
+    }
+
+export const getRemovePlatformAdminRoleUrl = (userId: string,) => {
+
+
+
+
+  return `/api/super-admin/admin-roles/${userId}`
+}
+
+/**
+ * @summary Remove a platform-admin role
+ */
+export const removePlatformAdminRole = async (userId: string,
+    platformAdminRoleRemovalInput: PlatformAdminRoleRemovalInput, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getRemovePlatformAdminRoleUrl(userId),
+  {
+    ...options,
+    method: 'DELETE',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(platformAdminRoleRemovalInput)
+  }
+);}
+
+
+
+
+
+export const getRemovePlatformAdminRoleMutationKey = () => ['removePlatformAdminRole'] as const;
+
+export const getRemovePlatformAdminRoleMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removePlatformAdminRole>>, TError,RemovePlatformAdminRoleMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof removePlatformAdminRole>>, TError,RemovePlatformAdminRoleMutationVariables, TContext> => {
+
+const mutationKey = getRemovePlatformAdminRoleMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof removePlatformAdminRole>>, RemovePlatformAdminRoleMutationVariables> = (props) => {
+          const {userId,data} = props ?? {};
+
+          return  removePlatformAdminRole(userId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RemovePlatformAdminRoleMutationResult = NonNullable<Awaited<ReturnType<typeof removePlatformAdminRole>>>
+    export type RemovePlatformAdminRoleMutationBody = BodyType<PlatformAdminRoleRemovalInput>
+    export type RemovePlatformAdminRoleMutationError = ErrorType<void>
+    export type RemovePlatformAdminRoleMutationVariables = {userId: string;data: BodyType<PlatformAdminRoleRemovalInput>}
+
+    /** @summary Remove a platform-admin role */
+export const useRemovePlatformAdminRole = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removePlatformAdminRole>>, TError,RemovePlatformAdminRoleMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof removePlatformAdminRole>>,
+        TError,
+        RemovePlatformAdminRoleMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRemovePlatformAdminRoleMutationOptions(options), queryClient);
+    }
 
 export const getGetDashboardSummaryUrl = () => {
 

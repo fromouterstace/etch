@@ -25,7 +25,11 @@ import {
   listUserOrganizations,
   resolveTenantContextForUser,
 } from '../middlewares/tenantMiddleware';
-import { isSuperAdminUser, SUPER_ADMIN_EMAIL } from '../lib/superAdmin';
+import {
+  getPlatformAdminRole,
+  isMasterAdminIdentity,
+  SUPER_ADMIN_EMAIL,
+} from '../lib/superAdmin';
 import {
   buildSocialAuthorizeUrl,
   createPkcePair,
@@ -125,7 +129,7 @@ async function upsertUser(claims: Record<string, unknown>) {
     profileImageUrl: (claims.profile_image_url || claims.picture) as
       | string
       | null,
-    ...(grantSuperAdmin ? { isSuperAdmin: true } : {}),
+    isSuperAdmin: grantSuperAdmin,
   };
 
   const [user] = await db
@@ -156,14 +160,19 @@ router.get('/auth/user', async (req: Request, res: Response, next) => {
       return;
     }
 
-    const [tenant, organizations, superAdmin] = await Promise.all([
+    const [tenant, organizations, platformAdminRole] = await Promise.all([
       resolveTenantContextForUser(req.user.id, getPreferredOrgIdFromRequest(req)),
       listUserOrganizations(req.user.id),
-      isSuperAdminUser(req.user.id, req.user.email),
+      getPlatformAdminRole(req.user.id, req.user.email),
     ]);
     res.json(
       GetCurrentAuthUserResponse.parse({
-        user: { ...req.user, isSuperAdmin: superAdmin },
+        user: {
+          ...req.user,
+          isSuperAdmin: platformAdminRole === 'super_admin',
+          platformAdminRole,
+          isMasterAdmin: isMasterAdminIdentity(req.user.email),
+        },
         organization: tenant
           ? {
               id: tenant.organizationId,

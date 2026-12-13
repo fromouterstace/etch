@@ -1,5 +1,5 @@
 import { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
-import { and, asc, desc, eq, gte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, or, sql } from "drizzle-orm";
 import {
   birthstonesTable,
   bundlePhotosTable,
@@ -17,6 +17,8 @@ import {
   organizationMembershipsTable,
   organizationsTable,
   organizationUsageEventsTable,
+  platformAdminAuditEventsTable,
+  platformAdminRolesTable,
   physicalContainersTable,
   procurementPlanLinesTable,
   procurementPlansTable,
@@ -40,14 +42,18 @@ import {
   suppliersTable,
   systemUsersTable,
   userActivityEventsTable,
+  usersTable,
+  type PlatformAdminRole,
 } from "@workspace/db";
 import { listMaterialCatalog } from "../lib/material-catalog";
 import { runSeoAeoGeoAudit } from "../lib/seoAeoGeoAudit";
 import {
   computeActiveUserMetrics,
   formatUtcDate,
+  getPlatformAdminRole,
+  isMasterAdminIdentity,
   isAbandonedCart,
-  isSuperAdminUser,
+  SUPER_ADMIN_EMAIL,
 } from "../lib/superAdmin";
 import { trustedRlsContextMiddleware } from "../middlewares/rlsContextMiddleware";
 import {
@@ -59,26 +65,533 @@ import {
 
 const router: IRouter = Router();
 
-async function requireSuperAdmin(req: Request, res: Response, next: NextFunction) {
+async function requirePlatformAdmin(req: Request, res: Response, next: NextFunction) {
   try {
     if (!req.isAuthenticated() || !req.user?.id) {
       res.status(401).json({ error: "Authentication required." });
       return;
     }
-    const allowed = await isSuperAdminUser(req.user.id, req.user.email);
-    if (!allowed) {
-      res.status(403).json({ error: "Super-admin privileges required." });
+    const role = await getPlatformAdminRole(req.user.id, req.user.email);
+    if (!role) {
+      res.status(403).json({ error: "Platform-admin access required." });
       return;
     }
+    res.locals.platformAdminRole = role;
     next();
   } catch (err) {
     next(err);
   }
 }
 
-router.use("/super-admin", requireSuperAdmin, trustedRlsContextMiddleware);
+function requireAdminReason(req: Request, res: Response, next: NextFunction) {
+  const raw = req.method === "GET" ? req.query.reason : req.body?.reason;
+  const reason = typeof raw === "string" ? raw.trim() : "";
+  if (reason.length < 5 || reason.length > 500) {
+    res.status(400).json({ error: "A reason between 5 and 500 characters is required." });
+    return;
+  }
+  res.locals.adminReason = reason;
+  next();
+}
 
-router.get("/super-admin/overview", async (_req, res, next) => {
+function requireSuperAdmin(req: Request, res: Response, next: NextFunction) {
+  if (res.locals.platformAdminRole !== "super_admin") {
+    res.status(403).json({ error: "Super-admin privileges required." });
+    return;
+  }
+  next();
+}
+
+function requireLookupAccess(req: Request, res: Response, next: NextFunction) {
+  if (res.locals.platformAdminRole === "read_only") {
+    res.status(403).json({ error: "User and organization search is not available to read-only admins." });
+    return;
+  }
+  next();
+}
+
+function requireMasterAdmin(req: Request, res: Response, next: NextFunction) {
+  if (!isMasterAdminIdentity(req.user?.email)) {
+    res.status(403).json({ error: "Master-admin privileges required." });
+    return;
+  }
+  next();
+}
+
+function auditValues(
+  req: Request,
+  res: Response,
+  input: { action: string; targetType: string; targetId?: string | number | null; changes?: unknown },
+) {
+  return {
+    actorId: req.user!.id,
+    actorEmail: req.user!.email ?? "unknown",
+    actorRole: String(res.locals.platformAdminRole),
+    action: input.action,
+    targetType: input.targetType,
+    targetId: input.targetId == null ? null : String(input.targetId),
+    reason: String(res.locals.adminReason),
+    changes: input.changes ?? {},
+  };
+}
+
+async function recordAdminAction(
+  req: Request,
+  res: Response,
+  input: { action: string; targetType: string; targetId?: string | number | null; changes?: unknown },
+) {
+  await db.insert(platformAdminAuditEventsTable).values(auditValues(req, res, input));
+}
+
+router.use("/super-admin", requirePlatformAdmin, trustedRlsContextMiddleware);
+router.use("/super-admin", requireAdminReason);
+
+router.get("/super-admin/admin-roles", requireSuperAdmin, async (req, res, next) => {
+  try {
+    await recordAdminAction(req, res, {
+      action: "admin_roles.list",
+      targetType: "platform_admin",
+    });
+    const roles = await db
+      .select({
+        userId: platformAdminRolesTable.userId,
+        email: platformAdminRolesTable.email,
+        role: platformAdminRolesTable.role,
+        assignedBy: platformAdminRolesTable.assignedBy,
+        createdAt: platformAdminRolesTable.createdAt,
+      })
+      .from(platformAdminRolesTable)
+      .orderBy(asc(platformAdminRolesTable.email));
+    res.json({
+      masterAdminEmail: SUPER_ADMIN_EMAIL,
+      roles: roles.map((role) => ({ ...role, createdAt: role.createdAt.toISOString() })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/super-admin/admin-roles", requireMasterAdmin, async (req, res, next) => {
+  try {
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const role = req.body?.role as PlatformAdminRole;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: "Enter a valid admin email address." });
+      return;
+    }
+    if (email === SUPER_ADMIN_EMAIL) {
+      res.status(400).json({ error: "The master-admin account is managed by the root identity." });
+      return;
+    }
+    if (role !== "super_admin" && role !== "support" && role !== "read_only") {
+      res.status(400).json({ error: "Role must be super_admin, support, or read_only." });
+      return;
+    }
+    const [user] = await db
+      .select({ id: usersTable.id, email: usersTable.email })
+      .from(usersTable)
+      .where(ilike(usersTable.email, email))
+      .limit(1);
+    if (!user) {
+      res.status(404).json({ error: "That user must sign in before receiving a platform role." });
+      return;
+    }
+
+    await db.transaction(async (tx) => {
+      await tx
+        .insert(platformAdminRolesTable)
+        .values({
+          userId: user.id,
+          email: user.email ?? email,
+          role,
+          assignedBy: req.user?.email ?? req.user!.id,
+        })
+        .onConflictDoUpdate({
+          target: platformAdminRolesTable.userId,
+          set: {
+            email: user.email ?? email,
+            role,
+            assignedBy: req.user?.email ?? req.user!.id,
+            updatedAt: new Date(),
+          },
+        });
+      await tx.insert(platformAdminAuditEventsTable).values(
+        auditValues(req, res, {
+          action: "admin_roles.assign",
+          targetType: "platform_admin",
+          targetId: user.id,
+          changes: { email: user.email ?? email, role },
+        }),
+      );
+    });
+    res.status(201).json({ userId: user.id, email: user.email ?? email, role });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/super-admin/admin-roles/:userId", requireMasterAdmin, async (req, res, next) => {
+  try {
+    const userId = typeof req.params.userId === "string" ? req.params.userId.trim() : "";
+    const [existing] = await db
+      .select({
+        userId: platformAdminRolesTable.userId,
+        email: platformAdminRolesTable.email,
+        role: platformAdminRolesTable.role,
+      })
+      .from(platformAdminRolesTable)
+      .where(eq(platformAdminRolesTable.userId, userId))
+      .limit(1);
+    if (!existing) {
+      res.status(404).json({ error: "Platform admin role not found." });
+      return;
+    }
+    await db.transaction(async (tx) => {
+      await tx.delete(platformAdminRolesTable).where(eq(platformAdminRolesTable.userId, userId));
+      await tx.insert(platformAdminAuditEventsTable).values(
+        auditValues(req, res, {
+          action: "admin_roles.remove",
+          targetType: "platform_admin",
+          targetId: userId,
+          changes: { email: existing.email, previousRole: existing.role },
+        }),
+      );
+    });
+    res.json({ removed: true, userId });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/super-admin/audit-events", async (req, res, next) => {
+  try {
+    const rawLimit = Number(req.query.limit);
+    const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 100) : 50;
+    await recordAdminAction(req, res, {
+      action: "audit_log.view",
+      targetType: "platform_admin_audit",
+      changes: { limit },
+    });
+    const events = await db
+      .select()
+      .from(platformAdminAuditEventsTable)
+      .orderBy(desc(platformAdminAuditEventsTable.createdAt))
+      .limit(limit);
+    res.json({
+      events: events.map((event) => ({
+        ...event,
+        createdAt: event.createdAt.toISOString(),
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+type AdminLookupUserRow = {
+  id: string;
+  email: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  createdAt: Date;
+};
+type AdminLookupOrgRow = {
+  id: number;
+  slug: string;
+  name: string;
+  domain: string | null;
+  websiteUrl: string | null;
+  status: string;
+  planTier: string;
+  stripeSubscriptionId: string | null;
+  createdAt: Date;
+};
+type AdminLookupMembershipRow = {
+  userId: string;
+  organizationId: number;
+  role: string;
+  isActive: boolean;
+  organizationName: string;
+  organizationSlug: string;
+  planTier: string;
+  stripeSubscriptionId: string | null;
+  organizationCreatedAt: Date;
+  userEmail: string | null;
+  userFirstName: string | null;
+  userLastName: string | null;
+  userCode: string | null;
+  team: string | null;
+};
+type AdminLookupRecords = {
+  users: AdminLookupUserRow[];
+  organizations: AdminLookupOrgRow[];
+  memberships: AdminLookupMembershipRow[];
+};
+type AdminLookupStats = {
+  latestByUser: Map<string, Date>;
+  latestByOrg: Map<number, Date>;
+  seatsByOrg: Map<number, number>;
+  slabsByOrg: Map<number, number>;
+  usageByOrg: Map<number, Record<string, number>>;
+  linkedOrganizationsByUser: Map<string, AdminLookupMembershipRow[]>;
+  usersByOrg: Map<number, AdminLookupMembershipRow[]>;
+};
+
+async function fetchAdminLookupRecords(query: string): Promise<AdminLookupRecords> {
+  const pattern = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
+  const numericId = /^\d+$/.test(query) ? Number(query) : null;
+  const users = await db
+    .select({
+      id: usersTable.id,
+      email: usersTable.email,
+      firstName: usersTable.firstName,
+      lastName: usersTable.lastName,
+      createdAt: usersTable.createdAt,
+    })
+    .from(usersTable)
+    .where(or(eq(usersTable.id, query), ilike(usersTable.email, pattern)))
+    .orderBy(desc(usersTable.createdAt))
+    .limit(30);
+  const organizations = await db
+    .select({
+      id: organizationsTable.id,
+      slug: organizationsTable.slug,
+      name: organizationsTable.name,
+      domain: organizationsTable.ownerEmailDomain,
+      websiteUrl: organizationsTable.websiteUrl,
+      status: organizationsTable.status,
+      planTier: organizationsTable.planTier,
+      stripeSubscriptionId: organizationsTable.stripeSubscriptionId,
+      createdAt: organizationsTable.createdAt,
+    })
+    .from(organizationsTable)
+    .where(
+      or(
+        ...(numericId == null ? [] : [eq(organizationsTable.id, numericId)]),
+        ilike(organizationsTable.slug, pattern),
+        ilike(organizationsTable.name, pattern),
+        ilike(organizationsTable.ownerEmailDomain, pattern),
+        ilike(organizationsTable.websiteUrl, pattern),
+      ),
+    )
+    .orderBy(desc(organizationsTable.createdAt))
+    .limit(30);
+  const userIds = users.map((user) => user.id);
+  const organizationIds = organizations.map((org) => org.id);
+  const filters = [
+    ...(userIds.length ? [inArray(organizationMembershipsTable.userId, userIds)] : []),
+    ...(organizationIds.length ? [inArray(organizationMembershipsTable.organizationId, organizationIds)] : []),
+  ];
+  const memberships = filters.length
+    ? await db
+        .select({
+          userId: organizationMembershipsTable.userId,
+          organizationId: organizationMembershipsTable.organizationId,
+          role: organizationMembershipsTable.role,
+          isActive: organizationMembershipsTable.isActive,
+          organizationName: organizationsTable.name,
+          organizationSlug: organizationsTable.slug,
+          planTier: organizationsTable.planTier,
+          stripeSubscriptionId: organizationsTable.stripeSubscriptionId,
+          organizationCreatedAt: organizationsTable.createdAt,
+          userEmail: usersTable.email,
+          userFirstName: usersTable.firstName,
+          userLastName: usersTable.lastName,
+          userCode: systemUsersTable.userCode,
+          team: systemUsersTable.team,
+        })
+        .from(organizationMembershipsTable)
+        .innerJoin(usersTable, eq(organizationMembershipsTable.userId, usersTable.id))
+        .innerJoin(organizationsTable, eq(organizationMembershipsTable.organizationId, organizationsTable.id))
+        .leftJoin(systemUsersTable, eq(organizationMembershipsTable.systemUserId, systemUsersTable.id))
+        .where(or(...filters))
+    : [];
+  return { users, organizations, memberships };
+}
+
+async function loadAdminLookupActivity(userIds: string[], organizationIds: number[]) {
+  const filters = [
+    ...(userIds.length ? [inArray(userActivityEventsTable.userId, userIds)] : []),
+    ...(organizationIds.length ? [inArray(userActivityEventsTable.organizationId, organizationIds)] : []),
+  ];
+  const byUser = new Map<string, Date>();
+  const byOrg = new Map<number, Date>();
+  if (!filters.length) return { byUser, byOrg };
+  const rows = await db
+    .select({
+      userId: userActivityEventsTable.userId,
+      organizationId: userActivityEventsTable.organizationId,
+      lastSeenAt: sql<Date>`max(${userActivityEventsTable.lastSeenAt})`,
+    })
+    .from(userActivityEventsTable)
+    .where(or(...filters))
+    .groupBy(userActivityEventsTable.userId, userActivityEventsTable.organizationId);
+  for (const row of rows) {
+    const seenAt = row.lastSeenAt instanceof Date ? row.lastSeenAt : new Date(row.lastSeenAt);
+    if (!Number.isFinite(seenAt.getTime())) continue;
+    if (!byUser.has(row.userId) || seenAt > byUser.get(row.userId)!) byUser.set(row.userId, seenAt);
+    if (!byOrg.has(row.organizationId) || seenAt > byOrg.get(row.organizationId)!) byOrg.set(row.organizationId, seenAt);
+  }
+  return { byUser, byOrg };
+}
+
+async function loadAdminLookupUsage(organizationIds: number[]) {
+  const usageByOrg = new Map<number, Record<string, number>>();
+  const seatsByOrg = new Map<number, number>();
+  const slabsByOrg = new Map<number, number>();
+  if (!organizationIds.length) return { usageByOrg, seatsByOrg, slabsByOrg };
+  const monthStart = new Date();
+  monthStart.setUTCDate(1);
+  monthStart.setUTCHours(0, 0, 0, 0);
+  const [usage, seats, slabs] = await Promise.all([
+    db
+      .select({
+        organizationId: organizationUsageEventsTable.organizationId,
+        metric: organizationUsageEventsTable.metric,
+        units: sql<number>`coalesce(sum(${organizationUsageEventsTable.units}), 0)::int`,
+      })
+      .from(organizationUsageEventsTable)
+      .where(and(inArray(organizationUsageEventsTable.organizationId, organizationIds), gte(organizationUsageEventsTable.createdAt, monthStart)))
+      .groupBy(organizationUsageEventsTable.organizationId, organizationUsageEventsTable.metric),
+    db
+      .select({ organizationId: systemUsersTable.organizationId, count: sql<number>`count(*)::int` })
+      .from(systemUsersTable)
+      .where(and(inArray(systemUsersTable.organizationId, organizationIds), eq(systemUsersTable.isActive, true)))
+      .groupBy(systemUsersTable.organizationId),
+    db
+      .select({ organizationId: slabsTable.organizationId, count: sql<number>`count(*)::int` })
+      .from(slabsTable)
+      .where(and(inArray(slabsTable.organizationId, organizationIds), eq(slabsTable.status, 1)))
+      .groupBy(slabsTable.organizationId),
+  ]);
+  for (const row of usage) {
+    const metrics = usageByOrg.get(row.organizationId) ?? {};
+    metrics[row.metric] = Number(row.units);
+    usageByOrg.set(row.organizationId, metrics);
+  }
+  for (const row of seats) seatsByOrg.set(row.organizationId, Number(row.count));
+  for (const row of slabs) slabsByOrg.set(row.organizationId, Number(row.count));
+  return { usageByOrg, seatsByOrg, slabsByOrg };
+}
+
+function groupAdminLookupMemberships(memberships: AdminLookupMembershipRow[]) {
+  const linkedOrganizationsByUser = new Map<string, AdminLookupMembershipRow[]>();
+  const usersByOrg = new Map<number, AdminLookupMembershipRow[]>();
+  for (const membership of memberships) {
+    const linked = linkedOrganizationsByUser.get(membership.userId) ?? [];
+    linked.push(membership);
+    linkedOrganizationsByUser.set(membership.userId, linked);
+    const users = usersByOrg.get(membership.organizationId) ?? [];
+    users.push(membership);
+    usersByOrg.set(membership.organizationId, users);
+  }
+  return { linkedOrganizationsByUser, usersByOrg };
+}
+
+function buildAdminLookupStats(
+  activity: { byUser: Map<string, Date>; byOrg: Map<number, Date> },
+  usage: Awaited<ReturnType<typeof loadAdminLookupUsage>>,
+  records: AdminLookupRecords,
+): AdminLookupStats {
+  return {
+    latestByUser: activity.byUser,
+    latestByOrg: activity.byOrg,
+    ...usage,
+    ...groupAdminLookupMemberships(records.memberships),
+  };
+}
+
+function lookupOrgUsage(stats: AdminLookupStats, organizationId: number) {
+  return {
+    activeSeats: stats.seatsByOrg.get(organizationId) ?? 0,
+    activeSlabs: stats.slabsByOrg.get(organizationId) ?? 0,
+    monthToDateAiUsage: stats.usageByOrg.get(organizationId) ?? {},
+  };
+}
+
+function mapAdminLookupUsers(users: AdminLookupUserRow[], stats: AdminLookupStats) {
+  return users.map((user) => ({
+    ...user,
+    createdAt: user.createdAt.toISOString(),
+    lastActiveAt: stats.latestByUser.get(user.id)?.toISOString() ?? null,
+    linkedAccounts: (stats.linkedOrganizationsByUser.get(user.id) ?? []).map((membership) => ({
+      organizationId: membership.organizationId,
+      organizationName: membership.organizationName,
+      organizationSlug: membership.organizationSlug,
+      membershipRole: membership.role,
+      membershipActive: membership.isActive,
+      userCode: membership.userCode,
+      team: membership.team,
+      authProvider: user.id.includes(":") ? user.id.split(":", 1)[0] : "Replit",
+      planTier: resolveEffectivePlanTier({
+        storedTier: membership.planTier,
+        stripeSubscriptionId: membership.stripeSubscriptionId,
+      }),
+      signupDate: membership.organizationCreatedAt.toISOString(),
+      usage: lookupOrgUsage(stats, membership.organizationId),
+    })),
+  }));
+}
+
+function mapAdminLookupOrganizations(organizations: AdminLookupOrgRow[], stats: AdminLookupStats) {
+  return organizations.map((organization) => ({
+    ...organization,
+    planTier: resolveEffectivePlanTier({
+      storedTier: organization.planTier,
+      stripeSubscriptionId: organization.stripeSubscriptionId,
+    }),
+    createdAt: organization.createdAt.toISOString(),
+    lastActiveAt: stats.latestByOrg.get(organization.id)?.toISOString() ?? null,
+    usage: lookupOrgUsage(stats, organization.id),
+    linkedAccounts: (stats.usersByOrg.get(organization.id) ?? []).map((membership) => ({
+      userId: membership.userId,
+      email: membership.userEmail,
+      firstName: membership.userFirstName,
+      lastName: membership.userLastName,
+      membershipRole: membership.role,
+      membershipActive: membership.isActive,
+      userCode: membership.userCode,
+      team: membership.team,
+      authProvider: membership.userId.includes(":") ? membership.userId.split(":", 1)[0] : "Replit",
+    })),
+  }));
+}
+
+router.get("/super-admin/lookup", requireLookupAccess, async (req, res, next) => {
+  try {
+    const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    if (query.length < 2 || query.length > 200) {
+      res.status(400).json({ error: "Search must be between 2 and 200 characters." });
+      return;
+    }
+    const records = await fetchAdminLookupRecords(query);
+    const userIds = records.users.map((user) => user.id);
+    const organizationIds = [...new Set([
+      ...records.organizations.map((org) => org.id),
+      ...records.memberships.map((membership) => membership.organizationId),
+    ])];
+    const [activity, usage] = await Promise.all([
+      loadAdminLookupActivity(userIds, organizationIds),
+      loadAdminLookupUsage(organizationIds),
+    ]);
+    const stats = buildAdminLookupStats(activity, usage, records);
+    await recordAdminAction(req, res, {
+      action: "lookup.search",
+      targetType: "user_or_organization",
+      targetId: query,
+      changes: { userCount: records.users.length, organizationCount: records.organizations.length },
+    });
+    res.json({
+      query,
+      users: mapAdminLookupUsers(records.users, stats),
+      organizations: mapAdminLookupOrganizations(records.organizations, stats),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/super-admin/overview", async (req, res, next) => {
   try {
     const now = new Date();
     const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0));
@@ -208,6 +721,11 @@ router.get("/super-admin/overview", async (_req, res, next) => {
       };
     });
 
+    await recordAdminAction(req, res, {
+      action: "overview.view",
+      targetType: "platform",
+      changes: { organizationCount: organizationRows.length },
+    });
     res.json({
       generatedAt: now.toISOString(),
       summary: {
@@ -231,7 +749,7 @@ router.get("/super-admin/overview", async (_req, res, next) => {
   }
 });
 
-router.post("/super-admin/organizations/:orgId/status", async (req, res, next) => {
+router.post("/super-admin/organizations/:orgId/status", requireSuperAdmin, async (req, res, next) => {
   try {
     const orgId = Number(req.params.orgId);
     const nextStatus = req.body?.status;
@@ -244,11 +762,29 @@ router.post("/super-admin/organizations/:orgId/status", async (req, res, next) =
       return;
     }
 
-    const [updated] = await db
-      .update(organizationsTable)
-      .set({ status: nextStatus, updatedAt: new Date() })
-      .where(eq(organizationsTable.id, orgId))
-      .returning();
+    const updated = await db.transaction(async (tx) => {
+      const [org] = await tx
+        .select({ id: organizationsTable.id, slug: organizationsTable.slug, status: organizationsTable.status })
+        .from(organizationsTable)
+        .where(eq(organizationsTable.id, orgId))
+        .limit(1);
+      if (!org) return null;
+      const [row] = await tx
+        .update(organizationsTable)
+        .set({ status: nextStatus, updatedAt: new Date() })
+        .where(eq(organizationsTable.id, orgId))
+        .returning();
+      if (!row) return null;
+      await tx.insert(platformAdminAuditEventsTable).values(
+        auditValues(req, res, {
+          action: "organization.status_change",
+          targetType: "organization",
+          targetId: orgId,
+          changes: { before: { status: org.status }, after: { status: row.status } },
+        }),
+      );
+      return row;
+    });
 
     if (!updated) {
       res.status(404).json({ error: "Organization not found." });
@@ -266,7 +802,7 @@ router.post("/super-admin/organizations/:orgId/status", async (req, res, next) =
   }
 });
 
-router.get("/super-admin/organizations/:orgId/export", async (req, res, next) => {
+router.get("/super-admin/organizations/:orgId/export", requireSuperAdmin, async (req, res, next) => {
   try {
     const orgId = Number(req.params.orgId);
     if (!Number.isInteger(orgId) || orgId <= 0) {
@@ -318,6 +854,12 @@ router.get("/super-admin/organizations/:orgId/export", async (req, res, next) =>
       db.select().from(organizationUsageEventsTable).where(eq(organizationUsageEventsTable.organizationId, orgId)),
     ]);
 
+    await recordAdminAction(req, res, {
+      action: "organization.export",
+      targetType: "organization",
+      targetId: orgId,
+      changes: { slug: org.slug, exported: true },
+    });
     res.setHeader("Content-Disposition", `attachment; filename="${org.slug}-tenant-export.json"`);
     res.json({
       exportedAt: new Date().toISOString(),
@@ -343,7 +885,7 @@ router.get("/super-admin/organizations/:orgId/export", async (req, res, next) =>
   }
 });
 
-router.delete("/super-admin/organizations/:orgId", async (req, res, next) => {
+router.delete("/super-admin/organizations/:orgId", requireSuperAdmin, async (req, res, next) => {
   try {
     const orgId = Number(req.params.orgId);
     const confirmSlug = typeof req.body?.confirmSlug === "string" ? req.body.confirmSlug.trim() : "";
@@ -407,6 +949,23 @@ router.delete("/super-admin/organizations/:orgId", async (req, res, next) => {
       await tx.delete(userActivityEventsTable).where(eq(userActivityEventsTable.organizationId, orgId));
       await tx.delete(organizationMembershipsTable).where(eq(organizationMembershipsTable.organizationId, orgId));
       await tx.delete(systemUsersTable).where(eq(systemUsersTable.organizationId, orgId));
+      await tx.insert(platformAdminAuditEventsTable).values(
+        auditValues(req, res, {
+          action: "organization.delete",
+          targetType: "organization",
+          targetId: orgId,
+          changes: {
+            before: {
+              id: org.id,
+              name: org.name,
+              slug: org.slug,
+              status: org.status,
+              planTier: org.planTier,
+            },
+            deleted: true,
+          },
+        }),
+      );
       await tx.delete(organizationsTable).where(and(eq(organizationsTable.id, orgId)));
     });
 
@@ -416,7 +975,7 @@ router.delete("/super-admin/organizations/:orgId", async (req, res, next) => {
   }
 });
 
-router.get("/super-admin/seo-audits", async (_req, res, next) => {
+router.get("/super-admin/seo-audits", async (req, res, next) => {
   try {
     const audits = await db
       .select()
@@ -437,6 +996,11 @@ router.get("/super-admin/seo-audits", async (_req, res, next) => {
         ? Math.round(audits.reduce((s, a) => s + a.geoScore, 0) / audits.length)
         : null;
 
+    await recordAdminAction(req, res, {
+      action: "seo_audits.list",
+      targetType: "platform",
+      changes: { count: audits.length },
+    });
     res.json({
       summary: {
         totalAudits: audits.length,
@@ -487,7 +1051,7 @@ function getRequestOrigin(req: { headers: Record<string, unknown>; protocol?: st
   return `${String(p)}://${String(h)}`;
 }
 
-router.post("/super-admin/seo-audits/run", async (req, res, next) => {
+router.post("/super-admin/seo-audits/run", requireSuperAdmin, async (req, res, next) => {
   try {
     const organizationId = parsePositiveOrgId(req.body?.organizationId);
     const useClaude = req.body?.useClaude !== false;
@@ -519,31 +1083,42 @@ router.post("/super-admin/seo-audits/run", async (req, res, next) => {
 
     const analysis = await runSeoAeoGeoAudit({ targetUrl, orgName, useClaude });
 
-    const [saved] = await db
-      .insert(superAdminSeoAuditsTable)
-      .values({
-        organizationId,
-        targetUrl,
-        seoScore: analysis.seoScore,
-        aeoScore: analysis.aeoScore,
-        geoScore: analysis.geoScore,
-        checksJson: analysis.checks,
-        recommendationsJson: analysis.recommendations,
-        claudeSummary: analysis.claudeSummary,
-      })
-      .returning();
+    const saved = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(superAdminSeoAuditsTable)
+        .values({
+          organizationId,
+          targetUrl,
+          seoScore: analysis.seoScore,
+          aeoScore: analysis.aeoScore,
+          geoScore: analysis.geoScore,
+          checksJson: analysis.checks,
+          recommendationsJson: analysis.recommendations,
+          claudeSummary: analysis.claudeSummary,
+        })
+        .returning();
+      await tx.insert(platformAdminAuditEventsTable).values(
+        auditValues(req, res, {
+          action: "seo_audit.run",
+          targetType: organizationId == null ? "platform" : "organization",
+          targetId: organizationId,
+          changes: { targetUrl, seoScore: analysis.seoScore, aeoScore: analysis.aeoScore, geoScore: analysis.geoScore },
+        }),
+      );
+      return row!;
+    });
 
     res.status(201).json({
-      id: saved!.id,
-      organizationId: saved!.organizationId,
-      targetUrl: saved!.targetUrl,
-      seoScore: saved!.seoScore,
-      aeoScore: saved!.aeoScore,
-      geoScore: saved!.geoScore,
-      checks: saved!.checksJson,
-      recommendations: saved!.recommendationsJson,
-      claudeSummary: saved!.claudeSummary,
-      auditedAt: saved!.auditedAt.toISOString(),
+      id: saved.id,
+      organizationId: saved.organizationId,
+      targetUrl: saved.targetUrl,
+      seoScore: saved.seoScore,
+      aeoScore: saved.aeoScore,
+      geoScore: saved.geoScore,
+      checks: saved.checksJson,
+      recommendations: saved.recommendationsJson,
+      claudeSummary: saved.claudeSummary,
+      auditedAt: saved.auditedAt.toISOString(),
     });
   } catch (err) {
     next(err);
