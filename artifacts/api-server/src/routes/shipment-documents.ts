@@ -7,6 +7,7 @@ import {
   isInlineDisplayForbidden,
   recordTenantStorageUsage,
 } from "../lib/tenant-files";
+import { autoSyncOrderFileToDrive } from "../lib/order-drive-sync";
 import {
   bundlesTable,
   db,
@@ -610,6 +611,16 @@ router.post("/shipment-documents", async (req: Request, res: Response) => {
       uploadedBy: req.user?.id ?? null,
     });
 
+    void syncShipmentDocumentToDrive({
+      organizationId,
+      containerNumber: created?.containerNumber,
+      objectPath,
+      docType,
+      fileName,
+      contentType: created!.contentType,
+      logger: req.log,
+    });
+
     res.status(201).json({
       ...created,
       documentUrl: `/api/storage/shipment-documents/${created!.id}`,
@@ -619,6 +630,33 @@ router.post("/shipment-documents", async (req: Request, res: Response) => {
     res.status(500).json({ error: "Failed to save shipment document." });
   }
 });
+
+async function syncShipmentDocumentToDrive(input: {
+  organizationId: number;
+  containerNumber: string | null | undefined;
+  objectPath: string;
+  docType: string;
+  fileName: string;
+  contentType: string;
+  logger: Request["log"];
+}): Promise<void> {
+  if (!input.containerNumber) return;
+  const [ord] = await db
+    .select({ orderCode: ordersTable.orderCode })
+    .from(ordersTable)
+    .where(and(eq(ordersTable.organizationId, input.organizationId), eq(ordersTable.containerNumber, input.containerNumber)))
+    .limit(1);
+  if (!ord?.orderCode) return;
+  await autoSyncOrderFileToDrive({
+    organizationId: input.organizationId,
+    objectPath: input.objectPath,
+    originalName: `${ord.orderCode}_${input.docType}_${input.fileName}`,
+    mimeType: input.contentType,
+    orderCode: ord.orderCode,
+    category: "documents",
+    logger: input.logger,
+  });
+}
 
 router.post("/shipment-documents/apply-landed-cost", async (req: Request, res: Response) => {
   try {

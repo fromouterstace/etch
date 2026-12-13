@@ -23,6 +23,7 @@ import {
   isCanonicalTenantUploadPath,
   softDeleteTenantFileByObjectPath,
 } from "../lib/tenant-files";
+import { autoSyncOrderFileToDrive, stripStoredImageMetadata } from "../lib/order-drive-sync";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 
 const router: IRouter = Router();
@@ -165,7 +166,12 @@ router.post("/bundles/:bundleId/photos", async (req, res): Promise<void> => {
   }
 
   const [bundle] = await db
-    .select({ id: bundlesTable.id })
+    .select({
+      id: bundlesTable.id,
+      qbrBundleId: bundlesTable.qbrBundleId,
+      materialOrderRowId: bundlesTable.materialOrderRowId,
+      containerId: bundlesTable.containerId,
+    })
     .from(bundlesTable)
     .where(and(
       eq(bundlesTable.id, bundleId),
@@ -178,6 +184,8 @@ router.post("/bundles/:bundleId/photos", async (req, res): Promise<void> => {
     return;
   }
 
+  let cleanBytes: Buffer;
+  let finalSize: number;
   try {
     const objectFile = await objectStorage.getObjectEntityFile(objectPath);
     const [metadata] = await objectFile.getMetadata();
@@ -185,23 +193,64 @@ router.post("/bundles/:bundleId/photos", async (req, res): Promise<void> => {
       res.status(400).json({ error: "Uploaded photo metadata does not match the stored image." });
       return;
     }
+    const stripped = await stripStoredImageMetadata({ objectPath, contentType });
+    cleanBytes = stripped.bytes;
+    finalSize = stripped.sizeBytes;
   } catch {
     res.status(400).json({ error: "The uploaded bundle photo could not be found in private storage." });
     return;
   }
 
+  const resolveBundleOrderCode = async (): Promise<string | null> => {
+    let invoiceId: number | null = null;
+    if (bundle.materialOrderRowId) {
+      const [mo] = await db
+        .select({ supplierInvoiceId: materialOrdersTable.supplierInvoiceId })
+        .from(materialOrdersTable)
+        .where(and(eq(materialOrdersTable.id, bundle.materialOrderRowId), eq(materialOrdersTable.organizationId, organizationId)))
+        .limit(1);
+      invoiceId = mo?.supplierInvoiceId ?? null;
+    }
+    if (!invoiceId && bundle.containerId) {
+      const [c] = await db
+        .select({ supplierInvoiceId: containersTable.supplierInvoiceId })
+        .from(containersTable)
+        .where(and(eq(containersTable.id, bundle.containerId), eq(containersTable.organizationId, organizationId)))
+        .limit(1);
+      invoiceId = c?.supplierInvoiceId ?? null;
+    }
+    if (!invoiceId) return null;
+    const [inv] = await db
+      .select({ orderCode: supplierInvoicesTable.orderCode })
+      .from(supplierInvoicesTable)
+      .where(and(eq(supplierInvoicesTable.id, invoiceId), eq(supplierInvoicesTable.organizationId, organizationId)))
+      .limit(1);
+    return inv?.orderCode ?? null;
+  };
+
   try {
     const [photo] = await db
       .insert(bundlePhotosTable)
-      .values({ organizationId, bundleId, objectPath, fileName, contentType, size })
+      .values({ organizationId, bundleId, objectPath, fileName, contentType, size: finalSize })
       .returning();
     await finalizeTenantFileByObjectPath({
       organizationId,
       objectPath,
       originalName: fileName,
       mimeType: contentType,
-      sizeBytes: size,
+      sizeBytes: finalSize,
       uploadedBy: req.user?.id ?? null,
+    });
+    const orderCode = await resolveBundleOrderCode();
+    void autoSyncOrderFileToDrive({
+      organizationId,
+      objectPath,
+      originalName: `${bundle.qbrBundleId}_${fileName}`,
+      mimeType: contentType,
+      orderCode,
+      category: "bundle_photos",
+      bytes: cleanBytes,
+      logger: req.log,
     });
     res.status(201).json(AddBundlePhotoResponse.parse({
       id: photo!.id,

@@ -4,6 +4,7 @@ import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 import { checkAiIngestQuota, checkSlabQuota, recordUsageEvent } from "../lib/usageQuotas";
 import { callClaudeForTenant, type ClaudeMessageParams } from "../lib/tenant-claude";
 import { finalizeTenantFileByObjectPath, isCanonicalTenantUploadPath } from "../lib/tenant-files";
+import { autoSyncOrderFileToDrive } from "../lib/order-drive-sync";
 import {
   db,
   suppliersTable,
@@ -739,6 +740,15 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         mimeType: document.contentType,
         sizeBytes: document.size,
         uploadedBy: req.user?.id ?? null,
+      });
+      void autoSyncOrderFileToDrive({
+        organizationId: orgId,
+        objectPath: document.objectPath,
+        originalName: `${orderCode}_invoice_${document.fileName}`,
+        mimeType: document.contentType,
+        orderCode,
+        category: "documents",
+        logger: req.log,
       });
     }
     const [physicalContainer] = await db

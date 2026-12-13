@@ -8,6 +8,7 @@ import { Readable } from "node:stream";
 import { and, eq, inArray } from "drizzle-orm";
 import { callClaudeForTenant, type ClaudeMessageParams } from "../lib/tenant-claude";
 import { finalizeTenantFileByObjectPath, isCanonicalTenantUploadPath } from "../lib/tenant-files";
+import { autoSyncOrderFileToDrive } from "../lib/order-drive-sync";
 import {
   db,
   birthstonesTable,
@@ -1445,6 +1446,15 @@ router.post("/suppliers/commit-packing-list", async (req, res, next) => {
       sizeBytes: storedDocumentDigest.size,
       checksum: storedDocumentDigest.sha256,
       uploadedBy: req.user?.id ?? null,
+    });
+    void autoSyncOrderFileToDrive({
+      organizationId: commitOrgId,
+      objectPath: document.objectPath,
+      originalName: `${invoiceContext.invoice.orderCode}_packing_list_${document.fileName}`,
+      mimeType: document.contentType,
+      orderCode: invoiceContext.invoice.orderCode,
+      category: "documents",
+      logger: req.log,
     });
 
     const { ok: revalidationOk, expectedTotals } = revalidateCommittedPackingList(invoiceContext, result);
