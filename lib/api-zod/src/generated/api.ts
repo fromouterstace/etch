@@ -67,6 +67,102 @@ export const ListPlatformAdminAuditEventsResponse = zod.object({
 
 
 /**
+ * @summary View organization plan, Stripe subscription, and recent invoices
+ */
+export const getPlatformOrganizationBillingQueryOrgIdMin = 1;
+
+export const getPlatformOrganizationBillingQueryReasonMin = 5;
+export const getPlatformOrganizationBillingQueryReasonMax = 500;
+
+
+
+export const GetPlatformOrganizationBillingQueryParams = zod.object({
+  "orgId": zod.coerce.number().int().min(getPlatformOrganizationBillingQueryOrgIdMin),
+  "reason": zod.coerce.string().min(getPlatformOrganizationBillingQueryReasonMin).max(getPlatformOrganizationBillingQueryReasonMax)
+})
+
+export const GetPlatformOrganizationBillingResponse = zod.unknown()
+
+
+/**
+ * @summary Change an organization's access plan
+ */
+export const setPlatformOrganizationPlanPathOrgIdMin = 1;
+
+
+
+export const SetPlatformOrganizationPlanParams = zod.object({
+  "orgId": zod.coerce.number().int().min(setPlatformOrganizationPlanPathOrgIdMin)
+})
+
+export const setPlatformOrganizationPlanBodyReasonMin = 5;
+export const setPlatformOrganizationPlanBodyReasonMax = 500;
+
+
+
+export const SetPlatformOrganizationPlanBody = zod.object({
+  "planTier": zod.enum(['trial', 'starter', 'pro', 'enterprise']),
+  "reason": zod.string().min(setPlatformOrganizationPlanBodyReasonMin).max(setPlatformOrganizationPlanBodyReasonMax)
+})
+
+export const SetPlatformOrganizationPlanResponse = zod.unknown()
+
+
+/**
+ * @summary Extend an organization's trial
+ */
+export const extendPlatformOrganizationTrialPathOrgIdMin = 1;
+
+
+
+export const ExtendPlatformOrganizationTrialParams = zod.object({
+  "orgId": zod.coerce.number().int().min(extendPlatformOrganizationTrialPathOrgIdMin)
+})
+
+export const extendPlatformOrganizationTrialBodyDaysMin = 1;
+export const extendPlatformOrganizationTrialBodyDaysMax = 365;
+
+export const extendPlatformOrganizationTrialBodyReasonMin = 5;
+export const extendPlatformOrganizationTrialBodyReasonMax = 500;
+
+
+
+export const ExtendPlatformOrganizationTrialBody = zod.object({
+  "days": zod.int().min(extendPlatformOrganizationTrialBodyDaysMin).max(extendPlatformOrganizationTrialBodyDaysMax),
+  "reason": zod.string().min(extendPlatformOrganizationTrialBodyReasonMin).max(extendPlatformOrganizationTrialBodyReasonMax)
+})
+
+export const ExtendPlatformOrganizationTrialResponse = zod.unknown()
+
+
+/**
+ * @summary Issue a full refund for a Stripe subscription invoice
+ */
+export const issuePlatformOrganizationInvoiceRefundPathOrgIdMin = 1;
+
+
+
+export const IssuePlatformOrganizationInvoiceRefundParams = zod.object({
+  "orgId": zod.coerce.number().int().min(issuePlatformOrganizationInvoiceRefundPathOrgIdMin)
+})
+
+export const issuePlatformOrganizationInvoiceRefundBodyInvoiceIdMin = 1;
+
+export const issuePlatformOrganizationInvoiceRefundBodyReasonMin = 5;
+export const issuePlatformOrganizationInvoiceRefundBodyReasonMax = 500;
+
+
+
+export const IssuePlatformOrganizationInvoiceRefundBody = zod.object({
+  "invoiceId": zod.string().min(issuePlatformOrganizationInvoiceRefundBodyInvoiceIdMin),
+  "confirmation": zod.literal("REFUND"),
+  "reason": zod.string().min(issuePlatformOrganizationInvoiceRefundBodyReasonMin).max(issuePlatformOrganizationInvoiceRefundBodyReasonMax)
+})
+
+export const IssuePlatformOrganizationInvoiceRefundResponse = zod.unknown()
+
+
+/**
  * @summary List platform-admin roles
  */
 export const listPlatformAdminRolesQueryReasonMin = 5;

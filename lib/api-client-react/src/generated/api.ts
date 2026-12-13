@@ -47,6 +47,7 @@ import type {
   ErrorEnvelope,
   GetDenMapParams,
   GetInventoryRollupsParams,
+  GetPlatformOrganizationBillingParams,
   GetSalesInvoice200,
   HealthStatus,
   InventoryRollups,
@@ -91,6 +92,9 @@ import type {
   PlatformAdminImpersonationStopInput,
   PlatformAdminRoleAssignmentInput,
   PlatformAdminRoleRemovalInput,
+  PlatformOrganizationPlanInput,
+  PlatformOrganizationRefundInput,
+  PlatformOrganizationTrialExtensionInput,
   ProcurementPlan,
   ProcurementPlanApproval,
   ProcurementPlanDeleteResponse,
@@ -492,6 +496,333 @@ export function useListPlatformAdminAuditEvents<TData = Awaited<ReturnType<typeo
 
 
 
+
+export const getGetPlatformOrganizationBillingUrl = (params: GetPlatformOrganizationBillingParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/super-admin/organization-billing?${stringifiedParams}` : `/api/super-admin/organization-billing`
+}
+
+/**
+ * @summary View organization plan, Stripe subscription, and recent invoices
+ */
+export const getPlatformOrganizationBilling = async (params: GetPlatformOrganizationBillingParams, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getGetPlatformOrganizationBillingUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPlatformOrganizationBillingQueryKey = (params?: GetPlatformOrganizationBillingParams,) => {
+    return [
+    `/api/super-admin/organization-billing`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetPlatformOrganizationBillingQueryOptions = <TData = Awaited<ReturnType<typeof getPlatformOrganizationBilling>>, TError = ErrorType<void>>(params: GetPlatformOrganizationBillingParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlatformOrganizationBilling>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPlatformOrganizationBillingQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPlatformOrganizationBilling>>> = ({ signal }) => getPlatformOrganizationBilling(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPlatformOrganizationBilling>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPlatformOrganizationBillingQueryResult = NonNullable<Awaited<ReturnType<typeof getPlatformOrganizationBilling>>>
+export type GetPlatformOrganizationBillingQueryError = ErrorType<void>
+
+
+/** @summary View organization plan, Stripe subscription, and recent invoices */
+export function useGetPlatformOrganizationBilling<TData = Awaited<ReturnType<typeof getPlatformOrganizationBilling>>, TError = ErrorType<void>>(
+ params: GetPlatformOrganizationBillingParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlatformOrganizationBilling>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPlatformOrganizationBilling>>,
+          TError,
+          Awaited<ReturnType<typeof getPlatformOrganizationBilling>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary View organization plan, Stripe subscription, and recent invoices */
+export function useGetPlatformOrganizationBilling<TData = Awaited<ReturnType<typeof getPlatformOrganizationBilling>>, TError = ErrorType<void>>(
+ params: GetPlatformOrganizationBillingParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlatformOrganizationBilling>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPlatformOrganizationBilling>>,
+          TError,
+          Awaited<ReturnType<typeof getPlatformOrganizationBilling>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary View organization plan, Stripe subscription, and recent invoices */
+export function useGetPlatformOrganizationBilling<TData = Awaited<ReturnType<typeof getPlatformOrganizationBilling>>, TError = ErrorType<void>>(
+ params: GetPlatformOrganizationBillingParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlatformOrganizationBilling>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary View organization plan, Stripe subscription, and recent invoices */
+export function useGetPlatformOrganizationBilling<TData = Awaited<ReturnType<typeof getPlatformOrganizationBilling>>, TError = ErrorType<void>>(
+ params: GetPlatformOrganizationBillingParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPlatformOrganizationBilling>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPlatformOrganizationBillingQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSetPlatformOrganizationPlanUrl = (orgId: number,) => {
+
+
+
+
+  return `/api/super-admin/organizations/${orgId}/plan`
+}
+
+/**
+ * @summary Change an organization's access plan
+ */
+export const setPlatformOrganizationPlan = async (orgId: number,
+    platformOrganizationPlanInput: PlatformOrganizationPlanInput, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getSetPlatformOrganizationPlanUrl(orgId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(platformOrganizationPlanInput)
+  }
+);}
+
+
+
+
+
+export const getSetPlatformOrganizationPlanMutationKey = () => ['setPlatformOrganizationPlan'] as const;
+
+export const getSetPlatformOrganizationPlanMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setPlatformOrganizationPlan>>, TError,SetPlatformOrganizationPlanMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setPlatformOrganizationPlan>>, TError,SetPlatformOrganizationPlanMutationVariables, TContext> => {
+
+const mutationKey = getSetPlatformOrganizationPlanMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setPlatformOrganizationPlan>>, SetPlatformOrganizationPlanMutationVariables> = (props) => {
+          const {orgId,data} = props ?? {};
+
+          return  setPlatformOrganizationPlan(orgId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetPlatformOrganizationPlanMutationResult = NonNullable<Awaited<ReturnType<typeof setPlatformOrganizationPlan>>>
+    export type SetPlatformOrganizationPlanMutationBody = BodyType<PlatformOrganizationPlanInput>
+    export type SetPlatformOrganizationPlanMutationError = ErrorType<void>
+    export type SetPlatformOrganizationPlanMutationVariables = {orgId: number;data: BodyType<PlatformOrganizationPlanInput>}
+
+    /** @summary Change an organization's access plan */
+export const useSetPlatformOrganizationPlan = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setPlatformOrganizationPlan>>, TError,SetPlatformOrganizationPlanMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof setPlatformOrganizationPlan>>,
+        TError,
+        SetPlatformOrganizationPlanMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSetPlatformOrganizationPlanMutationOptions(options), queryClient);
+    }
+
+export const getExtendPlatformOrganizationTrialUrl = (orgId: number,) => {
+
+
+
+
+  return `/api/super-admin/organizations/${orgId}/trial-extension`
+}
+
+/**
+ * @summary Extend an organization's trial
+ */
+export const extendPlatformOrganizationTrial = async (orgId: number,
+    platformOrganizationTrialExtensionInput: PlatformOrganizationTrialExtensionInput, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getExtendPlatformOrganizationTrialUrl(orgId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(platformOrganizationTrialExtensionInput)
+  }
+);}
+
+
+
+
+
+export const getExtendPlatformOrganizationTrialMutationKey = () => ['extendPlatformOrganizationTrial'] as const;
+
+export const getExtendPlatformOrganizationTrialMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof extendPlatformOrganizationTrial>>, TError,ExtendPlatformOrganizationTrialMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof extendPlatformOrganizationTrial>>, TError,ExtendPlatformOrganizationTrialMutationVariables, TContext> => {
+
+const mutationKey = getExtendPlatformOrganizationTrialMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof extendPlatformOrganizationTrial>>, ExtendPlatformOrganizationTrialMutationVariables> = (props) => {
+          const {orgId,data} = props ?? {};
+
+          return  extendPlatformOrganizationTrial(orgId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ExtendPlatformOrganizationTrialMutationResult = NonNullable<Awaited<ReturnType<typeof extendPlatformOrganizationTrial>>>
+    export type ExtendPlatformOrganizationTrialMutationBody = BodyType<PlatformOrganizationTrialExtensionInput>
+    export type ExtendPlatformOrganizationTrialMutationError = ErrorType<void>
+    export type ExtendPlatformOrganizationTrialMutationVariables = {orgId: number;data: BodyType<PlatformOrganizationTrialExtensionInput>}
+
+    /** @summary Extend an organization's trial */
+export const useExtendPlatformOrganizationTrial = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof extendPlatformOrganizationTrial>>, TError,ExtendPlatformOrganizationTrialMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof extendPlatformOrganizationTrial>>,
+        TError,
+        ExtendPlatformOrganizationTrialMutationVariables,
+        TContext
+      > => {
+      return useMutation(getExtendPlatformOrganizationTrialMutationOptions(options), queryClient);
+    }
+
+export const getIssuePlatformOrganizationInvoiceRefundUrl = (orgId: number,) => {
+
+
+
+
+  return `/api/super-admin/organizations/${orgId}/refunds`
+}
+
+/**
+ * @summary Issue a full refund for a Stripe subscription invoice
+ */
+export const issuePlatformOrganizationInvoiceRefund = async (orgId: number,
+    platformOrganizationRefundInput: PlatformOrganizationRefundInput, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getIssuePlatformOrganizationInvoiceRefundUrl(orgId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(platformOrganizationRefundInput)
+  }
+);}
+
+
+
+
+
+export const getIssuePlatformOrganizationInvoiceRefundMutationKey = () => ['issuePlatformOrganizationInvoiceRefund'] as const;
+
+export const getIssuePlatformOrganizationInvoiceRefundMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof issuePlatformOrganizationInvoiceRefund>>, TError,IssuePlatformOrganizationInvoiceRefundMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof issuePlatformOrganizationInvoiceRefund>>, TError,IssuePlatformOrganizationInvoiceRefundMutationVariables, TContext> => {
+
+const mutationKey = getIssuePlatformOrganizationInvoiceRefundMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof issuePlatformOrganizationInvoiceRefund>>, IssuePlatformOrganizationInvoiceRefundMutationVariables> = (props) => {
+          const {orgId,data} = props ?? {};
+
+          return  issuePlatformOrganizationInvoiceRefund(orgId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type IssuePlatformOrganizationInvoiceRefundMutationResult = NonNullable<Awaited<ReturnType<typeof issuePlatformOrganizationInvoiceRefund>>>
+    export type IssuePlatformOrganizationInvoiceRefundMutationBody = BodyType<PlatformOrganizationRefundInput>
+    export type IssuePlatformOrganizationInvoiceRefundMutationError = ErrorType<void>
+    export type IssuePlatformOrganizationInvoiceRefundMutationVariables = {orgId: number;data: BodyType<PlatformOrganizationRefundInput>}
+
+    /** @summary Issue a full refund for a Stripe subscription invoice */
+export const useIssuePlatformOrganizationInvoiceRefund = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof issuePlatformOrganizationInvoiceRefund>>, TError,IssuePlatformOrganizationInvoiceRefundMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof issuePlatformOrganizationInvoiceRefund>>,
+        TError,
+        IssuePlatformOrganizationInvoiceRefundMutationVariables,
+        TContext
+      > => {
+      return useMutation(getIssuePlatformOrganizationInvoiceRefundMutationOptions(options), queryClient);
+    }
 
 export const getListPlatformAdminRolesUrl = (params: ListPlatformAdminRolesParams,) => {
   const normalizedParams = new URLSearchParams();

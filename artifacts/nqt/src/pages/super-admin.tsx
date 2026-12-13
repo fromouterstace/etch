@@ -26,6 +26,7 @@ import { errMsg, usd } from "@/lib/fmt";
 import { cn } from "@/lib/utils";
 import { useOperator } from "@/lib/operator";
 import { AdminAccountActions } from "@/components/admin-account-actions";
+import { AdminBillingControls } from "@/components/admin-billing-controls";
 
 const apiUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
 
@@ -653,6 +654,12 @@ function AdminLookupPanel(props: {
                 <div className="mt-2 text-xs">{org.linkedAccounts.map((account) => (
                   <div key={account.userId}>{account.email || account.userId} · {account.membershipRole} · {account.authProvider}</div>
                 ))}</div>
+                <AdminBillingControls
+                  organizationId={org.id}
+                  role={props.role}
+                  reason={props.reason}
+                  onRefresh={props.lookup.refetch}
+                />
               </div>
             ))}
             {results.organizations.length === 0 && <p className="text-sm text-muted-foreground">No organizations matched.</p>}

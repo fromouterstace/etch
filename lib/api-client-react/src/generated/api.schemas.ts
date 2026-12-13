@@ -5,6 +5,49 @@
  * etch API specification for natural stone inventory and sales operations
  * OpenAPI spec version: 0.1.0
  */
+export type PlatformOrganizationPlanInputPlanTier = typeof PlatformOrganizationPlanInputPlanTier[keyof typeof PlatformOrganizationPlanInputPlanTier];
+
+
+export const PlatformOrganizationPlanInputPlanTier = {
+  trial: 'trial',
+  starter: 'starter',
+  pro: 'pro',
+  enterprise: 'enterprise',
+} as const;
+
+export interface PlatformOrganizationPlanInput {
+  planTier: PlatformOrganizationPlanInputPlanTier;
+  /**
+     * @minLength 5
+     * @maxLength 500
+     */
+  reason: string;
+}
+
+export interface PlatformOrganizationTrialExtensionInput {
+  /**
+     * @minimum 1
+     * @maximum 365
+     */
+  days: number;
+  /**
+     * @minLength 5
+     * @maxLength 500
+     */
+  reason: string;
+}
+
+export interface PlatformOrganizationRefundInput {
+  /** @minLength 1 */
+  invoiceId: string;
+  confirmation: 'REFUND';
+  /**
+     * @minLength 5
+     * @maxLength 500
+     */
+  reason: string;
+}
+
 export type PlatformAdminRoleAssignmentInputRole = typeof PlatformAdminRoleAssignmentInputRole[keyof typeof PlatformAdminRoleAssignmentInputRole];
 
 
@@ -2031,6 +2074,16 @@ export type ListPlatformAdminAuditEvents200EventsItem = { [key: string]: unknown
 
 export type ListPlatformAdminAuditEvents200 = {
   events: ListPlatformAdminAuditEvents200EventsItem[];
+};
+
+export type GetPlatformOrganizationBillingParams = {
+  /** @minimum 1 */
+  orgId: number;
+  /**
+   * @minLength 5
+   * @maxLength 500
+   */
+  reason: string;
 };
 
 export type ListPlatformAdminRolesParams = {

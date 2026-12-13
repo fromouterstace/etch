@@ -44,10 +44,17 @@ import {
   systemUsersTable,
   userActivityEventsTable,
   usersTable,
+  PLAN_TIERS,
+  type PlanTier,
   type PlatformAdminRole,
 } from "@workspace/db";
 import { listMaterialCatalog } from "../lib/material-catalog";
 import { runSeoAeoGeoAudit } from "../lib/seoAeoGeoAudit";
+import {
+  AdminStripeBillingError,
+  createAdminFullInvoiceRefund,
+  getOrganizationAdminBilling,
+} from "../lib/stripeAdminBilling";
 import {
   computeActiveUserMetrics,
   formatUtcDate,
@@ -806,6 +813,273 @@ router.post("/super-admin/organizations/:orgId/status", requireMasterAdminRole, 
       status: updated.status,
     });
   } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/super-admin/organization-billing", async (req, res, next) => {
+  try {
+    const organizationId = Number(req.query.orgId);
+    if (!Number.isInteger(organizationId) || organizationId <= 0) {
+      res.status(400).json({ error: "Invalid organization ID." });
+      return;
+    }
+    const [organization] = await db
+      .select({
+        id: organizationsTable.id,
+        slug: organizationsTable.slug,
+        name: organizationsTable.name,
+        planTier: organizationsTable.planTier,
+        trialEndsAt: organizationsTable.trialEndsAt,
+        stripeCustomerId: organizationsTable.stripeCustomerId,
+        stripeSubscriptionId: organizationsTable.stripeSubscriptionId,
+      })
+      .from(organizationsTable)
+      .where(eq(organizationsTable.id, organizationId))
+      .limit(1);
+    if (!organization) {
+      res.status(404).json({ error: "Organization not found." });
+      return;
+    }
+    const billing = await getOrganizationAdminBilling(organization.id);
+    await recordAdminAction(req, res, {
+      action: "billing.view",
+      targetType: "organization",
+      targetId: organization.id,
+      changes: { invoiceCount: billing?.invoices.length ?? 0 },
+    });
+    res.json({
+      organization: {
+        id: organization.id,
+        slug: organization.slug,
+        name: organization.name,
+        planTier: organization.planTier as PlanTier,
+        planLabel: PLAN_LIMITS[organization.planTier as PlanTier]?.label ?? organization.planTier,
+        trialEndsAt: organization.trialEndsAt?.toISOString() ?? null,
+        stripeCustomerId: organization.stripeCustomerId,
+        stripeSubscriptionId: organization.stripeSubscriptionId,
+      },
+      billing,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/super-admin/organizations/:orgId/plan", requireMasterAdminRole, async (req, res, next) => {
+  try {
+    const organizationId = Number(req.params.orgId);
+    const planTier = req.body?.planTier as PlanTier;
+    if (!Number.isInteger(organizationId) || organizationId <= 0) {
+      res.status(400).json({ error: "Invalid organization ID." });
+      return;
+    }
+    if (!PLAN_TIERS.includes(planTier)) {
+      res.status(400).json({ error: "Choose trial, starter, pro, or enterprise." });
+      return;
+    }
+    const [organization] = await db
+      .select()
+      .from(organizationsTable)
+      .where(eq(organizationsTable.id, organizationId))
+      .limit(1);
+    if (!organization) {
+      res.status(404).json({ error: "Organization not found." });
+      return;
+    }
+    const billing = planTier === "trial" ? await getOrganizationAdminBilling(organizationId) : null;
+    const hasStripeRelationship = Boolean(organization.stripeCustomerId || organization.stripeSubscriptionId);
+    if (planTier === "trial" && hasStripeRelationship && (
+      !billing?.stripeDataAvailable
+      || billing.hasActiveSubscription
+      || (organization.stripeSubscriptionId != null && billing.subscription?.status !== "canceled")
+    )) {
+      res.status(409).json({ error: "Verify that all Stripe subscriptions are canceled before changing this organization to a trial." });
+      return;
+    }
+    const clearCanceledSubscription = planTier === "trial" && billing?.subscription?.status === "canceled";
+    const [updated] = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(organizationsTable)
+        .set({
+          planTier,
+          ...(clearCanceledSubscription ? { stripeSubscriptionId: null } : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(organizationsTable.id, organizationId))
+        .returning();
+      if (!row) return [null] as const;
+      await tx.insert(platformAdminAuditEventsTable).values(auditValues(req, res, {
+        action: "billing.plan_change",
+        targetType: "organization",
+        targetId: organizationId,
+        changes: {
+          before: { planTier: organization.planTier },
+          after: { planTier: row.planTier },
+          entitlementOnly: true,
+          stripePriceChanged: false,
+          clearedCanceledSubscription: clearCanceledSubscription,
+        },
+      }));
+      return [row] as const;
+    });
+    if (!updated) {
+      res.status(404).json({ error: "Organization not found." });
+      return;
+    }
+    res.json({ organizationId, planTier: updated.planTier });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/super-admin/organizations/:orgId/trial-extension", requireMasterAdminRole, async (req, res, next) => {
+  try {
+    const organizationId = Number(req.params.orgId);
+    const days = req.body?.days;
+    if (!Number.isInteger(organizationId) || organizationId <= 0) {
+      res.status(400).json({ error: "Invalid organization ID." });
+      return;
+    }
+    if (!Number.isInteger(days) || days < 1 || days > 365) {
+      res.status(400).json({ error: "Trial extension must be a whole number of days from 1 to 365." });
+      return;
+    }
+    const [organization] = await db
+      .select()
+      .from(organizationsTable)
+      .where(eq(organizationsTable.id, organizationId))
+      .limit(1);
+    if (!organization) {
+      res.status(404).json({ error: "Organization not found." });
+      return;
+    }
+    if (organization.planTier !== "trial") {
+      res.status(409).json({ error: "Only organizations on the trial plan can have their trial extended." });
+      return;
+    }
+    const billing = await getOrganizationAdminBilling(organizationId);
+    if (
+      (organization.stripeCustomerId || organization.stripeSubscriptionId)
+      && (!billing?.stripeDataAvailable || billing.hasActiveSubscription
+        || (organization.stripeSubscriptionId != null && billing.subscription?.status !== "canceled"))
+    ) {
+      res.status(409).json({ error: "Verify that all Stripe subscriptions are canceled before extending this trial." });
+      return;
+    }
+    const now = new Date();
+    const priorTrialEnd = organization.trialEndsAt;
+    const base = priorTrialEnd && priorTrialEnd > now ? priorTrialEnd : now;
+    const nextTrialEnd = new Date(base.getTime() + days * 24 * 60 * 60 * 1000);
+    const clearCanceledSubscription = billing?.subscription?.status === "canceled";
+    const [updated] = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(organizationsTable)
+        .set({
+          trialEndsAt: nextTrialEnd,
+          ...(clearCanceledSubscription ? { stripeSubscriptionId: null } : {}),
+          updatedAt: now,
+        })
+        .where(eq(organizationsTable.id, organizationId))
+        .returning();
+      if (!row) return [null] as const;
+      await tx.insert(platformAdminAuditEventsTable).values(auditValues(req, res, {
+        action: "billing.trial_extend",
+        targetType: "organization",
+        targetId: organizationId,
+        changes: {
+          days,
+          before: { trialEndsAt: priorTrialEnd?.toISOString() ?? null },
+          after: { trialEndsAt: row.trialEndsAt?.toISOString() ?? null },
+          clearedCanceledSubscription: clearCanceledSubscription,
+        },
+      }));
+      return [row] as const;
+    });
+    if (!updated) {
+      res.status(404).json({ error: "Organization not found." });
+      return;
+    }
+    res.json({ organizationId, trialEndsAt: updated.trialEndsAt?.toISOString() ?? null });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/super-admin/organizations/:orgId/refunds", requireMasterAdminRole, async (req, res, next) => {
+  try {
+    const organizationId = Number(req.params.orgId);
+    const invoiceId = typeof req.body?.invoiceId === "string" ? req.body.invoiceId.trim() : "";
+    if (!Number.isInteger(organizationId) || organizationId <= 0 || !invoiceId) {
+      res.status(400).json({ error: "A valid organization ID and invoice ID are required." });
+      return;
+    }
+    if (req.body?.confirmation !== "REFUND") {
+      res.status(400).json({ error: "Type REFUND to confirm this action." });
+      return;
+    }
+    const [organization] = await db
+      .select({
+        id: organizationsTable.id,
+        stripeCustomerId: organizationsTable.stripeCustomerId,
+        stripeSubscriptionId: organizationsTable.stripeSubscriptionId,
+      })
+      .from(organizationsTable)
+      .where(eq(organizationsTable.id, organizationId))
+      .limit(1);
+    if (!organization) {
+      res.status(404).json({ error: "Organization not found." });
+      return;
+    }
+    const billing = await getOrganizationAdminBilling(organizationId);
+    const invoice = billing?.invoices.find((item) => item.id === invoiceId);
+    if (!billing?.stripeDataAvailable || !invoice) {
+      res.status(404).json({ error: "Invoice not found in this organization's billing records." });
+      return;
+    }
+    if (!invoice.canRefund) {
+      res.status(409).json({ error: "This invoice is not eligible for a full refund." });
+      return;
+    }
+    const refund = await createAdminFullInvoiceRefund({
+      organizationId,
+      invoiceId,
+      stripeCustomerId: organization.stripeCustomerId,
+      stripeSubscriptionId: organization.stripeSubscriptionId,
+      onRequest: async (details) => {
+        await recordAdminAction(req, res, {
+          action: "billing.refund_requested",
+          targetType: "organization_invoice",
+          targetId: invoiceId,
+          changes: { organizationId, amount: details.amount, currency: details.currency, chargeId: details.chargeId },
+        });
+      },
+    });
+    await recordAdminAction(req, res, {
+      action: "billing.refund_submitted",
+      targetType: "organization_invoice",
+      targetId: invoiceId,
+      changes: { organizationId, refundId: refund.id, status: refund.status, amount: refund.amount, currency: refund.currency },
+    });
+    res.json({ invoiceId, refundId: refund.id, status: refund.status, amount: refund.amount, currency: refund.currency });
+  } catch (err) {
+    if (err instanceof AdminStripeBillingError) {
+      if (err.refundRequested) {
+        try {
+          await recordAdminAction(req, res, {
+            action: "billing.refund_failed",
+            targetType: "organization_invoice",
+            targetId: typeof req.body?.invoiceId === "string" ? req.body.invoiceId : null,
+            changes: { organizationId: Number(req.params.orgId), message: err.message },
+          });
+        } catch (auditError) {
+          next(auditError);
+          return;
+        }
+      }
+      res.status(err.statusCode).json({ error: err.message });
+      return;
+    }
     next(err);
   }
 });

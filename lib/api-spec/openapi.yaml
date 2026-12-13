@@ -100,6 +100,96 @@ paths:
         "400": { description: Missing reason }
         "403": { description: Platform-admin access required }
 
+  /super-admin/organization-billing:
+    get:
+      operationId: getPlatformOrganizationBilling
+      tags: [admin]
+      summary: View organization plan, Stripe subscription, and recent invoices
+      parameters:
+        - name: orgId
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1 }
+        - name: reason
+          in: query
+          required: true
+          schema: { type: string, minLength: 5, maxLength: 500 }
+      responses:
+        "200": { description: Billing summary with Stripe dashboard links }
+        "400": { description: Invalid organization ID or missing reason }
+        "403": { description: Platform-admin access required }
+        "404": { description: Organization not found }
+
+  /super-admin/organizations/{orgId}/plan:
+    post:
+      operationId: setPlatformOrganizationPlan
+      tags: [admin]
+      summary: Change an organization's access plan
+      parameters:
+        - name: orgId
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformOrganizationPlanInput"
+      responses:
+        "200": { description: Access plan changed; Stripe subscription pricing is unchanged }
+        "400": { description: Invalid plan or missing reason }
+        "403": { description: Master-admin privileges required }
+        "404": { description: Organization not found }
+        "409": { description: Active or unverified Stripe subscriptions prevent a trial plan }
+
+  /super-admin/organizations/{orgId}/trial-extension:
+    post:
+      operationId: extendPlatformOrganizationTrial
+      tags: [admin]
+      summary: Extend an organization's trial
+      parameters:
+        - name: orgId
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformOrganizationTrialExtensionInput"
+      responses:
+        "200": { description: Trial expiry extended }
+        "400": { description: Invalid day count or missing reason }
+        "403": { description: Master-admin privileges required }
+        "404": { description: Organization not found }
+        "409": { description: Organization is not eligible for a trial extension }
+
+  /super-admin/organizations/{orgId}/refunds:
+    post:
+      operationId: issuePlatformOrganizationInvoiceRefund
+      tags: [admin]
+      summary: Issue a full refund for a Stripe subscription invoice
+      parameters:
+        - name: orgId
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformOrganizationRefundInput"
+      responses:
+        "200": { description: Refund submitted; Stripe refund ID and status returned }
+        "400": { description: "Missing invoice ID, typed confirmation, or reason" }
+        "403": { description: Master-admin privileges required }
+        "404": { description: Invoice does not belong to this organization }
+        "409": { description: Invoice is not eligible for a full refund }
+        "502": { description: Stripe could not process the refund }
+
   /super-admin/admin-roles:
     get:
       operationId: listPlatformAdminRoles
@@ -2217,6 +2307,28 @@ components:
       schema:
         type: string
   schemas:
+    PlatformOrganizationPlanInput:
+      type: object
+      required: [planTier, reason]
+      properties:
+        planTier: { type: string, enum: [trial, starter, pro, enterprise] }
+        reason: { type: string, minLength: 5, maxLength: 500 }
+
+    PlatformOrganizationTrialExtensionInput:
+      type: object
+      required: [days, reason]
+      properties:
+        days: { type: integer, minimum: 1, maximum: 365 }
+        reason: { type: string, minLength: 5, maxLength: 500 }
+
+    PlatformOrganizationRefundInput:
+      type: object
+      required: [invoiceId, confirmation, reason]
+      properties:
+        invoiceId: { type: string, minLength: 1 }
+        confirmation: { type: string, const: REFUND }
+        reason: { type: string, minLength: 5, maxLength: 500 }
+
     PlatformAdminRoleAssignmentInput:
       type: object
       required: [email, role, reason]
