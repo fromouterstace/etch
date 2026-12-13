@@ -1211,7 +1211,7 @@ function OperatingOverheadRatesSection() {
     >
       <div>
         <h2 className="text-base font-semibold">
-          Operating Overhead &amp; COGS Rates (Labor &amp; Equipment Depreciation)
+          Operating Overhead &amp; COGS Rates (Labor &amp; Equipment Operations Cost)
         </h2>
         <p className="text-xs text-muted-foreground mt-1">
           Applied automatically per ft² when tallying COGS, Landed Cost, and Gross Cost across every order, material order, bundle, and slab.
@@ -1221,7 +1221,7 @@ function OperatingOverheadRatesSection() {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="space-y-1.5">
           <Label htmlFor="input-equipment-wear-cost" className="text-xs font-medium">
-            Equipment Depreciation / Wear &amp; Tear ($ / ft²)
+            Equipment Operations Cost ($ / ft²)
           </Label>
           <Input
             id="input-equipment-wear-cost"
@@ -1234,7 +1234,7 @@ function OperatingOverheadRatesSection() {
             className="rounded-sm font-mono text-xs"
           />
           <p className="text-[11px] text-muted-foreground">
-            Default: $0.33 / ft² for forklift, crane, A-frame, and yard equipment depreciation.
+            Default: $0.33 / ft² for forklift, crane, A-frame, and yard equipment operations.
           </p>
         </div>
 
