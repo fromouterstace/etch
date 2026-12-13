@@ -266,9 +266,9 @@ export default function Home() {
               <p className="mt-3 max-w-[580px] text-[14.5px] sm:text-[15.5px] leading-[1.62] text-[#353430]">etch. takes a 4.3 billion year product journey and gives companies some of that time back with AI powered data entry, real time end-to-end inventory tracking, a sales CRM, and empowering natural stone businesses to bring their own payment processor - natural stone companies can run their business like never before.</p>
               <div className="mt-7 flex flex-wrap items-center gap-3">
                 <Link
-                  href="/login?mode=trial"
+                  href="/onboarding"
                   className="inline-flex items-center justify-center rounded-full bg-[#E13D2A] px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#CA3322]"
-                >Click here for a 30 day free trial</Link>
+                >Start Your 30 Day Free Trial</Link>
                 <a
                   href="https://calendar.notion.so/meet/stacybradford/chat"
                   target="_blank"
