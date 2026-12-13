@@ -194,38 +194,41 @@ async function handlePublicShowroom(
       suppliers.map((sup) => [sup.supplierCode.toUpperCase(), sup.country?.trim() || null]),
     );
 
-    const slabs = rows
-      .flatMap((s) => {
-        if (!isPublicShowroomSlab(s, storefronts)) return [];
+    const publicRows = rows.filter((s) => isPublicShowroomSlab(s, storefronts));
+    const availableCountByBundleId = new Map<number, number>();
+    for (const s of publicRows) {
+      availableCountByBundleId.set(s.bundleId, (availableCountByBundleId.get(s.bundleId) ?? 0) + 1);
+    }
+
+    const slabs = publicRows
+      .map((s) => {
         const sf = resolveStorefrontForDen(s.denCode, storefronts)!;
         const material = materialBySlabId.get(s.id);
-        const supplierCode = resolveMaterialSupplierCode(material);
-        // Display normalized denCode with the resolved storefront siteKey (e.g. "2A.1.0" when multi-storefront)
         const displayDenCode = s.denCode.replace(/^2[A-Z]?\./, `${sf.siteKey}.`);
         const photoUrls = bundlePhotoUrlsByBundleId.get(s.bundleId) ?? [];
-        const origin = supplierCode ? (supplierCountryMap.get(supplierCode.toUpperCase()) ?? null) : null;
-        return [
-          {
-            id: s.id,
-            qbrSlabId: s.qbrSlabId,
-            qbrBundleId: bundleMap.get(s.bundleId) ?? null,
-            denCode: displayDenCode,
-            storefrontSiteKey: sf.siteKey,
-            storefrontCode: sf.code,
-            storefrontName: sf.name,
-            locationContainer: `${sf.siteKey}.0.3`,
-            stoneClassName: material?.stoneClassName ?? "Natural Stone",
-            speciesName: material?.stoneSpeciesName ?? "Stone Slab",
-            finishName: material?.stoneFinishName ?? "Polished",
-            countryOfOrigin: origin,
-            lengthIn: s.lengthIn,
-            widthIn: s.widthIn,
-            sqFt: Math.round((s.slabSqft ?? s.sqFt) * 100) / 100,
-            salesQuotePrice: s.salesQuotePrice ?? null,
-            photoUrl: photoUrls[0] ?? null,
-            photoUrls,
-          },
-        ];
+        return {
+          id: s.id,
+          bundleId: s.bundleId,
+          qbrSlabId: s.qbrSlabId,
+          qbrBundleId: bundleMap.get(s.bundleId) ?? null,
+          bundleAvailableSlabCount: availableCountByBundleId.get(s.bundleId) ?? 1,
+          denCode: displayDenCode,
+          storefrontSiteKey: sf.siteKey,
+          storefrontCode: sf.code,
+          storefrontName: sf.name,
+          locationContainer: `${sf.siteKey}.0.3`,
+          stoneClassName: material?.stoneClassName ?? "Natural Stone",
+          speciesName: material?.stoneSpeciesName ?? "Stone Slab",
+          finishName: material?.stoneFinishName ?? "Polished",
+          countryOfOrigin: resolveMaterialOrigin(material, supplierCountryMap),
+          thicknessCm: s.slabCm ?? null,
+          lengthIn: s.lengthIn,
+          widthIn: s.widthIn,
+          sqFt: Math.round((s.slabSqft ?? s.sqFt) * 100) / 100,
+          salesQuotePrice: s.salesQuotePrice ?? null,
+          photoUrl: photoUrls[0] ?? null,
+          photoUrls,
+        };
       })
       .sort(
         (a, b) =>
@@ -275,6 +278,14 @@ function buildPublicBundlePhotoMap(
     else map.set(photo.bundleId, [url]);
   }
   return map;
+}
+
+function resolveMaterialOrigin(
+  material: Awaited<ReturnType<typeof loadSlabMaterialDetails>> extends Map<number, infer V> ? V | undefined : never,
+  supplierCountryMap: Map<string, string | null>,
+): string | null {
+  const code = resolveMaterialSupplierCode(material);
+  return code ? (supplierCountryMap.get(code.toUpperCase()) ?? null) : null;
 }
 
 function resolveMaterialSupplierCode(

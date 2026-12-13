@@ -33,8 +33,10 @@ type PublicStorefront = {
 
 type PublicSlab = {
   id: number;
+  bundleId?: number;
   qbrSlabId: string;
   qbrBundleId?: string | null;
+  bundleAvailableSlabCount?: number;
   denCode: string;
   storefrontSiteKey?: string;
   storefrontCode?: string;
@@ -44,6 +46,7 @@ type PublicSlab = {
   speciesName: string;
   finishName: string;
   countryOfOrigin?: string | null;
+  thicknessCm?: number | null;
   lengthIn: number;
   widthIn: number;
   sqFt: number;
@@ -51,6 +54,32 @@ type PublicSlab = {
   photoUrl?: string | null;
   photoUrls?: string[];
 };
+
+type PublicBundleGroup = {
+  key: string;
+  lead: PublicSlab;
+  slabs: PublicSlab[];
+  totalSqFt: number;
+  thicknessCm: number | null;
+  denCodes: string[];
+};
+
+function groupPublicSlabsByBundle(slabs: PublicSlab[]): PublicBundleGroup[] {
+  const byKey = new Map<string, PublicSlab[]>();
+  for (const slab of slabs) {
+    const key = slab.qbrBundleId ?? (slab.bundleId != null ? `bundle-${slab.bundleId}` : `slab-${slab.id}`);
+    const list = byKey.get(key);
+    if (list) list.push(slab);
+    else byKey.set(key, [slab]);
+  }
+  return Array.from(byKey.entries()).map(([key, groupSlabs]) => {
+    const lead = groupSlabs[0]!;
+    const totalSqFt = Math.round(groupSlabs.reduce((sum, s) => sum + s.sqFt, 0) * 10) / 10;
+    const thicknessCm = groupSlabs.find((s) => s.thicknessCm != null)?.thicknessCm ?? null;
+    const denCodes = Array.from(new Set(groupSlabs.map((s) => s.denCode)));
+    return { key, lead, slabs: groupSlabs, totalSqFt, thicknessCm, denCodes };
+  });
+}
 
 type PublicInventoryPayload = {
   organizationSlug?: string;
@@ -345,155 +374,312 @@ function OnsiteStorefrontTabs({
   );
 }
 
-function OnsiteSlabCard({
-  slab,
+function BundleDetailsModal({
+  group,
+  resolvedPhotoUrl,
+  companyName,
+  companyWebsiteUrl,
+  onClose,
+}: {
+  group: PublicBundleGroup;
+  resolvedPhotoUrl: string | null;
+  companyName: string;
+  companyWebsiteUrl: string;
+  onClose: () => void;
+}) {
+  const { lead, slabs, totalSqFt, thicknessCm } = group;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${lead.speciesName} bundle details`}
+      data-testid={`modal-bundle-details-${lead.id}`}
+    >
+      <div
+        className="relative max-w-4xl w-full max-h-[90vh] flex flex-col rounded-2xl bg-[#f7f5f0] text-[#171614] overflow-hidden shadow-2xl border border-black/15"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3 px-5 py-4 bg-white border-b border-black/10">
+          <div className="min-w-0 space-y-0.5">
+            <div className="text-[11px] uppercase tracking-wider text-[#787168] font-medium">
+              {lead.stoneClassName} · {lead.finishName}
+              {thicknessCm != null ? ` · ${thicknessCm} cm` : ""}
+            </div>
+            <h3 className="text-lg font-semibold tracking-tight truncate">{lead.speciesName}</h3>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#5c564e] font-mono">
+              {lead.qbrBundleId && <span>Bundle {lead.qbrBundleId}</span>}
+              <span>· {slabs.length} {slabs.length === 1 ? "slab" : "slabs"} available</span>
+              <span>· {totalSqFt.toFixed(1)} ft² total</span>
+              {lead.countryOfOrigin && <span>· Origin: {lead.countryOfOrigin}</span>}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-[#5c564e] hover:text-[#171614] hover:bg-black/5 shrink-0"
+            aria-label="Close bundle details"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="overflow-y-auto p-5 space-y-5">
+          {resolvedPhotoUrl && (
+            <div className="rounded-xl overflow-hidden bg-black border border-black/15">
+              <img
+                src={resolvedPhotoUrl}
+                alt={`${lead.speciesName} — ${lead.qbrBundleId ?? lead.qbrSlabId}`}
+                className="w-full max-h-[45vh] object-contain bg-black"
+              />
+            </div>
+          )}
+
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-[#5c564e]">
+                Available Individual Slabs in This Bundle ({slabs.length})
+              </h4>
+              {lead.storefrontName && (
+                <span className="text-xs text-emerald-800 font-medium">
+                  Site {lead.storefrontSiteKey ?? "2"} · {lead.storefrontName}
+                </span>
+              )}
+            </div>
+
+            <div className="divide-y divide-black/10 rounded-xl border border-black/10 bg-white overflow-hidden">
+              {slabs.map((s) => {
+                const slabInquiryUrl = `${companyWebsiteUrl.replace(/\/$/, "")}/?slab=${encodeURIComponent(s.qbrSlabId)}`;
+                return (
+                  <div
+                    key={s.id}
+                    data-testid={`bundle-detail-slab-${s.id}`}
+                    className="p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs hover:bg-[#f7f5f0]/70 transition-colors"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-semibold text-[#171614]">{s.qbrSlabId}</span>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#f7f5f0] border border-black/10 px-2 py-0.5 font-mono text-[10px] font-semibold">
+                          <MapPin className="h-2.5 w-2.5 text-[#666057]" />
+                          Den {s.denCode}
+                        </span>
+                        {s.thicknessCm != null && (
+                          <span className="inline-flex items-center rounded-full bg-stone-100 border border-black/10 px-2 py-0.5 font-mono text-[10px] font-medium">
+                            {s.thicknessCm} cm
+                          </span>
+                        )}
+                      </div>
+                      <div className="font-mono text-[11px] text-[#666057] flex flex-wrap gap-3">
+                        <span>{s.lengthIn}&quot; × {s.widthIn}&quot;</span>
+                        <span>{s.sqFt.toFixed(1)} ft²</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="font-mono text-sm font-bold text-[#171614]">
+                        {s.salesQuotePrice != null ? usd(s.salesQuotePrice) : "Call for quote"}
+                      </span>
+                      <a
+                        href={slabInquiryUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#171614] px-3 py-1.5 text-[11px] font-medium text-white hover:bg-black/85 transition-colors"
+                      >
+                        Inquire on {companyName}
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function formatBundlePriceLabel(slabs: PublicSlab[]): string {
+  const prices = slabs.map((s) => s.salesQuotePrice).filter((p): p is number => p != null);
+  if (prices.length === 0) return "Call for quote";
+  const minPrice = Math.min(...prices);
+  const maxPrice = Math.max(...prices);
+  return maxPrice > minPrice ? `From ${usd(minPrice)}` : usd(minPrice);
+}
+
+function OnsiteBundlePhotoHeader({
+  lead,
+  resolvedPhotoUrl,
+  availableCount,
+  thicknessCm,
+  onOpen,
+}: {
+  lead: PublicSlab;
+  resolvedPhotoUrl: string | null;
+  availableCount: number;
+  thicknessCm: number | null;
+  onOpen: () => void;
+}) {
+  if (!resolvedPhotoUrl) return null;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="group relative aspect-[16/10] w-full overflow-hidden bg-[#171614] border-b border-black/10 text-left cursor-pointer"
+      data-testid={`public-slab-photo-${lead.id}`}
+    >
+      <img
+        src={resolvedPhotoUrl}
+        alt={`${lead.speciesName} (${lead.finishName}) — ${lead.qbrBundleId ?? lead.qbrSlabId}`}
+        loading="lazy"
+        className="h-full w-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+      />
+      <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 rounded-full bg-black/75 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-sm">
+        <Layers className="h-3 w-3" />
+        {availableCount} {availableCount === 1 ? "slab" : "slabs"} available
+      </span>
+      {thicknessCm != null && (
+        <span className="absolute top-2.5 right-2.5 inline-flex items-center rounded-full bg-white/95 px-2.5 py-1 font-mono text-[11px] font-bold text-[#171614] shadow-sm">
+          {thicknessCm} cm
+        </span>
+      )}
+      <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-1 text-[10px] font-medium text-white backdrop-blur-sm opacity-90 group-hover:opacity-100">
+        <Maximize2 className="h-3 w-3" />
+        Inspect &amp; view slabs
+      </span>
+    </button>
+  );
+}
+
+function OnsiteBundleCard({
+  group,
   companyName,
   companyWebsiteUrl,
 }: {
-  slab: PublicInventoryPayload["slabs"][number];
+  group: PublicBundleGroup;
   companyName: string;
   companyWebsiteUrl: string;
 }) {
-  const [lightboxOpen, setLightboxOpen] = useState(false);
-  const inquiryUrl = `${companyWebsiteUrl.replace(/\/$/, "")}/?slab=${encodeURIComponent(slab.qbrSlabId)}`;
-  const resolvedPhotoUrl = slab.photoUrl ? apiUrl(slab.photoUrl) : null;
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const { lead, slabs, totalSqFt, thicknessCm, denCodes } = group;
+  const resolvedPhotoUrl = lead.photoUrl ? apiUrl(lead.photoUrl) : null;
+  const availableCount = slabs.length;
+  const priceLabel = formatBundlePriceLabel(slabs);
+  const denLabel = denCodes.length === 1 ? `Den ${denCodes[0]}` : `${denCodes.length} Dens`;
+  const slabWord = availableCount === 1 ? "slab" : "slabs";
+
   return (
     <article
-      data-testid={`public-slab-card-${slab.id}`}
+      data-testid={`public-slab-card-${lead.id}`}
       className="rounded-xl border border-black/10 bg-white overflow-hidden flex flex-col justify-between hover:shadow-md transition-shadow"
     >
-      {resolvedPhotoUrl && (
-        <button
-          type="button"
-          onClick={() => setLightboxOpen(true)}
-          className="group relative aspect-[16/10] w-full overflow-hidden bg-[#171614] border-b border-black/10 text-left cursor-pointer"
-          data-testid={`public-slab-photo-${slab.id}`}
-        >
-          <img
-            src={resolvedPhotoUrl}
-            alt={`${slab.speciesName} (${slab.finishName}) — ${slab.qbrBundleId ?? slab.qbrSlabId}`}
-            loading="lazy"
-            className="h-full w-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-          />
-          <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-1 text-[10px] font-medium text-white backdrop-blur-sm opacity-90 group-hover:opacity-100">
-            <Maximize2 className="h-3 w-3" />
-            Inspect slab
-          </span>
-        </button>
-      )}
+      <OnsiteBundlePhotoHeader
+        lead={lead}
+        resolvedPhotoUrl={resolvedPhotoUrl}
+        availableCount={availableCount}
+        thicknessCm={thicknessCm}
+        onOpen={() => setDetailsOpen(true)}
+      />
 
       <div className="p-5 flex-1 flex flex-col justify-between gap-4">
         <div className="space-y-3">
           <div className="flex items-start justify-between gap-2">
-            <div>
+            <button
+              type="button"
+              onClick={() => setDetailsOpen(true)}
+              className="text-left group cursor-pointer"
+            >
               <div className="text-[11px] uppercase tracking-wider text-[#787168] font-medium">
-                {slab.stoneClassName} · {slab.finishName}
+                {lead.stoneClassName} · {lead.finishName}
+                {thicknessCm != null ? ` · ${thicknessCm} cm` : ""}
               </div>
-              <h2 className="text-lg font-semibold tracking-tight text-[#171614] mt-0.5">{slab.speciesName}</h2>
-            </div>
+              <h2 className="text-lg font-semibold tracking-tight text-[#171614] mt-0.5 group-hover:underline underline-offset-2">
+                {lead.speciesName}
+              </h2>
+            </button>
             <span className="inline-flex items-center gap-1 rounded-full bg-[#f7f5f0] border border-black/10 px-2.5 py-1 font-mono text-[11px] font-semibold text-[#171614] shrink-0">
               <MapPin className="h-3 w-3 text-[#666057]" />
-              Den {slab.denCode}
+              {denLabel}
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5" data-testid={`public-slab-location-${slab.id}`}>
-            {slab.storefrontName && (
+          <div className="flex flex-wrap items-center gap-1.5" data-testid={`public-slab-location-${lead.id}`}>
+            {lead.storefrontName && (
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-medium text-emerald-900">
                 <MapPin className="h-3 w-3 text-emerald-700" />
-                Site {slab.storefrontSiteKey ?? "2"} · {slab.storefrontName}
-                {slab.storefrontCode ? ` (${slab.storefrontCode})` : ""}
+                Site {lead.storefrontSiteKey ?? "2"} · {lead.storefrontName}
+                {lead.storefrontCode ? ` (${lead.storefrontCode})` : ""}
               </span>
             )}
-            {slab.countryOfOrigin && (
+            {lead.countryOfOrigin && (
               <span
-                data-testid={`public-slab-origin-${slab.id}`}
+                data-testid={`public-slab-origin-${lead.id}`}
                 className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-medium text-amber-900"
               >
                 <Globe className="h-3 w-3 text-amber-700" />
-                Origin: {slab.countryOfOrigin}
+                Origin: {lead.countryOfOrigin}
               </span>
             )}
-            {slab.qbrBundleId && (
+            {lead.qbrBundleId && (
               <span className="inline-flex items-center rounded-full bg-[#f7f5f0] border border-black/10 px-2 py-0.5 font-mono text-[10px] text-[#5c564e]">
-                Bundle {slab.qbrBundleId}
+                Bundle {lead.qbrBundleId}
               </span>
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-2 rounded-lg bg-[#f7f5f0] p-3 text-xs">
+          <div className="grid grid-cols-3 gap-2 rounded-lg bg-[#f7f5f0] p-3 text-xs">
             <div>
               <div className="text-[10px] uppercase tracking-wide text-[#787168] flex items-center gap-1">
                 <Ruler className="h-3 w-3" />
-                Dimensions
+                Size
               </div>
-              <div className="font-mono font-medium mt-0.5">
-                {slab.lengthIn}&quot; × {slab.widthIn}&quot;
+              <div className="font-mono font-medium mt-0.5 text-[11px]">
+                {lead.lengthIn}&quot; × {lead.widthIn}&quot;
+              </div>
+            </div>
+            <div className="text-center">
+              <div className="text-[10px] uppercase tracking-wide text-[#787168]">Thickness</div>
+              <div className="font-mono font-semibold mt-0.5" data-testid={`public-bundle-thickness-${lead.id}`}>
+                {thicknessCm != null ? `${thicknessCm} cm` : "—"}
               </div>
             </div>
             <div className="text-right">
-              <div className="text-[10px] uppercase tracking-wide text-[#787168]">Surface Area</div>
-              <div className="font-mono font-medium mt-0.5">{slab.sqFt.toFixed(1)} ft²</div>
+              <div className="text-[10px] uppercase tracking-wide text-[#787168]">Available</div>
+              <div className="font-mono font-semibold mt-0.5" data-testid={`public-bundle-available-${lead.id}`}>
+                {availableCount} {slabWord} · {totalSqFt.toFixed(1)} ft²
+              </div>
             </div>
           </div>
 
           <div className="flex items-center justify-between text-xs pt-1">
-            <span className="font-mono text-[11px] text-[#666057]">{slab.qbrSlabId}</span>
-            <span className="font-mono text-sm font-bold text-[#171614]">
-              {slab.salesQuotePrice != null ? usd(slab.salesQuotePrice) : "Call for quote"}
+            <span className="font-mono text-[11px] text-[#666057]">
+              {availableCount === 1 ? lead.qbrSlabId : `${availableCount} slabs in bundle`}
             </span>
+            <span className="font-mono text-sm font-bold text-[#171614]">{priceLabel}</span>
           </div>
         </div>
 
-        <a
-          href={inquiryUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-black/15 bg-[#f7f5f0] px-3 py-2 text-xs font-medium text-[#171614] hover:bg-[#171614] hover:text-white transition-colors"
+        <button
+          type="button"
+          onClick={() => setDetailsOpen(true)}
+          data-testid={`button-view-bundle-slabs-${lead.id}`}
+          className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-black/15 bg-[#f7f5f0] px-3 py-2 text-xs font-medium text-[#171614] hover:bg-[#171614] hover:text-white transition-colors cursor-pointer"
         >
           <Sparkles className="h-3.5 w-3.5" />
-          Inquire on {companyName}
-          <ExternalLink className="h-3 w-3" />
-        </a>
+          View {availableCount === 1 ? "Slab Details" : `All ${availableCount} Available Slabs`}
+        </button>
       </div>
 
-      {lightboxOpen && resolvedPhotoUrl && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
-          onClick={() => setLightboxOpen(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label={`${slab.speciesName} slab photo`}
-        >
-          <div
-            className="relative max-w-5xl w-full rounded-xl bg-[#171614] overflow-hidden shadow-2xl border border-white/15"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-3 px-4 py-3 text-white border-b border-white/10">
-              <div className="min-w-0">
-                <div className="text-sm font-semibold truncate">
-                  {slab.speciesName} · {slab.finishName}
-                </div>
-                <div className="text-xs text-white/70 font-mono truncate">
-                  {slab.qbrSlabId} · Den {slab.denCode} · {slab.lengthIn}&quot; × {slab.widthIn}&quot; ({slab.sqFt.toFixed(1)} ft²)
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setLightboxOpen(false)}
-                className="rounded-lg p-1.5 text-white/80 hover:text-white hover:bg-white/10"
-                aria-label="Close photo"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <img
-              src={resolvedPhotoUrl}
-              alt={`${slab.speciesName} — ${slab.qbrSlabId}`}
-              className="w-full max-h-[80vh] object-contain bg-black"
-            />
-          </div>
-        </div>
+      {detailsOpen && (
+        <BundleDetailsModal
+          group={group}
+          resolvedPhotoUrl={resolvedPhotoUrl}
+          companyName={companyName}
+          companyWebsiteUrl={companyWebsiteUrl}
+          onClose={() => setDetailsOpen(false)}
+        />
       )}
     </article>
   );
@@ -619,12 +805,13 @@ function OnsiteResultsArea({
       />
     );
   }
+  const bundleGroups = groupPublicSlabsByBundle(filtered);
   return (
     <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4" data-testid="grid-public-slabs">
-      {filtered.map((slab) => (
-        <OnsiteSlabCard
-          key={slab.id}
-          slab={slab}
+      {bundleGroups.map((group) => (
+        <OnsiteBundleCard
+          key={group.key}
+          group={group}
           companyName={companyName}
           companyWebsiteUrl={companyWebsiteUrl}
         />
