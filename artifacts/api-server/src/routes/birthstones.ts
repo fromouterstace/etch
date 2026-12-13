@@ -10,6 +10,8 @@ import {
   supplierPackingListItemsTable,
   birthstonesTable,
   containersTable,
+  materialOrdersTable,
+  physicalContainersTable,
   bundlesTable,
   slabsTable,
   salesQuotesTable,
@@ -914,12 +916,25 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
       return;
     }
     await ensureLegacySupplierPoc(sup);
-    const [birthstones, allContainers, allBundles, allSlabs, allQuotes, ingestedInvoices, pocs] =
-      await Promise.all([
+    const [
+      birthstones,
+      materialCatalog,
+      allMaterialOrders,
+      allPhysicalContainers,
+      allContainers,
+      allBundles,
+      allSlabs,
+      allQuotes,
+      ingestedInvoices,
+      pocs,
+    ] = await Promise.all([
         db
           .select()
           .from(birthstonesTable)
           .where(and(eq(birthstonesTable.organizationId, orgId), eq(birthstonesTable.supplierId, sup.supplierCode))),
+        listMaterialCatalog(orgId),
+        db.select().from(materialOrdersTable).where(and(eq(materialOrdersTable.organizationId, orgId), eq(materialOrdersTable.status, 1))),
+        db.select().from(physicalContainersTable).where(and(eq(physicalContainersTable.organizationId, orgId), eq(physicalContainersTable.status, 1))),
         db.select().from(containersTable).where(and(eq(containersTable.organizationId, orgId), eq(containersTable.status, 1))),
         db.select().from(bundlesTable).where(and(eq(bundlesTable.organizationId, orgId), eq(bundlesTable.status, 1))),
         db.select().from(slabsTable).where(and(eq(slabsTable.organizationId, orgId), eq(slabsTable.status, 1))),
@@ -939,6 +954,32 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
           ))
           .orderBy(desc(supplierContactsTable.isPrimary), asc(supplierContactsTable.createdAt)),
       ]);
+    const catalogByCode = new Map(materialCatalog.map((entry) => [entry.materialOrderCode, entry]));
+    const physicalById = new Map(allPhysicalContainers.map((row) => [row.id, row]));
+    const materialOrderByLegacyId = new Map(
+      allMaterialOrders.flatMap((row) =>
+        row.legacyContainerRowId == null ? [] : [[row.legacyContainerRowId, row] as const]),
+    );
+    const enrichedBirthstones = birthstones.map((bs) => {
+      const entry = catalogByCode.get(bs.birthstoneCode);
+      return entry
+        ? {
+            ...bs,
+            supplierName: entry.supplierName,
+            stoneClassName: entry.stoneClassName,
+            stoneSpeciesName: entry.stoneSpeciesName,
+            stoneFinishName: entry.stoneFinishName,
+            defaultPricePerSqFt: entry.defaultPricePerSqFt ?? bs.defaultPricePerSqFt,
+          }
+        : bs;
+    });
+    const enrichedContainers = allContainers.map((c) => {
+      const order = materialOrderByLegacyId.get(c.id);
+      const physical = order?.physicalContainerRowId != null ? physicalById.get(order.physicalContainerRowId) : undefined;
+      return physical
+        ? { ...c, containerNumber: physical.containerId, qbrContainerId: order!.materialOrderId }
+        : c;
+    });
 
     const ingestedPackingLists = ingestedInvoices.length
       ? await db
@@ -967,11 +1008,11 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
       ingestedPackingLists.map((packingList) => [packingList.supplierInvoiceId, packingList]),
     );
 
-    const bsIds = new Set(birthstones.map((b) => b.id));
-    const bsMap = new Map(birthstones.map((b) => [b.id, b]));
+    const bsIds = new Set(enrichedBirthstones.map((b) => b.id));
+    const bsMap = new Map(enrichedBirthstones.map((b) => [b.id, b]));
     const quoteMap = new Map(allQuotes.map((q) => [q.id, q]));
 
-    const supContainers = allContainers.filter((c) => bsIds.has(c.birthstoneId));
+    const supContainers = enrichedContainers.filter((c) => bsIds.has(c.birthstoneId));
     const supContainerIds = new Set(supContainers.map((c) => c.id));
     const supBundles = allBundles.filter((b) => supContainerIds.has(b.containerId));
     const supSlabs = allSlabs.filter((s) => bsIds.has(s.birthstoneId));
@@ -1037,7 +1078,7 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
         ? Math.round(((soldSlabs + lockedInQuotesSlabs) / totalSlabs) * 1000) / 10
         : 0;
 
-    const financials = computeSupplierSlabFinancials(supSlabs, bsMap, birthstones);
+    const financials = computeSupplierSlabFinancials(supSlabs, bsMap, enrichedBirthstones);
     const invoices = formatPerformanceInvoices({
       ingestedInvoices,
       supContainers,
@@ -1077,7 +1118,7 @@ router.get("/suppliers/:supplierName/performance", async (req, res, next) => {
         avgPricePerSqFt: financials.avgPricePerSqFt,
         invoiceCount: invoices.length,
       },
-      birthstones: birthstones.map((b) => ({
+      birthstones: enrichedBirthstones.map((b) => ({
         id: b.id,
         supplierId: b.supplierId,
         supplierName: b.supplierName,

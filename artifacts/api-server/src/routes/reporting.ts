@@ -4,6 +4,8 @@ import {
   db,
   slabsTable,
   containersTable,
+  materialOrdersTable,
+  physicalContainersTable,
   birthstonesTable,
   suppliersTable,
   supplierInvoicesTable,
@@ -16,6 +18,7 @@ import {
 } from "@workspace/db";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 import { getOrCreateOrganizationFacilities } from "../lib/facilities";
+import { listMaterialCatalog } from "../lib/material-catalog";
 import {
   buildBusinessReport,
   buildReportingCsv,
@@ -56,6 +59,9 @@ async function loadTenantReport(req: Request) {
     facilities,
     slabs,
     containers,
+    materialOrders,
+    physicalContainers,
+    materialCatalog,
     birthstones,
     suppliers,
     supplierInvoices,
@@ -75,6 +81,15 @@ async function loadTenantReport(req: Request) {
       .select()
       .from(containersTable)
       .where(and(eq(containersTable.organizationId, orgId), eq(containersTable.status, 1))),
+    db
+      .select()
+      .from(materialOrdersTable)
+      .where(and(eq(materialOrdersTable.organizationId, orgId), eq(materialOrdersTable.status, 1))),
+    db
+      .select()
+      .from(physicalContainersTable)
+      .where(and(eq(physicalContainersTable.organizationId, orgId), eq(physicalContainersTable.status, 1))),
+    listMaterialCatalog(orgId),
     db.select().from(birthstonesTable).where(eq(birthstonesTable.organizationId, orgId)),
     db.select().from(suppliersTable).where(eq(suppliersTable.organizationId, orgId)),
     db.select().from(supplierInvoicesTable).where(eq(supplierInvoicesTable.organizationId, orgId)),
@@ -101,6 +116,36 @@ async function loadTenantReport(req: Request) {
     db.select().from(systemUsersTable).where(eq(systemUsersTable.organizationId, orgId)),
   ]);
 
+  const catalogByCode = new Map(materialCatalog.map((entry) => [entry.materialOrderCode, entry]));
+  const physicalById = new Map(physicalContainers.map((row) => [row.id, row]));
+  const materialOrderByLegacyId = new Map(
+    materialOrders.flatMap((row) =>
+      row.legacyContainerRowId == null ? [] : [[row.legacyContainerRowId, row] as const]),
+  );
+  const canonicalBirthstones = birthstones.map((bs) => {
+    const entry = catalogByCode.get(bs.birthstoneCode);
+    if (!entry) return bs;
+    return {
+      ...bs,
+      supplierId: entry.stoneSupplierId,
+      supplierName: entry.supplierName,
+      stoneClassName: entry.stoneClassName,
+      stoneSpeciesName: entry.stoneSpeciesName,
+      stoneFinishName: entry.stoneFinishName,
+      defaultPricePerSqFt: entry.defaultPricePerSqFt ?? bs.defaultPricePerSqFt,
+    };
+  });
+  const canonicalContainers = containers.map((c) => {
+    const order = materialOrderByLegacyId.get(c.id);
+    const physical = order?.physicalContainerRowId != null ? physicalById.get(order.physicalContainerRowId) : undefined;
+    if (!physical) return c;
+    return {
+      ...c,
+      containerNumber: physical.containerId,
+      movementStage: physical.movementStage,
+    };
+  });
+
   return buildBusinessReport(
     {
       organizationName: orgName,
@@ -114,8 +159,8 @@ async function loadTenantReport(req: Request) {
         ...slab,
         sqFt: slab.slabSqft ?? slab.sqFt,
       })),
-      containers,
-      birthstones,
+      containers: canonicalContainers,
+      birthstones: canonicalBirthstones,
       suppliers,
       supplierInvoices,
       quotes,

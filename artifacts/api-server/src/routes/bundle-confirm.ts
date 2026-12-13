@@ -10,13 +10,16 @@ import {
   birthstonesTable,
   bundlesTable,
   containersTable,
+  materialOrdersTable,
   movementMemosTable,
+  physicalContainersTable,
   slabsTable,
   supplierInvoicesTable,
   supplierPackingListItemsTable,
   supplierPackingListsTable,
 } from "@workspace/db";
 import { getStageDef, resolveDenForStage } from "../lib/nqt-standards";
+import { getMaterialCatalogEntry } from "../lib/material-catalog";
 import { hashJson } from "./packing-list-ingest";
 
 const router: IRouter = Router();
@@ -341,6 +344,117 @@ export function verifyBundleVerification(
   }
 }
 
+async function resolveBundleCanonicalRows(
+  bundle: typeof bundlesTable.$inferSelect,
+  orgId: number,
+) {
+  const [materialOrder] = bundle.materialOrderRowId != null
+    ? await db
+        .select()
+        .from(materialOrdersTable)
+        .where(and(
+          eq(materialOrdersTable.id, bundle.materialOrderRowId),
+          eq(materialOrdersTable.organizationId, orgId),
+        ))
+    : [];
+  const [physicalContainer] = materialOrder?.physicalContainerRowId != null
+    ? await db
+        .select()
+        .from(physicalContainersTable)
+        .where(and(
+          eq(physicalContainersTable.id, materialOrder.physicalContainerRowId),
+          eq(physicalContainersTable.organizationId, orgId),
+        ))
+    : [];
+  const [legacyContainer] = await db
+    .select()
+    .from(containersTable)
+    .where(and(eq(containersTable.id, bundle.containerId), eq(containersTable.organizationId, orgId)));
+  return { materialOrder, physicalContainer, legacyContainer };
+}
+
+async function resolveBundleBirthstoneSummary(
+  materialOrder: typeof materialOrdersTable.$inferSelect | undefined,
+  legacyContainer: typeof containersTable.$inferSelect | undefined,
+  orgId: number,
+) {
+  if (materialOrder) {
+    const entry = await getMaterialCatalogEntry(orgId, materialOrder.materialOrderCode);
+    if (entry) {
+      return {
+        birthstoneCode: entry.materialOrderCode,
+        stoneSpeciesName: entry.stoneSpeciesName,
+        stoneFinishName: entry.stoneFinishName,
+        defaultPricePerSqFt: entry.defaultPricePerSqFt ?? 100,
+      };
+    }
+  }
+  if (!legacyContainer) return null;
+  const [legacy] = await db
+    .select()
+    .from(birthstonesTable)
+    .where(and(eq(birthstonesTable.id, legacyContainer.birthstoneId), eq(birthstonesTable.organizationId, orgId)));
+  if (!legacy) return null;
+  return {
+    birthstoneCode: legacy.birthstoneCode,
+    stoneSpeciesName: legacy.stoneSpeciesName,
+    stoneFinishName: legacy.stoneFinishName,
+    defaultPricePerSqFt: legacy.defaultPricePerSqFt,
+  };
+}
+
+async function loadBundleMaterialAndContainer(
+  bundle: typeof bundlesTable.$inferSelect,
+  orgId: number,
+) {
+  const { materialOrder, physicalContainer, legacyContainer } = await resolveBundleCanonicalRows(bundle, orgId);
+  if (!legacyContainer && !materialOrder) return null;
+  const birthstone = await resolveBundleBirthstoneSummary(materialOrder, legacyContainer, orgId);
+  if (!birthstone) return null;
+
+  const supplierInvoiceId = materialOrder ? materialOrder.supplierInvoiceId : legacyContainer!.supplierInvoiceId;
+  const container = {
+    id: legacyContainer ? legacyContainer.id : materialOrder!.id,
+    qbrContainerId: materialOrder ? materialOrder.materialOrderId : legacyContainer!.qbrContainerId,
+    containerNumber: physicalContainer ? physicalContainer.containerId : (legacyContainer?.containerNumber ?? ""),
+    vendorInvoiceNumber: physicalContainer
+      ? physicalContainer.vendorInvoiceNumber
+      : (legacyContainer?.vendorInvoiceNumber ?? ""),
+  };
+  return { container, birthstone, supplierInvoiceId };
+}
+
+async function countInvoiceBundlesAndSlabs(invoiceId: number, orgId: number) {
+  const canonicalOrders = await db
+    .select({ id: materialOrdersTable.id })
+    .from(materialOrdersTable)
+    .where(and(
+      eq(materialOrdersTable.organizationId, orgId),
+      eq(materialOrdersTable.supplierInvoiceId, invoiceId),
+      eq(materialOrdersTable.status, 1),
+    ));
+  const [allBundles, allSlabs] = await Promise.all([
+    db.select({ id: bundlesTable.id, containerId: bundlesTable.containerId, materialOrderRowId: bundlesTable.materialOrderRowId }).from(bundlesTable).where(and(eq(bundlesTable.organizationId, orgId), eq(bundlesTable.status, 1))),
+    db.select({ id: slabsTable.id, containerId: slabsTable.containerId, materialOrderRowId: slabsTable.materialOrderRowId }).from(slabsTable).where(and(eq(slabsTable.organizationId, orgId), eq(slabsTable.status, 1))),
+  ]);
+  if (canonicalOrders.length > 0) {
+    const orderIds = new Set(canonicalOrders.map((row) => row.id));
+    return {
+      bundleCount: allBundles.filter((b) => b.materialOrderRowId != null && orderIds.has(b.materialOrderRowId)).length,
+      slabCount: allSlabs.filter((s) => s.materialOrderRowId != null && orderIds.has(s.materialOrderRowId)).length,
+    };
+  }
+  const siblingContainers = await db
+    .select({ id: containersTable.id })
+    .from(containersTable)
+    .where(and(eq(containersTable.supplierInvoiceId, invoiceId), eq(containersTable.status, 1)));
+  const siblingIds = new Set(siblingContainers.map((c) => c.id));
+  return {
+    bundleCount: allBundles.filter((b) => siblingIds.has(b.containerId)).length,
+    slabCount: allSlabs.filter((s) => siblingIds.has(s.containerId)).length,
+  };
+}
+
 async function loadBundleContext(bundleId: number, orgId: number): Promise<BundleVerificationInput | null> {
   const [bundle] = await db
     .select()
@@ -348,17 +462,9 @@ async function loadBundleContext(bundleId: number, orgId: number): Promise<Bundl
     .where(and(eq(bundlesTable.id, bundleId), eq(bundlesTable.organizationId, orgId), eq(bundlesTable.status, 1)));
   if (!bundle) return null;
 
-  const [container] = await db
-    .select()
-    .from(containersTable)
-    .where(and(eq(containersTable.id, bundle.containerId), eq(containersTable.organizationId, orgId)));
-  if (!container) return null;
-
-  const [birthstone] = await db
-    .select()
-    .from(birthstonesTable)
-    .where(and(eq(birthstonesTable.id, container.birthstoneId), eq(birthstonesTable.organizationId, orgId)));
-  if (!birthstone) return null;
+  const resolved = await loadBundleMaterialAndContainer(bundle, orgId);
+  if (!resolved) return null;
+  const { container, birthstone, supplierInvoiceId } = resolved;
 
   const slabs = await db
     .select()
@@ -367,12 +473,12 @@ async function loadBundleContext(bundleId: number, orgId: number): Promise<Bundl
     .orderBy(asc(slabsTable.slabSeq), asc(slabsTable.id));
 
   const invoice =
-    container.supplierInvoiceId != null
+    supplierInvoiceId != null
       ? (
           await db
             .select()
             .from(supplierInvoicesTable)
-            .where(and(eq(supplierInvoicesTable.id, container.supplierInvoiceId), eq(supplierInvoicesTable.organizationId, orgId)))
+            .where(and(eq(supplierInvoicesTable.id, supplierInvoiceId), eq(supplierInvoicesTable.organizationId, orgId)))
         )[0] ?? null
       : null;
 
@@ -398,21 +504,9 @@ async function loadBundleContext(bundleId: number, orgId: number): Promise<Bundl
         .orderBy(asc(supplierPackingListItemsTable.rowNumber))
     : [];
 
-  let invoiceBundleCount = 0;
-  let invoiceSlabCount = 0;
-  if (invoice) {
-    const siblingContainers = await db
-      .select({ id: containersTable.id })
-      .from(containersTable)
-      .where(and(eq(containersTable.supplierInvoiceId, invoice.id), eq(containersTable.status, 1)));
-    const siblingIds = new Set(siblingContainers.map((c) => c.id));
-    const [allBundles, allSlabs] = await Promise.all([
-      db.select({ id: bundlesTable.id, containerId: bundlesTable.containerId }).from(bundlesTable).where(and(eq(bundlesTable.organizationId, orgId), eq(bundlesTable.status, 1))),
-      db.select({ id: slabsTable.id, containerId: slabsTable.containerId }).from(slabsTable).where(and(eq(slabsTable.organizationId, orgId), eq(slabsTable.status, 1))),
-    ]);
-    invoiceBundleCount = allBundles.filter((b) => siblingIds.has(b.containerId)).length;
-    invoiceSlabCount = allSlabs.filter((s) => siblingIds.has(s.containerId)).length;
-  }
+  const totals = invoice ? await countInvoiceBundlesAndSlabs(invoice.id, orgId) : { bundleCount: 0, slabCount: 0 };
+  const invoiceBundleCount = totals.bundleCount;
+  const invoiceSlabCount = totals.slabCount;
 
   return {
     bundle,

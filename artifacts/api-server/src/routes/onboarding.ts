@@ -9,17 +9,22 @@ import {
   containersTable,
   db,
   emailProviderConfigsTable,
+  materialOrdersTable,
   movementMemosTable,
+  ordersTable,
   organizationFacilitiesTable,
   organizationInvitationsTable,
   organizationMembershipsTable,
   organizationsTable,
   paymentProviderConfigsTable,
+  physicalContainersTable,
   slabsTable,
   suppliersTable,
   systemUsersTable,
   usersTable,
 } from "@workspace/db";
+import { ensureMaterialCatalogEntry } from "../lib/material-catalog";
+import { buildMaterialOrderId, nextOrderOrdinalForYear } from "../lib/procurement";
 import {
   ACTIVE_ORG_COOKIE,
   getTenantActorCode,
@@ -1194,6 +1199,43 @@ router.post(
         let seededBundles = 0;
         let seededSlabs = 0;
 
+        const existingOrders = await tx
+          .select({ orderCode: ordersTable.orderCode })
+          .from(ordersTable)
+          .where(eq(ordersTable.organizationId, orgId));
+        const orderOrdinal = nextOrderOrdinalForYear(
+          existingOrders.map((row) => row.orderCode),
+          now,
+        );
+        const batchOrderCode = `${orderOrdinal}.${items.length}.ONB`;
+        const batchContainerId = `ONBU${batchToken}${String(orderOrdinal % 1000).padStart(3, "0")}`;
+        const [parentOrder] = await tx
+          .insert(ordersTable)
+          .values({
+            organizationId: orgId,
+            orderCode: batchOrderCode,
+            supplierId: supplier.id,
+            supplierCode: "ONB",
+            supplierName: supplier.name,
+            containerNumber: batchContainerId,
+            denCode: targetDen,
+            movementStage: 14,
+            status: 1,
+          })
+          .returning();
+        const [physicalContainer] = await tx
+          .insert(physicalContainersTable)
+          .values({
+            organizationId: orgId,
+            orderRowId: parentOrder!.id,
+            containerId: batchContainerId,
+            vendorInvoiceNumber: `ONB-AUDIT-${dateStamp}`,
+            denCode: targetDen,
+            movementStage: 14,
+            status: 1,
+          })
+          .returning();
+
         const seedItem = async (item: (typeof items)[number], idx: number) => {
           const classId = makeCodeSegment(item.stoneClassName, 3, "NAT");
           const speciesId = makeCodeSegment(item.speciesName, 3, "SPE");
@@ -1220,6 +1262,19 @@ router.post(
               ? Math.round((item.salesQuotePrice / unitSqFt) * 100) / 100
               : 45;
 
+          await ensureMaterialCatalogEntry(tx, {
+            organizationId: orgId,
+            stoneSupplierId: "ONB",
+            supplierName: item.supplierName || supplier.name,
+            stoneClassId: classId,
+            stoneClassName: item.stoneClassName,
+            stoneSpeciesId: speciesId,
+            stoneSpeciesName: item.speciesName,
+            stoneFinishId: finishId,
+            stoneFinishName: item.finishName,
+            defaultPricePerSqFt,
+          });
+
           if (!bs) {
             const [insertedBs] = await tx
               .insert(birthstonesTable)
@@ -1242,14 +1297,14 @@ router.post(
           }
 
           const seq = idx + 1;
-          const containerNumber = `ONB-${dateStamp}-${batchToken}-${seq}`;
-          const qbrContainerId = `ONB.${batchToken}.${seq}.${materialOrderCode}`;
+          const qbrContainerId = buildMaterialOrderId(orderOrdinal, seq, materialOrderCode);
 
           const [container] = await tx
             .insert(containersTable)
             .values({
               organizationId: orgId,
-              containerNumber,
+              orderId: parentOrder!.id,
+              containerNumber: batchContainerId,
               vendorInvoiceNumber: `ONB-AUDIT-${dateStamp}`,
               birthstoneId: bs.id,
               qbrContainerId,
@@ -1260,12 +1315,29 @@ router.post(
             })
             .returning();
 
+          const [materialOrder] = await tx
+            .insert(materialOrdersTable)
+            .values({
+              organizationId: orgId,
+              orderRowId: parentOrder!.id,
+              physicalContainerRowId: physicalContainer!.id,
+              materialOrderId: qbrContainerId,
+              materialOrderCode,
+              bundleCount: 1,
+              slabCount: item.slabCount,
+              status: 1,
+              legacyContainerRowId: container!.id,
+            })
+            .returning();
+
           const qbrBundleId = `${qbrContainerId}.1`;
           const [bundle] = await tx
             .insert(bundlesTable)
             .values({
               organizationId: orgId,
+              orderId: parentOrder!.id,
               containerId: container!.id,
+              materialOrderRowId: materialOrder!.id,
               bundleSeq: 1,
               qbrBundleId,
               qbrLeftRef: `${qbrContainerId}.1`,
@@ -1304,6 +1376,7 @@ router.post(
                 organizationId: orgId,
                 bundleId: bundle!.id,
                 containerId: container!.id,
+                materialOrderRowId: materialOrder!.id,
                 birthstoneId: bs.id,
                 slabSeq: sIdx,
                 qbrSlabId,

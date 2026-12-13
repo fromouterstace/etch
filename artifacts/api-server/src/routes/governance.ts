@@ -7,6 +7,8 @@ import {
   systemUsersTable,
   deletionRequestsTable,
   containersTable,
+  materialOrdersTable,
+  physicalContainersTable,
   bundlesTable,
   slabsTable,
   salesQuotesTable,
@@ -616,6 +618,36 @@ async function prepareContainerDeletion(entityId: number): Promise<DeletionPrepa
     };
   }
   await db.update(containersTable).set({ status: -1 }).where(eq(containersTable.id, entityId));
+  const [linkedOrder] = await db
+    .select()
+    .from(materialOrdersTable)
+    .where(and(
+      eq(materialOrdersTable.organizationId, c.organizationId),
+      eq(materialOrdersTable.legacyContainerRowId, entityId),
+    ))
+    .limit(1);
+  if (linkedOrder) {
+    await db
+      .update(materialOrdersTable)
+      .set({ status: -1 })
+      .where(eq(materialOrdersTable.id, linkedOrder.id));
+    if (linkedOrder.physicalContainerRowId != null) {
+      const remaining = await db
+        .select({ id: materialOrdersTable.id })
+        .from(materialOrdersTable)
+        .where(and(
+          eq(materialOrdersTable.organizationId, c.organizationId),
+          eq(materialOrdersTable.physicalContainerRowId, linkedOrder.physicalContainerRowId),
+          eq(materialOrdersTable.status, 1),
+        ));
+      if (remaining.length === 0) {
+        await db
+          .update(physicalContainersTable)
+          .set({ status: -1 })
+          .where(eq(physicalContainersTable.id, linkedOrder.physicalContainerRowId));
+      }
+    }
+  }
   return { ok: true, entityRef: c.containerNumber };
 }
 

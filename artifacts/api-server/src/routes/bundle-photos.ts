@@ -14,6 +14,7 @@ import {
   bundlesTable,
   containersTable,
   db,
+  materialOrdersTable,
   supplierInvoicesTable,
 } from "@workspace/db";
 import { ObjectStorageService, isObjectPathAllowedForOrg } from "../lib/objectStorage";
@@ -60,23 +61,48 @@ router.get("/suppliers/invoices/:invoiceId/bundle-photos", async (req, res): Pro
     return;
   }
 
-  const bundleRows = await db
-    .select({
-      bundleId: bundlesTable.id,
-      bundleQbrId: bundlesTable.qbrBundleId,
-      bundleSeq: bundlesTable.bundleSeq,
-      supplierBundleCode: bundlesTable.supplierBundleCode,
-    })
-    .from(bundlesTable)
-    .innerJoin(containersTable, eq(containersTable.id, bundlesTable.containerId))
+  const canonicalMaterialOrders = await db
+    .select({ id: materialOrdersTable.id })
+    .from(materialOrdersTable)
     .where(and(
-      eq(bundlesTable.organizationId, organizationId),
-      eq(bundlesTable.status, 1),
-      eq(containersTable.organizationId, organizationId),
-      eq(containersTable.status, 1),
-      eq(containersTable.supplierInvoiceId, invoice.id),
-    ))
-    .orderBy(asc(bundlesTable.bundleSeq), asc(bundlesTable.id));
+      eq(materialOrdersTable.organizationId, organizationId),
+      eq(materialOrdersTable.status, 1),
+      eq(materialOrdersTable.supplierInvoiceId, invoice.id),
+    ));
+
+  const canonicalIds = canonicalMaterialOrders.map((row) => row.id);
+  const bundleRows = canonicalIds.length > 0
+    ? await db
+        .select({
+          bundleId: bundlesTable.id,
+          bundleQbrId: bundlesTable.qbrBundleId,
+          bundleSeq: bundlesTable.bundleSeq,
+          supplierBundleCode: bundlesTable.supplierBundleCode,
+        })
+        .from(bundlesTable)
+        .where(and(
+          eq(bundlesTable.organizationId, organizationId),
+          eq(bundlesTable.status, 1),
+          inArray(bundlesTable.materialOrderRowId, canonicalIds),
+        ))
+        .orderBy(asc(bundlesTable.bundleSeq), asc(bundlesTable.id))
+    : await db
+        .select({
+          bundleId: bundlesTable.id,
+          bundleQbrId: bundlesTable.qbrBundleId,
+          bundleSeq: bundlesTable.bundleSeq,
+          supplierBundleCode: bundlesTable.supplierBundleCode,
+        })
+        .from(bundlesTable)
+        .innerJoin(containersTable, eq(containersTable.id, bundlesTable.containerId))
+        .where(and(
+          eq(bundlesTable.organizationId, organizationId),
+          eq(bundlesTable.status, 1),
+          eq(containersTable.organizationId, organizationId),
+          eq(containersTable.status, 1),
+          eq(containersTable.supplierInvoiceId, invoice.id),
+        ))
+        .orderBy(asc(bundlesTable.bundleSeq), asc(bundlesTable.id));
 
   const photoRows = bundleRows.length
     ? await db

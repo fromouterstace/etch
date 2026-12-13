@@ -2,23 +2,35 @@ import { Router, type IRouter, type NextFunction, type Request, type Response } 
 import { and, asc, desc, eq, gte, sql } from "drizzle-orm";
 import {
   birthstonesTable,
+  bundlePhotosTable,
   bundlesTable,
   clientsTable,
   containersTable,
   db,
   emailProviderConfigsTable,
+  materialCodesTable,
+  materialOrderCodesTable,
+  materialOrdersTable,
   movementMemosTable,
   organizationFacilitiesTable,
   organizationInvitationsTable,
   organizationMembershipsTable,
   organizationsTable,
   organizationUsageEventsTable,
+  physicalContainersTable,
+  procurementPlanLinesTable,
   procurementPlansTable,
   salesQuotesTable,
   slabsTable,
+  stoneClassesTable,
+  stoneFinishesTable,
+  stoneSpeciesTable,
+  stoneSuppliersTable,
   superAdminSeoAuditsTable,
   supplierInvoicesTable,
   supplierInvoiceItemsTable,
+  supplierPackingListItemsTable,
+  supplierPackingListsTable,
   ordersTable,
   slabCostLedgerTable,
   paymentTransactionsTable,
@@ -29,6 +41,7 @@ import {
   systemUsersTable,
   userActivityEventsTable,
 } from "@workspace/db";
+import { listMaterialCatalog } from "../lib/material-catalog";
 import { runSeoAeoGeoAudit } from "../lib/seoAeoGeoAudit";
 import {
   computeActiveUserMetrics,
@@ -278,6 +291,9 @@ router.get("/super-admin/organizations/:orgId/export", async (req, res, next) =>
       clients,
       suppliers,
       birthstones,
+      materialCatalog,
+      physicalContainers,
+      materialOrders,
       containers,
       bundles,
       slabs,
@@ -291,6 +307,9 @@ router.get("/super-admin/organizations/:orgId/export", async (req, res, next) =>
       db.select().from(clientsTable).where(eq(clientsTable.organizationId, orgId)),
       db.select().from(suppliersTable).where(eq(suppliersTable.organizationId, orgId)),
       db.select().from(birthstonesTable).where(eq(birthstonesTable.organizationId, orgId)),
+      listMaterialCatalog(orgId),
+      db.select().from(physicalContainersTable).where(eq(physicalContainersTable.organizationId, orgId)),
+      db.select().from(materialOrdersTable).where(eq(materialOrdersTable.organizationId, orgId)),
       db.select().from(containersTable).where(eq(containersTable.organizationId, orgId)),
       db.select().from(bundlesTable).where(eq(bundlesTable.organizationId, orgId)),
       db.select().from(slabsTable).where(eq(slabsTable.organizationId, orgId)),
@@ -309,6 +328,9 @@ router.get("/super-admin/organizations/:orgId/export", async (req, res, next) =>
       clients,
       suppliers,
       birthstones,
+      materialCatalog,
+      physicalContainers,
+      materialOrders,
       containers,
       bundles,
       slabs,
@@ -355,13 +377,25 @@ router.delete("/super-admin/organizations/:orgId", async (req, res, next) => {
       await tx.delete(salesInvoicesTable).where(eq(salesInvoicesTable.organizationId, orgId));
       await tx.delete(salesQuotesTable).where(eq(salesQuotesTable.organizationId, orgId));
       await tx.delete(slabCostLedgerTable).where(eq(slabCostLedgerTable.organizationId, orgId));
+      await tx.delete(supplierPackingListItemsTable).where(eq(supplierPackingListItemsTable.organizationId, orgId));
+      await tx.delete(supplierPackingListsTable).where(eq(supplierPackingListsTable.organizationId, orgId));
+      await tx.delete(bundlePhotosTable).where(eq(bundlePhotosTable.organizationId, orgId));
       await tx.delete(slabsTable).where(eq(slabsTable.organizationId, orgId));
       await tx.delete(bundlesTable).where(eq(bundlesTable.organizationId, orgId));
       await tx.delete(supplierInvoiceItemsTable).where(eq(supplierInvoiceItemsTable.organizationId, orgId));
+      await tx.delete(materialOrdersTable).where(eq(materialOrdersTable.organizationId, orgId));
+      await tx.delete(physicalContainersTable).where(eq(physicalContainersTable.organizationId, orgId));
       await tx.delete(containersTable).where(eq(containersTable.organizationId, orgId));
       await tx.delete(supplierInvoicesTable).where(eq(supplierInvoicesTable.organizationId, orgId));
       await tx.delete(ordersTable).where(eq(ordersTable.organizationId, orgId));
+      await tx.delete(procurementPlanLinesTable).where(eq(procurementPlanLinesTable.organizationId, orgId));
       await tx.delete(procurementPlansTable).where(eq(procurementPlansTable.organizationId, orgId));
+      await tx.delete(materialOrderCodesTable).where(eq(materialOrderCodesTable.organizationId, orgId));
+      await tx.delete(materialCodesTable).where(eq(materialCodesTable.organizationId, orgId));
+      await tx.delete(stoneSpeciesTable).where(eq(stoneSpeciesTable.organizationId, orgId));
+      await tx.delete(stoneFinishesTable).where(eq(stoneFinishesTable.organizationId, orgId));
+      await tx.delete(stoneClassesTable).where(eq(stoneClassesTable.organizationId, orgId));
+      await tx.delete(stoneSuppliersTable).where(eq(stoneSuppliersTable.organizationId, orgId));
       await tx.delete(birthstonesTable).where(eq(birthstonesTable.organizationId, orgId));
       await tx.delete(suppliersTable).where(eq(suppliersTable.organizationId, orgId));
       await tx.delete(clientsTable).where(eq(clientsTable.organizationId, orgId));

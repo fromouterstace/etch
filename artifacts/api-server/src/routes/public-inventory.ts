@@ -2,7 +2,6 @@ import { Router, type IRouter, type Request, type Response, type NextFunction } 
 import { and, asc, eq, isNull } from "drizzle-orm";
 import {
   db,
-  birthstonesTable,
   bundlesTable,
   DEFAULT_ORG_SLUG,
   organizationFacilitiesTable,
@@ -11,6 +10,7 @@ import {
   suppliersTable,
   withTenantTransaction,
 } from "@workspace/db";
+import { loadSlabMaterialDetails } from "../lib/material-catalog";
 
 const router: IRouter = Router();
 
@@ -111,7 +111,7 @@ async function handlePublicShowroom(
       return;
     }
 
-    const [rows, birthstones, bundles, allFacilities, suppliers] = await withTenantTransaction(
+    const [rows, bundles, allFacilities, suppliers] = await withTenantTransaction(
       org.id,
       async () =>
         Promise.all([
@@ -128,10 +128,6 @@ async function handlePublicShowroom(
               ),
             )
             .orderBy(asc(slabsTable.qbrSlabId)),
-          db
-            .select()
-            .from(birthstonesTable)
-            .where(eq(birthstonesTable.organizationId, org.id)),
           db
             .select({ id: bundlesTable.id, qbrBundleId: bundlesTable.qbrBundleId })
             .from(bundlesTable)
@@ -155,6 +151,10 @@ async function handlePublicShowroom(
             .where(eq(suppliersTable.organizationId, org.id)),
         ]),
     );
+    const materialBySlabId = await withTenantTransaction(
+      org.id,
+      async () => loadSlabMaterialDetails(org.id, rows),
+    );
 
     const storefronts: PublicStorefrontInfo[] =
       allFacilities.length > 0
@@ -175,7 +175,6 @@ async function handlePublicShowroom(
             },
           ];
 
-    const bsMap = new Map(birthstones.map((b) => [b.id, b]));
     const bundleMap = new Map(bundles.map((b) => [b.id, b.qbrBundleId]));
     const supplierCountryMap = new Map(
       suppliers.map((sup) => [sup.supplierCode.toUpperCase(), sup.country?.trim() || null]),
@@ -185,7 +184,10 @@ async function handlePublicShowroom(
       .flatMap((s) => {
         if (!isPublicShowroomSlab(s, storefronts)) return [];
         const sf = resolveStorefrontForDen(s.denCode, storefronts)!;
-        const bs = bsMap.get(s.birthstoneId);
+        const material = materialBySlabId.get(s.id);
+        const supplierCode = material
+          ? ("stoneSupplierId" in material ? material.stoneSupplierId : material.supplierId)
+          : null;
         // Display normalized denCode with the resolved storefront siteKey (e.g. "2A.1.0" when multi-storefront)
         const displayDenCode = s.denCode.replace(/^2[A-Z]?\./, `${sf.siteKey}.`);
         return [
@@ -198,13 +200,13 @@ async function handlePublicShowroom(
             storefrontCode: sf.code,
             storefrontName: sf.name,
             locationContainer: `${sf.siteKey}.0.3`,
-            stoneClassName: bs?.stoneClassName ?? "Natural Stone",
-            speciesName: bs?.stoneSpeciesName ?? "Stone Slab",
-            finishName: bs?.stoneFinishName ?? "Polished",
-            countryOfOrigin: bs ? (supplierCountryMap.get(bs.supplierId.toUpperCase()) ?? null) : null,
+            stoneClassName: material?.stoneClassName ?? "Natural Stone",
+            speciesName: material?.stoneSpeciesName ?? "Stone Slab",
+            finishName: material?.stoneFinishName ?? "Polished",
+            countryOfOrigin: supplierCode ? (supplierCountryMap.get(supplierCode.toUpperCase()) ?? null) : null,
             lengthIn: s.lengthIn,
             widthIn: s.widthIn,
-            sqFt: Math.round(s.sqFt * 100) / 100,
+            sqFt: Math.round((s.slabSqft ?? s.sqFt) * 100) / 100,
             salesQuotePrice: s.salesQuotePrice ?? null,
           },
         ];

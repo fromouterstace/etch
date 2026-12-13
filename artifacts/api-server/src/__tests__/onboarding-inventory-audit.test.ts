@@ -8,8 +8,17 @@ import {
   bundlesTable,
   containersTable,
   db,
+  materialCodesTable,
+  materialOrderCodesTable,
+  materialOrdersTable,
   movementMemosTable,
+  ordersTable,
+  physicalContainersTable,
   slabsTable,
+  stoneClassesTable,
+  stoneFinishesTable,
+  stoneSpeciesTable,
+  stoneSuppliersTable,
   suppliersTable,
 } from "@workspace/db";
 import app from "../app.js";
@@ -174,11 +183,32 @@ describe("API Contract — Onboarding Public Inventory Seed into Den 2.0.2", () 
       assert.equal(pubRes.status, 200);
       const pubBody = (await pubRes.json()) as { totalAvailableSlabs: number };
       assert.equal(pubBody.totalAvailableSlabs, 0);
+
+      // Verify canonical physical container & material order were dual-written
+      const canonicalOrders = await db
+        .select()
+        .from(materialOrdersTable)
+        .where(eq(materialOrdersTable.organizationId, org.id));
+      const canonicalContainers = await db
+        .select()
+        .from(physicalContainersTable)
+        .where(eq(physicalContainersTable.organizationId, org.id));
+      assert.equal(canonicalOrders.length, 1);
+      assert.equal(canonicalContainers.length, 1);
     } finally {
       await db.delete(movementMemosTable).where(eq(movementMemosTable.organizationId, org.id));
       await db.delete(slabsTable).where(eq(slabsTable.organizationId, org.id));
       await db.delete(bundlesTable).where(eq(bundlesTable.organizationId, org.id));
+      await db.delete(materialOrdersTable).where(eq(materialOrdersTable.organizationId, org.id));
+      await db.delete(physicalContainersTable).where(eq(physicalContainersTable.organizationId, org.id));
       await db.delete(containersTable).where(eq(containersTable.organizationId, org.id));
+      await db.delete(ordersTable).where(eq(ordersTable.organizationId, org.id));
+      await db.delete(materialOrderCodesTable).where(eq(materialOrderCodesTable.organizationId, org.id));
+      await db.delete(materialCodesTable).where(eq(materialCodesTable.organizationId, org.id));
+      await db.delete(stoneSpeciesTable).where(eq(stoneSpeciesTable.organizationId, org.id));
+      await db.delete(stoneFinishesTable).where(eq(stoneFinishesTable.organizationId, org.id));
+      await db.delete(stoneClassesTable).where(eq(stoneClassesTable.organizationId, org.id));
+      await db.delete(stoneSuppliersTable).where(eq(stoneSuppliersTable.organizationId, org.id));
       await db.delete(birthstonesTable).where(eq(birthstonesTable.organizationId, org.id));
       await db.delete(suppliersTable).where(eq(suppliersTable.organizationId, org.id));
       await session.cleanup();
