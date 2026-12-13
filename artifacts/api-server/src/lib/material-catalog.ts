@@ -9,6 +9,7 @@ import {
   stoneClassesTable,
   stoneFinishesTable,
   stoneSpeciesTable,
+  stonesTable,
   stoneSuppliersTable,
 } from "@workspace/db";
 import { buildMaterialCode, buildMaterialOrderCode } from "./nqt-standards";
@@ -84,32 +85,19 @@ export async function listMaterialCatalog(
     )
     .innerJoin(
       materialCodesTable,
-      and(
-        eq(materialCodesTable.organizationId, materialOrderCodesTable.organizationId),
-        eq(materialCodesTable.materialCode, materialOrderCodesTable.materialCode),
-      ),
+      eq(materialCodesTable.materialCode, materialOrderCodesTable.materialCode),
     )
     .innerJoin(
       stoneClassesTable,
-      and(
-        eq(stoneClassesTable.organizationId, materialCodesTable.organizationId),
-        eq(stoneClassesTable.stoneClassId, materialCodesTable.stoneClassId),
-      ),
+      eq(stoneClassesTable.stoneClassId, materialCodesTable.stoneClassId),
     )
     .innerJoin(
       stoneSpeciesTable,
-      and(
-        eq(stoneSpeciesTable.organizationId, materialCodesTable.organizationId),
-        eq(stoneSpeciesTable.stoneClassId, materialCodesTable.stoneClassId),
-        eq(stoneSpeciesTable.stoneSpeciesId, materialCodesTable.stoneSpeciesId),
-      ),
+      eq(stoneSpeciesTable.stoneSpeciesId, materialCodesTable.stoneSpeciesId),
     )
     .innerJoin(
       stoneFinishesTable,
-      and(
-        eq(stoneFinishesTable.organizationId, materialCodesTable.organizationId),
-        eq(stoneFinishesTable.stoneFinishId, materialCodesTable.stoneFinishId),
-      ),
+      eq(stoneFinishesTable.stoneFinishId, materialCodesTable.stoneFinishId),
     )
     .where(eq(materialOrderCodesTable.organizationId, organizationId))
     .orderBy(materialOrderCodesTable.materialOrderCode);
@@ -219,34 +207,14 @@ export async function ensureMaterialCatalogEntry(
   await tx
     .insert(stoneClassesTable)
     .values({
-      organizationId: input.organizationId,
       stoneClassId,
       name: input.stoneClassName.trim(),
     })
     .onConflictDoNothing();
 
-  const [existingSpecies] = await tx
-    .select({
-      stoneClassId: stoneSpeciesTable.stoneClassId,
-    })
-    .from(stoneSpeciesTable)
-    .where(
-      and(
-        eq(stoneSpeciesTable.organizationId, input.organizationId),
-        eq(stoneSpeciesTable.stoneSpeciesId, stoneSpeciesId),
-      ),
-    )
-    .limit(1);
-  if (existingSpecies && existingSpecies.stoneClassId !== stoneClassId) {
-    throw new Error(
-      `stone_species_id ${stoneSpeciesId} is already assigned to stone_class_id ${existingSpecies.stoneClassId}.`,
-    );
-  }
-
   await tx
     .insert(stoneSpeciesTable)
     .values({
-      organizationId: input.organizationId,
       stoneSpeciesId,
       stoneClassId,
       name: input.stoneSpeciesName.trim(),
@@ -254,9 +222,18 @@ export async function ensureMaterialCatalogEntry(
     .onConflictDoNothing();
 
   await tx
+    .insert(stonesTable)
+    .values({
+      stoneId: `${stoneClassId}${stoneSpeciesId}`,
+      stoneClassId,
+      stoneSpeciesId,
+      name: input.stoneSpeciesName.trim(),
+    })
+    .onConflictDoNothing();
+
+  await tx
     .insert(stoneFinishesTable)
     .values({
-      organizationId: input.organizationId,
       stoneFinishId,
       name: input.stoneFinishName.trim(),
     })
@@ -265,7 +242,6 @@ export async function ensureMaterialCatalogEntry(
   await tx
     .insert(materialCodesTable)
     .values({
-      organizationId: input.organizationId,
       materialCode,
       stoneClassId,
       stoneSpeciesId,

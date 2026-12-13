@@ -8,7 +8,6 @@ import {
   containersTable,
   db,
   emailProviderConfigsTable,
-  materialCodesTable,
   materialOrderCodesTable,
   materialOrdersTable,
   movementMemosTable,
@@ -25,9 +24,6 @@ import {
   procurementPlansTable,
   salesQuotesTable,
   slabsTable,
-  stoneClassesTable,
-  stoneFinishesTable,
-  stoneSpeciesTable,
   stoneSuppliersTable,
   superAdminSeoAuditsTable,
   tenantSeoAuditsTable,
@@ -1293,10 +1289,6 @@ router.delete("/super-admin/organizations/:orgId", requireMasterAdminRole, async
       await tx.delete(procurementPlanLinesTable).where(eq(procurementPlanLinesTable.organizationId, orgId));
       await tx.delete(procurementPlansTable).where(eq(procurementPlansTable.organizationId, orgId));
       await tx.delete(materialOrderCodesTable).where(eq(materialOrderCodesTable.organizationId, orgId));
-      await tx.delete(materialCodesTable).where(eq(materialCodesTable.organizationId, orgId));
-      await tx.delete(stoneSpeciesTable).where(eq(stoneSpeciesTable.organizationId, orgId));
-      await tx.delete(stoneFinishesTable).where(eq(stoneFinishesTable.organizationId, orgId));
-      await tx.delete(stoneClassesTable).where(eq(stoneClassesTable.organizationId, orgId));
       await tx.delete(stoneSuppliersTable).where(eq(stoneSuppliersTable.organizationId, orgId));
       await tx.delete(birthstonesTable).where(eq(birthstonesTable.organizationId, orgId));
       await tx.delete(suppliersTable).where(eq(suppliersTable.organizationId, orgId));

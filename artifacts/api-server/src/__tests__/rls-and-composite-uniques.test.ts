@@ -15,11 +15,7 @@ import {
   paymentTransactionsTable,
   quoteLineItemsTable,
   movementMemosTable,
-  materialCodesTable,
   materialOrderCodesTable,
-  stoneClassesTable,
-  stoneFinishesTable,
-  stoneSpeciesTable,
   stoneSuppliersTable,
   salesInvoiceItemsTable,
   salesInvoicesTable,
@@ -288,10 +284,6 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
       await db.delete(containersTable).where(eq(containersTable.organizationId, org.id));
       await db.delete(ordersTable).where(eq(ordersTable.organizationId, org.id));
       await db.delete(materialOrderCodesTable).where(eq(materialOrderCodesTable.organizationId, org.id));
-      await db.delete(materialCodesTable).where(eq(materialCodesTable.organizationId, org.id));
-      await db.delete(stoneSpeciesTable).where(eq(stoneSpeciesTable.organizationId, org.id));
-      await db.delete(stoneClassesTable).where(eq(stoneClassesTable.organizationId, org.id));
-      await db.delete(stoneFinishesTable).where(eq(stoneFinishesTable.organizationId, org.id));
       await db.delete(stoneSuppliersTable).where(eq(stoneSuppliersTable.organizationId, org.id));
       await db.delete(birthstonesTable).where(eq(birthstonesTable.organizationId, org.id));
       await session.cleanup();

@@ -7,14 +7,10 @@ import {
   birthstonesTable,
   bundlesTable,
   containersTable,
-  materialCodesTable,
   materialOrderCodesTable,
   materialOrdersTable,
   physicalContainersTable,
   db,
-  stoneClassesTable,
-  stoneFinishesTable,
-  stoneSpeciesTable,
   stoneSuppliersTable,
   deletionRequestsTable,
   movementMemosTable,
@@ -304,10 +300,6 @@ describe("API Contract — Secondary Tenant Isolation & Cross-Endpoint Rollup Pa
       await db.delete(ordersTable).where(eq(ordersTable.organizationId, org.id));
       await db.delete(birthstonesTable).where(eq(birthstonesTable.organizationId, org.id));
       await db.delete(materialOrderCodesTable).where(eq(materialOrderCodesTable.organizationId, org.id));
-      await db.delete(materialCodesTable).where(eq(materialCodesTable.organizationId, org.id));
-      await db.delete(stoneSpeciesTable).where(eq(stoneSpeciesTable.organizationId, org.id));
-      await db.delete(stoneFinishesTable).where(eq(stoneFinishesTable.organizationId, org.id));
-      await db.delete(stoneClassesTable).where(eq(stoneClassesTable.organizationId, org.id));
       await db.delete(stoneSuppliersTable).where(eq(stoneSuppliersTable.organizationId, org.id));
       await session.cleanup();
       await cleanup();

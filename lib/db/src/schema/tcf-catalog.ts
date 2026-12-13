@@ -12,6 +12,7 @@ import {
 import { organizationsTable } from "./organizations";
 import { tcfSchema } from "./schemas";
 
+// Tenant-scoped supplier directory (private per organization)
 export const stoneSuppliersTable = tcfSchema.table(
   "stone_suppliers",
   {
@@ -34,20 +35,18 @@ export const stoneSuppliersTable = tcfSchema.table(
   ],
 );
 
+// Global deduplicated reference catalog (shared across all organizations; zero duplicates)
 export const stoneClassesTable = tcfSchema.table(
   "stone_classes",
   {
     id: serial("id").primaryKey(),
-    organizationId: integer("organization_id")
-      .notNull()
-      .references(() => organizationsTable.id),
     stoneClassId: text("stone_class_id").notNull(),
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (table) => [
-    uniqueIndex("stone_classes_org_code_uidx").on(table.organizationId, table.stoneClassId),
+    uniqueIndex("stone_classes_code_uidx").on(table.stoneClassId),
     check("stone_classes_code_format_chk", sql`${table.stoneClassId} ~ '^[A-Z0-9]{3}$'`),
   ],
 );
@@ -56,9 +55,6 @@ export const stoneSpeciesTable = tcfSchema.table(
   "stone_species",
   {
     id: serial("id").primaryKey(),
-    organizationId: integer("organization_id")
-      .notNull()
-      .references(() => organizationsTable.id),
     stoneSpeciesId: text("stone_species_id").notNull(),
     stoneClassId: text("stone_class_id").notNull(),
     name: text("name").notNull(),
@@ -66,16 +62,11 @@ export const stoneSpeciesTable = tcfSchema.table(
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (table) => [
-    uniqueIndex("stone_species_org_code_uidx").on(table.organizationId, table.stoneSpeciesId),
-    uniqueIndex("stone_species_org_class_code_uidx").on(
-      table.organizationId,
-      table.stoneClassId,
-      table.stoneSpeciesId,
-    ),
+    uniqueIndex("stone_species_code_uidx").on(table.stoneSpeciesId),
     foreignKey({
-      columns: [table.organizationId, table.stoneClassId],
-      foreignColumns: [stoneClassesTable.organizationId, stoneClassesTable.stoneClassId],
-      name: "stone_species_org_class_fk",
+      columns: [table.stoneClassId],
+      foreignColumns: [stoneClassesTable.stoneClassId],
+      name: "stone_species_class_fk",
     }),
     check("stone_species_code_format_chk", sql`${table.stoneSpeciesId} ~ '^[A-Z0-9]{3}$'`),
   ],
@@ -85,9 +76,6 @@ export const stonesTable = tcfSchema.table(
   "stones",
   {
     id: serial("id").primaryKey(),
-    organizationId: integer("organization_id")
-      .notNull()
-      .references(() => organizationsTable.id),
     stoneId: text("stone_id").notNull(),
     stoneClassId: text("stone_class_id").notNull(),
     stoneSpeciesId: text("stone_species_id").notNull(),
@@ -97,21 +85,17 @@ export const stonesTable = tcfSchema.table(
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (table) => [
-    uniqueIndex("stones_org_stone_id_uidx").on(table.organizationId, table.stoneId),
-    uniqueIndex("stones_org_class_species_uidx").on(
-      table.organizationId,
-      table.stoneClassId,
-      table.stoneSpeciesId,
-    ),
+    uniqueIndex("stones_stone_id_uidx").on(table.stoneId),
+    uniqueIndex("stones_class_species_uidx").on(table.stoneClassId, table.stoneSpeciesId),
     foreignKey({
-      columns: [table.organizationId, table.stoneClassId],
-      foreignColumns: [stoneClassesTable.organizationId, stoneClassesTable.stoneClassId],
-      name: "stones_org_class_fk",
+      columns: [table.stoneClassId],
+      foreignColumns: [stoneClassesTable.stoneClassId],
+      name: "stones_class_fk",
     }),
     foreignKey({
-      columns: [table.organizationId, table.stoneSpeciesId],
-      foreignColumns: [stoneSpeciesTable.organizationId, stoneSpeciesTable.stoneSpeciesId],
-      name: "stones_org_species_fk",
+      columns: [table.stoneSpeciesId],
+      foreignColumns: [stoneSpeciesTable.stoneSpeciesId],
+      name: "stones_species_fk",
     }),
     check("stones_stone_id_format_chk", sql`${table.stoneId} ~ '^[A-Z0-9]{6}$'`),
     check(
@@ -125,16 +109,13 @@ export const stoneFinishesTable = tcfSchema.table(
   "stone_finishes",
   {
     id: serial("id").primaryKey(),
-    organizationId: integer("organization_id")
-      .notNull()
-      .references(() => organizationsTable.id),
     stoneFinishId: text("stone_finish_id").notNull(),
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (table) => [
-    uniqueIndex("stone_finishes_org_code_uidx").on(table.organizationId, table.stoneFinishId),
+    uniqueIndex("stone_finishes_code_uidx").on(table.stoneFinishId),
     check("stone_finishes_code_format_chk", sql`${table.stoneFinishId} ~ '^[A-Z0-9]{3}$'`),
   ],
 );
@@ -143,9 +124,6 @@ export const materialCodesTable = tcfSchema.table(
   "material_codes",
   {
     id: serial("id").primaryKey(),
-    organizationId: integer("organization_id")
-      .notNull()
-      .references(() => organizationsTable.id),
     materialCode: text("material_code").notNull(),
     stoneClassId: text("stone_class_id").notNull(),
     stoneSpeciesId: text("stone_species_id").notNull(),
@@ -155,31 +133,27 @@ export const materialCodesTable = tcfSchema.table(
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (table) => [
-    uniqueIndex("material_codes_org_code_uidx").on(table.organizationId, table.materialCode),
-    uniqueIndex("material_codes_org_code_parts_uidx").on(
-      table.organizationId,
+    uniqueIndex("material_codes_code_uidx").on(table.materialCode),
+    uniqueIndex("material_codes_parts_uidx").on(
       table.stoneClassId,
       table.stoneSpeciesId,
       table.stoneFinishId,
     ),
     foreignKey({
-      columns: [table.organizationId, table.stoneClassId, table.stoneSpeciesId],
-      foreignColumns: [
-        stoneSpeciesTable.organizationId,
-        stoneSpeciesTable.stoneClassId,
-        stoneSpeciesTable.stoneSpeciesId,
-      ],
-      name: "material_codes_org_species_class_fk",
+      columns: [table.stoneClassId, table.stoneSpeciesId],
+      foreignColumns: [stonesTable.stoneClassId, stonesTable.stoneSpeciesId],
+      name: "material_codes_stone_fk",
     }),
     foreignKey({
-      columns: [table.organizationId, table.stoneFinishId],
-      foreignColumns: [stoneFinishesTable.organizationId, stoneFinishesTable.stoneFinishId],
-      name: "material_codes_org_finish_fk",
+      columns: [table.stoneFinishId],
+      foreignColumns: [stoneFinishesTable.stoneFinishId],
+      name: "material_codes_finish_fk",
     }),
     check("material_codes_code_format_chk", sql`${table.materialCode} ~ '^[A-Z0-9]{9}$'`),
   ],
 );
 
+// Tenant-scoped supplier/material pricing & order codes
 export const materialOrderCodesTable = tcfSchema.table(
   "material_order_codes",
   {
@@ -209,9 +183,9 @@ export const materialOrderCodesTable = tcfSchema.table(
       name: "material_order_codes_org_supplier_fk",
     }),
     foreignKey({
-      columns: [table.organizationId, table.materialCode],
-      foreignColumns: [materialCodesTable.organizationId, materialCodesTable.materialCode],
-      name: "material_order_codes_org_material_fk",
+      columns: [table.materialCode],
+      foreignColumns: [materialCodesTable.materialCode],
+      name: "material_order_codes_material_fk",
     }),
     check(
       "material_order_codes_code_format_chk",

@@ -19,13 +19,8 @@ export const TENANT_RLS_TABLES = [
   // users schema
   "users.system_users",
   "users.user_activity_events",
-  // TCF normalized material catalog
+  // TCF normalized material catalog (tenant-scoped supplier/order tables; stone_classes/species/stones/finishes/material_codes are global)
   "tcf.stone_suppliers",
-  "tcf.stone_classes",
-  "tcf.stone_species",
-  "tcf.stones",
-  "tcf.stone_finishes",
-  "tcf.material_codes",
   "tcf.material_order_codes",
   "community.clients",
   // procurement

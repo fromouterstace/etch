@@ -8,16 +8,12 @@ import {
   bundlesTable,
   containersTable,
   db,
-  materialCodesTable,
   materialOrderCodesTable,
   materialOrdersTable,
   movementMemosTable,
   ordersTable,
   physicalContainersTable,
   slabsTable,
-  stoneClassesTable,
-  stoneFinishesTable,
-  stoneSpeciesTable,
   stoneSuppliersTable,
   suppliersTable,
 } from "@workspace/db";
@@ -204,10 +200,6 @@ describe("API Contract — Onboarding Public Inventory Seed into Den 2.0.2", () 
       await db.delete(containersTable).where(eq(containersTable.organizationId, org.id));
       await db.delete(ordersTable).where(eq(ordersTable.organizationId, org.id));
       await db.delete(materialOrderCodesTable).where(eq(materialOrderCodesTable.organizationId, org.id));
-      await db.delete(materialCodesTable).where(eq(materialCodesTable.organizationId, org.id));
-      await db.delete(stoneSpeciesTable).where(eq(stoneSpeciesTable.organizationId, org.id));
-      await db.delete(stoneFinishesTable).where(eq(stoneFinishesTable.organizationId, org.id));
-      await db.delete(stoneClassesTable).where(eq(stoneClassesTable.organizationId, org.id));
       await db.delete(stoneSuppliersTable).where(eq(stoneSuppliersTable.organizationId, org.id));
       await db.delete(birthstonesTable).where(eq(birthstonesTable.organizationId, org.id));
       await db.delete(suppliersTable).where(eq(suppliersTable.organizationId, org.id));
