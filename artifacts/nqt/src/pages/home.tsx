@@ -494,10 +494,12 @@ export default function Home() {
                   className="inline-flex items-center justify-center rounded-full bg-[#E13D2A] px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#CA3322]"
                 >Click here for a 30 day free trial</Link>
                 <a
-                  href="#platform"
-                  className="inline-flex items-center justify-center rounded-full border border-[#161616] px-6 py-2.5 text-[13.5px] font-medium text-[#161616] transition-colors hover:bg-[#161616]/5"
+                  href="https://calendar.notion.so/meet/stacybradford/chat"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center rounded-full bg-[#161616] px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#2A2927]"
                 >
-                  Explore the platform
+                  Book a Demo
                 </a>
               </div>
             </div>
