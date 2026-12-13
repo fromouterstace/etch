@@ -908,6 +908,17 @@ function WarehouseDenOrdersList({
             </div>
             <Stage n={order.stage} label={order.stageLabel} />
           </div>
+          <div className="space-y-1">
+            {order.materials.map((material) => (
+              <div key={material.id} className="rounded-md bg-white border border-blue-100 px-2.5 py-2 text-xs">
+                <div className="font-mono font-medium">{material.materialOrderCode}</div>
+                <div className="text-muted-foreground">{material.speciesName} · {material.finishName} · {material.crateCount} crates · {material.slabCount} slabs ordered</div>
+              </div>
+            ))}
+          </div>
+          {order.containerNumber && (
+            <ShipmentDocumentPacket mode="order" containerNumber={order.containerNumber} supplierCode={order.supplierCode} highlightDenStage={selectedDenCode ?? null} compact />
+          )}
           {canAdvanceWarehouseOrder(order) && (
             <div className="rounded-md border border-blue-200 bg-white p-2.5">
               {order.stage === 5 && (
@@ -936,17 +947,6 @@ function WarehouseDenOrdersList({
               )}
               <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">{getWarehouseOrderHelperText(order)}</p>
             </div>
-          )}
-          <div className="space-y-1">
-            {order.materials.map((material) => (
-              <div key={material.id} className="rounded-md bg-white border border-blue-100 px-2.5 py-2 text-xs">
-                <div className="font-mono font-medium">{material.materialOrderCode}</div>
-                <div className="text-muted-foreground">{material.speciesName} · {material.finishName} · {material.crateCount} crates · {material.slabCount} slabs ordered</div>
-              </div>
-            ))}
-          </div>
-          {order.containerNumber && (
-            <ShipmentDocumentPacket mode="order" containerNumber={order.containerNumber} supplierCode={order.supplierCode} highlightDenStage={selectedDenCode ?? null} compact />
           )}
         </div>
       ))}
