@@ -45,7 +45,7 @@ import { errMsg } from "@/lib/fmt";
 
 const apiUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
 
-type ReportRange = "7d" | "30d" | "90d" | "ytd" | "12m" | "all" | "custom";
+type ReportRange = "7d" | "30d" | "60d" | "90d" | "ytd" | "12m" | "all" | "custom";
 type ExportSection =
   | "executive"
   | "sales-reps"
@@ -121,6 +121,7 @@ interface BusinessReportResponse {
       sharePct: number;
     }>;
     salesReps: Array<{
+      rank: number;
       repCode: string;
       repName: string;
       initials: string;
@@ -129,12 +130,33 @@ interface BusinessReportResponse {
       openQuotes: number;
       cancelledQuotes: number;
       collectedRevenue: number;
+      quotedRevenue: number;
       openPipeline: number;
       discountsGiven: number;
       winRatePct: number;
       avgDealSize: number;
       avgDaysToClose: number;
+      revenueGoal: number | null;
+      remainingRevenueGoal: number | null;
+      pipelineCoverage: number | null;
+      avgOpenQuoteAgeDays: number | null;
+      avgOpenInvoiceAgeDays: number | null;
     }>;
+    teamSummary: {
+      totalActiveReps: number;
+      teamWinRatePct: number;
+      teamAvgDealSize: number;
+      teamAvgOpenQuoteSize: number;
+      teamAvgOpenQuoteAgeDays: number | null;
+      teamAvgOpenInvoiceAgeDays: number | null;
+      teamRevenueGoal: number | null;
+      teamRevenueActual: number;
+      teamRemainingRevenueGoal: number | null;
+      teamRevenueGoalProgressPct: number | null;
+      teamOpenPipeline: number;
+      teamPipelineCoverage: number | null;
+      teamPipelineGap: number | null;
+    };
     topClients: Array<{
       clientName: string;
       tags: string[];
@@ -254,6 +276,7 @@ interface BusinessReportResponse {
 const RANGE_OPTIONS: Array<{ value: ReportRange; label: string }> = [
   { value: "7d", label: "Last 7 Days" },
   { value: "30d", label: "Last 30 Days" },
+  { value: "60d", label: "Last 60 Days" },
   { value: "90d", label: "Last 90 Days" },
   { value: "ytd", label: "Year to Date" },
   { value: "12m", label: "Last 12 Months" },
@@ -445,6 +468,116 @@ function ReportingFilterBar({
   );
 }
 
+function rankBadgeClass(rank: number): string {
+  if (rank === 1) return "bg-amber-100 text-amber-800 border-amber-300";
+  if (rank === 2) return "bg-slate-100 text-slate-700 border-slate-300";
+  if (rank === 3) return "bg-orange-100 text-orange-800 border-orange-300";
+  return "bg-secondary text-muted-foreground border-border";
+}
+
+function formatTeamCoverageText(summary: BusinessReportResponse["sales"]["teamSummary"]): string {
+  if (summary.teamRemainingRevenueGoal === 0) return "Quota Met";
+  if (summary.teamPipelineCoverage === null) return "—";
+  return `${summary.teamPipelineCoverage.toFixed(2).replace(/\.00$/, ".0")}x`;
+}
+
+function formatTeamPipeNote(summary: BusinessReportResponse["sales"]["teamSummary"]): string {
+  if (summary.teamPipelineGap !== null && summary.teamPipelineGap > 0) {
+    return `+${money(summary.teamPipelineGap)} needed for 3.0x`;
+  }
+  if (summary.teamRemainingRevenueGoal !== null) {
+    return `${money(summary.teamOpenPipeline)} open pipe`;
+  }
+  return "Set rep revenue goal";
+}
+
+function formatTeamDealSummary(summary: BusinessReportResponse["sales"]["teamSummary"]): { value: number; note: string } {
+  if (summary.teamAvgDealSize > 0) return { value: summary.teamAvgDealSize, note: "Mean closed deal size" };
+  if (summary.teamAvgOpenQuoteSize > 0) return { value: summary.teamAvgOpenQuoteSize, note: "Mean open quote size" };
+  return { value: 0, note: "No deals yet" };
+}
+
+function TeamSalesSummaryCards({
+  summary,
+}: {
+  summary: BusinessReportResponse["sales"]["teamSummary"];
+}) {
+  const goalPct = summary.teamRevenueGoalProgressPct ?? 0;
+  const coverageText = formatTeamCoverageText(summary);
+  const coverageHealthy =
+    summary.teamRemainingRevenueGoal === 0 || (summary.teamPipelineCoverage ?? 0) >= 3;
+  const deal = formatTeamDealSummary(summary);
+  const quoteAge = summary.teamAvgOpenQuoteAgeDays !== null ? `${summary.teamAvgOpenQuoteAgeDays.toFixed(1)}d` : "—";
+  const invoiceAge = summary.teamAvgOpenInvoiceAgeDays !== null ? `${summary.teamAvgOpenInvoiceAgeDays.toFixed(1)}d` : "—";
+
+  return (
+    <section className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3" data-testid="section-team-sales-kpis">
+      <div className="bg-card border border-border rounded-xl p-4">
+        <div className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Team Win Rate</div>
+        <div className="mt-1.5 text-2xl font-bold tnum">{summary.teamWinRatePct.toFixed(1)}%</div>
+        <div className="mt-1 text-[11px] text-muted-foreground">Won share of decided deals</div>
+      </div>
+
+      <div className="bg-card border border-border rounded-xl p-4">
+        <div className="flex items-center justify-between gap-1">
+          <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Team Revenue Goal</span>
+          {summary.teamRevenueGoalProgressPct !== null && (
+            <span className="text-[11px] font-mono font-semibold text-primary">{goalPct.toFixed(0)}%</span>
+          )}
+        </div>
+        <div className="mt-1.5 text-xl font-bold tnum">
+          {summary.teamRevenueGoal !== null ? money(summary.teamRevenueActual) : "Not set"}
+        </div>
+        <div className="mt-1 text-[11px] text-muted-foreground">
+          {summary.teamRevenueGoal !== null
+            ? `of ${money(summary.teamRevenueGoal)} team target`
+            : "Set rep KPI goals to track"}
+        </div>
+        {summary.teamRevenueGoal !== null && (
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-secondary">
+            <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${Math.min(100, goalPct)}%` }} />
+          </div>
+        )}
+      </div>
+
+      <div className="bg-card border border-border rounded-xl p-4">
+        <div className="flex items-center justify-between gap-1">
+          <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Team Pipe Coverage</span>
+          {summary.teamRemainingRevenueGoal !== null && (
+            <span
+              className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${
+                coverageHealthy ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-800"
+              }`}
+            >
+              {coverageHealthy ? "Healthy" : "Build Pipe"}
+            </span>
+          )}
+        </div>
+        <div className="mt-1.5 text-2xl font-bold tnum">{coverageText}</div>
+        <div className="mt-1 text-[11px] text-muted-foreground">{formatTeamPipeNote(summary)}</div>
+      </div>
+
+      <div className="bg-card border border-border rounded-xl p-4">
+        <div className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Team Avg Deal Size</div>
+        <div className="mt-1.5 text-2xl font-bold tnum">{money(deal.value)}</div>
+        <div className="mt-1 text-[11px] text-muted-foreground">{deal.note}</div>
+      </div>
+
+      <div className="bg-card border border-border rounded-xl p-4">
+        <div className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Team Avg Quote Age</div>
+        <div className="mt-1.5 text-2xl font-bold tnum">{quoteAge}</div>
+        <div className="mt-1 text-[11px] text-muted-foreground">Across active open quotes</div>
+      </div>
+
+      <div className="bg-card border border-border rounded-xl p-4">
+        <div className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Team Avg Invoice Age</div>
+        <div className="mt-1.5 text-2xl font-bold tnum">{invoiceAge}</div>
+        <div className="mt-1 text-[11px] text-muted-foreground">Across active unpaid invoices</div>
+      </div>
+    </section>
+  );
+}
+
 function ReportingSalesTab({
   data,
   downloadCsv,
@@ -454,6 +587,8 @@ function ReportingSalesTab({
 }) {
   return (
     <TabsContent value="sales" className="space-y-5">
+      <TeamSalesSummaryCards summary={data.sales.teamSummary} />
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <section className="bg-card border border-border rounded-xl p-5">
           <div className="flex items-center justify-between mb-4">
@@ -528,6 +663,7 @@ function ReportingSalesTab({
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-xs text-muted-foreground">
+                <th className="text-left py-2 pr-3 font-medium">Rank</th>
                 <th className="text-left py-2 font-medium">Representative</th>
                 <th className="text-right py-2 font-medium">Quotes</th>
                 <th className="text-right py-2 font-medium">Paid</th>
@@ -535,20 +671,28 @@ function ReportingSalesTab({
                 <th className="text-right py-2 font-medium">Win Rate</th>
                 <th className="text-right py-2 font-medium">Collected</th>
                 <th className="text-right py-2 font-medium">Pipeline</th>
+                <th className="text-right py-2 font-medium">Goal</th>
+                <th className="text-right py-2 font-medium">Pipe Cov.</th>
                 <th className="text-right py-2 font-medium">Avg Deal</th>
-                <th className="text-right py-2 font-medium">Avg Cycle</th>
+                <th className="text-right py-2 font-medium">Quote Age</th>
+                <th className="text-right py-2 font-medium">Inv. Age</th>
               </tr>
             </thead>
             <tbody>
               {data.sales.salesReps.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-6 text-center text-xs text-muted-foreground">
-                    No quotes recorded in this period.
+                  <td colSpan={13} className="py-6 text-center text-xs text-muted-foreground">
+                    No active sales representatives configured.
                   </td>
                 </tr>
               ) : (
                 data.sales.salesReps.map((rep) => (
                   <tr key={rep.repCode} className="border-b border-border/60 last:border-0">
+                    <td className="py-2.5 pr-3">
+                      <span className={`inline-flex items-center justify-center rounded-full border px-2 py-0.5 font-mono text-[11px] font-semibold ${rankBadgeClass(rep.rank)}`}>
+                        #{rep.rank}
+                      </span>
+                    </td>
                     <td className="py-2.5">
                       <div className="font-medium">{rep.repName}</div>
                       <div className="text-[11px] font-mono text-muted-foreground">{rep.repCode}</div>
@@ -559,8 +703,23 @@ function ReportingSalesTab({
                     <td className="py-2.5 text-right tnum">{rep.winRatePct.toFixed(1)}%</td>
                     <td className="py-2.5 text-right tnum font-semibold">{money(rep.collectedRevenue)}</td>
                     <td className="py-2.5 text-right tnum text-muted-foreground">{money(rep.openPipeline)}</td>
+                    <td className="py-2.5 text-right tnum text-muted-foreground">
+                      {rep.revenueGoal !== null ? money(rep.revenueGoal) : "—"}
+                    </td>
+                    <td className="py-2.5 text-right tnum font-mono">
+                      {rep.remainingRevenueGoal === 0
+                        ? "Met"
+                        : rep.pipelineCoverage !== null
+                          ? `${rep.pipelineCoverage.toFixed(2).replace(/\.00$/, ".0")}x`
+                          : "—"}
+                    </td>
                     <td className="py-2.5 text-right tnum">{money(rep.avgDealSize)}</td>
-                    <td className="py-2.5 text-right tnum">{rep.avgDaysToClose.toFixed(1)}d</td>
+                    <td className="py-2.5 text-right tnum">
+                      {rep.avgOpenQuoteAgeDays !== null ? `${rep.avgOpenQuoteAgeDays.toFixed(1)}d` : "—"}
+                    </td>
+                    <td className="py-2.5 text-right tnum">
+                      {rep.avgOpenInvoiceAgeDays !== null ? `${rep.avgOpenInvoiceAgeDays.toFixed(1)}d` : "—"}
+                    </td>
                   </tr>
                 ))
               )}

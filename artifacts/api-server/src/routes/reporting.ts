@@ -9,6 +9,7 @@ import {
   birthstonesTable,
   suppliersTable,
   supplierInvoicesTable,
+  salesGoalsTable,
   salesQuotesTable,
   salesInvoicesTable,
   paymentTransactionsTable,
@@ -74,6 +75,7 @@ async function loadTenantReport(req: Request) {
     clients,
     memos,
     users,
+    salesGoals,
   ] = await Promise.all([
     getOrCreateOrganizationFacilities(orgId, orgName),
     db
@@ -117,6 +119,15 @@ async function loadTenantReport(req: Request) {
       .where(and(eq(clientsTable.organizationId, orgId), eq(clientsTable.status, 1))),
     db.select().from(movementMemosTable).where(eq(movementMemosTable.organizationId, orgId)),
     db.select().from(systemUsersTable).where(eq(systemUsersTable.organizationId, orgId)),
+    db
+      .select()
+      .from(salesGoalsTable)
+      .where(
+        and(
+          eq(salesGoalsTable.organizationId, orgId),
+          eq(salesGoalsTable.month, `${new Date().toISOString().slice(0, 7)}-01`),
+        ),
+      ),
   ]);
 
   const catalogByCode = new Map(materialCatalog.map((entry) => [entry.materialOrderCode, entry]));
@@ -177,6 +188,11 @@ async function loadTenantReport(req: Request) {
       })),
       memos,
       users,
+      salesGoals: salesGoals.map((g) => ({
+        salesRepUserId: g.salesRepUserId,
+        amount: g.amount,
+        kpiTargets: Array.isArray(g.kpiTargets) ? g.kpiTargets : [],
+      })),
     },
     filters,
   );

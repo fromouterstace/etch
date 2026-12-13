@@ -1,7 +1,8 @@
 import { getStageDef, WAREHOUSE_NAMES } from "./nqt-standards";
 import { buildInventoryRollups, getPhysicalContainerNumber } from "./inventory-rollups";
+import { isSalesRepUser } from "./sales-dashboard";
 
-export type ReportRangeKey = "7d" | "30d" | "90d" | "ytd" | "12m" | "all" | "custom";
+export type ReportRangeKey = "7d" | "30d" | "60d" | "90d" | "ytd" | "12m" | "all" | "custom";
 export type ReportExportSection =
   | "executive"
   | "sales-reps"
@@ -153,6 +154,14 @@ export interface ReportingUser {
   fullName: string;
   initials: string;
   role: string;
+  team?: string;
+  isActive?: boolean;
+}
+
+export interface ReportingSalesGoal {
+  salesRepUserId: string;
+  amount: number;
+  kpiTargets?: Array<{ kpi: string; target: number; label?: string | null }>;
 }
 
 export interface ReportingDataset {
@@ -169,6 +178,7 @@ export interface ReportingDataset {
   clients: ReportingClient[];
   memos: ReportingMemo[];
   users: ReportingUser[];
+  salesGoals?: ReportingSalesGoal[];
 }
 
 export interface ReportingFilters {
@@ -180,6 +190,29 @@ export interface ReportingFilters {
 }
 
 const MS_PER_DAY = 86_400_000;
+
+function extractRepRevenueGoal(
+  goal: ReportingSalesGoal | undefined,
+): { kpi: "closed_revenue" | "invoiced_revenue" | "quoted_revenue"; target: number } | null {
+  if (!goal) return null;
+  const targets = goal.kpiTargets ?? [];
+  for (const kpi of ["closed_revenue", "invoiced_revenue", "quoted_revenue"] as const) {
+    const match = targets.find((t) => t.kpi === kpi && t.target > 0);
+    if (match) return { kpi, target: round2(match.target) };
+  }
+  return goal.amount > 0 ? { kpi: "closed_revenue", target: round2(goal.amount) } : null;
+}
+
+function computeMeanAgeDays(dates: Array<Date | null | undefined>, now: Date): number | null {
+  let sum = 0;
+  let count = 0;
+  for (const d of dates) {
+    if (!d) continue;
+    sum += Math.max(0, (now.getTime() - d.getTime()) / MS_PER_DAY);
+    count += 1;
+  }
+  return count > 0 ? round1(sum / count) : null;
+}
 
 function round2(n: number): number {
   return Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
@@ -277,6 +310,7 @@ export function resolveReportWindow(
   const dayMap: Record<string, { key: ReportRangeKey; days: number; label: string }> = {
     "7d": { key: "7d", days: 7, label: "Last 7 Days" },
     "30d": { key: "30d", days: 30, label: "Last 30 Days" },
+    "60d": { key: "60d", days: 60, label: "Last 60 Days" },
     "90d": { key: "90d", days: 90, label: "Last 90 Days" },
     "12m": { key: "12m", days: 365, label: "Last 12 Months" },
   };
@@ -710,8 +744,11 @@ export function buildBusinessReport(
     });
   })();
 
-  // 3. Sales Rep Leaderboard
-  const salesReps = (() => {
+  // 3. Sales Rep Leaderboard (seeded with ALL active Sales reps + ranked + goals/coverage/aging)
+  const goalByRepCode = new Map<string, ReportingSalesGoal>(
+    (dataset.salesGoals ?? []).map((g) => [g.salesRepUserId, g]),
+  );
+  const { salesReps, teamSummary } = (() => {
     type RepSummary = {
       repCode: string;
       repName: string;
@@ -721,10 +758,13 @@ export function buildBusinessReport(
       cancelledQuotes: number;
       openQuotes: number;
       collectedRevenue: number;
+      quotedRevenue: number;
       openPipeline: number;
       discountsGiven: number;
       closeDaysSum: number;
       closeDaysCount: number;
+      openQuoteDates: Date[];
+      openInvoiceDates: Date[];
     };
     const repMap = new Map<string, RepSummary>();
     const ensureRep = (code: string, initials?: string | null): RepSummary => {
@@ -740,23 +780,40 @@ export function buildBusinessReport(
         cancelledQuotes: 0,
         openQuotes: 0,
         collectedRevenue: 0,
+        quotedRevenue: 0,
         openPipeline: 0,
         discountsGiven: 0,
         closeDaysSum: 0,
         closeDaysCount: 0,
+        openQuoteDates: [],
+        openInvoiceDates: [],
       };
       repMap.set(code, rep);
       return rep;
     };
+
+    // Seed ALL active Sales reps so every salesperson appears on the leaderboard even with 0 quotes
+    for (const u of dataset.users) {
+      if (u.isActive !== false && isSalesRepUser({ team: u.team ?? "", role: u.role })) {
+        ensureRep(u.userCode, u.initials);
+      }
+    }
+
     const addQuote = (q: ReportingQuote) => {
       const code = q.salesRepUserId || q.employeeInitials || "UNASSIGNED";
       const rep = ensureRep(code, q.employeeInitials);
       rep.totalQuotes += 1;
+      if (q.stage >= 1) rep.quotedRevenue = round2(rep.quotedRevenue + q.totalAmount);
       if (isCancelled(q)) {
         rep.cancelledQuotes += 1;
       } else if (isOpen(q)) {
         rep.openQuotes += 1;
         rep.openPipeline = round2(rep.openPipeline + q.totalAmount);
+        if (q.stage >= 2 || q.invoiceCode || q.invoicedAt) {
+          rep.openInvoiceDates.push(q.invoicedAt ?? q.createdAt);
+        } else {
+          rep.openQuoteDates.push(q.quotedAt ?? q.createdAt);
+        }
       }
     };
     const addPaidInvoice = (invoice: ReportingInvoice) => {
@@ -784,23 +841,92 @@ export function buildBusinessReport(
     periodQuotes.forEach(addQuote);
     periodPaidInvoices.forEach(addPaidInvoice);
     periodCollectedPayments.forEach(addPayment);
-    return Array.from(repMap.values())
-      .map((r) => ({
-        repCode: r.repCode,
-        repName: r.repName,
-        initials: r.initials,
-        totalQuotes: r.totalQuotes,
-        paidDeals: r.paidDeals,
-        openQuotes: r.openQuotes,
-        cancelledQuotes: r.cancelledQuotes,
-        collectedRevenue: r.collectedRevenue,
-        openPipeline: r.openPipeline,
-        discountsGiven: r.discountsGiven,
-        winRatePct: r.totalQuotes > 0 ? round1((r.paidDeals / r.totalQuotes) * 100) : 0,
-        avgDealSize: r.paidDeals > 0 ? round2(r.collectedRevenue / r.paidDeals) : 0,
-        avgDaysToClose: r.closeDaysCount > 0 ? round1(r.closeDaysSum / r.closeDaysCount) : 0,
-      }))
-      .sort((a, b) => b.collectedRevenue - a.collectedRevenue || b.openPipeline - a.openPipeline);
+
+    const sortedReps = Array.from(repMap.values())
+      .map((r) => {
+        const goalRef = extractRepRevenueGoal(goalByRepCode.get(r.repCode));
+        const goalActual = goalRef?.kpi === "quoted_revenue" ? r.quotedRevenue : r.collectedRevenue;
+        const remainingGoal = goalRef ? round2(Math.max(0, goalRef.target - goalActual)) : null;
+        const pipeCoverage =
+          remainingGoal !== null && remainingGoal > 0
+            ? round2(r.openPipeline / remainingGoal)
+            : null;
+        const decided = r.paidDeals + r.cancelledQuotes;
+        return {
+          repCode: r.repCode,
+          repName: r.repName,
+          initials: r.initials,
+          totalQuotes: r.totalQuotes,
+          paidDeals: r.paidDeals,
+          openQuotes: r.openQuotes,
+          cancelledQuotes: r.cancelledQuotes,
+          collectedRevenue: r.collectedRevenue,
+          quotedRevenue: r.quotedRevenue,
+          openPipeline: r.openPipeline,
+          discountsGiven: r.discountsGiven,
+          winRatePct: decided > 0 ? round1((r.paidDeals / decided) * 100) : 0,
+          avgDealSize: r.paidDeals > 0 ? round2(r.collectedRevenue / r.paidDeals) : 0,
+          avgDaysToClose: r.closeDaysCount > 0 ? round1(r.closeDaysSum / r.closeDaysCount) : 0,
+          revenueGoal: goalRef?.target ?? null,
+          remainingRevenueGoal: remainingGoal,
+          pipelineCoverage: pipeCoverage,
+          avgOpenQuoteAgeDays: computeMeanAgeDays(r.openQuoteDates, now),
+          avgOpenInvoiceAgeDays: computeMeanAgeDays(r.openInvoiceDates, now),
+          _openQuoteDates: r.openQuoteDates,
+          _openInvoiceDates: r.openInvoiceDates,
+          _goalActual: goalRef ? goalActual : 0,
+        };
+      })
+      .sort(
+        (a, b) =>
+          b.collectedRevenue - a.collectedRevenue ||
+          b.openPipeline - a.openPipeline ||
+          b.totalQuotes - a.totalQuotes ||
+          a.repName.localeCompare(b.repName),
+      );
+
+    const rankedReps = sortedReps.map(({ _openQuoteDates: _q, _openInvoiceDates: _i, _goalActual: _g, ...rest }, idx) => ({
+      rank: idx + 1,
+      ...rest,
+    }));
+
+    const allOpenQuoteDates = sortedReps.flatMap((r) => r._openQuoteDates);
+    const allOpenInvoiceDates = sortedReps.flatMap((r) => r._openInvoiceDates);
+    const totalPaidDeals = sortedReps.reduce((s, r) => s + r.paidDeals, 0);
+    const totalCancelled = sortedReps.reduce((s, r) => s + r.cancelledQuotes, 0);
+    const totalDecided = totalPaidDeals + totalCancelled;
+    const totalCollected = round2(sortedReps.reduce((s, r) => s + r.collectedRevenue, 0));
+    const totalOpenPipe = round2(sortedReps.reduce((s, r) => s + r.openPipeline, 0));
+    const totalOpenCount = sortedReps.reduce((s, r) => s + r.openQuotes, 0);
+    const totalGoalSum = round2(sortedReps.reduce((s, r) => s + (r.revenueGoal ?? 0), 0));
+    const totalGoalActual = round2(sortedReps.reduce((s, r) => s + r._goalActual, 0));
+    const hasTeamGoal = totalGoalSum > 0;
+    const teamRemainingGoal = hasTeamGoal ? round2(Math.max(0, totalGoalSum - totalGoalActual)) : null;
+    const teamPipeCoverage =
+      teamRemainingGoal !== null && teamRemainingGoal > 0
+        ? round2(totalOpenPipe / teamRemainingGoal)
+        : null;
+    const teamPipeGap =
+      teamRemainingGoal !== null ? round2(Math.max(0, teamRemainingGoal * 3 - totalOpenPipe)) : null;
+
+    return {
+      salesReps: rankedReps,
+      teamSummary: {
+        totalActiveReps: rankedReps.length,
+        teamWinRatePct: totalDecided > 0 ? round1((totalPaidDeals / totalDecided) * 100) : 0,
+        teamAvgDealSize: totalPaidDeals > 0 ? round2(totalCollected / totalPaidDeals) : 0,
+        teamAvgOpenQuoteSize: totalOpenCount > 0 ? round2(totalOpenPipe / totalOpenCount) : 0,
+        teamAvgOpenQuoteAgeDays: computeMeanAgeDays(allOpenQuoteDates, now),
+        teamAvgOpenInvoiceAgeDays: computeMeanAgeDays(allOpenInvoiceDates, now),
+        teamRevenueGoal: hasTeamGoal ? totalGoalSum : null,
+        teamRevenueActual: hasTeamGoal ? totalGoalActual : totalCollected,
+        teamRemainingRevenueGoal: teamRemainingGoal,
+        teamRevenueGoalProgressPct: hasTeamGoal ? round1(Math.min(100, (totalGoalActual / totalGoalSum) * 100)) : null,
+        teamOpenPipeline: totalOpenPipe,
+        teamPipelineCoverage: teamPipeCoverage,
+        teamPipelineGap: teamPipeGap,
+      },
+    };
   })();
 
   // 4. Top Clients & Client Segments
@@ -1315,6 +1441,7 @@ export function buildBusinessReport(
       revenueTrend,
       quoteFunnel,
       salesReps,
+      teamSummary,
       topClients,
       clientSegments,
     },
