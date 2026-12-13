@@ -24,6 +24,7 @@ import { useAuth } from "@workspace/replit-auth-web";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useOperator } from "@/lib/operator";
@@ -163,24 +164,79 @@ function QcApprovalCheckbox({
   );
 }
 
-function BundleWithNestedSlabsCard({ group }: { group: GroupedBundleSlabs }) {
+function parseNullableNumber(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? n : null;
+}
+
+type EditableSlabPatch = Partial<
+  Pick<
+    PackingListIngestResult["slabItems"][number],
+    | "supplierSlabNumber"
+    | "supplierBundleCode"
+    | "supplierBlockCode"
+    | "slabWidth"
+    | "slabHeight"
+    | "slabCm"
+    | "slabSqft"
+    | "slabSqm"
+    | "slabNetKg"
+    | "slabGrossKg"
+  >
+>;
+
+function BundleWithNestedSlabsCard({
+  group,
+  onUpdateBundle,
+  onUpdateSlab,
+}: {
+  group: GroupedBundleSlabs;
+  onUpdateBundle: (bundleId: number, patch: { supplierBundleCode?: string; supplierBlockCode?: string | null }) => void;
+  onUpdateSlab: (slabId: number, patch: EditableSlabPatch) => void;
+}) {
+  const cellInputCls =
+    "h-7 rounded border border-input bg-background px-1.5 text-[11px] font-mono focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary";
   return (
-    <div className="rounded-lg border border-border bg-background overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/40 px-3 py-2 border-b border-border/60">
-        <div>
-          <div className="font-mono text-xs font-semibold text-foreground">{group.bundleQbrId}</div>
-          <div className="font-mono text-[11px] text-muted-foreground">
-            Crate {group.supplierBundleCode}
-            {group.supplierBlockCode ? ` · Block ${group.supplierBlockCode}` : ""}
-            {` · bundle_id ${group.bundleId}`}
+    <div className="rounded-xl border border-border bg-background overflow-hidden">
+      <div className="bg-muted/30 px-3.5 py-2.5 border-b border-border/60 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded bg-foreground px-2 py-0.5 font-mono text-[11px] font-semibold text-background">
+              {group.bundleQbrId}
+            </span>
+            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-medium text-emerald-800">
+              Matched bundle_id {group.bundleId}
+            </span>
+          </div>
+          <div className="text-right font-mono text-[11px]">
+            <span className="font-semibold text-foreground">
+              {group.slabs.length} {group.slabs.length === 1 ? "slab" : "slabs"}
+            </span>
+            <span className="text-muted-foreground">
+              {" "}· {group.totalSqFt.toFixed(2)} ft² · {group.totalSqM.toFixed(3)} m²
+            </span>
           </div>
         </div>
-        <div className="text-right font-mono text-[11px]">
-          <div className="font-semibold text-foreground">
-            {group.slabs.length} {group.slabs.length === 1 ? "slab" : "slabs"}
+        <div className="grid grid-cols-2 gap-2.5">
+          <div className="space-y-1">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Supplier Crate / Bundle Code</div>
+            <Input
+              value={group.supplierBundleCode}
+              onChange={(e) => onUpdateBundle(group.bundleId, { supplierBundleCode: e.target.value })}
+              className="h-8 font-mono text-xs bg-background"
+              placeholder="Crate code"
+            />
           </div>
-          <div className="text-muted-foreground">
-            {group.totalSqFt.toFixed(2)} ft² · {group.totalSqM.toFixed(3)} m²
+          <div className="space-y-1">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Block Code</div>
+            <Input
+              value={group.supplierBlockCode ?? ""}
+              onChange={(e) => onUpdateBundle(group.bundleId, { supplierBlockCode: e.target.value.trim() || null })}
+              className="h-8 font-mono text-xs bg-background"
+              placeholder="Optional block code"
+            />
           </div>
         </div>
       </div>
@@ -188,28 +244,107 @@ function BundleWithNestedSlabsCard({ group }: { group: GroupedBundleSlabs }) {
         <table className="w-full text-[11px]">
           <thead className="bg-muted/20 text-left text-[10px] uppercase tracking-wide text-muted-foreground border-b border-border/50">
             <tr>
-              <th className="px-2.5 py-1.5">Assigned Slab ID</th>
-              <th className="px-2.5 py-1.5">Supplier Slab #</th>
-              <th className="px-2.5 py-1.5">W × H (in)</th>
-              <th className="px-2.5 py-1.5">CM</th>
-              <th className="px-2.5 py-1.5 text-right">SqFt / SqMt</th>
-              <th className="px-2.5 py-1.5 text-right">Net / Gross Kg</th>
+              <th className="px-2 py-1.5">Assigned Slab ID</th>
+              <th className="px-2 py-1.5">Slab #</th>
+              <th className="px-2 py-1.5">W (in)</th>
+              <th className="px-2 py-1.5">H (in)</th>
+              <th className="px-2 py-1.5">CM</th>
+              <th className="px-2 py-1.5">SqFt</th>
+              <th className="px-2 py-1.5">SqMt</th>
+              <th className="px-2 py-1.5">Net Kg</th>
+              <th className="px-2 py-1.5">Gross Kg</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border/40 font-mono">
             {group.slabs.map((item) => (
               <tr key={`${item.rowNumber}-${item.slabId}`} className="hover:bg-muted/20">
-                <td className="px-2.5 py-1.5 font-medium text-foreground">{item.slabQbrId}</td>
-                <td className="px-2.5 py-1.5 text-muted-foreground">{item.supplierSlabNumber ?? "—"}</td>
-                <td className="px-2.5 py-1.5">
-                  {item.slabWidth != null && item.slabHeight != null ? `${item.slabWidth.toFixed(2)} × ${item.slabHeight.toFixed(2)}` : "—"}
+                <td className="px-2 py-1.5 font-medium text-foreground whitespace-nowrap">{item.slabQbrId}</td>
+                <td className="px-1.5 py-1">
+                  <input
+                    type="text"
+                    aria-label={`Supplier slab number for ${item.slabQbrId}`}
+                    value={item.supplierSlabNumber ?? ""}
+                    onChange={(e) => onUpdateSlab(item.slabId, { supplierSlabNumber: e.target.value.trim() || null })}
+                    className={cn(cellInputCls, "w-20")}
+                    placeholder="—"
+                  />
                 </td>
-                <td className="px-2.5 py-1.5">{item.slabCm != null ? item.slabCm.toFixed(1) : "—"}</td>
-                <td className="px-2.5 py-1.5 text-right">
-                  {item.slabSqft != null ? item.slabSqft.toFixed(2) : "—"} / {item.slabSqm != null ? item.slabSqm.toFixed(4) : "—"}
+                <td className="px-1.5 py-1">
+                  <input
+                    type="number"
+                    step="0.01"
+                    aria-label={`Width for ${item.slabQbrId}`}
+                    value={item.slabWidth ?? ""}
+                    onChange={(e) => onUpdateSlab(item.slabId, { slabWidth: parseNullableNumber(e.target.value) })}
+                    className={cn(cellInputCls, "w-16 text-right")}
+                    placeholder="—"
+                  />
                 </td>
-                <td className="px-2.5 py-1.5 text-right">
-                  {item.slabNetKg != null ? item.slabNetKg.toFixed(2) : "—"} / {item.slabGrossKg != null ? item.slabGrossKg.toFixed(2) : "—"}
+                <td className="px-1.5 py-1">
+                  <input
+                    type="number"
+                    step="0.01"
+                    aria-label={`Height for ${item.slabQbrId}`}
+                    value={item.slabHeight ?? ""}
+                    onChange={(e) => onUpdateSlab(item.slabId, { slabHeight: parseNullableNumber(e.target.value) })}
+                    className={cn(cellInputCls, "w-16 text-right")}
+                    placeholder="—"
+                  />
+                </td>
+                <td className="px-1.5 py-1">
+                  <input
+                    type="number"
+                    step="0.1"
+                    aria-label={`Thickness cm for ${item.slabQbrId}`}
+                    value={item.slabCm ?? ""}
+                    onChange={(e) => onUpdateSlab(item.slabId, { slabCm: parseNullableNumber(e.target.value) })}
+                    className={cn(cellInputCls, "w-14 text-right")}
+                    placeholder="—"
+                  />
+                </td>
+                <td className="px-1.5 py-1">
+                  <input
+                    type="number"
+                    step="0.01"
+                    aria-label={`SqFt for ${item.slabQbrId}`}
+                    value={item.slabSqft ?? ""}
+                    onChange={(e) => onUpdateSlab(item.slabId, { slabSqft: parseNullableNumber(e.target.value) })}
+                    className={cn(cellInputCls, "w-16 text-right")}
+                    placeholder="—"
+                  />
+                </td>
+                <td className="px-1.5 py-1">
+                  <input
+                    type="number"
+                    step="0.0001"
+                    aria-label={`SqMt for ${item.slabQbrId}`}
+                    value={item.slabSqm ?? ""}
+                    onChange={(e) => onUpdateSlab(item.slabId, { slabSqm: parseNullableNumber(e.target.value) })}
+                    className={cn(cellInputCls, "w-16 text-right")}
+                    placeholder="—"
+                  />
+                </td>
+                <td className="px-1.5 py-1">
+                  <input
+                    type="number"
+                    step="0.01"
+                    aria-label={`Net Kg for ${item.slabQbrId}`}
+                    value={item.slabNetKg ?? ""}
+                    onChange={(e) => onUpdateSlab(item.slabId, { slabNetKg: parseNullableNumber(e.target.value) })}
+                    className={cn(cellInputCls, "w-16 text-right")}
+                    placeholder="—"
+                  />
+                </td>
+                <td className="px-1.5 py-1">
+                  <input
+                    type="number"
+                    step="0.01"
+                    aria-label={`Gross Kg for ${item.slabQbrId}`}
+                    value={item.slabGrossKg ?? ""}
+                    onChange={(e) => onUpdateSlab(item.slabId, { slabGrossKg: parseNullableNumber(e.target.value) })}
+                    className={cn(cellInputCls, "w-16 text-right")}
+                    placeholder="—"
+                  />
                 </td>
               </tr>
             ))}
@@ -283,6 +418,9 @@ function PackingListReviewStep({
   photoTargets,
   qcApprovals,
   resolvedPrompts,
+  onUpdatePackingListNumber,
+  onUpdateBundle,
+  onUpdateSlab,
   onQcChange,
   onTogglePrompt,
   onAllAssignedChange,
@@ -292,6 +430,9 @@ function PackingListReviewStep({
   photoTargets: BundlePhotoTarget[];
   qcApprovals: PackingListQcApprovals;
   resolvedPrompts: Record<string, boolean>;
+  onUpdatePackingListNumber: (val: string | null) => void;
+  onUpdateBundle: (bundleId: number, patch: { supplierBundleCode?: string; supplierBlockCode?: string | null }) => void;
+  onUpdateSlab: (slabId: number, patch: EditableSlabPatch) => void;
   onQcChange: (patch: Partial<PackingListQcApprovals>) => void;
   onTogglePrompt: (id: string, checked: boolean) => void;
   onAllAssignedChange: (ok: boolean) => void;
@@ -325,14 +466,30 @@ function PackingListReviewStep({
             {matched ? "Matched to Invoice" : "Mismatch Detected"}
           </span>
         </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+          <div className="space-y-1">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Vendor Invoice #</div>
+            <Input value={analysis.invoiceNumber} readOnly className="h-8 font-mono text-xs bg-muted/40" />
+          </div>
+          <div className="space-y-1">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Container Number</div>
+            <Input value={analysis.containerNumber} readOnly className="h-8 font-mono text-xs bg-muted/40" />
+          </div>
+          <div className="space-y-1">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Packing List #</div>
+            <Input
+              value={analysis.packingListNumber ?? ""}
+              onChange={(e) => onUpdatePackingListNumber(e.target.value.trim() || null)}
+              className="h-8 font-mono text-xs bg-background"
+              placeholder="Optional ref #"
+            />
+          </div>
+        </div>
         <div className="grid grid-cols-2 gap-2.5 text-xs">
           <div className="rounded-md border border-border/70 bg-background p-2.5">
             <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Invoice Expects</div>
             <div className="mt-0.5 font-mono font-semibold">
               {analysis.expectedTotals.bundleCount} crates · {analysis.expectedTotals.slabCount} slabs
-            </div>
-            <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-              Invoice {analysis.invoiceNumber} · {analysis.containerNumber}
             </div>
           </div>
           <div className="rounded-md border border-border/70 bg-background p-2.5">
@@ -340,11 +497,6 @@ function PackingListReviewStep({
             <div className="mt-0.5 font-mono font-semibold">
               {analysis.reportedTotals.bundleCount} crates · {analysis.reportedTotals.slabCount} slabs
             </div>
-            {analysis.packingListNumber && (
-              <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                Packing List {analysis.packingListNumber}
-              </div>
-            )}
           </div>
         </div>
         <QcApprovalCheckbox
@@ -364,7 +516,12 @@ function PackingListReviewStep({
         </div>
         <div className="space-y-3">
           {bundleGroups.map((group) => (
-            <BundleWithNestedSlabsCard key={group.bundleId} group={group} />
+            <BundleWithNestedSlabsCard
+              key={group.bundleId}
+              group={group}
+              onUpdateBundle={onUpdateBundle}
+              onUpdateSlab={onUpdateSlab}
+            />
           ))}
         </div>
         <QcApprovalCheckbox
@@ -961,7 +1118,7 @@ export function SupplierPackingListIngestDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl">
+      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto rounded-xl">
         <PackingListDialogHeader step={step} />
 
         {step === "upload" && (
@@ -1006,6 +1163,33 @@ export function SupplierPackingListIngestDialog({
             photoTargets={photoTargets}
             qcApprovals={qcApprovals}
             resolvedPrompts={resolvedPrompts}
+            onUpdatePackingListNumber={(packingListNumber) =>
+              setAnalysis((cur) => (cur ? { ...cur, packingListNumber } : cur))
+            }
+            onUpdateBundle={(bundleId, patch) =>
+              setAnalysis((cur) =>
+                cur
+                  ? {
+                      ...cur,
+                      slabItems: cur.slabItems.map((item) =>
+                        item.bundleId === bundleId ? { ...item, ...patch } : item,
+                      ),
+                    }
+                  : cur,
+              )
+            }
+            onUpdateSlab={(slabId, patch) =>
+              setAnalysis((cur) =>
+                cur
+                  ? {
+                      ...cur,
+                      slabItems: cur.slabItems.map((item) =>
+                        item.slabId === slabId ? { ...item, ...patch } : item,
+                      ),
+                    }
+                  : cur,
+              )
+            }
             onQcChange={(patch) => setQcApprovals((cur) => ({ ...cur, ...patch }))}
             onTogglePrompt={(id, checked) => setResolvedPrompts((cur) => ({ ...cur, [id]: checked }))}
             onAllAssignedChange={setBundlePhotosComplete}

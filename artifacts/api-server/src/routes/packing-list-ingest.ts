@@ -68,8 +68,31 @@ type SignedAnalysisPayload = {
   supplierInvoiceId: number;
   fileSha256: string;
   resultSha256: string;
+  structureSha256?: string;
   expiresAt: number;
 };
+
+function hashPackingListStructure(result: Record<string, unknown>): string {
+  const rawSlabs = Array.isArray(result["slabItems"]) ? (result["slabItems"] as Record<string, unknown>[]) : [];
+  const structure = {
+    supplierInvoiceId: result["supplierInvoiceId"],
+    invoiceNumber: result["invoiceNumber"],
+    containerNumber: result["containerNumber"],
+    expectedTotals: result["expectedTotals"],
+    reportedTotals: result["reportedTotals"],
+    slabIds: rawSlabs
+      .map((s) => ({
+        rowNumber: s["rowNumber"],
+        bundleId: s["bundleId"],
+        bundleQbrId: s["bundleQbrId"],
+        slabId: s["slabId"],
+        slabQbrId: s["slabQbrId"],
+        materialOrderCode: s["materialOrderCode"],
+      }))
+      .sort((a, b) => Number(a.rowNumber ?? 0) - Number(b.rowNumber ?? 0)),
+  };
+  return hashJson(structure);
+}
 
 function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalize);
@@ -117,11 +140,15 @@ export function verifyAnalysis(
 
     const payload = JSON.parse(Buffer.from(encodedPayload, "base64url").toString("utf8")) as SignedAnalysisPayload;
     const { analysisToken: _analysisToken, ...resultWithoutToken } = result;
+    const exactMatch = payload.resultSha256 === hashJson(resultWithoutToken);
+    const structureMatch =
+      typeof payload.structureSha256 === "string" &&
+      payload.structureSha256 === hashPackingListStructure(resultWithoutToken);
     if (
       payload.organizationId !== organizationId ||
       payload.supplierInvoiceId !== supplierInvoiceId ||
       payload.expiresAt < Date.now() ||
-      payload.resultSha256 !== hashJson(resultWithoutToken)
+      (!exactMatch && !structureMatch)
     ) {
       return null;
     }
@@ -877,6 +904,7 @@ router.post("/suppliers/ingest-packing-list", async (req, res, next) => {
       supplierInvoiceId,
       fileSha256: createHash("sha256").update(upload.fileBytes).digest("hex"),
       resultSha256: hashJson(result),
+      structureSha256: hashPackingListStructure(result as unknown as Record<string, unknown>),
       expiresAt: Date.now() + 30 * 60 * 1000,
     });
     res.json(IngestSupplierPackingListResponse.parse({ ...result, analysisToken }));
