@@ -397,12 +397,14 @@ export default function Home() {
                 href="/login?mode=trial"
                 className="inline-flex items-center justify-center rounded-full bg-[#E13D2A] px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#CA3322]"
               >Start Your 30 Day Free Trial</Link>
-              <Link
-                href="/login"
-                className="inline-flex items-center justify-center rounded-full border border-white/80 px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-white/10"
+              <a
+                href="https://calendar.notion.so/meet/stacybradford/chat"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center rounded-full bg-white px-6 py-2.5 text-[13.5px] font-medium text-[#161616] transition-colors hover:bg-white/90"
               >
-                Log in
-              </Link>
+                Book a Demo
+              </a>
             </div>
           </div>
         </section>
