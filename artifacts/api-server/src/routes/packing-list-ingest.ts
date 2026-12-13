@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 import { getOrCreateOrganizationFacilities } from "../lib/facilities";
 import { checkAiIngestQuota, recordUsageEvent } from "../lib/usageQuotas";
+import { listMaterialCatalogByOrderRowIds } from "../lib/material-catalog";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
 import { and, eq, inArray } from "drizzle-orm";
@@ -989,11 +990,11 @@ type PackingListTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 function computeSlabCostBasis(input: {
   item: CommitSlabItemInput;
   slab: typeof slabsTable.$inferSelect;
-  bs: typeof birthstonesTable.$inferSelect | undefined;
+  defaultPricePerSqFt?: number | null;
   invItem: typeof supplierInvoiceItemsTable.$inferSelect | undefined;
 }) {
   const exactSqft = input.item.slabSqft ?? input.slab.sqFt;
-  const unitSqftRate = input.invItem?.unitPricePerSqft ?? input.bs?.defaultPricePerSqFt ?? 0;
+  const unitSqftRate = input.invItem?.unitPricePerSqft ?? input.defaultPricePerSqFt ?? 0;
   let costBasis = input.slab.slabCostBasis;
   if (input.invItem?.unitPricePerSqm != null && input.item.slabSqm != null) {
     costBasis = Math.round(input.invItem.unitPricePerSqm * input.item.slabSqm * 100) / 100;
@@ -1034,28 +1035,22 @@ async function persistCommittedSlabsAndCostLedger(input: {
   plItemIdBySlabId: Map<number, number>;
 }): Promise<void> {
   const { tx, tenantOrgId, supplierInvoiceId, slabItems, slabById, plItemIdBySlabId } = input;
-  const [birthstonesForCost, invoiceItemsForCost] = await Promise.all([
-    tx.select().from(birthstonesTable).where(eq(birthstonesTable.organizationId, tenantOrgId)),
-    tx
-      .select()
-      .from(supplierInvoiceItemsTable)
-      .where(eq(supplierInvoiceItemsTable.supplierInvoiceId, supplierInvoiceId)),
-  ]);
-  const birthstoneById = new Map(birthstonesForCost.map((stone) => [stone.id, stone]));
-  const invoiceItemByMaterialId = new Map(
-    invoiceItemsForCost
-      .filter((row) => row.legacyMaterialOrderRowId != null)
-      .map((row) => [row.legacyMaterialOrderRowId!, row]),
-  );
+  const costLookups = await loadPackingListCostLookups({
+    tx,
+    tenantOrgId,
+    supplierInvoiceId,
+    slabItems,
+    slabById,
+  });
 
   for (const item of slabItems) {
     const slab = slabById.get(item.slabId);
     if (!slab) continue;
-    const invItem = invoiceItemByMaterialId.get(slab.containerId);
+    const { invItem, defaultPricePerSqFt } = resolvePackingCostLookup(slab, costLookups);
     const { exactSqft, unitSqftRate, costBasis } = computeSlabCostBasis({
       item,
       slab,
-      bs: birthstoneById.get(slab.birthstoneId),
+      defaultPricePerSqFt,
       invItem,
     });
     await tx
@@ -1082,6 +1077,75 @@ async function persistCommittedSlabsAndCostLedger(input: {
         },
       });
   }
+}
+
+type PackingListCostLookups = {
+  birthstoneById: Map<number, typeof birthstonesTable.$inferSelect>;
+  materialByRowId: Awaited<ReturnType<typeof listMaterialCatalogByOrderRowIds>>;
+  invoiceItemByMaterialId: Map<number, typeof supplierInvoiceItemsTable.$inferSelect>;
+};
+
+async function loadPackingListCostLookups(input: {
+  tx: PackingListTx;
+  tenantOrgId: number;
+  supplierInvoiceId: number;
+  slabItems: CommitSlabItemInput[];
+  slabById: Map<number, typeof slabsTable.$inferSelect>;
+}): Promise<PackingListCostLookups> {
+  const { tx, tenantOrgId, supplierInvoiceId, slabItems, slabById } = input;
+  const slabsForCost = slabItems.flatMap((item) => {
+    const slab = slabById.get(item.slabId);
+    return slab ? [slab] : [];
+  });
+  const materialOrderRowIds = [...new Set(
+    slabsForCost.flatMap((slab) => slab.materialOrderRowId == null ? [] : [slab.materialOrderRowId]),
+  )];
+  const legacyBirthstoneIds = [...new Set(
+    slabsForCost
+      .filter((slab) => slab.materialOrderRowId == null)
+      .map((slab) => slab.birthstoneId),
+  )];
+  const [birthstonesForCost, invoiceItemsForCost, materialsForCost] = await Promise.all([
+    legacyBirthstoneIds.length > 0
+      ? tx.select().from(birthstonesTable).where(and(
+          eq(birthstonesTable.organizationId, tenantOrgId),
+          inArray(birthstonesTable.id, legacyBirthstoneIds),
+        ))
+      : Promise.resolve([]),
+    tx
+      .select()
+      .from(supplierInvoiceItemsTable)
+      .where(eq(supplierInvoiceItemsTable.supplierInvoiceId, supplierInvoiceId)),
+    listMaterialCatalogByOrderRowIds(tenantOrgId, materialOrderRowIds, tx),
+  ]);
+  return {
+    birthstoneById: new Map(birthstonesForCost.map((stone) => [stone.id, stone])),
+    materialByRowId: materialsForCost,
+    invoiceItemByMaterialId: new Map(
+      invoiceItemsForCost
+        .filter((row) => row.materialOrderRowId != null)
+        .map((row) => [row.materialOrderRowId!, row]),
+    ),
+  };
+}
+
+function resolvePackingCostLookup(
+  slab: typeof slabsTable.$inferSelect,
+  lookups: PackingListCostLookups,
+) {
+  const material = slab.materialOrderRowId == null
+    ? undefined
+    : lookups.materialByRowId.get(slab.materialOrderRowId);
+  if (slab.materialOrderRowId != null && !material) {
+    throw new Error(`Missing normalized catalog entry for material order row ${slab.materialOrderRowId}.`);
+  }
+  return {
+    invItem: slab.materialOrderRowId == null
+      ? undefined
+      : lookups.invoiceItemByMaterialId.get(slab.materialOrderRowId),
+    defaultPricePerSqFt: material?.defaultPricePerSqFt
+      ?? lookups.birthstoneById.get(slab.birthstoneId)?.defaultPricePerSqFt,
+  };
 }
 
 async function advanceCommittedOrderToDen102InTx(input: {

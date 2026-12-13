@@ -2678,6 +2678,11 @@ components:
         containerId: { type: integer }
         materialOrderRowId: { type: ["integer", "null"] }
         physicalContainerRowId: { type: ["integer", "null"] }
+        materialOrderCode: { type: ["string", "null"] }
+        materialCode: { type: ["string", "null"] }
+        materialName: { type: ["string", "null"] }
+        materialDescription: { type: ["string", "null"] }
+        stoneSupplierId: { type: ["string", "null"] }
         slabSeq: { type: integer }
         qbrSlabId: { type: string }
         qbrRightRef: { type: string }

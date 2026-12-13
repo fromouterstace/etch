@@ -300,6 +300,16 @@ export interface Slab {
   materialOrderRowId?: number | null;
   /** @nullable */
   physicalContainerRowId?: number | null;
+  /** @nullable */
+  materialOrderCode?: string | null;
+  /** @nullable */
+  materialCode?: string | null;
+  /** @nullable */
+  materialName?: string | null;
+  /** @nullable */
+  materialDescription?: string | null;
+  /** @nullable */
+  stoneSupplierId?: string | null;
   slabSeq: number;
   qbrSlabId: string;
   qbrRightRef: string;

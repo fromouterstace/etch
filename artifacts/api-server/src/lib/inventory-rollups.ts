@@ -4,10 +4,13 @@ import {
   birthstonesTable,
   bundlesTable,
   containersTable,
+  materialOrdersTable,
   ordersTable,
+  physicalContainersTable,
   slabsTable,
   supplierInvoicesTable,
 } from "@workspace/db";
+import { listMaterialCatalog } from "./material-catalog";
 
 export interface InventoryRollupOrder {
   id: number;
@@ -150,20 +153,28 @@ export function buildInventoryRollups(input: InventoryRollupInput) {
 export async function loadTenantInventoryRollups(organizationId: number, supplierCode?: string) {
   const [
     orders,
-    materialOrders,
+    canonicalMaterialOrders,
+    legacyMaterialOrders,
+    physicalContainers,
     bundles,
     slabs,
     birthstones,
     invoices,
+    catalog,
   ] = await Promise.all([
     db.select().from(ordersTable).where(and(
       eq(ordersTable.organizationId, organizationId),
       eq(ordersTable.status, 1),
     )),
+    db.select().from(materialOrdersTable).where(and(
+      eq(materialOrdersTable.organizationId, organizationId),
+      eq(materialOrdersTable.status, 1),
+    )),
     db.select().from(containersTable).where(and(
       eq(containersTable.organizationId, organizationId),
       eq(containersTable.status, 1),
     )),
+    db.select().from(physicalContainersTable).where(eq(physicalContainersTable.organizationId, organizationId)),
     db.select().from(bundlesTable).where(and(
       eq(bundlesTable.organizationId, organizationId),
       eq(bundlesTable.status, 1),
@@ -177,17 +188,67 @@ export async function loadTenantInventoryRollups(organizationId: number, supplie
       id: supplierInvoicesTable.id,
       orderId: supplierInvoicesTable.orderId,
     }).from(supplierInvoicesTable).where(eq(supplierInvoicesTable.organizationId, organizationId)),
+    listMaterialCatalog(organizationId),
   ]);
-  const supplierByBirthstoneId = new Map(birthstones.map((row) => [row.id, row.supplierId]));
+  const physicalContainerById = new Map(physicalContainers.map((row) => [row.id, row]));
+  const materialByCode = new Map(catalog.map((row) => [row.materialOrderCode, row]));
+  const supplierByLegacyRowId = new Map(
+    legacyMaterialOrders.map((row) => [
+      row.id,
+      birthstones.find((stone) => stone.id === row.birthstoneId)?.supplierId ?? null,
+    ]),
+  );
+  const supplierByMaterialOrderId = new Map(
+    canonicalMaterialOrders.map((row) => [
+      row.id,
+      materialByCode.get(row.materialOrderCode)?.stoneSupplierId ?? null,
+    ]),
+  );
+  const canonicalByLegacyRowId = new Map(
+    canonicalMaterialOrders
+      .filter((row) => row.legacyContainerRowId != null)
+      .map((row) => [row.legacyContainerRowId!, row]),
+  );
+  const legacyOnlyMaterialOrders = legacyMaterialOrders.filter(
+    (row) => !canonicalByLegacyRowId.has(row.id),
+  );
   const orderIdByInvoiceId = new Map(invoices.map((row) => [row.id, row.orderId]));
-  const supplierByMaterialOrderId = new Map(materialOrders.map((row) => [
-    row.id,
-    supplierByBirthstoneId.get(row.birthstoneId) ?? null,
-  ]));
   const supplierByBundleId = new Map(bundles.map((row) => [
     row.id,
-    supplierByMaterialOrderId.get(row.containerId) ?? null,
+    row.materialOrderRowId != null
+      ? supplierByMaterialOrderId.get(row.materialOrderRowId) ?? null
+      : supplierByLegacyRowId.get(row.containerId) ?? null,
   ]));
+  const materialOrderRows = [
+    ...canonicalMaterialOrders.map((row) => {
+      const physicalContainer = row.physicalContainerRowId == null
+        ? undefined
+        : physicalContainerById.get(row.physicalContainerRowId);
+      const denCode = physicalContainer?.denCode ?? "0.0.0";
+      return {
+        id: row.id,
+        orderId: row.orderRowId,
+        supplierInvoiceId: null,
+        containerNumber: physicalContainer?.containerId ?? row.materialOrderId,
+        vendorInvoiceNumber: physicalContainer?.vendorInvoiceNumber ?? "",
+        denCode,
+        whId: Number(denCode.split(".")[0]) || 0,
+        status: row.status,
+        supplierCode: supplierByMaterialOrderId.get(row.id) ?? null,
+      };
+    }),
+    ...legacyOnlyMaterialOrders.map((row) => ({
+      id: row.id,
+      orderId: row.orderId ?? orderIdByInvoiceId.get(row.supplierInvoiceId ?? -1) ?? null,
+      supplierInvoiceId: row.supplierInvoiceId,
+      containerNumber: row.containerNumber,
+      vendorInvoiceNumber: row.vendorInvoiceNumber,
+      denCode: row.denCode,
+      whId: row.whId,
+      status: row.status,
+      supplierCode: supplierByLegacyRowId.get(row.id) ?? null,
+    })),
+  ];
 
   return buildInventoryRollups({
     supplierCode,
@@ -197,17 +258,7 @@ export async function loadTenantInventoryRollups(organizationId: number, supplie
       status: row.status,
       supplierCode: row.supplierCode,
     })),
-    materialOrders: materialOrders.map((row) => ({
-      id: row.id,
-      orderId: row.orderId ?? orderIdByInvoiceId.get(row.supplierInvoiceId ?? -1) ?? null,
-      supplierInvoiceId: row.supplierInvoiceId,
-      containerNumber: row.containerNumber,
-      vendorInvoiceNumber: row.vendorInvoiceNumber,
-      denCode: row.denCode,
-      whId: row.whId,
-      status: row.status,
-      supplierCode: supplierByBirthstoneId.get(row.birthstoneId),
-    })),
+    materialOrders: materialOrderRows,
     bundles: bundles.map((row) => ({
       id: row.id,
       containerId: row.containerId,
@@ -221,7 +272,9 @@ export async function loadTenantInventoryRollups(organizationId: number, supplie
       movementStage: row.movementStage,
       status: row.status,
       sqFt: row.slabSqft ?? row.sqFt,
-      supplierCode: supplierByBirthstoneId.get(row.birthstoneId),
+      supplierCode: row.materialOrderRowId != null
+        ? supplierByMaterialOrderId.get(row.materialOrderRowId) ?? null
+        : supplierByLegacyRowId.get(row.containerId) ?? null,
     })),
   });
 }

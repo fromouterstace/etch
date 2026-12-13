@@ -4,9 +4,10 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { anthropic } from "@workspace/integrations-anthropic-ai";
 import {
   bundlesTable,
-  containersTable,
   db,
+  materialOrdersTable,
   ordersTable,
+  physicalContainersTable,
   procurementPlansTable,
   shipmentDocumentsTable,
   slabCostLedgerTable,
@@ -76,32 +77,30 @@ function toOptionalString(val: unknown): string | null {
 }
 
 async function computeOrderFobAndArea(organizationId: number, orderId: number) {
-  const containers = await db
+  const materialOrders = await db
     .select({
-      id: containersTable.id,
-      containerNumber: containersTable.containerNumber,
-      vendorInvoiceNumber: containersTable.vendorInvoiceNumber,
-      supplierInvoiceId: containersTable.supplierInvoiceId,
+      id: materialOrdersTable.id,
+      materialOrderCode: materialOrdersTable.materialOrderCode,
     })
-    .from(containersTable)
+    .from(materialOrdersTable)
     .where(
       and(
-        eq(containersTable.organizationId, organizationId),
-        eq(containersTable.orderId, orderId),
-        eq(containersTable.status, 1),
+        eq(materialOrdersTable.organizationId, organizationId),
+        eq(materialOrdersTable.orderRowId, orderId),
+        eq(materialOrdersTable.status, 1),
       ),
     );
 
-  const containerIds = containers.map((c) => c.id);
+  const materialOrderIds = materialOrders.map((row) => row.id);
   const bundles =
-    containerIds.length > 0
+    materialOrderIds.length > 0
       ? await db
-          .select({ id: bundlesTable.id, containerId: bundlesTable.containerId })
+          .select({ id: bundlesTable.id, materialOrderRowId: bundlesTable.materialOrderRowId })
           .from(bundlesTable)
           .where(
             and(
               eq(bundlesTable.organizationId, organizationId),
-              inArray(bundlesTable.containerId, containerIds),
+              inArray(bundlesTable.materialOrderRowId, materialOrderIds),
               eq(bundlesTable.status, 1),
             ),
           )
@@ -144,7 +143,17 @@ async function computeOrderFobAndArea(organizationId: number, orderId: number) {
 
   if (fobTotalUsd <= 0) {
     const invoiceNos = Array.from(
-      new Set(containers.map((c) => c.vendorInvoiceNumber).filter((v): v is string => Boolean(v))),
+      new Set(
+        (await db
+          .select({ vendorInvoiceNumber: physicalContainersTable.vendorInvoiceNumber })
+          .from(physicalContainersTable)
+          .where(and(
+            eq(physicalContainersTable.organizationId, organizationId),
+            eq(physicalContainersTable.orderRowId, orderId),
+          )))
+          .map((row) => row.vendorInvoiceNumber)
+          .filter(Boolean),
+      ),
     );
     if (invoiceNos.length > 0) {
       const invoices = await db
@@ -160,7 +169,7 @@ async function computeOrderFobAndArea(organizationId: number, orderId: number) {
     }
   }
 
-  return { containers, bundles, slabs, fobTotalUsd, totalSqFt };
+  return { materialOrders, bundles, slabs, fobTotalUsd, totalSqFt };
 }
 
 async function findOrderIdByContainer(
@@ -389,26 +398,26 @@ async function resolveShipmentDocumentLinks(
 
 async function loadInvoiceItemPriceMap(
   organizationId: number,
-  containerIds: number[],
+  materialOrderRowIds: number[],
 ): Promise<Map<number, { id: number; unitPricePerSqft: number }>> {
   const map = new Map<number, { id: number; unitPricePerSqft: number }>();
-  if (containerIds.length === 0) return map;
+  if (materialOrderRowIds.length === 0) return map;
   const invoiceItems = await db
     .select({
       id: supplierInvoiceItemsTable.id,
-      legacyMaterialOrderRowId: supplierInvoiceItemsTable.legacyMaterialOrderRowId,
+      materialOrderRowId: supplierInvoiceItemsTable.materialOrderRowId,
       unitPricePerSqft: supplierInvoiceItemsTable.unitPricePerSqft,
     })
     .from(supplierInvoiceItemsTable)
     .where(
       and(
         eq(supplierInvoiceItemsTable.organizationId, organizationId),
-        inArray(supplierInvoiceItemsTable.legacyMaterialOrderRowId, containerIds),
+        inArray(supplierInvoiceItemsTable.materialOrderRowId, materialOrderRowIds),
       ),
     );
   for (const item of invoiceItems) {
-    if (item.legacyMaterialOrderRowId != null) {
-      map.set(item.legacyMaterialOrderRowId, {
+    if (item.materialOrderRowId != null) {
+      map.set(item.materialOrderRowId, {
         id: item.id,
         unitPricePerSqft: Number(item.unitPricePerSqft) || 0,
       });
@@ -614,7 +623,7 @@ router.post("/shipment-documents/apply-landed-cost", async (req: Request, res: R
         ),
       );
 
-    const { containers, bundles, slabs, fobTotalUsd, totalSqFt } = await computeOrderFobAndArea(
+    const { materialOrders, bundles, slabs, fobTotalUsd, totalSqFt } = await computeOrderFobAndArea(
       organizationId,
       orderId,
     );
@@ -626,18 +635,20 @@ router.post("/shipment-documents/apply-landed-cost", async (req: Request, res: R
     }
 
     // Resolve each slab's base FOB $/sqft from its supplier_invoice_item
-    const bundleContainerMap = new Map(bundles.map((b) => [b.id, b.containerId]));
-    const invItemByContainerId = await loadInvoiceItemPriceMap(
+    const bundleMaterialOrderMap = new Map(bundles.map((b) => [b.id, b.materialOrderRowId]));
+    const invoiceItemByMaterialOrder = await loadInvoiceItemPriceMap(
       organizationId,
-      containers.map((c) => c.id),
+      materialOrders.map((row) => row.id),
     );
 
     const fallbackFobPerSqft = totalSqFt > 0 ? fobTotalUsd / totalSqFt : 0;
     let updatedSlabs = 0;
 
     for (const slab of slabs) {
-      const containerId = bundleContainerMap.get(slab.bundleId);
-      const invItem = containerId != null ? invItemByContainerId.get(containerId) : undefined;
+      const materialOrderRowId = bundleMaterialOrderMap.get(slab.bundleId);
+      const invItem = materialOrderRowId != null
+        ? invoiceItemByMaterialOrder.get(materialOrderRowId)
+        : undefined;
       const slabArea = Number(slab.slabSqft) || 0;
       const baseFobPerSqft =
         invItem && invItem.unitPricePerSqft > 0 ? invItem.unitPricePerSqft : fallbackFobPerSqft;

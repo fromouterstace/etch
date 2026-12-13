@@ -13,6 +13,10 @@ import {
   deletionRequestsTable,
 } from "@workspace/db";
 import {
+  loadSlabMaterialDetails,
+  type MaterialCatalogEntry,
+} from "../lib/material-catalog";
+import {
   ListQuotesQueryParams,
   CreateQuoteBody,
   GetQuoteParams,
@@ -328,12 +332,12 @@ async function upsertQuoteClientRecord(
 }
 
 function formatQuoteSlabDescription(
-  bs: typeof birthstonesTable.$inferSelect | undefined,
+  material: typeof birthstonesTable.$inferSelect | MaterialCatalogEntry | undefined,
   slab: { qbrSlabId: string; sqFt: number },
   customDescription?: string | null,
 ): string {
   if (customDescription) return customDescription;
-  return `${bs?.stoneSpeciesName ?? "Stone"} ${bs?.stoneClassName ?? ""} (${slab.qbrSlabId}) — ${slab.sqFt} sq ft`;
+  return `${material?.stoneSpeciesName ?? "Stone"} ${material?.stoneClassName ?? ""} (${slab.qbrSlabId}) — ${slab.sqFt} sq ft`;
 }
 
 async function lockInitialQuoteSlabs(input: {
@@ -343,19 +347,22 @@ async function lockInitialQuoteSlabs(input: {
   clientName: string;
   salesRepUserId: string;
   selectedSlabs: Array<typeof slabsTable.$inferSelect>;
-  bsMap: Map<number, typeof birthstonesTable.$inferSelect>;
+  materialDetailsBySlabId: Map<
+    number,
+    typeof birthstonesTable.$inferSelect | MaterialCatalogEntry
+  >;
 }): Promise<void> {
   let oddLine = 1;
   for (const s of input.selectedSlabs) {
-    const bs = input.bsMap.get(s.birthstoneId);
-    const price = s.salesQuotePrice ?? Math.round((bs?.defaultPricePerSqFt ?? 100) * s.sqFt);
+    const materialDetails = input.materialDetailsBySlabId.get(s.id);
+    const price = s.salesQuotePrice ?? Math.round((materialDetails?.defaultPricePerSqFt ?? 100) * s.sqFt);
     await db.insert(quoteLineItemsTable).values({
       organizationId: input.organizationId,
       quoteId: input.quoteId,
       lineNumber: oddLine,
       lineType: "inventory",
       slabId: s.id,
-      description: `${bs?.stoneSpeciesName ?? "Stone"} ${bs?.stoneClassName ?? ""} ${bs?.stoneFinishName ?? ""} (${s.qbrSlabId}) — ${s.sqFt} sq ft`,
+      description: `${materialDetails?.stoneSpeciesName ?? "Stone"} ${materialDetails?.stoneClassName ?? ""} ${materialDetails?.stoneFinishName ?? ""} (${s.qbrSlabId}) — ${s.sqFt} sq ft`,
       amount: price,
     });
     oddLine += 2;
@@ -446,11 +453,10 @@ router.post("/quotes", async (req, res, next) => {
       })
       .returning();
 
-    const birthstones = await db
-      .select()
-      .from(birthstonesTable)
-      .where(eq(birthstonesTable.organizationId, organizationId));
-    const bsMap = new Map(birthstones.map((b) => [b.id, b]));
+    const materialDetailsBySlabId = await loadSlabMaterialDetails(
+      organizationId,
+      selectedSlabs,
+    );
 
     // Insert ODD line items for inventory slabs (1, 3, 5, ...) and lock slabs to Den 2.0.2
     await lockInitialQuoteSlabs({
@@ -460,7 +466,7 @@ router.post("/quotes", async (req, res, next) => {
       clientName: d.clientName,
       salesRepUserId: d.salesRepUserId,
       selectedSlabs,
-      bsMap,
+      materialDetailsBySlabId,
     });
 
     // Optional EVEN line item for discount / sales metadata (line 2)
@@ -516,21 +522,14 @@ async function addInventoryQuoteLineItem(
   if (!slab || slab.movementStage !== 15 || slab.activeQuoteId != null) {
     return "Selected slab is not available in a TCF Showroom Den.";
   }
-  const [bs] = await db
-    .select()
-    .from(birthstonesTable)
-    .where(
-      and(
-        eq(birthstonesTable.id, slab.birthstoneId),
-        eq(birthstonesTable.organizationId, quote.organizationId),
-      ),
-    );
   const maxOdd = existingItems
     .filter((i) => i.lineNumber % 2 === 1)
     .reduce((m, i) => Math.max(m, i.lineNumber), -1);
   const nextOdd = maxOdd < 0 ? 1 : maxOdd + 2;
-  const price =
-    data.amount ?? slab.salesQuotePrice ?? Math.round((bs?.defaultPricePerSqFt ?? 100) * slab.sqFt);
+  const materialDetails = (await loadSlabMaterialDetails(quote.organizationId, [slab])).get(slab.id);
+  const price = data.amount
+    ?? slab.salesQuotePrice
+    ?? Math.round((materialDetails?.defaultPricePerSqFt ?? 100) * slab.sqFt);
 
   await db.insert(quoteLineItemsTable).values({
     organizationId: quote.organizationId,
@@ -538,7 +537,7 @@ async function addInventoryQuoteLineItem(
     lineNumber: nextOdd,
     lineType: "inventory",
     slabId: slab.id,
-    description: formatQuoteSlabDescription(bs, slab, data.description),
+    description: formatQuoteSlabDescription(materialDetails, slab, data.description),
     amount: price,
   });
   await db

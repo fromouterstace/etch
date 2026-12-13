@@ -9,10 +9,18 @@ import {
   containersTable,
   db,
   ensureTenantRlsPolicies,
+  materialOrdersTable,
+  physicalContainersTable,
   organizationFacilitiesTable,
   paymentTransactionsTable,
   quoteLineItemsTable,
   movementMemosTable,
+  materialCodesTable,
+  materialOrderCodesTable,
+  stoneClassesTable,
+  stoneFinishesTable,
+  stoneSpeciesTable,
+  stoneSuppliersTable,
   salesInvoiceItemsTable,
   salesInvoicesTable,
   salesQuotesTable,
@@ -225,7 +233,7 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
         method: "POST",
         headers: { ...session.headers, "Content-Type": "application/json" },
         body: JSON.stringify({
-          containerNumber: `AUD${org.id}26-001`,
+          containerNumber: "AUDI0000001",
           vendorInvoiceNumber: `AUD-${org.id}-INV`,
           birthstoneId: stone!.id,
           bundleCount: 1,
@@ -242,12 +250,30 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
         .where(eq(bundlesTable.containerId, material!.id));
       assert.equal(parent?.organizationId, org.id);
       assert.equal(bundle?.orderId, parent?.id);
+      const advance = await fetch(`${baseUrl}/api/containers/${material!.id}/advance`, {
+        method: "POST",
+        headers: { ...session.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ performedBy: "AUDIT_TEST" }),
+      });
+      assert.equal(advance.status, 200);
+      const [physical] = await db.select().from(physicalContainersTable)
+        .where(eq(physicalContainersTable.organizationId, org.id));
+      assert.equal(physical?.movementStage, -1);
+      assert.equal(physical?.denCode, "0.0.1");
     } finally {
       await db.delete(movementMemosTable).where(eq(movementMemosTable.organizationId, org.id));
       await db.delete(slabsTable).where(eq(slabsTable.organizationId, org.id));
       await db.delete(bundlesTable).where(eq(bundlesTable.organizationId, org.id));
+      await db.delete(materialOrdersTable).where(eq(materialOrdersTable.organizationId, org.id));
+      await db.delete(physicalContainersTable).where(eq(physicalContainersTable.organizationId, org.id));
       await db.delete(containersTable).where(eq(containersTable.organizationId, org.id));
       await db.delete(ordersTable).where(eq(ordersTable.organizationId, org.id));
+      await db.delete(materialOrderCodesTable).where(eq(materialOrderCodesTable.organizationId, org.id));
+      await db.delete(materialCodesTable).where(eq(materialCodesTable.organizationId, org.id));
+      await db.delete(stoneSpeciesTable).where(eq(stoneSpeciesTable.organizationId, org.id));
+      await db.delete(stoneClassesTable).where(eq(stoneClassesTable.organizationId, org.id));
+      await db.delete(stoneFinishesTable).where(eq(stoneFinishesTable.organizationId, org.id));
+      await db.delete(stoneSuppliersTable).where(eq(stoneSuppliersTable.organizationId, org.id));
       await db.delete(birthstonesTable).where(eq(birthstonesTable.organizationId, org.id));
       await session.cleanup();
       await cleanup();

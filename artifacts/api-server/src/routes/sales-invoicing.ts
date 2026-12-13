@@ -10,7 +10,6 @@ import {
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import {
   db,
-  birthstonesTable,
   movementMemosTable,
   quoteLineItemsTable,
   salesInvoiceItemsTable,
@@ -20,6 +19,9 @@ import {
   slabsTable,
   systemUsersTable,
 } from "@workspace/db";
+import {
+  loadSlabMaterialDetails,
+} from "../lib/material-catalog";
 import {
   QUOTE_STAGE_LABELS,
   buildInvoiceCode,
@@ -680,16 +682,8 @@ router.post("/invoices/:quoteId/add-slab", async (req, res, next) => {
       return;
     }
 
-    const [bs] = await db
-      .select()
-      .from(birthstonesTable)
-      .where(
-        and(
-          eq(birthstonesTable.id, slab.birthstoneId),
-          eq(birthstonesTable.organizationId, quote.organizationId),
-        ),
-      );
-    const price = resolveAddedSlabPrice(slab, bs);
+    const materialDetails = (await loadSlabMaterialDetails(quote.organizationId, [slab])).get(slab.id);
+    const price = resolveAddedSlabPrice(slab, materialDetails);
 
     const existingItems = await db
       .select()
@@ -727,7 +721,7 @@ router.post("/invoices/:quoteId/add-slab", async (req, res, next) => {
       lineNumber: nextOddLine,
       lineType: "inventory",
       slabId: slab.id,
-      description: formatAddedSlabDescription(bs, slab),
+      description: formatAddedSlabDescription(materialDetails, slab),
       amount: price,
     });
 

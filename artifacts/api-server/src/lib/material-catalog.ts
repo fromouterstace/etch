@@ -1,8 +1,11 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import {
   db,
+  birthstonesTable,
   materialCodesTable,
   materialOrderCodesTable,
+  materialOrdersTable,
+  slabsTable,
   stoneClassesTable,
   stoneFinishesTable,
   stoneSpeciesTable,
@@ -120,6 +123,76 @@ export async function getMaterialCatalogEntry(
   const rows = await listMaterialCatalog(organizationId, executor);
   const normalized = materialOrderCode.trim().toUpperCase();
   return rows.find((row) => row.materialOrderCode === normalized);
+}
+
+export async function listMaterialCatalogByOrderRowIds(
+  organizationId: number,
+  materialOrderRowIds: number[],
+  executor: DatabaseExecutor = db,
+): Promise<Map<number, MaterialCatalogEntry>> {
+  const ids = [...new Set(materialOrderRowIds)];
+  if (ids.length === 0) return new Map();
+  const [orders, catalog] = await Promise.all([
+    executor
+      .select({
+        id: materialOrdersTable.id,
+        materialOrderCode: materialOrdersTable.materialOrderCode,
+      })
+      .from(materialOrdersTable)
+      .where(and(
+        eq(materialOrdersTable.organizationId, organizationId),
+        inArray(materialOrdersTable.id, ids),
+      )),
+    listMaterialCatalog(organizationId, executor),
+  ]);
+  const catalogByCode = new Map(catalog.map((entry) => [entry.materialOrderCode, entry]));
+  return new Map(
+    orders.flatMap((order) => {
+      const entry = catalogByCode.get(order.materialOrderCode);
+      return entry ? [[order.id, entry] as const] : [];
+    }),
+  );
+}
+
+export async function loadSlabMaterialDetails(
+  organizationId: number,
+  slabs: Array<Pick<typeof slabsTable.$inferSelect, "id" | "materialOrderRowId" | "birthstoneId">>,
+): Promise<Map<number, MaterialCatalogEntry | typeof birthstonesTable.$inferSelect>> {
+  const canonicalRowIds = slabs.flatMap((slab) =>
+    slab.materialOrderRowId == null ? [] : [slab.materialOrderRowId]);
+  const legacyStoneIds = [...new Set(
+    slabs.filter((slab) => slab.materialOrderRowId == null).map((slab) => slab.birthstoneId),
+  )];
+  const [canonicalEntries, legacyStones] = await Promise.all([
+    listMaterialCatalogByOrderRowIds(organizationId, canonicalRowIds),
+    legacyStoneIds.length === 0
+      ? Promise.resolve([])
+      : db
+          .select()
+          .from(birthstonesTable)
+          .where(and(
+            eq(birthstonesTable.organizationId, organizationId),
+            inArray(birthstonesTable.id, legacyStoneIds),
+          )),
+  ]);
+  const legacyById = new Map(legacyStones.map((stone) => [stone.id, stone]));
+  const detailsBySlabId = new Map<
+    number,
+    MaterialCatalogEntry | typeof birthstonesTable.$inferSelect
+  >();
+  for (const slab of slabs) {
+    if (slab.materialOrderRowId != null) {
+      const material = canonicalEntries.get(slab.materialOrderRowId);
+      if (!material) {
+        throw new Error(`Missing normalized catalog entry for material order row ${slab.materialOrderRowId}.`);
+      }
+      detailsBySlabId.set(slab.id, material);
+      continue;
+    }
+    const legacyStone = legacyById.get(slab.birthstoneId);
+    if (legacyStone) detailsBySlabId.set(slab.id, legacyStone);
+  }
+  return detailsBySlabId;
 }
 
 export async function ensureMaterialCatalogEntry(

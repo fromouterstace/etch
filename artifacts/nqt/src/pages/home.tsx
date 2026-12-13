@@ -469,16 +469,14 @@ export default function Home() {
             style={DISPLAY_FONT}
           >
             <span className="text-[#E13D2A]">e</span>
-            <span className="text-white">tch</span>
+            <span className="text-white">tch.</span>
           </a>
 
           <nav
             aria-label="Primary"
             className="hidden md:flex items-center gap-7 text-[13px] font-medium text-white/80"
           >
-            <a href="#platform" className="transition-colors hover:text-white">
-              Platform
-            </a>
+            <a href="#platform" className="transition-colors hover:text-white">Features</a>
             <a href="#procurement" className="transition-colors hover:text-white">
               ACE Procurement
             </a>
@@ -518,7 +516,7 @@ export default function Home() {
           <EtchPattern className="pointer-events-none absolute inset-0 h-full w-full" />
           <div className="relative z-10 mx-auto max-w-[1060px] px-5 sm:px-8">
             <div className="max-w-[800px] rounded-2xl bg-[#F4F3EE] px-7 py-9 sm:px-12 sm:py-12 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-              <p className="font-semibold uppercase tracking-[0.16em] text-[#C83E2B] text-[18px]">Time back and actionable insights have arrived.</p>
+              <p className="font-semibold uppercase tracking-[0.16em] text-[#C83E2B] text-[15px]">One Business.  One Solution.</p>
               <h1
                 data-testid="heading-etch-brand"
                 className="mt-2 select-none font-bold leading-[0.94] tracking-[-0.045em] text-[clamp(4.5rem,11vw,7.5rem)]"

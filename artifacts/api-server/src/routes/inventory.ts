@@ -55,7 +55,10 @@ import {
 import { nextOrderOrdinalForYear } from "../lib/procurement";
 import {
   ensureMaterialCatalogEntry,
+  loadSlabMaterialDetails,
   listMaterialCatalog,
+  listMaterialCatalogByOrderRowIds,
+  type MaterialCatalogEntry,
 } from "../lib/material-catalog";
 
 const router: IRouter = Router();
@@ -129,8 +132,8 @@ async function loadSlabLookupEntities(
   quoteMap?: Map<number, typeof salesQuotesTable.$inferSelect>,
   bundleMap?: Map<number, typeof bundlesTable.$inferSelect>,
 ) {
-  let bs = bsMap?.get(s.birthstoneId);
-  if (!bs) {
+  let bs = s.materialOrderRowId == null ? bsMap?.get(s.birthstoneId) : undefined;
+  if (s.materialOrderRowId == null && !bs) {
     const [found] = await db.select().from(birthstonesTable).where(eq(birthstonesTable.id, s.birthstoneId));
     bs = found;
   }
@@ -166,8 +169,12 @@ function buildSlabPricingAndWeight(
   s: typeof slabsTable.$inferSelect,
   bs: typeof birthstonesTable.$inferSelect | undefined,
   bundle: typeof bundlesTable.$inferSelect | undefined,
+  materialDefaultPrice?: number | null,
 ) {
-  const defaultCost = bs ? Math.round((bs.defaultPricePerSqFt || 0) * (s.slabSqft ?? s.sqFt) * 100) / 100 : null;
+  const defaultCost = calculateSlabCost(
+    s.slabSqft ?? s.sqFt,
+    materialDefaultPrice ?? bs?.defaultPricePerSqFt ?? null,
+  );
   return {
     bundleCode: bundle?.supplierBundleCode ?? null,
     slabNetKg: s.slabNetKg ?? null,
@@ -177,6 +184,11 @@ function buildSlabPricingAndWeight(
     slabSetRetailPrice: s.slabSetRetailPrice ?? s.salesQuotePrice ?? null,
     salesQuotePrice: s.salesQuotePrice ?? null,
   };
+}
+
+function calculateSlabCost(area: number, defaultPrice: number | null) {
+  if (defaultPrice == null) return null;
+  return Math.round(defaultPrice * area * 100) / 100;
 }
 
 function buildSlabBirthstoneLabels(bs: typeof birthstonesTable.$inferSelect | undefined) {
@@ -189,35 +201,76 @@ function buildSlabBirthstoneLabels(bs: typeof birthstonesTable.$inferSelect | un
   };
 }
 
+function buildSlabMaterialIdentifiers(
+  s: typeof slabsTable.$inferSelect,
+  material: MaterialCatalogEntry | undefined,
+) {
+  return {
+    materialOrderRowId: s.materialOrderRowId ?? null,
+    materialOrderCode: material?.materialOrderCode ?? null,
+    materialCode: material?.materialCode ?? null,
+    materialName: material?.materialName ?? null,
+    materialDescription: material?.materialDescription ?? null,
+    stoneSupplierId: material?.stoneSupplierId ?? null,
+  };
+}
+
+function buildSlabMaterialLabels(
+  bs: typeof birthstonesTable.$inferSelect | undefined,
+  material: MaterialCatalogEntry | undefined,
+) {
+  const labels = buildSlabBirthstoneLabels(bs);
+  return {
+    birthstoneCode: material?.materialOrderCode ?? labels.birthstoneCode,
+    speciesName: material?.stoneSpeciesName ?? labels.speciesName,
+    stoneClassName: material?.stoneClassName ?? labels.stoneClassName,
+    finishName: material?.stoneFinishName ?? labels.finishName,
+    supplierName: material?.supplierName ?? labels.supplierName,
+  };
+}
+
+function buildSlabLocationFields(
+  slab: typeof slabsTable.$inferSelect,
+  quote: typeof salesQuotesTable.$inferSelect | undefined,
+) {
+  return {
+    whId: slab.whId,
+    whLocationId: slab.whLocationId ?? null,
+    whSlot: slab.whSlot ?? null,
+    denCode: slab.denCode,
+    originalDenCode: slab.originalDenCode ?? null,
+    movementStage: slab.movementStage,
+    stageLabel: getStageDef(slab.movementStage).warehouseEvent,
+    activeQuoteId: slab.activeQuoteId ?? null,
+    activeQuoteCode: quote?.quoteCode ?? null,
+    status: slab.status,
+  };
+}
+
 async function formatSlab(
   s: typeof slabsTable.$inferSelect,
   bsMap?: Map<number, typeof birthstonesTable.$inferSelect>,
   quoteMap?: Map<number, typeof salesQuotesTable.$inferSelect>,
   bundleMap?: Map<number, typeof bundlesTable.$inferSelect>,
+  materialMap?: Map<number, MaterialCatalogEntry>,
 ) {
   const { bs, q, bundle } = await loadSlabLookupEntities(s, bsMap, quoteMap, bundleMap);
+  const material = s.materialOrderRowId == null
+    ? undefined
+    : materialMap?.get(s.materialOrderRowId);
   return {
     id: s.id,
     bundleId: s.bundleId,
     containerId: s.containerId,
-    materialOrderRowId: s.materialOrderRowId ?? null,
     physicalContainerRowId: s.physicalContainerRowId ?? null,
     slabSeq: s.slabSeq,
     qbrSlabId: s.qbrSlabId,
     qbrRightRef: s.qbrRightRef,
-    ...buildSlabBirthstoneLabels(bs),
+    ...buildSlabMaterialIdentifiers(s, material),
+    ...buildSlabMaterialLabels(bs, material),
     ...buildSlabDimensions(s),
-    ...buildSlabPricingAndWeight(s, bs, bundle),
-    whId: s.whId,
-    whLocationId: s.whLocationId ?? null,
-    whSlot: s.whSlot ?? null,
-    denCode: s.denCode,
-    originalDenCode: s.originalDenCode ?? null,
-    movementStage: s.movementStage,
-    stageLabel: getStageDef(s.movementStage).warehouseEvent,
-    activeQuoteId: s.activeQuoteId ?? null,
-    activeQuoteCode: q?.quoteCode ?? null,
-    status: s.status,
+    ...buildSlabPricingAndWeight(s, bs, bundle, material?.defaultPricePerSqFt),
+    ...buildSlabLocationFields(s, q),
   };
 }
 
@@ -302,6 +355,18 @@ function formatBundleResponse(input: {
     status: bundle.status,
     slabCount: input.slabCount,
   };
+}
+
+async function resolveSlabMaterialContext(
+  organizationId: number,
+  slab: typeof slabsTable.$inferSelect,
+): Promise<{ materialMap: Map<number, MaterialCatalogEntry>; defaultPricePerSqFt?: number }> {
+  const details = (await loadSlabMaterialDetails(organizationId, [slab])).get(slab.id);
+  const materialMap = new Map<number, MaterialCatalogEntry>();
+  if (slab.materialOrderRowId != null && details && "materialOrderCode" in details) {
+    materialMap.set(slab.materialOrderRowId, details);
+  }
+  return { materialMap, defaultPricePerSqFt: details?.defaultPricePerSqFt ?? undefined };
 }
 
 async function listCanonicalMaterialOrders(organizationId: number) {
@@ -636,6 +701,46 @@ async function resolvePhysicalContainer(input: {
     })
     .returning();
   return { ok: true as const, row: created! };
+}
+
+async function syncPhysicalContainerStage(input: {
+  organizationId: number;
+  legacyContainerRowId: number;
+  movementStage: number;
+  denCode: string;
+}) {
+  const [materialOrder] = await db
+    .select({ physicalContainerRowId: materialOrdersTable.physicalContainerRowId })
+    .from(materialOrdersTable)
+    .where(and(
+      eq(materialOrdersTable.organizationId, input.organizationId),
+      eq(materialOrdersTable.legacyContainerRowId, input.legacyContainerRowId),
+    ))
+    .limit(1);
+  if (materialOrder?.physicalContainerRowId == null) return;
+  await db
+    .update(physicalContainersTable)
+    .set({ movementStage: input.movementStage, denCode: input.denCode })
+    .where(and(
+      eq(physicalContainersTable.organizationId, input.organizationId),
+      eq(physicalContainersTable.id, materialOrder.physicalContainerRowId),
+    ));
+}
+
+async function syncPhysicalContainersForOrder(input: {
+  organizationId: number;
+  orderRowId: number | null;
+  movementStage: number;
+  denCode: string;
+}) {
+  if (input.orderRowId == null) return;
+  await db
+    .update(physicalContainersTable)
+    .set({ movementStage: input.movementStage, denCode: input.denCode })
+    .where(and(
+      eq(physicalContainersTable.organizationId, input.organizationId),
+      eq(physicalContainersTable.orderRowId, input.orderRowId),
+    ));
 }
 
 router.post("/containers", async (req, res, next) => {
@@ -990,6 +1095,12 @@ async function advanceSupplierOrderContainer(input: {
     .update(supplierInvoicesTable)
     .set({ movementStage: nextStage, denCode: orderDen.denCode })
     .where(eq(supplierInvoicesTable.id, order.id));
+  await syncPhysicalContainersForOrder({
+    organizationId: orgId,
+    orderRowId: order.orderId,
+    movementStage: nextStage,
+    denCode: orderDen.denCode,
+  });
 
   let selectedUpdated: typeof container | undefined;
   let selectedCounts = { bundleCount: 0, slabCount: 0 };
@@ -1106,6 +1217,12 @@ router.post("/containers/:id/advance", async (req, res, next) => {
       .set({ movementStage: nextStage, whId: den.whId, denCode: den.denCode })
       .where(eq(containersTable.id, container.id))
       .returning();
+    await syncPhysicalContainerStage({
+      organizationId: orgId,
+      legacyContainerRowId: container.id,
+      movementStage: nextStage,
+      denCode: den.denCode,
+    });
 
     const [bs] = await db.select().from(birthstonesTable).where(eq(birthstonesTable.id, container.birthstoneId));
     const counts = await advanceNestedBundlesAndSlabsForMaterial({
@@ -1650,8 +1767,14 @@ router.get("/slabs", async (req, res, next) => {
         ? await db.select().from(bundlesTable).where(inArray(bundlesTable.id, bundleIds))
         : [];
     const bundleMap = new Map(bundles.map((bundle) => [bundle.id, bundle]));
+    const materialMap = await listMaterialCatalogByOrderRowIds(
+      orgId,
+      slabs.flatMap((slab) => slab.materialOrderRowId == null ? [] : [slab.materialOrderRowId]),
+    );
 
-    let result = await Promise.all(slabs.map((s) => formatSlab(s, bsMap, quoteMap, bundleMap)));
+    let result = await Promise.all(
+      slabs.map((s) => formatSlab(s, bsMap, quoteMap, bundleMap, materialMap)),
+    );
 
     if (parsed.data.warehouseId !== undefined) {
       result = result.filter((s) => s.whId === parsed.data.warehouseId);
@@ -1702,7 +1825,13 @@ router.get("/slabs/:id", async (req, res, next) => {
       )
       .orderBy(desc(movementMemosTable.version), desc(movementMemosTable.id));
 
-    const formatted = await formatSlab(slab);
+    const materialMap = slab.materialOrderRowId == null
+      ? new Map<number, MaterialCatalogEntry>()
+      : await listMaterialCatalogByOrderRowIds(
+          getTenantOrgId(req),
+          [slab.materialOrderRowId],
+        );
+    const formatted = await formatSlab(slab, undefined, undefined, undefined, materialMap);
     const nextStage =
       slab.movementStage < 20 ? getStageDef(slab.movementStage + 1) : null;
 
@@ -1808,8 +1937,8 @@ router.post("/slabs/:id/advance", async (req, res, next) => {
     }
     const { nextStage } = targetResult;
     const nextDef = getStageDef(nextStage);
-    const [[bs], slabZoneCounts] = await Promise.all([
-      db.select().from(birthstonesTable).where(eq(birthstonesTable.id, slab.birthstoneId)),
+    const [materialContext, slabZoneCounts] = await Promise.all([
+      resolveSlabMaterialContext(getTenantOrgId(req), slab),
       getFacilityZoneCounts(getTenantOrgId(req), req.tenant?.organizationName),
     ]);
     const den = resolveSlabAdvanceDen(slab, nextStage, nextDef.phase, slabZoneCounts, body.data);
@@ -1821,7 +1950,12 @@ router.post("/slabs/:id/advance", async (req, res, next) => {
       return;
     }
 
-    const nextPrice = resolveNextSlabPrice(slab, nextStage, body.data.salesQuotePrice, bs?.defaultPricePerSqFt);
+    const nextPrice = resolveNextSlabPrice(
+      slab,
+      nextStage,
+      body.data.salesQuotePrice,
+      materialContext.defaultPricePerSqFt,
+    );
     const [updated] = await db
       .update(slabsTable)
       .set({
@@ -1849,7 +1983,13 @@ router.post("/slabs/:id/advance", async (req, res, next) => {
       notes: body.data.notes ?? null,
     });
 
-    res.json(await formatSlab(updated!));
+    res.json(await formatSlab(
+      updated!,
+      undefined,
+      undefined,
+      undefined,
+      materialContext.materialMap,
+    ));
   } catch (err) {
     next(err);
   }
@@ -1920,7 +2060,13 @@ router.post("/slabs/:id/rollback", async (req, res, next) => {
       notes: body.data.reason,
     });
 
-    res.json(await formatSlab(updated!));
+    const materialMap = updated!.materialOrderRowId == null
+      ? new Map<number, MaterialCatalogEntry>()
+      : await listMaterialCatalogByOrderRowIds(
+          getTenantOrgId(req),
+          [updated!.materialOrderRowId],
+        );
+    res.json(await formatSlab(updated!, undefined, undefined, undefined, materialMap));
   } catch (err) {
     next(err);
   }

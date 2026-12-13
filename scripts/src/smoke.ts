@@ -9,6 +9,8 @@ const ROOT = resolve(process.cwd(), "..");
 const PROTECTED_API_ROUTES = [
   "/api/birthstones",
   "/api/containers",
+  "/api/material-orders",
+  "/api/physical-containers",
   "/api/bundles",
   "/api/slabs",
   "/api/inventory/rollups",
