@@ -1,7 +1,9 @@
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
+import { Readable } from "node:stream";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import {
   db,
+  bundlePhotosTable,
   bundlesTable,
   DEFAULT_ORG_SLUG,
   organizationFacilitiesTable,
@@ -11,8 +13,11 @@ import {
   withTenantTransaction,
 } from "@workspace/db";
 import { loadSlabMaterialDetails } from "../lib/material-catalog";
+import { isObjectPathAllowedForOrg, ObjectNotFoundError, ObjectStorageService } from "../lib/objectStorage";
+import { recordTenantStorageUsage } from "../lib/tenant-files";
 
 const router: IRouter = Router();
+const objectStorageService = new ObjectStorageService();
 
 const SHOWROOM_DEN_PATTERN = /^(2[A-Z]?)\.([1-9]\d*)\.(\d+)$/;
 
@@ -111,7 +116,7 @@ async function handlePublicShowroom(
       return;
     }
 
-    const [rows, bundles, allFacilities, suppliers] = await withTenantTransaction(
+    const [rows, bundles, allFacilities, suppliers, bundlePhotos] = await withTenantTransaction(
       org.id,
       async () =>
         Promise.all([
@@ -149,6 +154,14 @@ async function handlePublicShowroom(
             })
             .from(suppliersTable)
             .where(eq(suppliersTable.organizationId, org.id)),
+          db
+            .select({
+              id: bundlePhotosTable.id,
+              bundleId: bundlePhotosTable.bundleId,
+            })
+            .from(bundlePhotosTable)
+            .where(eq(bundlePhotosTable.organizationId, org.id))
+            .orderBy(asc(bundlePhotosTable.createdAt), asc(bundlePhotosTable.id)),
         ]),
     );
     const materialBySlabId = await withTenantTransaction(
@@ -176,6 +189,7 @@ async function handlePublicShowroom(
           ];
 
     const bundleMap = new Map(bundles.map((b) => [b.id, b.qbrBundleId]));
+    const bundlePhotoUrlsByBundleId = buildPublicBundlePhotoMap(org.slug, bundlePhotos);
     const supplierCountryMap = new Map(
       suppliers.map((sup) => [sup.supplierCode.toUpperCase(), sup.country?.trim() || null]),
     );
@@ -185,11 +199,11 @@ async function handlePublicShowroom(
         if (!isPublicShowroomSlab(s, storefronts)) return [];
         const sf = resolveStorefrontForDen(s.denCode, storefronts)!;
         const material = materialBySlabId.get(s.id);
-        const supplierCode = material
-          ? ("stoneSupplierId" in material ? material.stoneSupplierId : material.supplierId)
-          : null;
+        const supplierCode = resolveMaterialSupplierCode(material);
         // Display normalized denCode with the resolved storefront siteKey (e.g. "2A.1.0" when multi-storefront)
         const displayDenCode = s.denCode.replace(/^2[A-Z]?\./, `${sf.siteKey}.`);
+        const photoUrls = bundlePhotoUrlsByBundleId.get(s.bundleId) ?? [];
+        const origin = supplierCode ? (supplierCountryMap.get(supplierCode.toUpperCase()) ?? null) : null;
         return [
           {
             id: s.id,
@@ -203,11 +217,13 @@ async function handlePublicShowroom(
             stoneClassName: material?.stoneClassName ?? "Natural Stone",
             speciesName: material?.stoneSpeciesName ?? "Stone Slab",
             finishName: material?.stoneFinishName ?? "Polished",
-            countryOfOrigin: supplierCode ? (supplierCountryMap.get(supplierCode.toUpperCase()) ?? null) : null,
+            countryOfOrigin: origin,
             lengthIn: s.lengthIn,
             widthIn: s.widthIn,
             sqFt: Math.round((s.slabSqft ?? s.sqFt) * 100) / 100,
             salesQuotePrice: s.salesQuotePrice ?? null,
+            photoUrl: photoUrls[0] ?? null,
+            photoUrls,
           },
         ];
       })
@@ -245,6 +261,103 @@ async function handlePublicShowroom(
     next(err);
   }
 }
+
+function buildPublicBundlePhotoMap(
+  slug: string,
+  bundlePhotos: Array<{ id: number; bundleId: number }>,
+): Map<number, string[]> {
+  const map = new Map<number, string[]>();
+  const encodedSlug = encodeURIComponent(slug);
+  for (const photo of bundlePhotos) {
+    const url = `/api/public/showroom/${encodedSlug}/bundle-photos/${photo.id}`;
+    const list = map.get(photo.bundleId);
+    if (list) list.push(url);
+    else map.set(photo.bundleId, [url]);
+  }
+  return map;
+}
+
+function resolveMaterialSupplierCode(
+  material: Awaited<ReturnType<typeof loadSlabMaterialDetails>> extends Map<number, infer V> ? V | undefined : never,
+): string | null {
+  if (!material) return null;
+  return "stoneSupplierId" in material ? material.stoneSupplierId : material.supplierId;
+}
+
+router.get("/public/showroom/:slug/bundle-photos/:photoId", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const normalizedSlug = String(req.params.slug ?? "").trim().toLowerCase();
+    const photoId = Number(req.params.photoId);
+    if (!normalizedSlug || !Number.isInteger(photoId) || photoId <= 0) {
+      res.status(400).json({ error: "Invalid showroom photo request." });
+      return;
+    }
+
+    const [org] = await db
+      .select({ id: organizationsTable.id })
+      .from(organizationsTable)
+      .where(and(eq(organizationsTable.slug, normalizedSlug), eq(organizationsTable.status, "active")))
+      .limit(1);
+
+    if (!org) {
+      res.status(404).json({ error: "Showroom not found." });
+      return;
+    }
+
+    const result = await withTenantTransaction(org.id, async () => {
+      const [photo] = await db
+        .select()
+        .from(bundlePhotosTable)
+        .where(and(eq(bundlePhotosTable.organizationId, org.id), eq(bundlePhotosTable.id, photoId)))
+        .limit(1);
+      if (!photo) return null;
+
+      // Only expose photos for bundles that currently have at least one unheld public showroom slab.
+      const [publicSlab] = await db
+        .select({ id: slabsTable.id })
+        .from(slabsTable)
+        .where(
+          and(
+            eq(slabsTable.organizationId, org.id),
+            eq(slabsTable.bundleId, photo.bundleId),
+            eq(slabsTable.status, 1),
+            eq(slabsTable.whId, 2),
+            eq(slabsTable.movementStage, 15),
+            isNull(slabsTable.activeQuoteId),
+          ),
+        )
+        .limit(1);
+      if (!publicSlab) return null;
+      return photo;
+    });
+
+    if (!result || !isObjectPathAllowedForOrg(result.objectPath, org.id)) {
+      res.status(404).json({ error: "Bundle photo not available in public showroom." });
+      return;
+    }
+
+    const objectFile = await objectStorageService.getObjectEntityFile(result.objectPath);
+    const response = await objectStorageService.downloadObject(objectFile);
+    res.status(response.status);
+    res.setHeader("Content-Type", result.contentType || "image/jpeg");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    const servedBytes = Number(response.headers.get("content-length") ?? result.size ?? 0);
+    void recordTenantStorageUsage(org.id, { egressBytesDelta: servedBytes, requestsDelta: 1 });
+
+    if (response.body) {
+      Readable.fromWeb(response.body as ReadableStream<Uint8Array>).pipe(res);
+    } else {
+      res.end();
+    }
+  } catch (err) {
+    if (err instanceof ObjectNotFoundError) {
+      res.status(404).json({ error: "Bundle photo not found in storage." });
+      return;
+    }
+    next(err);
+  }
+});
 
 router.get("/public/showroom/:slug", (req: Request, res: Response, next: NextFunction) => {
   void handlePublicShowroom(String(req.params.slug ?? ""), res, next);

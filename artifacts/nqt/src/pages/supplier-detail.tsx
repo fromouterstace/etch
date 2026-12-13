@@ -42,6 +42,7 @@ import {
 } from "@/components/bits";
 import { SupplierInvoiceIngestDialog } from "@/components/supplier-invoice-ingest-dialog";
 import { ShipmentDocumentPacket, type ShipmentDocumentRecord } from "@/components/shipment-document-packet";
+import { BundlePhotoAssignment } from "@/components/bundle-photo-assignment";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -379,6 +380,13 @@ function SupplierOrderDetailsDialog({
                 supplierId={supplier.id}
                 supplierCode={supplier.supplierCode}
               />
+
+              {activeOrder.invoices.map((invRow) => (
+                <BundlePhotoAssignment
+                  key={`bundle-photos-${invRow.id}`}
+                  invoiceId={invRow.id}
+                />
+              ))}
             </div>
           </>
         )}
@@ -480,7 +488,7 @@ function SupplierLedgerTabContent({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Badge variant="secondary" className="text-[10px]">Invoice ({ord.invoices.length})</Badge>
                     <Badge variant={ord.hasPackingList ? "secondary" : "outline"} className="text-[10px]">{ord.hasPackingList ? "Packing List ✓" : "Packing List pending"}</Badge>
-                    <Badge variant="outline" className="text-[10px] font-mono">{ord.distinctDocTypes}/7 Shipping Docs</Badge>
+                    <Badge variant="outline" className="text-[10px] font-mono">{ord.distinctDocTypes}/8 Shipping Docs</Badge>
                   </div>
                 </td>
                 <td className={td + " font-mono text-xs whitespace-nowrap"}>{ord.invoiceDate ?? "—"}</td>
