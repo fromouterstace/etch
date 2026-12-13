@@ -319,6 +319,29 @@ export const qbrIdentifiersTable = tcfSchema.table(
   (table) => [uniqueIndex("qbr_identifiers_name_uidx").on(table.identifierName)],
 );
 
+export const productJourneyTable = tcfSchema.table(
+  "product_journey",
+  {
+    id: serial("id").primaryKey(),
+    stage: integer("stage").notNull(),
+    sitePrefix: integer("site_prefix").notNull(),
+    zoneLabel: text("zone_label").notNull(),
+    denPattern: text("den_pattern").notNull(),
+    movementMemoEvent: text("movement_memo_event").notNull(),
+    salesStage: integer("sales_stage"),
+    salesEvent: text("sales_event"),
+    operationsNotes: text("operations_notes").notNull().default(""),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("product_journey_stage_uidx").on(table.stage),
+    uniqueIndex("product_journey_den_pattern_uidx").on(table.denPattern),
+    check("product_journey_stage_range_chk", sql`${table.stage} BETWEEN -2 AND 20`),
+    check("product_journey_site_prefix_chk", sql`${table.sitePrefix} BETWEEN 0 AND 3`),
+  ],
+);
+
 export type StoneSupplierRow = typeof stoneSuppliersTable.$inferSelect;
 export type StoneClassRow = typeof stoneClassesTable.$inferSelect;
 export type StoneSpeciesRow = typeof stoneSpeciesTable.$inferSelect;
@@ -332,3 +355,4 @@ export type QbrBirthstoneTokenRow = typeof qbrBirthstoneTokensTable.$inferSelect
 export type QbrBirthstoneCompositionRow = typeof qbrBirthstoneCompositionsTable.$inferSelect;
 export type QbrSegmentRow = typeof qbrSegmentsTable.$inferSelect;
 export type QbrIdentifierRow = typeof qbrIdentifiersTable.$inferSelect;
+export type ProductJourneyRow = typeof productJourneyTable.$inferSelect;
