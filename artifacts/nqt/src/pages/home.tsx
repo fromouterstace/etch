@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
-import { ArrowRight, LogIn, LogOut, ShieldCheck } from "lucide-react";
+import { ArrowRight, LogOut, ShieldCheck } from "lucide-react";
 import { useAuth } from "@workspace/replit-auth-web";
 import { EtchPattern } from "@/components/etch-pattern";
 import { LandingFooter } from "@/components/landing-footer";
@@ -167,7 +167,6 @@ export function EtchLandingSurface({ mode = "home" }: { mode?: EtchLandingMode }
           </>
         )}
       </header>
-
       <main className="relative flex-1 flex items-end sm:items-center">
         <EtchPattern className="pointer-events-none absolute inset-0 h-full w-full" />
 
@@ -175,9 +174,7 @@ export function EtchLandingSurface({ mode = "home" }: { mode?: EtchLandingMode }
           <div className="rounded-2xl bg-[#F4F3EE] px-7 sm:px-12 pt-6 sm:pt-8 pb-7 sm:pb-9 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
             <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6">
               <div>
-                <p className="text-xs sm:text-sm font-semibold uppercase tracking-[0.18em] text-[#C83E2B]">
-                  SOLUTIONS LIFECYCLE MANAGER
-                </p>
+                <p className="text-xs sm:text-sm font-semibold uppercase tracking-[0.18em] text-[#C83E2B]">One business. one solution.</p>
                 <h1
                   data-testid="heading-etch-brand"
                   className="mt-2 select-none font-bold leading-[0.94] tracking-[-0.04em] text-[clamp(4.25rem,11vw,7.5rem)]"
@@ -237,7 +234,7 @@ export function EtchLandingSurface({ mode = "home" }: { mode?: EtchLandingMode }
                           <MicrosoftIcon />
                           Continue with Microsoft
                         </button>
-                        {mode === "trial" ? (
+                        {mode === "trial" && (
                           <Link
                             href="/onboarding"
                             data-testid="button-start-trial-wizard"
@@ -246,16 +243,6 @@ export function EtchLandingSurface({ mode = "home" }: { mode?: EtchLandingMode }
                             <ArrowRight className="h-4 w-4" />
                             Start your Organization&apos;s Freeish Trial
                           </Link>
-                        ) : (
-                          <button
-                            type="button"
-                            data-testid="button-login-replit"
-                            onClick={triggerReplitAuth}
-                            className="inline-flex items-center gap-2 rounded-full bg-[#DF3E2E] px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#C93425]"
-                          >
-                            <LogIn className="h-4 w-4" />
-                            Log In
-                          </button>
                         )}
                       </div>
                       {socialNotice && (
