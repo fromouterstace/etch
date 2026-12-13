@@ -175,26 +175,10 @@ CREATE INDEX IF NOT EXISTS slabs_material_order_row_idx
 CREATE INDEX IF NOT EXISTS slabs_physical_container_row_idx
   ON inventory.slabs (organization_id, physical_container_row_id);
 
-DO $$
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM information_schema.columns
-    WHERE table_schema = 'procurement'
-      AND table_name = 'supplier_invoice_items'
-      AND column_name = 'material_order_id'
-  ) AND NOT EXISTS (
-    SELECT 1 FROM information_schema.columns
-    WHERE table_schema = 'procurement'
-      AND table_name = 'supplier_invoice_items'
-      AND column_name = 'legacy_material_order_row_id'
-  ) THEN
-    ALTER TABLE procurement.supplier_invoice_items
-      RENAME COLUMN material_order_id TO legacy_material_order_row_id;
-  END IF;
-END $$;
+ALTER TABLE procurement.supplier_invoice_items
+  RENAME COLUMN material_order_id TO legacy_material_order_row_id;
 
 ALTER TABLE procurement.supplier_invoice_items
-  ADD COLUMN IF NOT EXISTS legacy_material_order_row_id integer REFERENCES procurement.containers(id),
   ADD COLUMN IF NOT EXISTS material_order_row_id integer REFERENCES procurement.material_orders(id);
 CREATE INDEX IF NOT EXISTS supplier_invoice_items_material_order_row_idx
   ON procurement.supplier_invoice_items (organization_id, material_order_row_id);
