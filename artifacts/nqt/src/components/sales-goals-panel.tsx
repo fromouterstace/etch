@@ -125,6 +125,10 @@ const GOAL_PRESETS: Array<{ name: string; items: Array<{ kpi: SalesGoalKpiKey; t
       { kpi: "average_deal_size", target: 8500 },
     ],
   },
+  {
+    name: "All 8 KPIs",
+    items: SALES_GOAL_KPI_CATALOG.map((item) => ({ kpi: item.kpi, target: item.defaultTarget })),
+  },
 ];
 
 function formatKpiValue(value: number, unit: KpiUnit): string {
@@ -370,6 +374,7 @@ function GoalEditorPanel({
 
 export function SalesGoalsPanel({
   monthLabel,
+  windowLabel,
   goal,
   metrics,
   canManageGoal,
@@ -377,11 +382,12 @@ export function SalesGoalsPanel({
   onSaveGoals,
 }: {
   monthLabel: string;
+  windowLabel: string;
   goal: SalesGoal | null | undefined;
   metrics: SalesRepDashboardMetrics;
   canManageGoal: boolean;
   isPending: boolean;
-  onSaveGoals: (targets: SalesGoalKpiTarget[]) => void;
+  onSaveGoals: (targets: SalesGoalKpiTarget[], onSaved: () => void) => void;
 }) {
   const activeTargets = resolveActiveTargets(goal);
   const [editing, setEditing] = useState(false);
@@ -391,7 +397,12 @@ export function SalesGoalsPanel({
     setDraftRows(
       activeTargets.length > 0
         ? toDraftRows(activeTargets)
-        : [{ kpi: "closed_revenue", target: "50000", label: "" }],
+        : [
+            { kpi: "closed_revenue", target: "50000", label: "" },
+            { kpi: "win_percentage", target: "35", label: "" },
+            { kpi: "quotes_count", target: "15", label: "" },
+            { kpi: "invoices_count", target: "8", label: "" },
+          ],
     );
     setEditing(true);
   };
@@ -425,8 +436,7 @@ export function SalesGoalsPanel({
         label: row.label.trim() || null,
       });
     }
-    onSaveGoals(parsed);
-    setEditing(false);
+    onSaveGoals(parsed, () => setEditing(false));
   };
 
   return (
@@ -441,8 +451,8 @@ export function SalesGoalsPanel({
           </p>
           <p className="mt-1 text-xs text-[#79847d]">
             {activeTargets.length > 0
-              ? `Tracking ${activeTargets.length} custom KPI ${activeTargets.length === 1 ? "goal" : "goals"} this month.`
-              : "No monthly KPI goals configured yet."}
+              ? `Tracking ${activeTargets.length} custom KPI ${activeTargets.length === 1 ? "goal" : "goals"} · actuals shown for ${windowLabel}.`
+              : `No KPI goals configured yet. Set targets across revenue, win %, quotes, invoices, and more.`}
           </p>
         </div>
         {canManageGoal && !editing && (

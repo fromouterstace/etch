@@ -8,12 +8,14 @@
 import type { SalesGoal } from './salesGoal';
 import type { SalesRepDashboardMetrics } from './salesRepDashboardMetrics';
 import type { SalesRepDashboardRep } from './salesRepDashboardRep';
+import type { SalesRepDashboardWindow } from './salesRepDashboardWindow';
 import type { SalesRepQuote } from './salesRepQuote';
 
 export interface SalesRepDashboard {
   rep: SalesRepDashboardRep;
   /** @pattern ^\d{4}-\d{2}$ */
   month: string;
+  window: SalesRepDashboardWindow;
   goal: SalesGoal | null;
   metrics: SalesRepDashboardMetrics;
   quotes: SalesRepQuote[];

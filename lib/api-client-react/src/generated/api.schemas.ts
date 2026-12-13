@@ -1340,6 +1340,28 @@ export type SalesRepDashboardRep = {
   role: string;
 };
 
+export type SalesRepDashboardWindowRange = typeof SalesRepDashboardWindowRange[keyof typeof SalesRepDashboardWindowRange];
+
+
+export const SalesRepDashboardWindowRange = {
+  mtd: 'mtd',
+  '30d': '30d',
+  '60d': '60d',
+  '90d': '90d',
+  ytd: 'ytd',
+  all: 'all',
+  custom: 'custom',
+} as const;
+
+export type SalesRepDashboardWindow = {
+  range: SalesRepDashboardWindowRange;
+  label: string;
+  /** @nullable */
+  from: string | null;
+  /** @nullable */
+  to: string | null;
+};
+
 export type SalesRepDashboardMetrics = {
   openQuoteCount: number;
   openQuoteValue: number;
@@ -1358,6 +1380,7 @@ export interface SalesRepDashboard {
   rep: SalesRepDashboardRep;
   /** @pattern ^\d{4}-\d{2}$ */
   month: string;
+  window: SalesRepDashboardWindow;
   goal: SalesGoal | null;
   metrics: SalesRepDashboardMetrics;
   quotes: SalesRepQuote[];
@@ -2238,4 +2261,25 @@ export type GetSalesInvoice200 = {
 export type ListQuotesParams = {
   stage?: number;
 };
+
+export type GetSalesRepDashboardParams = {
+  range?: GetSalesRepDashboardRange;
+  /** @pattern ^\d{4}-\d{2}-\d{2}$ */
+  from?: string;
+  /** @pattern ^\d{4}-\d{2}-\d{2}$ */
+  to?: string;
+};
+
+export type GetSalesRepDashboardRange = typeof GetSalesRepDashboardRange[keyof typeof GetSalesRepDashboardRange];
+
+
+export const GetSalesRepDashboardRange = {
+  mtd: 'mtd',
+  '30d': '30d',
+  '60d': '60d',
+  '90d': '90d',
+  ytd: 'ytd',
+  all: 'all',
+  custom: 'custom',
+} as const;
 

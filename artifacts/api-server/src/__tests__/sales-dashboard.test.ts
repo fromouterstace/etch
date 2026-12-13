@@ -4,6 +4,7 @@ import {
   canSetSalesGoals,
   computeSalesDashboardMetrics,
   isSalesRepUser,
+  resolveSalesDashboardWindow,
   salesRepSlug,
 } from "../lib/sales-dashboard.js";
 
@@ -43,5 +44,18 @@ describe("Sales Rep Dashboard — ownership, goals and monthly KPIs", () => {
       [salesRepSlug("Stacy Bradford"), isSalesRepUser(director), canSetSalesGoals(leader), canSetSalesGoals({ team: "WH", role: "LEAD" })],
       ["stacy-bradford", true, true, false],
     );
+  });
+
+  it("resolves 30d, 60d, 90d, and custom date windows deterministically", () => {
+    const fixedNow = new Date("2026-12-13T12:00:00Z");
+    const w30 = resolveSalesDashboardWindow({ range: "30d", now: fixedNow });
+    const w60 = resolveSalesDashboardWindow({ range: "60d", now: fixedNow });
+    const w90 = resolveSalesDashboardWindow({ range: "90d", now: fixedNow });
+    const wCustom = resolveSalesDashboardWindow({ range: "custom", from: "2026-10-01", to: "2026-11-15", now: fixedNow });
+
+    assert.equal(w30.from, "2026-11-14");
+    assert.equal(w60.from, "2026-10-15");
+    assert.equal(w90.from, "2026-09-15");
+    assert.equal(wCustom.label, "2026-10-01 to 2026-11-15");
   });
 });

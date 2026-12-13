@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
@@ -15,10 +15,13 @@ import {
   getGetSalesRepDashboardQueryKey,
   useGetSalesRepDashboard,
   useSetSalesRepGoal,
+  type GetSalesRepDashboardRange,
   type SalesGoalKpiTarget,
   type SalesRepQuote,
 } from "@workspace/api-client-react";
 import { SalesGoalsPanel } from "@/components/sales-goals-panel";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
 import { ErrorState } from "@/components/bits";
 import { useToast } from "@/hooks/use-toast";
 import { useOperator } from "@/lib/operator";
@@ -166,12 +169,66 @@ function QuoteRow({ quote }: { quote: SalesRepQuote }) {
   );
 }
 
-function SalesRepHeader({ rep, month }: { rep: { fullName: string; role: string; userCode: string }; month: string }) {
+const DASHBOARD_RANGE_OPTIONS: Array<{ value: GetSalesRepDashboardRange; label: string }> = [
+  { value: "mtd", label: "Month to Date" },
+  { value: "30d", label: "Last 30 Days" },
+  { value: "60d", label: "Last 60 Days" },
+  { value: "90d", label: "Last 90 Days" },
+  { value: "ytd", label: "Year to Date" },
+  { value: "all", label: "All Time" },
+  { value: "custom", label: "Custom Range" },
+];
+
+function defaultCustomFrom(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 29);
+  return d.toISOString().slice(0, 10);
+}
+
+function defaultCustomTo(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function isClosedItemInWindow(
+  q: SalesRepQuote,
+  from: string | null | undefined,
+  to: string | null | undefined,
+): boolean {
+  if (!from && !to) return true;
+  const raw = q.paidAt || q.cancelledAt || q.invoicedAt || q.quotedAt || q.createdAt;
+  const day = raw ? raw.slice(0, 10) : "";
+  if (!day) return true;
+  if (from && day < from) return false;
+  if (to && day > to) return false;
+  return true;
+}
+
+function SalesRepHeader({
+  rep,
+  month,
+  windowLabel,
+  range,
+  customFrom,
+  customTo,
+  onRangeChange,
+  onCustomFromChange,
+  onCustomToChange,
+}: {
+  rep: { fullName: string; role: string; userCode: string };
+  month: string;
+  windowLabel: string;
+  range: GetSalesRepDashboardRange;
+  customFrom: string;
+  customTo: string;
+  onRangeChange: (v: GetSalesRepDashboardRange) => void;
+  onCustomFromChange: (v: string) => void;
+  onCustomToChange: (v: string) => void;
+}) {
   return (
     <header className="relative overflow-hidden rounded-2xl border border-[#d5ddd4] bg-[#e9eee7] px-5 py-6 sm:px-8 sm:py-8">
       <div className="pointer-events-none absolute -right-20 -top-32 h-80 w-80 rounded-full border border-[#c7d4c9] opacity-70" />
       <div className="pointer-events-none absolute -right-5 -top-16 h-64 w-64 rounded-full border border-[#c7d4c9] opacity-60" />
-      <div className="relative flex flex-col justify-between gap-5 md:flex-row md:items-end">
+      <div className="relative flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
         <div>
           <div className="mb-3 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.19em] text-[#60766b]">
             <span className="h-1.5 w-1.5 rounded-full bg-[#66856d]" />
@@ -183,11 +240,53 @@ function SalesRepHeader({ rep, month }: { rep: { fullName: string; role: string;
           <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[#67776e]">
             <span>{rep.role}</span><span aria-hidden="true">·</span><span>{rep.userCode}</span><span aria-hidden="true">·</span>
             <span data-testid="text-rep-month">{monthName(month)}</span>
+            <span aria-hidden="true">·</span>
+            <span data-testid="text-rep-window" className="font-medium text-[#2f5245]">{windowLabel}</span>
           </p>
         </div>
-        <div className="flex items-center gap-2 self-start rounded-full border border-[#cbd7cc] bg-[#f6f7f2]/75 px-3 py-2 text-[11px] font-medium text-[#597064] md:self-auto">
-          <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
-          Month to date
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 rounded-xl border border-[#cbd7cc] bg-[#f6f7f2]/90 px-3 py-1.5">
+            <CalendarDays className="h-3.5 w-3.5 text-[#597064]" aria-hidden="true" />
+            <span className="text-[11px] font-medium text-[#597064]">Period</span>
+            <Select value={range} onValueChange={(v) => onRangeChange(v as GetSalesRepDashboardRange)}>
+              <SelectTrigger
+                data-testid="select-sales-dashboard-range"
+                className="h-8 w-[150px] border-[#d3dcd2] bg-white text-xs font-medium text-[#233c33]"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {DASHBOARD_RANGE_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {range === "custom" && (
+            <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#cbd7cc] bg-[#f6f7f2]/90 px-3 py-1.5">
+              <Input
+                type="date"
+                data-testid="input-sales-range-from"
+                aria-label="Custom window start date"
+                value={customFrom}
+                onChange={(e) => onCustomFromChange(e.target.value)}
+                className="h-8 w-[138px] border-[#d3dcd2] bg-white font-mono text-xs"
+              />
+              <span className="text-xs text-[#67776e]">to</span>
+              <Input
+                type="date"
+                data-testid="input-sales-range-to"
+                aria-label="Custom window end date"
+                value={customTo}
+                onChange={(e) => onCustomToChange(e.target.value)}
+                className="h-8 w-[138px] border-[#d3dcd2] bg-white font-mono text-xs"
+              />
+            </div>
+          )}
         </div>
       </div>
     </header>
@@ -359,21 +458,34 @@ function PartialPaymentInvoicesTable({ items }: { items: SalesRepQuote[] }) {
   );
 }
 
+function canManageSalesGoal(user: ReturnType<typeof useOperator>["user"]): boolean {
+  if (!user) return false;
+  if (user.canApproveDeletionKey === "owner" || user.canApproveDeletionKey === "finance_admin") {
+    return true;
+  }
+  return (
+    user.team?.trim().toUpperCase() === "SALES" &&
+    ["SLM", "LEAD", "DIR", "SALES MANAGER", "SALES LEADER", "SALES DIRECTOR"].includes(
+      user.role.trim().toUpperCase(),
+    )
+  );
+}
+
 export default function SalesRepDashboard({ params }: Props) {
   const username = params.username;
-  const { data, isLoading, isError, error, refetch } = useGetSalesRepDashboard(username);
+  const [range, setRange] = useState<GetSalesRepDashboardRange>("mtd");
+  const [customFrom, setCustomFrom] = useState(defaultCustomFrom);
+  const [customTo, setCustomTo] = useState(defaultCustomTo);
+  const queryParams = useMemo(
+    () => (range === "custom" ? { range, from: customFrom, to: customTo } : { range }),
+    [range, customFrom, customTo],
+  );
+  const { data, isLoading, isError, error, refetch } = useGetSalesRepDashboard(username, queryParams);
   const { user, code, salesRepCode, setSalesRepCode } = useOperator();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const goalMutation = useSetSalesRepGoal();
-
-  const canManageGoal =
-    user?.canApproveDeletionKey === "owner" ||
-    user?.canApproveDeletionKey === "finance_admin" ||
-    (user?.team?.trim().toUpperCase() === "SALES" &&
-      ["SLM", "LEAD", "DIR", "SALES MANAGER", "SALES LEADER", "SALES DIRECTOR"].includes(
-        user.role.trim().toUpperCase(),
-      ));
+  const canManageGoal = canManageSalesGoal(user);
 
   useEffect(() => {
     if (data && data.rep.userCode !== salesRepCode) setSalesRepCode(data.rep.userCode);
@@ -384,8 +496,12 @@ export default function SalesRepDashboard({ params }: Props) {
     () => partitionSalesDashboardSections(quotes),
     [quotes],
   );
+  const windowedClosedItems = useMemo(
+    () => closedItems.filter((q) => isClosedItemInWindow(q, data?.window?.from, data?.window?.to)),
+    [closedItems, data?.window?.from, data?.window?.to],
+  );
 
-  const saveGoals = (kpiTargets: SalesGoalKpiTarget[]) => {
+  const saveGoals = (kpiTargets: SalesGoalKpiTarget[], onSaved: () => void) => {
     if (!data || !code) return;
     const closedRevenueTarget =
       kpiTargets.find((item) => item.kpi === "closed_revenue")?.target ?? 0;
@@ -393,10 +509,12 @@ export default function SalesRepDashboard({ params }: Props) {
       { username, data: { month: data.month, amount: closedRevenueTarget, kpiTargets, setBy: code } },
       {
         onSuccess: () => {
+          onSaved();
+          void queryClient.invalidateQueries({ queryKey: getGetSalesRepDashboardQueryKey(username, queryParams) });
           void queryClient.invalidateQueries({ queryKey: getGetSalesRepDashboardQueryKey(username) });
           toast({
             title: "Monthly KPI goals saved",
-            description: `${data.rep.fullName}'s ${monthName(data.month)} KPI targets are updated.`,
+            description: `${data.rep.fullName}'s ${monthName(data.month)} KPI targets (${kpiTargets.length}) are updated.`,
           });
         },
         onError: (saveError) => {
@@ -424,25 +542,37 @@ export default function SalesRepDashboard({ params }: Props) {
     return <ErrorState onRetry={() => void refetch()} msg={errMsg(error)} />;
   }
 
-  const { rep, month, goal, metrics } = data;
+  const { rep, month, window: activeWindow, goal, metrics } = data;
+  const periodLabel = activeWindow?.label ?? "Month to Date";
 
   return (
     <main className="mx-auto w-full max-w-[1440px] space-y-6 pb-8 text-[#253a33]">
-      <SalesRepHeader rep={rep} month={month} />
+      <SalesRepHeader
+        rep={rep}
+        month={month}
+        windowLabel={periodLabel}
+        range={range}
+        customFrom={customFrom}
+        customTo={customTo}
+        onRangeChange={setRange}
+        onCustomFromChange={setCustomFrom}
+        onCustomToChange={setCustomTo}
+      />
 
-      <section aria-label={`${monthName(month)} performance metrics`} className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <section aria-label={`${periodLabel} performance metrics`} className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Metric label="Open quote value" value={money(metrics.openQuoteValue)} note={`${metrics.openQuoteCount} active quotes`} icon={Clock3} accent testId="metric-open-quote-value" />
-        <Metric label="Quoted revenue" value={money(metrics.quotedRevenue)} note={`${metrics.quotesCount} quotes this month`} icon={FileText} testId="metric-quoted-revenue" />
-        <Metric label="Invoiced revenue" value={money(metrics.invoicedRevenue)} note={`${metrics.invoicesCount} invoices this month`} icon={CircleDollarSign} testId="metric-invoiced-revenue" />
+        <Metric label="Quoted revenue" value={money(metrics.quotedRevenue)} note={`${metrics.quotesCount} quotes · ${periodLabel}`} icon={FileText} testId="metric-quoted-revenue" />
+        <Metric label="Invoiced revenue" value={money(metrics.invoicedRevenue)} note={`${metrics.invoicesCount} invoices · ${periodLabel}`} icon={CircleDollarSign} testId="metric-invoiced-revenue" />
         <Metric label="Closed revenue" value={money(metrics.closedRevenue)} note={`${metrics.wonCount} won · ${metrics.lostCount} lost`} icon={BadgeCheck} testId="metric-closed-revenue" />
         <Metric label="Open quotes" value={String(metrics.openQuoteCount)} note={`${money(metrics.openQuoteValue)} in pipeline`} icon={FileText} testId="metric-open-quote-count" />
-        <Metric label="Won" value={String(metrics.wonCount)} note="Closed sales" icon={ArrowUpRight} testId="metric-won-count" />
-        <Metric label="Lost" value={String(metrics.lostCount)} note="Closed opportunities" icon={ArrowDownRight} testId="metric-lost-count" />
-        <Metric label="Win percentage" value={`${Number(metrics.winPercentage).toFixed(1)}%`} note="Won share of closed quotes" icon={Trophy} testId="metric-win-percentage" />
+        <Metric label="Won" value={String(metrics.wonCount)} note={`Closed sales · ${periodLabel}`} icon={ArrowUpRight} testId="metric-won-count" />
+        <Metric label="Lost" value={String(metrics.lostCount)} note={`Closed opportunities · ${periodLabel}`} icon={ArrowDownRight} testId="metric-lost-count" />
+        <Metric label="Win percentage" value={`${Number(metrics.winPercentage).toFixed(1)}%`} note={`Won share · ${periodLabel}`} icon={Trophy} testId="metric-win-percentage" />
       </section>
 
       <SalesGoalsPanel
         monthLabel={monthName(month)}
+        windowLabel={periodLabel}
         goal={goal}
         metrics={metrics}
         canManageGoal={canManageGoal}
@@ -487,12 +617,12 @@ export default function SalesRepDashboard({ params }: Props) {
       </DashboardSectionCard>
 
       <DashboardSectionCard
-        kicker="Completed & Archived"
+        kicker={`Completed & Archived · ${periodLabel}`}
         title="Closed Quotes & Invoices"
-        subtitle={`Paid-in-full sales, lost opportunities, and closed drafts for ${rep.fullName}.`}
-        count={closedItems.length}
-        emptyTitle="No closed quotes or invoices yet"
-        emptyHint="Completed sales, lost quotes, and closed drafts will appear here."
+        subtitle={`Paid-in-full sales, lost opportunities, and closed drafts for ${rep.fullName} (${periodLabel}).`}
+        count={windowedClosedItems.length}
+        emptyTitle="No closed quotes or invoices in this period"
+        emptyHint="Try expanding the date window above (30, 60, 90 days, or All Time) to view earlier closed records."
         testId="section-closed-quotes-invoices"
       >
         <table className="w-full min-w-[650px] text-left">
@@ -506,7 +636,7 @@ export default function SalesRepDashboard({ params }: Props) {
             </tr>
           </thead>
           <tbody>
-            {closedItems.map((quote) => (
+            {windowedClosedItems.map((quote) => (
               <QuoteRow key={quote.id} quote={quote} />
             ))}
           </tbody>

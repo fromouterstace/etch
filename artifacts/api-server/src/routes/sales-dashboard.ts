@@ -11,6 +11,7 @@ import {
 } from "@workspace/db";
 import {
   GetSalesRepDashboardParams,
+  GetSalesRepDashboardQueryParams,
   GetSalesRepDashboardResponse,
   SetSalesRepGoalBody,
   SetSalesRepGoalParams,
@@ -21,6 +22,7 @@ import {
   canSetSalesGoals,
   computeSalesDashboardMetrics,
   isSalesRepUser,
+  resolveSalesDashboardWindow,
   salesRepSlug,
 } from "../lib/sales-dashboard";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
@@ -118,6 +120,11 @@ router.get("/sales/:username/dashboard", async (req, res, next): Promise<void> =
       res.status(400).json({ error: params.error.message });
       return;
     }
+    const query = GetSalesRepDashboardQueryParams.safeParse(req.query);
+    if (!query.success) {
+      res.status(400).json({ error: query.error.message });
+      return;
+    }
     const orgId = getTenantOrgId(req);
     const username = params.data.username;
     const rep = await findSalesRep(username, orgId);
@@ -127,6 +134,11 @@ router.get("/sales/:username/dashboard", async (req, res, next): Promise<void> =
     }
 
     const month = new Date().toISOString().slice(0, 7);
+    const window = resolveSalesDashboardWindow({
+      range: query.data.range,
+      from: query.data.from,
+      to: query.data.to,
+    });
 
     const [quotes, [goal], invoices, payments] = await Promise.all([
       db
@@ -177,8 +189,14 @@ router.get("/sales/:username/dashboard", async (req, res, next): Promise<void> =
         role: rep.role,
       },
       month,
+      window: {
+        range: window.range,
+        label: window.label,
+        from: window.from,
+        to: window.to,
+      },
       goal: goal ? serializeGoal(goal, month) : null,
-      metrics: computeSalesDashboardMetrics(quotes, month),
+      metrics: computeSalesDashboardMetrics(quotes, window),
       quotes: quotes.map((quote) => ({
         id: quote.id,
         quoteCode: quote.quoteCode,

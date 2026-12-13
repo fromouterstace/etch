@@ -1855,13 +1855,31 @@ paths:
     get:
       operationId: getSalesRepDashboard
       tags: [quotes]
-      summary: Get a sales representative dashboard and monthly performance metrics
+      summary: Get a sales representative dashboard and customizable date-window performance metrics
       parameters:
         - name: username
           in: path
           required: true
           schema:
             type: string
+        - name: range
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [mtd, 30d, 60d, 90d, ytd, all, custom]
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}-\\d{2}$"
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}-\\d{2}$"
       responses:
         "200":
           description: Sales rep summary, monthly goal and complete quote history
@@ -3699,7 +3717,7 @@ components:
 
     SalesRepDashboard:
       type: object
-      required: [rep, month, goal, metrics, quotes]
+      required: [rep, month, window, goal, metrics, quotes]
       properties:
         rep:
           type: object
@@ -3710,6 +3728,14 @@ components:
             fullName: { type: string }
             role: { type: string }
         month: { type: string, pattern: "^\\d{4}-\\d{2}$" }
+        window:
+          type: object
+          required: [range, label, from, to]
+          properties:
+            range: { type: string, enum: [mtd, 30d, 60d, 90d, ytd, all, custom] }
+            label: { type: string }
+            from: { type: ["string", "null"] }
+            to: { type: ["string", "null"] }
         goal:
           oneOf:
             - $ref: "#/components/schemas/SalesGoal"

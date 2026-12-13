@@ -3265,10 +3265,20 @@ export const CreateQuoteResponse = zod.object({
 
 
 /**
- * @summary Get a sales representative dashboard and monthly performance metrics
+ * @summary Get a sales representative dashboard and customizable date-window performance metrics
  */
 export const GetSalesRepDashboardParams = zod.object({
   "username": zod.coerce.string()
+})
+
+export const getSalesRepDashboardQueryFromRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+export const getSalesRepDashboardQueryToRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+
+
+export const GetSalesRepDashboardQueryParams = zod.object({
+  "range": zod.enum(['mtd', '30d', '60d', '90d', 'ytd', 'all', 'custom']).optional(),
+  "from": zod.coerce.string().regex(getSalesRepDashboardQueryFromRegExp).optional(),
+  "to": zod.coerce.string().regex(getSalesRepDashboardQueryToRegExp).optional()
 })
 
 export const getSalesRepDashboardResponseMonthRegExp = new RegExp('^\\d{4}-\\d{2}$');
@@ -3289,6 +3299,12 @@ export const GetSalesRepDashboardResponse = zod.object({
   "role": zod.string()
 }),
   "month": zod.string().regex(getSalesRepDashboardResponseMonthRegExp),
+  "window": zod.object({
+  "range": zod.enum(['mtd', '30d', '60d', '90d', 'ytd', 'all', 'custom']),
+  "label": zod.string(),
+  "from": zod.string().nullable(),
+  "to": zod.string().nullable()
+}),
   "goal": zod.union([zod.object({
   "month": zod.string().regex(getSalesRepDashboardResponseGoalOneMonthRegExp),
   "amount": zod.number().min(getSalesRepDashboardResponseGoalOneAmountMin),

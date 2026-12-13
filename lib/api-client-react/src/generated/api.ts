@@ -49,6 +49,7 @@ import type {
   GetInventoryRollupsParams,
   GetPlatformOrganizationBillingParams,
   GetSalesInvoice200,
+  GetSalesRepDashboardParams,
   GovernanceRole,
   HealthStatus,
   InventoryRollups,
@@ -6924,20 +6925,29 @@ export const useCreateQuote = <TError = ErrorType<unknown>,
       return useMutation(getCreateQuoteMutationOptions(options), queryClient);
     }
 
-export const getGetSalesRepDashboardUrl = (username: string,) => {
+export const getGetSalesRepDashboardUrl = (username: string,
+    params?: GetSalesRepDashboardParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/sales/${username}/dashboard`
+  return stringifiedParams.length > 0 ? `/api/sales/${username}/dashboard?${stringifiedParams}` : `/api/sales/${username}/dashboard`
 }
 
 /**
- * @summary Get a sales representative dashboard and monthly performance metrics
+ * @summary Get a sales representative dashboard and customizable date-window performance metrics
  */
-export const getSalesRepDashboard = async (username: string, options?: Parameters<typeof customFetch>[1]): Promise<SalesRepDashboard> => {
+export const getSalesRepDashboard = async (username: string,
+    params?: GetSalesRepDashboardParams, options?: Parameters<typeof customFetch>[1]): Promise<SalesRepDashboard> => {
 
-  return customFetch<SalesRepDashboard>(getGetSalesRepDashboardUrl(username),
+  return customFetch<SalesRepDashboard>(getGetSalesRepDashboardUrl(username,params),
   {
     ...options,
     method: 'GET'
@@ -6950,23 +6960,25 @@ export const getSalesRepDashboard = async (username: string, options?: Parameter
 
 
 
-export const getGetSalesRepDashboardQueryKey = (username: string,) => {
+export const getGetSalesRepDashboardQueryKey = (username: string,
+    params?: GetSalesRepDashboardParams,) => {
     return [
-    `/api/sales/${username}/dashboard`
+    `/api/sales/${username}/dashboard`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetSalesRepDashboardQueryOptions = <TData = Awaited<ReturnType<typeof getSalesRepDashboard>>, TError = ErrorType<ErrorEnvelope>>(username: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSalesRepDashboard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getGetSalesRepDashboardQueryOptions = <TData = Awaited<ReturnType<typeof getSalesRepDashboard>>, TError = ErrorType<ErrorEnvelope>>(username: string,
+    params?: GetSalesRepDashboardParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSalesRepDashboard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetSalesRepDashboardQueryKey(username);
+  const queryKey =  queryOptions?.queryKey ?? getGetSalesRepDashboardQueryKey(username,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSalesRepDashboard>>> = ({ signal }) => getSalesRepDashboard(username, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSalesRepDashboard>>> = ({ signal }) => getSalesRepDashboard(username,params, { signal, ...requestOptions });
 
 
 
@@ -6979,9 +6991,10 @@ export type GetSalesRepDashboardQueryResult = NonNullable<Awaited<ReturnType<typ
 export type GetSalesRepDashboardQueryError = ErrorType<ErrorEnvelope>
 
 
-/** @summary Get a sales representative dashboard and monthly performance metrics */
+/** @summary Get a sales representative dashboard and customizable date-window performance metrics */
 export function useGetSalesRepDashboard<TData = Awaited<ReturnType<typeof getSalesRepDashboard>>, TError = ErrorType<ErrorEnvelope>>(
- username: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSalesRepDashboard>>, TError, TData>> & Pick<
+ username: string,
+    params: undefined |  GetSalesRepDashboardParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSalesRepDashboard>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getSalesRepDashboard>>,
           TError,
@@ -6990,9 +7003,10 @@ export function useGetSalesRepDashboard<TData = Awaited<ReturnType<typeof getSal
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/** @summary Get a sales representative dashboard and monthly performance metrics */
+/** @summary Get a sales representative dashboard and customizable date-window performance metrics */
 export function useGetSalesRepDashboard<TData = Awaited<ReturnType<typeof getSalesRepDashboard>>, TError = ErrorType<ErrorEnvelope>>(
- username: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSalesRepDashboard>>, TError, TData>> & Pick<
+ username: string,
+    params?: GetSalesRepDashboardParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSalesRepDashboard>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getSalesRepDashboard>>,
           TError,
@@ -7001,18 +7015,20 @@ export function useGetSalesRepDashboard<TData = Awaited<ReturnType<typeof getSal
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/** @summary Get a sales representative dashboard and monthly performance metrics */
+/** @summary Get a sales representative dashboard and customizable date-window performance metrics */
 export function useGetSalesRepDashboard<TData = Awaited<ReturnType<typeof getSalesRepDashboard>>, TError = ErrorType<ErrorEnvelope>>(
- username: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSalesRepDashboard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ username: string,
+    params?: GetSalesRepDashboardParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSalesRepDashboard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/** @summary Get a sales representative dashboard and monthly performance metrics */
+/** @summary Get a sales representative dashboard and customizable date-window performance metrics */
 export function useGetSalesRepDashboard<TData = Awaited<ReturnType<typeof getSalesRepDashboard>>, TError = ErrorType<ErrorEnvelope>>(
- username: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSalesRepDashboard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ username: string,
+    params?: GetSalesRepDashboardParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSalesRepDashboard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetSalesRepDashboardQueryOptions(username,options)
+  const queryOptions = getGetSalesRepDashboardQueryOptions(username,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
