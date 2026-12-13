@@ -866,6 +866,35 @@ paths:
                 items:
                   $ref: "#/components/schemas/PhysicalContainer"
 
+  /physical-containers/{id}/advance:
+    post:
+      operationId: advancePhysicalContainerStage
+      tags: [inventory]
+      summary: Advance a physical container and its material orders
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StageTransitionInput"
+      responses:
+        "200":
+          description: Updated physical container with its material orders
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PhysicalContainer"
+        "404":
+          description: Physical container not found
+        "409":
+          description: Physical container or child material orders are inconsistent
+
   /containers:
     get:
       operationId: listContainers
@@ -2535,6 +2564,10 @@ components:
         - vendorInvoiceNumber
         - denCode
         - movementStage
+        - stageLabel
+        - whId
+        - bundleCount
+        - slabCount
         - status
         - materialOrders
         - createdAt
@@ -2546,6 +2579,10 @@ components:
         etaDate: { type: ["string", "null"] }
         denCode: { type: string }
         movementStage: { type: integer }
+        stageLabel: { type: string }
+        whId: { type: integer }
+        bundleCount: { type: integer }
+        slabCount: { type: integer }
         status: { type: integer }
         materialOrders:
           type: array

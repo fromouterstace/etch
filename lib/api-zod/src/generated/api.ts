@@ -1618,6 +1618,10 @@ export const ListPhysicalContainersResponseItem = zod.object({
   "etaDate": zod.string().nullish(),
   "denCode": zod.string(),
   "movementStage": zod.int(),
+  "stageLabel": zod.string(),
+  "whId": zod.int(),
+  "bundleCount": zod.int(),
+  "slabCount": zod.int(),
   "status": zod.int(),
   "materialOrders": zod.array(zod.object({
   "rowId": zod.int(),
@@ -1646,6 +1650,88 @@ export const ListPhysicalContainersResponseItem = zod.object({
   "createdAt": zod.string()
 })
 export const ListPhysicalContainersResponse = zod.array(ListPhysicalContainersResponseItem)
+
+
+/**
+ * @summary Advance a physical container and its material orders
+ */
+export const AdvancePhysicalContainerStageParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const advancePhysicalContainerStageBodyPerformedByMin = 1;
+
+export const advancePhysicalContainerStageBodyTargetStageMin = 7;
+export const advancePhysicalContainerStageBodyTargetStageMax = 15;
+
+export const advancePhysicalContainerStageBodyWhLocationIdMin = 1;
+export const advancePhysicalContainerStageBodyWhLocationIdMax = 10;
+
+export const advancePhysicalContainerStageBodyWhSlotMin = 0;
+export const advancePhysicalContainerStageBodyWhSlotMax = 9;
+
+export const advancePhysicalContainerStageBodySalesQuotePriceMin = 0;
+
+
+
+export const AdvancePhysicalContainerStageBody = zod.object({
+  "performedBy": zod.string().min(advancePhysicalContainerStageBodyPerformedByMin),
+  "notes": zod.string().optional(),
+  "targetStage": zod.int().min(advancePhysicalContainerStageBodyTargetStageMin).max(advancePhysicalContainerStageBodyTargetStageMax).optional(),
+  "whLocationId": zod.int().min(advancePhysicalContainerStageBodyWhLocationIdMin).max(advancePhysicalContainerStageBodyWhLocationIdMax).optional(),
+  "whSlot": zod.int().min(advancePhysicalContainerStageBodyWhSlotMin).max(advancePhysicalContainerStageBodyWhSlotMax).optional(),
+  "supplierBundleCode": zod.string().optional(),
+  "supplierBlockCode": zod.string().optional(),
+  "salesQuotePrice": zod.number().min(advancePhysicalContainerStageBodySalesQuotePriceMin).optional(),
+  "invoiceReviewConfirmed": zod.boolean().optional()
+})
+
+export const advancePhysicalContainerStageResponseContainerIdRegExp = new RegExp('^[A-Z]{4}[0-9]{7}$');
+export const advancePhysicalContainerStageResponseMaterialOrdersItemMaterialOrderIdRegExp = new RegExp('^[0-9]+\\.[0-9]+\\.[A-Z0-9]{12}$');
+export const advancePhysicalContainerStageResponseMaterialOrdersItemMaterialOrderCodeRegExp = new RegExp('^[A-Z0-9]{12}$');
+export const advancePhysicalContainerStageResponseMaterialOrdersItemMaterialCodeRegExp = new RegExp('^[A-Z0-9]{9}$');
+export const advancePhysicalContainerStageResponseMaterialOrdersItemStoneSupplierIdRegExp = new RegExp('^[A-Z0-9]{3}$');
+
+
+export const AdvancePhysicalContainerStageResponse = zod.object({
+  "rowId": zod.int(),
+  "orderId": zod.string().nullish(),
+  "containerId": zod.string().regex(advancePhysicalContainerStageResponseContainerIdRegExp),
+  "vendorInvoiceNumber": zod.string(),
+  "etaDate": zod.string().nullish(),
+  "denCode": zod.string(),
+  "movementStage": zod.int(),
+  "stageLabel": zod.string(),
+  "whId": zod.int(),
+  "bundleCount": zod.int(),
+  "slabCount": zod.int(),
+  "status": zod.int(),
+  "materialOrders": zod.array(zod.object({
+  "rowId": zod.int(),
+  "orderId": zod.string().nullish(),
+  "physicalContainerRowId": zod.int().nullish(),
+  "containerId": zod.string().nullish(),
+  "materialOrderId": zod.string().regex(advancePhysicalContainerStageResponseMaterialOrdersItemMaterialOrderIdRegExp),
+  "materialOrderCode": zod.string().regex(advancePhysicalContainerStageResponseMaterialOrdersItemMaterialOrderCodeRegExp),
+  "materialCode": zod.string().regex(advancePhysicalContainerStageResponseMaterialOrdersItemMaterialCodeRegExp),
+  "materialName": zod.string(),
+  "materialDescription": zod.string(),
+  "stoneSupplierId": zod.string().regex(advancePhysicalContainerStageResponseMaterialOrdersItemStoneSupplierIdRegExp),
+  "supplierName": zod.string(),
+  "stoneClassId": zod.string().optional(),
+  "stoneClassName": zod.string().optional(),
+  "stoneSpeciesId": zod.string().optional(),
+  "stoneSpeciesName": zod.string().optional(),
+  "stoneFinishId": zod.string().optional(),
+  "stoneFinishName": zod.string().optional(),
+  "defaultPricePerSqFt": zod.number().nullish(),
+  "bundleCount": zod.int(),
+  "slabCount": zod.int(),
+  "status": zod.int(),
+  "createdAt": zod.string()
+})),
+  "createdAt": zod.string()
+})
 
 
 /**

@@ -2,8 +2,8 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, Search, ChevronRight, Container as Ship, Package, Square, Layers, MapPin } from "lucide-react";
 import {
-  useListContainers, useListBundles, useListSlabs, useListBirthstones, useCreateContainer, useCreateBundle,
-  useAdvanceContainerStage, useAdvanceBundleStage, type Birthstone, type Bundle, type BundleInput, type Container, type ContainerInput, type Slab,
+  useListContainers, useListPhysicalContainers, useListBundles, useListSlabs, useListBirthstones, useCreateContainer, useCreateBundle,
+  useAdvancePhysicalContainerStage, useAdvanceBundleStage, type Birthstone, type Bundle, type BundleInput, type Container, type ContainerInput, type PhysicalContainer, type Slab,
 } from "@workspace/api-client-react";
 import { Empty, ErrorState, TableSkeleton, Den, Qbr, Stage, Birth, th, td, rowCls } from "@/components/bits";
 import { Button } from "@/components/ui/button";
@@ -34,68 +34,12 @@ function AdvBtn({ onClick, pending, id }: { onClick: () => void; pending: boolea
 type ContainerRow = Container;
 type BundleRow = Bundle;
 type SlabRow = Slab;
-type PhysicalContainerRow = {
-  id: number;
-  containerNumber: string;
-  vendorInvoiceNumber: string;
-  birthstoneCodes: string[];
-  materialOrderCodes: string[];
-  denCode: string;
-  movementStage: number;
-  stageLabel: string;
-  etaDate: string | null;
-  bundleCount: number;
-  slabCount: number;
+type PhysicalContainerRow = PhysicalContainer & {
   remainingIn102: number;
 };
-
-function mergePhysicalContainerRow(
-  existing: PhysicalContainerRow,
-  c: ContainerRow,
-  in102: number,
-): void {
-  if (c.birthstoneCode && !existing.birthstoneCodes.includes(c.birthstoneCode)) {
-    existing.birthstoneCodes.push(c.birthstoneCode);
-  }
-  if (c.qbrContainerId && !existing.materialOrderCodes.includes(c.qbrContainerId)) {
-    existing.materialOrderCodes.push(c.qbrContainerId);
-  }
-  existing.bundleCount += c.bundleCount;
-  existing.slabCount += c.slabCount;
-  existing.remainingIn102 += in102;
-  if (!existing.etaDate && c.etaDate) existing.etaDate = c.etaDate;
-}
-
-function groupPhysicalContainers(
-  materialOrders: ContainerRow[],
-  remainingIn102ByContainer: Map<number, number>,
-): PhysicalContainerRow[] {
-  const groups = new Map<string, PhysicalContainerRow>();
-  for (const c of materialOrders) {
-    const key = c.physicalOrderKey ?? `material:${c.orderId ?? c.id}`;
-    const in102 = remainingIn102ByContainer.get(c.id) ?? 0;
-    const existing = groups.get(key);
-    if (existing) {
-      mergePhysicalContainerRow(existing, c, in102);
-    } else {
-      groups.set(key, {
-        id: c.id,
-        containerNumber: c.physicalContainerNumber ?? c.containerNumber,
-        vendorInvoiceNumber: c.vendorInvoiceNumber,
-        birthstoneCodes: c.birthstoneCode ? [c.birthstoneCode] : [],
-        materialOrderCodes: c.qbrContainerId ? [c.qbrContainerId] : [],
-        denCode: c.denCode,
-        movementStage: c.movementStage,
-        stageLabel: c.stageLabel,
-        etaDate: c.etaDate ?? null,
-        bundleCount: c.bundleCount,
-        slabCount: c.slabCount,
-        remainingIn102: in102,
-      });
-    }
-  }
-  return Array.from(groups.values());
-}
+type InventoryMaterialOrderRow = PhysicalContainer["materialOrders"][number] & {
+  physicalContainer: PhysicalContainerRow;
+};
 
 function getWarehouseStageLabel(movementStage: number): string {
   if (movementStage === 5) return "Review at 1.0.0";
@@ -190,47 +134,51 @@ function InventoryBundlesTab({
 }
 
 function InventoryMaterialOrdersTab({
-  containers,
+  inventory,
   materialOrders,
-  remainingIn102ByContainer,
   advPending,
   onWarehouseNav,
   onAdvanceContainer,
 }: {
-  containers: ReturnType<typeof useListContainers>;
-  materialOrders: ContainerRow[];
-  remainingIn102ByContainer: Map<number, number>;
+  inventory: ReturnType<typeof useListPhysicalContainers>;
+  materialOrders: InventoryMaterialOrderRow[];
   advPending: boolean;
   onWarehouseNav: () => void;
-  onAdvanceContainer: (id: number, containerNumber: string) => void;
+  onAdvanceContainer: (id: number, containerId: string) => void;
 }) {
-  if (containers.isError) return <ErrorState onRetry={() => containers.refetch()} msg={errMsg(containers.error)} />;
-  if (containers.isLoading) return <TableSkeleton />;
+  if (inventory.isError) return <ErrorState onRetry={() => inventory.refetch()} msg={errMsg(inventory.error)} />;
+  if (inventory.isLoading) return <TableSkeleton />;
   if (!materialOrders.length) return <Empty title="No material orders" hint="Upload a supplier invoice or open a container order to create material orders." />;
   return (
     <div className="bg-card border border-card-border rounded-sm overflow-x-auto"><table className="w-full text-sm">
-      <thead><tr><th className={th}>Material Order</th><th className={th}>Container</th><th className={th}>Vendor inv.</th><th className={th}>Birthstone</th><th className={th}>Den</th><th className={th}>Stage</th><th className={th}>ETA</th><th className={th + " text-right"}>Bdl / Slab</th><th className={th}></th></tr></thead>
-      <tbody>{materialOrders.map((c) => {
-        const allBundlesUnpacked = c.movementStage === 7 && (remainingIn102ByContainer.get(c.id) ?? 0) === 0;
+      <thead><tr><th className={th}>Material Order</th><th className={th}>Container</th><th className={th}>Supplier</th><th className={th}>Material</th><th className={th}>Den</th><th className={th}>Stage</th><th className={th}>ETA</th><th className={th + " text-right"}>Bdl / Slab</th><th className={th}></th></tr></thead>
+      <tbody>{materialOrders.map((row) => {
+        const { physicalContainer, ...material } = row;
+        const allBundlesUnpacked = physicalContainer.movementStage === 7
+          && physicalContainer.remainingIn102 === 0;
         return (
-          <tr key={c.id} className={rowCls} data-testid={"row-material-order-" + c.id}>
-            <td className={td}><Qbr value={c.qbrContainerId} /></td>
-            <td className={td + " font-mono text-xs"}>{c.physicalContainerNumber ?? c.containerNumber}</td>
-            <td className={td + " font-mono text-[11px] text-muted-foreground"}>{c.vendorInvoiceNumber}</td>
-            <td className={td}><Birth code={c.birthstoneCode} /></td>
-            <td className={td}><Den code={c.denCode} /></td>
-            <td className={td}>{allBundlesUnpacked ? <span className="text-xs font-medium text-emerald-700">Unpacked into Dens</span> : <Stage n={c.movementStage} label={c.stageLabel} />}</td>
-            <td className={td + " text-xs"}>{day(c.etaDate)}</td>
-            <td className={td + " text-right font-mono"}>{c.bundleCount} / {c.slabCount}</td>
+          <tr key={material.rowId} className={rowCls} data-testid={"row-material-order-" + material.rowId}>
+            <td className={td}><Qbr value={material.materialOrderId} /></td>
+            <td className={td + " font-mono text-xs"}>{physicalContainer.containerId}</td>
+            <td className={td + " text-xs"}>{material.supplierName}<span className="font-mono text-muted-foreground"> · {material.stoneSupplierId}</span></td>
+            <td className={td + " text-xs"}>{material.materialName}<span className="font-mono text-muted-foreground"> · {material.materialCode}</span></td>
+            <td className={td}><Den code={physicalContainer.denCode} /></td>
+            <td className={td}>{allBundlesUnpacked ? <span className="text-xs font-medium text-emerald-700">Unpacked into Dens</span> : <Stage n={physicalContainer.movementStage} label={physicalContainer.stageLabel} />}</td>
+            <td className={td + " text-xs"}>{day(physicalContainer.etaDate)}</td>
+            <td className={td + " text-right font-mono"}>{material.bundleCount} / {material.slabCount}</td>
             <td className={td + " text-right"}>
               {allBundlesUnpacked ? (
                 <span className="text-xs text-muted-foreground">Complete</span>
-              ) : c.movementStage >= 5 && c.movementStage <= 7 ? (
-                <Button data-testid={`button-review-arrival-${c.id}`} variant="outline" size="sm" className="rounded-sm" onClick={onWarehouseNav}>
-                  {getWarehouseStageLabel(c.movementStage)}
+              ) : physicalContainer.movementStage >= 5 && physicalContainer.movementStage <= 7 ? (
+                <Button data-testid={`button-review-arrival-${material.rowId}`} variant="outline" size="sm" className="rounded-sm" onClick={onWarehouseNav}>
+                  {getWarehouseStageLabel(physicalContainer.movementStage)}
                 </Button>
               ) : (
-                <AdvBtn id={"container-" + c.id} pending={advPending} onClick={() => onAdvanceContainer(c.id, c.containerNumber)} />
+                <AdvBtn
+                  id={"material-order-" + material.rowId}
+                  pending={advPending}
+                  onClick={() => onAdvanceContainer(physicalContainer.rowId, physicalContainer.containerId)}
+                />
               )}
             </td>
           </tr>
@@ -241,34 +189,34 @@ function InventoryMaterialOrdersTab({
 }
 
 function InventoryPhysicalContainersTab({
-  containers,
+  inventory,
   physicalContainers,
   advPending,
   onCreateOpen,
   onWarehouseNav,
   onAdvanceContainer,
 }: {
-  containers: ReturnType<typeof useListContainers>;
+  inventory: ReturnType<typeof useListPhysicalContainers>;
   physicalContainers: PhysicalContainerRow[];
   advPending: boolean;
   onCreateOpen: () => void;
   onWarehouseNav: () => void;
-  onAdvanceContainer: (id: number, containerNumber: string) => void;
+  onAdvanceContainer: (id: number, containerId: string) => void;
 }) {
-  if (containers.isError) return <ErrorState onRetry={() => containers.refetch()} msg={errMsg(containers.error)} />;
-  if (containers.isLoading) return <TableSkeleton />;
+  if (inventory.isError) return <ErrorState onRetry={() => inventory.refetch()} msg={errMsg(inventory.error)} />;
+  if (inventory.isLoading) return <TableSkeleton />;
   if (!physicalContainers.length) return <Empty title="No containers on the water" hint="Open a container order to start the 1-3-7 chain."><Button className="rounded-sm" onClick={onCreateOpen}>New container order</Button></Empty>;
   return (
     <div className="bg-card border border-card-border rounded-sm overflow-x-auto"><table className="w-full text-sm">
-      <thead><tr><th className={th}>Container</th><th className={th}>Vendor inv.</th><th className={th}>Material Orders</th><th className={th}>Birthstones</th><th className={th}>Status</th><th className={th}>ETA</th><th className={th + " text-right"}>Bdl / Slab</th><th className={th}></th></tr></thead>
+      <thead><tr><th className={th}>Physical Container</th><th className={th}>Vendor inv.</th><th className={th}>Material Orders</th><th className={th}>Materials</th><th className={th}>Status</th><th className={th}>ETA</th><th className={th + " text-right"}>Bdl / Slab</th><th className={th}></th></tr></thead>
       <tbody>{physicalContainers.map((c) => {
         const allBundlesUnpacked = c.movementStage === 7 && c.remainingIn102 === 0;
         return (
-          <tr key={c.id} className={rowCls} data-testid={"row-container-" + c.id}>
-            <td className={td + " font-mono font-semibold whitespace-nowrap"}>{c.containerNumber}</td>
+          <tr key={c.rowId} className={rowCls} data-testid={"row-container-" + c.rowId}>
+            <td className={td + " font-mono font-semibold whitespace-nowrap"}>{c.containerId}</td>
             <td className={td + " font-mono text-[11px] text-muted-foreground whitespace-nowrap"}>{c.vendorInvoiceNumber}</td>
-            <td className={td + " font-mono text-xs"}>{c.materialOrderCodes.length}</td>
-            <td className={td}><div className="flex flex-wrap gap-1">{c.birthstoneCodes.map((bs) => <Birth key={bs} code={bs} />)}</div></td>
+            <td className={td + " font-mono text-xs"}>{c.materialOrders.length}</td>
+            <td className={td + " text-xs"}>{c.materialOrders.map((material) => material.materialName).join(", ") || "—"}</td>
             <td className={td}>{allBundlesUnpacked ? <span className="text-xs font-medium text-emerald-700">Unpacked into Dens</span> : <Stage n={c.movementStage} label={c.stageLabel} />}</td>
             <td className={td + " text-xs whitespace-nowrap"}>{day(c.etaDate)}</td>
             <td className={td + " text-right font-mono whitespace-nowrap"}>{c.bundleCount} / {c.slabCount}</td>
@@ -276,11 +224,11 @@ function InventoryPhysicalContainersTab({
               {allBundlesUnpacked ? (
                 <span className="text-xs text-muted-foreground">Complete</span>
               ) : c.movementStage >= 5 && c.movementStage <= 7 ? (
-                <Button data-testid={`button-review-container-${c.id}`} variant="outline" size="sm" className="rounded-sm" onClick={onWarehouseNav}>
+                <Button data-testid={`button-review-container-${c.rowId}`} variant="outline" size="sm" className="rounded-sm" onClick={onWarehouseNav}>
                   {getWarehouseStageLabel(c.movementStage)}
                 </Button>
               ) : (
-                <AdvBtn id={"physical-container-" + c.id} pending={advPending} onClick={() => onAdvanceContainer(c.id, c.containerNumber)} />
+                <AdvBtn id={"physical-container-" + c.rowId} pending={advPending} onClick={() => onAdvanceContainer(c.rowId, c.containerId)} />
               )}
             </td>
           </tr>
@@ -377,7 +325,8 @@ export default function Inventory() {
   const [search, setSearch] = useState("");
   const [wh, setWh] = useState("all");
   const whId = wh === "all" ? undefined : Number(wh);
-  const containers = useListContainers();
+  const legacyContainers = useListContainers();
+  const canonicalInventory = useListPhysicalContainers();
   const bundles = useListBundles(whId === undefined ? undefined : { warehouseId: whId });
   const slabs = useListSlabs({ search: search || undefined, warehouseId: whId });
   const { data: stones = [] } = useListBirthstones();
@@ -402,7 +351,7 @@ export default function Inventory() {
     const fallback = list.find((f) => f.whId === rowWhId);
     return fallback ? `Site ${fallback.siteKey} · ${fallback.code}` : null;
   };
-  const advC = useAdvanceContainerStage();
+  const advC = useAdvancePhysicalContainerStage();
   const advB = useAdvanceBundleStage();
   const createC = useCreateContainer();
   const createB = useCreateBundle();
@@ -415,28 +364,56 @@ export default function Inventory() {
   const q = search.toLowerCase();
   const slabList = (slabs.data ?? []).filter((s) => s.movementStage >= 8);
   const allBundles = bundles.data ?? [];
-  const remainingIn102ByContainer = useMemo(() => {
+  const remainingIn102ByMaterialOrder = useMemo(() => {
     const counts = new Map<number, number>();
     for (const b of allBundles) {
-      if (b.movementStage === 7 && b.denCode === "1.0.2") {
-        counts.set(b.containerId, (counts.get(b.containerId) ?? 0) + 1);
+      if (b.movementStage === 7 && b.denCode === "1.0.2" && b.materialOrderRowId != null) {
+        counts.set(b.materialOrderRowId, (counts.get(b.materialOrderRowId) ?? 0) + 1);
       }
     }
     return counts;
   }, [allBundles]);
-  const materialOrders = (containers.data ?? []).filter(
-    (c) =>
-      (whId === undefined || c.whId === whId) &&
-      (!q ||
-        [c.physicalContainerNumber ?? c.containerNumber, c.containerNumber, c.qbrContainerId, c.birthstoneCode, c.vendorInvoiceNumber]
-          .join(" ")
-          .toLowerCase()
-          .includes(q)),
-  );
-  const physicalContainers = useMemo(
-    () => groupPhysicalContainers(materialOrders, remainingIn102ByContainer),
-    [materialOrders, remainingIn102ByContainer],
-  );
+  const { materialOrders, physicalContainers } = useMemo(() => {
+    const rows = (canonicalInventory.data ?? [])
+      .filter((container) => container.status === 1 && (whId === undefined || container.whId === whId))
+      .map((container): PhysicalContainerRow => ({
+        ...container,
+        remainingIn102: container.materialOrders.reduce(
+          (total, material) => total + (remainingIn102ByMaterialOrder.get(material.rowId) ?? 0),
+          0,
+        ),
+      }));
+    const matchesSearch = (value: string) => !q || value.toLowerCase().includes(q);
+    return {
+      physicalContainers: rows.filter((container) => matchesSearch([
+        container.containerId,
+        container.vendorInvoiceNumber,
+        ...container.materialOrders.flatMap((material) => [
+          material.materialOrderId,
+          material.materialOrderCode,
+          material.materialCode,
+          material.materialName,
+          material.supplierName,
+          material.stoneSupplierId,
+        ]),
+      ].join(" "))),
+      materialOrders: rows.flatMap((physicalContainer) =>
+        physicalContainer.materialOrders
+          .map((material) => ({ ...material, physicalContainer }))
+          .filter((material) => matchesSearch([
+            material.materialOrderId,
+            material.materialOrderCode,
+            material.materialCode,
+            material.materialName,
+            material.materialDescription,
+            material.supplierName,
+            material.stoneSupplierId,
+            material.physicalContainer.containerId,
+            material.physicalContainer.vendorInvoiceNumber,
+          ].join(" "))),
+      ),
+    };
+  }, [canonicalInventory.data, whId, q, remainingIn102ByMaterialOrder]);
   const bList = allBundles.filter((b) => b.movementStage >= 8 && (!q || [b.qbrBundleId, b.qbrLeftRef, b.birthstoneCode, b.supplierBundleCode ?? ""].join(" ").toLowerCase().includes(q)));
 
   return (
@@ -446,7 +423,7 @@ export default function Inventory() {
         <Button data-testid="button-new-container" className="rounded-sm" onClick={() => setCOpen(true)}><Plus className="w-4 h-4" />New container order</Button>
       </div>
       <div className="flex flex-col md:flex-row gap-3 mb-4">
-        <div className="relative flex-1"><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" /><Input data-testid="input-search-inventory" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="QBR, Birthstone, container number, Den" className="pl-9 rounded-sm bg-card font-mono text-sm" /></div>
+        <div className="relative flex-1"><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" /><Input data-testid="input-search-inventory" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Material Code, Material Order, container, Den" className="pl-9 rounded-sm bg-card font-mono text-sm" /></div>
         <WhFilter v={wh} set={setWh} />
       </div>
       <Tabs defaultValue="slabs">
@@ -474,23 +451,22 @@ export default function Inventory() {
 
         <TabsContent value="materials">
           <InventoryMaterialOrdersTab
-            containers={containers}
+            inventory={canonicalInventory}
             materialOrders={materialOrders}
-            remainingIn102ByContainer={remainingIn102ByContainer}
             advPending={advC.isPending}
             onWarehouseNav={() => nav("/warehouse")}
-            onAdvanceContainer={(id, num) => advC.mutate({ id, data: { performedBy: code } }, { onSuccess: () => ok("Container advanced", num), onError: fail })}
+            onAdvanceContainer={(id, num) => advC.mutate({ id, data: { performedBy: code } }, { onSuccess: () => ok("Physical container advanced", num), onError: fail })}
           />
         </TabsContent>
 
         <TabsContent value="containers">
           <InventoryPhysicalContainersTab
-            containers={containers}
+            inventory={canonicalInventory}
             physicalContainers={physicalContainers}
             advPending={advC.isPending}
             onCreateOpen={() => setCOpen(true)}
             onWarehouseNav={() => nav("/warehouse")}
-            onAdvanceContainer={(id, num) => advC.mutate({ id, data: { performedBy: code } }, { onSuccess: () => ok("Container advanced", num), onError: fail })}
+            onAdvanceContainer={(id, num) => advC.mutate({ id, data: { performedBy: code } }, { onSuccess: () => ok("Physical container advanced", num), onError: fail })}
           />
         </TabsContent>
       </Tabs>
@@ -508,7 +484,7 @@ export default function Inventory() {
         setBOpen={setBOpen}
         bf={bf}
         setBf={setBf}
-        containersList={containers.data ?? []}
+        containersList={legacyContainers.data ?? []}
         createBPending={createB.isPending}
         onCreateBundle={() => createB.mutate({ data: { ...bf, supplierBundleCode: bf.supplierBundleCode || undefined, supplierBlockCode: bf.supplierBlockCode || undefined, performedBy: code } }, { onSuccess: (b) => { setBOpen(false); ok("Bundle created", b.qbrBundleId); }, onError: fail })}
       />

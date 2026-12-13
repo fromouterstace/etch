@@ -52,6 +52,7 @@ const PROTECTED_API_ROUTES = [
 ];
 
 const PROTECTED_POST_ROUTES = [
+  "/api/physical-containers/1/advance",
   "/api/oauth/square/disconnect",
   "/api/oauth/stripe/disconnect",
   "/api/onboarding/audit-public-inventory",

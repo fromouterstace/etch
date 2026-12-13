@@ -212,7 +212,7 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
     }
   });
 
-  it("creates each manual material order under a same-tenant physical order", async () => {
+  it("advances a physical container and its canonical material order together", async () => {
     const { org, cleanup } = await createTestOrganization("Manual Parent Order Tenant");
     const session = await createTestSession({ organizationId: org.id, role: "owner" });
     try {
@@ -250,7 +250,9 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
         .where(eq(bundlesTable.containerId, material!.id));
       assert.equal(parent?.organizationId, org.id);
       assert.equal(bundle?.orderId, parent?.id);
-      const advance = await fetch(`${baseUrl}/api/containers/${material!.id}/advance`, {
+      const [physicalBefore] = await db.select().from(physicalContainersTable)
+        .where(eq(physicalContainersTable.organizationId, org.id));
+      const advance = await fetch(`${baseUrl}/api/physical-containers/${physicalBefore!.id}/advance`, {
         method: "POST",
         headers: { ...session.headers, "Content-Type": "application/json" },
         body: JSON.stringify({ performedBy: "AUDIT_TEST" }),
@@ -258,8 +260,17 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
       assert.equal(advance.status, 200);
       const [physical] = await db.select().from(physicalContainersTable)
         .where(eq(physicalContainersTable.organizationId, org.id));
+      const [updatedMaterial] = await db.select().from(containersTable)
+        .where(eq(containersTable.id, material!.id));
+      const [updatedBundle] = await db.select().from(bundlesTable)
+        .where(eq(bundlesTable.containerId, material!.id));
+      const [updatedSlab] = await db.select().from(slabsTable)
+        .where(eq(slabsTable.bundleId, bundle!.id));
       assert.equal(physical?.movementStage, -1);
       assert.equal(physical?.denCode, "0.0.1");
+      assert.equal(updatedMaterial?.movementStage, physical?.movementStage);
+      assert.equal(updatedBundle?.movementStage, physical?.movementStage);
+      assert.equal(updatedSlab?.movementStage, physical?.movementStage);
     } finally {
       await db.delete(movementMemosTable).where(eq(movementMemosTable.organizationId, org.id));
       await db.delete(slabsTable).where(eq(slabsTable.organizationId, org.id));

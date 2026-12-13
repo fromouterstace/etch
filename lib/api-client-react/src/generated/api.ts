@@ -3381,6 +3381,79 @@ export function useListPhysicalContainers<TData = Awaited<ReturnType<typeof list
 
 
 
+export const getAdvancePhysicalContainerStageUrl = (id: number,) => {
+
+
+
+
+  return `/api/physical-containers/${id}/advance`
+}
+
+/**
+ * @summary Advance a physical container and its material orders
+ */
+export const advancePhysicalContainerStage = async (id: number,
+    stageTransitionInput: StageTransitionInput, options?: Parameters<typeof customFetch>[1]): Promise<PhysicalContainer> => {
+
+  return customFetch<PhysicalContainer>(getAdvancePhysicalContainerStageUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(stageTransitionInput)
+  }
+);}
+
+
+
+
+
+export const getAdvancePhysicalContainerStageMutationKey = () => ['advancePhysicalContainerStage'] as const;
+
+export const getAdvancePhysicalContainerStageMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof advancePhysicalContainerStage>>, TError,AdvancePhysicalContainerStageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof advancePhysicalContainerStage>>, TError,AdvancePhysicalContainerStageMutationVariables, TContext> => {
+
+const mutationKey = getAdvancePhysicalContainerStageMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof advancePhysicalContainerStage>>, AdvancePhysicalContainerStageMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  advancePhysicalContainerStage(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AdvancePhysicalContainerStageMutationResult = NonNullable<Awaited<ReturnType<typeof advancePhysicalContainerStage>>>
+    export type AdvancePhysicalContainerStageMutationBody = BodyType<StageTransitionInput>
+    export type AdvancePhysicalContainerStageMutationError = ErrorType<void>
+    export type AdvancePhysicalContainerStageMutationVariables = {id: number;data: BodyType<StageTransitionInput>}
+
+    /** @summary Advance a physical container and its material orders */
+export const useAdvancePhysicalContainerStage = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof advancePhysicalContainerStage>>, TError,AdvancePhysicalContainerStageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof advancePhysicalContainerStage>>,
+        TError,
+        AdvancePhysicalContainerStageMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAdvancePhysicalContainerStageMutationOptions(options), queryClient);
+    }
+
 export const getListContainersUrl = (params?: ListContainersParams,) => {
   const normalizedParams = new URLSearchParams();
 

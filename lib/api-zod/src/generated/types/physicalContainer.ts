@@ -18,6 +18,10 @@ export interface PhysicalContainer {
   etaDate?: string | null;
   denCode: string;
   movementStage: number;
+  stageLabel: string;
+  whId: number;
+  bundleCount: number;
+  slabCount: number;
   status: number;
   materialOrders: MaterialOrder[];
   createdAt: string;

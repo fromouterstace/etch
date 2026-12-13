@@ -399,7 +399,10 @@ async function listCanonicalMaterialOrders(organizationId: number) {
         eq(physicalContainersTable.organizationId, materialOrdersTable.organizationId),
       ),
     )
-    .where(eq(materialOrdersTable.organizationId, organizationId))
+    .where(and(
+      eq(materialOrdersTable.organizationId, organizationId),
+      eq(materialOrdersTable.status, 1),
+    ))
       .orderBy(desc(materialOrdersTable.createdAt)),
     listMaterialCatalog(organizationId),
   ]);
@@ -460,12 +463,19 @@ async function listCanonicalPhysicalContainers(organizationId: number) {
     grouped.push(materialOrder);
     materialOrdersByContainer.set(materialOrder.physicalContainerRowId, grouped);
   }
-  return containers.map((container) => ({
-    ...container,
-    materialOrders: (materialOrdersByContainer.get(container.rowId) ?? []).map(
+  return containers.map((container) => {
+    const materialOrders = (materialOrdersByContainer.get(container.rowId) ?? []).map(
       ({ physicalContainerRowId: _rowId, ...materialOrder }) => materialOrder,
-    ),
-  }));
+    );
+    return {
+      ...container,
+      stageLabel: getStageDef(container.movementStage).warehouseEvent,
+      whId: Number(container.denCode.split(".")[0]) || 0,
+      bundleCount: materialOrders.reduce((total, row) => total + row.bundleCount, 0),
+      slabCount: materialOrders.reduce((total, row) => total + row.slabCount, 0),
+      materialOrders,
+    };
+  });
 }
 
 router.get("/material-orders", async (req, res, next) => {
@@ -479,6 +489,235 @@ router.get("/material-orders", async (req, res, next) => {
 router.get("/physical-containers", async (req, res, next) => {
   try {
     res.json(await listCanonicalPhysicalContainers(getTenantOrgId(req)));
+  } catch (err) {
+    next(err);
+  }
+});
+
+type CanonicalPhysicalAdvanceContext = {
+  physicalContainer: typeof physicalContainersTable.$inferSelect;
+  materialOrders: typeof materialOrdersTable.$inferSelect[];
+  legacyMaterials: typeof containersTable.$inferSelect[];
+};
+
+async function loadPhysicalAdvanceContext(
+  organizationId: number,
+  physicalContainerRowId: number,
+): Promise<
+  | { status: 404 | 409; error: string }
+  | { status: 200; context: CanonicalPhysicalAdvanceContext }
+> {
+  const [physicalContainer] = await db
+    .select()
+    .from(physicalContainersTable)
+    .where(and(
+      eq(physicalContainersTable.organizationId, organizationId),
+      eq(physicalContainersTable.id, physicalContainerRowId),
+      eq(physicalContainersTable.status, 1),
+    ));
+  if (!physicalContainer) return { status: 404, error: "Physical container not found." };
+
+  const materialOrders = await db
+    .select()
+    .from(materialOrdersTable)
+    .where(and(
+      eq(materialOrdersTable.organizationId, organizationId),
+      eq(materialOrdersTable.physicalContainerRowId, physicalContainer.id),
+      eq(materialOrdersTable.status, 1),
+    ));
+  const legacyIds = materialOrders.flatMap((row) =>
+    row.legacyContainerRowId == null ? [] : [row.legacyContainerRowId]);
+  if (materialOrders.length === 0 || legacyIds.length !== materialOrders.length) {
+    return { status: 409, error: "Physical container is missing linked material-order compatibility rows." };
+  }
+
+  const legacyMaterials = await db
+    .select()
+    .from(containersTable)
+    .where(and(
+      eq(containersTable.organizationId, organizationId),
+      inArray(containersTable.id, legacyIds),
+      eq(containersTable.status, 1),
+    ));
+  if (legacyMaterials.length !== materialOrders.length
+    || legacyMaterials.some((row) => row.movementStage !== physicalContainer.movementStage)
+  ) {
+    return { status: 409, error: "Physical container and child material-order stages are out of sync." };
+  }
+  return { status: 200, context: { physicalContainer, materialOrders, legacyMaterials } };
+}
+
+async function validatePhysicalAdvanceContext(
+  context: CanonicalPhysicalAdvanceContext,
+  data: ReturnType<typeof AdvanceContainerStageBody.parse>,
+) {
+  for (const material of context.legacyMaterials) {
+    const precheckError = await validateContainerAdvancePreconditions(material, data);
+    if (precheckError) return { status: precheckError.status as 400 | 409, error: precheckError.error };
+  }
+  return null;
+}
+
+async function advanceSupplierPhysicalContainer(input: {
+  organizationId: number;
+  context: CanonicalPhysicalAdvanceContext;
+  data: ReturnType<typeof AdvanceContainerStageBody.parse>;
+}) {
+  const supplierInvoiceIds = [...new Set(
+    input.context.legacyMaterials.flatMap((row) =>
+      row.supplierInvoiceId == null ? [] : [row.supplierInvoiceId]),
+  )];
+  if (supplierInvoiceIds.length === 0) return null;
+  if (supplierInvoiceIds.length !== 1
+    || input.context.legacyMaterials.some((row) => row.supplierInvoiceId == null)
+  ) {
+    return {
+      status: 409,
+      error: "A physical container cannot mix supplier invoices and manually entered material orders.",
+    };
+  }
+
+  const [invoice] = await db
+    .select()
+    .from(supplierInvoicesTable)
+    .where(and(
+      eq(supplierInvoicesTable.organizationId, input.organizationId),
+      eq(supplierInvoicesTable.id, supplierInvoiceIds[0]!),
+    ));
+  if (!invoice) return { status: 409, error: "The parent supplier invoice is missing." };
+  if (invoice.orderId == null) {
+    return { status: 409, error: "The supplier invoice has no canonical purchase-order link." };
+  }
+  const orderContainers = await db
+    .select({ id: physicalContainersTable.id })
+    .from(physicalContainersTable)
+    .where(and(
+      eq(physicalContainersTable.organizationId, input.organizationId),
+      eq(physicalContainersTable.orderRowId, invoice.orderId),
+      eq(physicalContainersTable.status, 1),
+    ));
+  if (orderContainers.length !== 1 || orderContainers[0]!.id !== input.context.physicalContainer.id) {
+    return {
+      status: 409,
+      error: "This supplier invoice spans multiple physical containers; advance it through its reconciliation workflow.",
+    };
+  }
+  const outcome = await advanceSupplierOrderContainer({
+    orgId: input.organizationId,
+    container: input.context.legacyMaterials[0]!,
+    data: input.data,
+  });
+  return "error" in outcome ? { status: outcome.status, error: outcome.error } : null;
+}
+
+async function advanceManualPhysicalContainer(input: {
+  organizationId: number;
+  context: CanonicalPhysicalAdvanceContext;
+  data: ReturnType<typeof AdvanceContainerStageBody.parse>;
+}) {
+  const { physicalContainer, materialOrders, legacyMaterials } = input.context;
+  const nextStage = physicalContainer.movementStage + 1;
+  const nextDef = getStageDef(nextStage);
+  const den = resolveDenForStage(nextStage, {
+    whLocationId: input.data.whLocationId,
+    whSlot: input.data.whSlot,
+    bundleRef: physicalContainer.containerId,
+  });
+  const catalog = await listMaterialCatalogByOrderRowIds(
+    input.organizationId,
+    materialOrders.map((row) => row.id),
+  );
+  for (const material of legacyMaterials) {
+    const canonicalMaterialOrder = materialOrders.find((row) =>
+      row.legacyContainerRowId === material.id);
+    if (!canonicalMaterialOrder) throw new Error("A linked material order could not be resolved.");
+    await db
+      .update(containersTable)
+      .set({ movementStage: nextStage, whId: den.whId, denCode: den.denCode })
+      .where(and(
+        eq(containersTable.organizationId, input.organizationId),
+        eq(containersTable.id, material.id),
+      ));
+    await advanceNestedBundlesAndSlabsForMaterial({
+      materialId: material.id,
+      nextStage,
+      onlyMatchingStage: physicalContainer.movementStage,
+      whLocationId: input.data.whLocationId,
+      whSlot: input.data.whSlot,
+      supplierBundleCode: input.data.supplierBundleCode,
+      supplierBlockCode: input.data.supplierBlockCode,
+      salesQuotePrice: input.data.salesQuotePrice,
+      defaultPricePerSqFt: catalog.get(canonicalMaterialOrder.id)?.defaultPricePerSqFt ?? undefined,
+    });
+    await recordMemo({
+      entityType: "container",
+      entityId: material.id,
+      entityRef: physicalContainer.containerId,
+      fromDen: material.denCode,
+      toDen: den.denCode,
+      fromStage: material.movementStage,
+      toStage: nextStage,
+      eventLabel: nextDef.warehouseEvent,
+      performedBy: input.data.performedBy,
+      notes: input.data.notes ?? null,
+    });
+  }
+  await db
+    .update(physicalContainersTable)
+    .set({ movementStage: nextStage, denCode: den.denCode })
+    .where(and(
+      eq(physicalContainersTable.organizationId, input.organizationId),
+      eq(physicalContainersTable.id, physicalContainer.id),
+    ));
+}
+
+async function advanceCanonicalPhysicalContainer(input: {
+  organizationId: number;
+  physicalContainerRowId: number;
+  data: ReturnType<typeof AdvanceContainerStageBody.parse>;
+}) {
+  const loaded = await loadPhysicalAdvanceContext(input.organizationId, input.physicalContainerRowId);
+  if ("error" in loaded) return loaded;
+  const precheckError = await validatePhysicalAdvanceContext(loaded.context, input.data);
+  if (precheckError) return precheckError;
+  const supplierError = await advanceSupplierPhysicalContainer({
+    organizationId: input.organizationId,
+    context: loaded.context,
+    data: input.data,
+  });
+  if (supplierError) return supplierError;
+  if (loaded.context.legacyMaterials.every((row) => row.supplierInvoiceId == null)) {
+    await advanceManualPhysicalContainer({
+      organizationId: input.organizationId,
+      context: loaded.context,
+      data: input.data,
+    });
+  }
+
+  const updated = (await listCanonicalPhysicalContainers(input.organizationId))
+    .find((row) => row.rowId === loaded.context.physicalContainer.id);
+  if (!updated) throw new Error("Updated physical container could not be reloaded.");
+  return { status: 200 as const, payload: updated };
+}
+
+router.post("/physical-containers/:id/advance", async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const data = AdvanceContainerStageBody.safeParse(req.body);
+    if (!Number.isInteger(id) || id <= 0 || !data.success) {
+      res.status(400).json({ error: "Invalid physical-container advance payload." });
+      return;
+    }
+    const result = await advanceCanonicalPhysicalContainer({
+      organizationId: getTenantOrgId(req),
+      physicalContainerRowId: id,
+      data: data.data,
+    });
+    if ("error" in result) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json(result.payload);
   } catch (err) {
     next(err);
   }
