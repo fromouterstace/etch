@@ -974,7 +974,7 @@ async function deliverFinalizedInvoiceEmail(input: {
   quote: typeof salesQuotesTable.$inferSelect;
   invoiceCode: string;
   invoiceDen: string;
-  rep: { fullName: string; initials: string };
+  rep: { fullName: string; initials: string; email?: string | null };
   pricing: ReturnType<typeof computeQuotePricing>;
   paymentLink: { paymentUrl?: string | null; providerName?: string | null } | null;
   lineItems: Array<{ qbrSlabId: string | null; description: string; amount: number; lineType: string }>;
@@ -1001,6 +1001,7 @@ async function deliverFinalizedInvoiceEmail(input: {
     invoiceDen: input.invoiceDen,
     salesRepName: input.rep.fullName,
     salesRepInitials: input.rep.initials,
+    salesRepEmail: input.rep.email ?? null,
     subtotal: input.pricing.subtotal,
     discountTotal: input.pricing.discountAmount,
     salesTaxRatePercent: input.pricing.salesTaxRatePercent,

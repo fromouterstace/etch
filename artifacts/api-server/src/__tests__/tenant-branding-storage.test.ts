@@ -49,8 +49,10 @@ describe("Tenant Object Storage Prefix & Email Branding — Pure Unit Rules", ()
       lineItems: [],
     });
     const decoded = Buffer.from(raw, "base64url").toString("utf8");
+    const subjectMatch = decoded.match(/^Subject: =\?UTF-8\?B\?([A-Za-z0-9+/=]+)\?=$/m);
+    const decodedSubject = subjectMatch ? Buffer.from(subjectMatch[1], "base64").toString("utf8") : "";
 
-    assert.match(decoded, /Subject: Austin Granite House — Sales Quote AGH121120261/);
+    assert.equal(decodedSubject, "Austin Granite House — Sales Quote AGH121120261");
     assert.equal(decoded.includes("Texas Counter Fitters"), false);
   });
 });

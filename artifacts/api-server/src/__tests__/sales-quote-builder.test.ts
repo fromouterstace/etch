@@ -57,13 +57,15 @@ describe("Sales Quote Builder — Canonical IDs, Hold Rollback & Gmail Payload",
     assert.equal(pricing.totalAmount, 1003.48);
   });
 
-  it("builds a base64url RFC 2822 Gmail payload referencing Quote Den 2.0.4.<quote_id>", () => {
+  it("builds a base64url RFC 2822 Gmail payload with company address, rep contact, and Pay Online link", () => {
     const raw = buildQuoteEmailRaw({
+      companyAddress: "909 N Bowser Rd, Richardson, TX 75081",
       toEmail: "client@example.com",
       clientName: "Highland Park Homes",
       quoteCode: "SBR121020261",
       salesRepName: "Stacy Bradford",
       salesRepInitials: "SBR",
+      salesRepEmail: "stacy@texascounterfitters.com",
       subtotal: 3228.64,
       discountTotal: 200,
       salesTaxRatePercent: 8.25,
@@ -79,9 +81,15 @@ describe("Sales Quote Builder — Canonical IDs, Hold Rollback & Gmail Payload",
       ],
     });
     const decoded = Buffer.from(raw, "base64url").toString("utf8");
+    const subjectMatch = decoded.match(/^Subject: =\?UTF-8\?B\?([A-Za-z0-9+/=]+)\?=$/m);
+    const decodedSubject = subjectMatch ? Buffer.from(subjectMatch[1], "base64").toString("utf8") : "";
 
     assert.match(decoded, /To: client@example\.com/);
-    assert.match(decoded, /Subject: Texas Counter Fitters — Sales Quote SBR121020261/);
+    assert.match(decoded, /Reply-To: stacy@texascounterfitters\.com/);
+    assert.equal(decodedSubject, "Texas Counter Fitters — Sales Quote SBR121020261");
+    assert.match(decoded, /909 N Bowser Rd, Richardson, TX 75081/);
+    assert.match(decoded, /Stacy Bradford/);
+    assert.match(decoded, /stacy@texascounterfitters\.com/);
     assert.match(decoded, /2\.0\.4\.SBR121020261/);
     assert.match(decoded, /Cash Price \(No Processing Fee\)/);
     assert.match(decoded, /https:\/\/square\.link\/u\/test-quote-link/);

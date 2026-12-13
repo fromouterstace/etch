@@ -1,18 +1,22 @@
 import { eq } from "drizzle-orm";
 import { ReplitConnectors } from "@replit/connectors-sdk";
-import { db, emailProviderConfigsTable } from "@workspace/db";
+import { db, emailProviderConfigsTable, organizationsTable } from "@workspace/db";
 import { decryptCredentials } from "./payment-providers";
 
 export type QuoteEmailPayload = {
   organizationId?: number;
   organizationSlug?: string;
   companyName?: string;
+  companyAddress?: string | null;
+  companyPhone?: string | null;
+  companyWebsite?: string | null;
   toEmail: string;
   clientName: string;
   quoteCode: string;
   quoteDen?: string | null;
   salesRepName: string;
   salesRepInitials: string;
+  salesRepEmail?: string | null;
   subtotal: number;
   discountTotal: number;
   salesTaxRatePercent?: number;
@@ -106,14 +110,68 @@ function cashHighlightRow(input: QuoteEmailPayload): string {
     : "";
 }
 
+function encodeMimeSubject(subject: string): string {
+  return /[^\x20-\x7E]/.test(subject)
+    ? `=?UTF-8?B?${Buffer.from(subject, "utf8").toString("base64")}?=`
+    : subject;
+}
+
+function decodeMimeSubject(raw: string): string {
+  const match = raw.match(/^=\?UTF-8\?B\?([A-Za-z0-9+/=]+)\?=$/i);
+  return match ? Buffer.from(match[1], "base64").toString("utf8") : raw;
+}
+
 function paymentButtonHtml(input: QuoteEmailPayload, documentType: "Quote" | "Invoice"): string {
-  return input.paymentUrl
-    ? `<div style="margin:20px 0 0;text-align:center;">
-        <a href="${escapeHtml(input.paymentUrl)}" style="display:inline-block;background:#171614;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;font-size:14px;font-weight:600;">
+  if (!input.paymentUrl) return "";
+  const safeUrl = escapeHtml(input.paymentUrl);
+  return `<div style="margin:22px 0 0;padding:16px;background:#f7f5f0;border:1px solid #e2dfd8;border-radius:10px;text-align:center;">
+        <a href="${safeUrl}" style="display:inline-block;background:#171614;color:#ffffff;text-decoration:none;padding:12px 26px;border-radius:8px;font-size:14px;font-weight:600;">
           Pay ${documentType} Online${input.paymentProviderName ? ` via ${escapeHtml(input.paymentProviderName)}` : ""}
         </a>
-      </div>`
+        <div style="margin-top:8px;font-size:11px;color:#666057;word-break:break-all;">
+          Direct payment link: <a href="${safeUrl}" style="color:#171614;">${safeUrl}</a>
+        </div>
+      </div>`;
+}
+
+function emailFooterHtml(input: QuoteEmailPayload, companyName: string): string {
+  const repEmail = input.salesRepEmail?.trim();
+  const repContact = repEmail
+    ? ` &middot; <a href="mailto:${escapeHtml(repEmail)}" style="color:#171614;text-decoration:underline;">${escapeHtml(repEmail)}</a>`
+    : input.salesRepInitials
+      ? ` (${escapeHtml(input.salesRepInitials)})`
+      : "";
+  const companyMetaParts = [
+    input.companyAddress?.trim(),
+    input.companyPhone?.trim(),
+    input.companyWebsite?.trim(),
+  ].filter((part): part is string => Boolean(part));
+  const companyMetaLine = companyMetaParts.length > 0
+    ? `<div style="margin-top:6px;font-size:12px;color:#666057;">${companyMetaParts.map(escapeHtml).join(" &middot; ")}</div>`
     : "";
+  return `<div style="margin-top:22px;padding-top:16px;border-top:1px solid #e7e5e0;font-size:13px;color:#4f4a43;">
+        <div>Prepared by <strong>${escapeHtml(input.salesRepName)}</strong>${repContact}</div>
+        <div style="margin-top:4px;font-weight:600;color:#171614;">${escapeHtml(companyName)}</div>
+        ${companyMetaLine}
+      </div>`;
+}
+
+function buildRfc2822Message(params: {
+  toEmail: string;
+  replyTo?: string | null;
+  subject: string;
+  html: string;
+}): string {
+  const headers = [
+    `To: ${params.toEmail.trim()}`,
+    ...(params.replyTo?.trim() ? [`Reply-To: ${params.replyTo.trim()}`] : []),
+    `Subject: ${encodeMimeSubject(params.subject)}`,
+    "MIME-Version: 1.0",
+    'Content-Type: text/html; charset="UTF-8"',
+    "",
+    params.html,
+  ];
+  return Buffer.from(headers.join("\r\n"), "utf8").toString("base64url");
 }
 
 export function buildQuoteEmailRaw(input: QuoteEmailPayload): string {
@@ -125,6 +183,7 @@ export function buildQuoteEmailRaw(input: QuoteEmailPayload): string {
   const processingFee = processingFeeRow(input);
   const cashHighlight = cashHighlightRow(input);
   const paymentButton = paymentButtonHtml(input, "Quote");
+  const footer = emailFooterHtml(input, companyName);
 
   const html = `<!doctype html>
 <html>
@@ -133,6 +192,7 @@ export function buildQuoteEmailRaw(input: QuoteEmailPayload): string {
       <div style="background:#171614;color:#f7f5f0;padding:20px 24px;">
         <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#c9c3b8;">${escapeHtml(companyName)} · Natural Stone Sales Quote</div>
         <div style="font-size:22px;font-weight:700;margin-top:4px;font-family:monospace;">${escapeHtml(input.quoteCode)}</div>
+        ${input.companyAddress?.trim() ? `<div style="font-size:11px;color:#c9c3b8;margin-top:6px;">${escapeHtml(input.companyAddress.trim())}</div>` : ""}
       </div>
       <div style="padding:24px;">
         <p style="margin:0 0 12px;font-size:14px;">Hi ${escapeHtml(input.clientName)},</p>
@@ -166,24 +226,18 @@ export function buildQuoteEmailRaw(input: QuoteEmailPayload): string {
           ${cashHighlight}
         </table>
         ${paymentButton}
-        <p style="margin:20px 0 0;font-size:13px;color:#666057;">
-          Prepared by <strong>${escapeHtml(input.salesRepName)}</strong> (${escapeHtml(input.salesRepInitials)}) · ${escapeHtml(companyName)}
-        </p>
+        ${footer}
       </div>
     </div>
   </body>
 </html>`;
 
-  const rfc2822 = [
-    `To: ${input.toEmail.trim()}`,
-    `Subject: ${subject}`,
-    "MIME-Version: 1.0",
-    'Content-Type: text/html; charset="UTF-8"',
-    "",
+  return buildRfc2822Message({
+    toEmail: input.toEmail,
+    replyTo: input.salesRepEmail,
+    subject,
     html,
-  ].join("\r\n");
-
-  return Buffer.from(rfc2822, "utf8").toString("base64url");
+  });
 }
 
 export type InvoiceEmailPayload = Omit<QuoteEmailPayload, "quoteCode"> & {
@@ -203,6 +257,7 @@ export function buildInvoiceEmailRaw(input: InvoiceEmailPayload): string {
   const processingFee = processingFeeRow(input);
   const cashHighlight = cashHighlightRow(input);
   const paymentButton = paymentButtonHtml(input, "Invoice");
+  const footer = emailFooterHtml(input, companyName);
 
   const html = `<!doctype html>
 <html>
@@ -212,6 +267,7 @@ export function buildInvoiceEmailRaw(input: InvoiceEmailPayload): string {
         <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#c9c3b8;">${escapeHtml(companyName)} · Final Sales Invoice</div>
         <div style="font-size:22px;font-weight:700;margin-top:4px;font-family:monospace;">${escapeHtml(input.invoiceCode)}</div>
         <div style="font-size:11px;color:#c9c3b8;margin-top:4px;font-family:monospace;">From Sales Quote ${escapeHtml(input.quoteCode)}</div>
+        ${input.companyAddress?.trim() ? `<div style="font-size:11px;color:#c9c3b8;margin-top:4px;">${escapeHtml(input.companyAddress.trim())}</div>` : ""}
       </div>
       <div style="padding:24px;">
         <p style="margin:0 0 12px;font-size:14px;">Hi ${escapeHtml(input.clientName)},</p>
@@ -245,24 +301,18 @@ export function buildInvoiceEmailRaw(input: InvoiceEmailPayload): string {
           ${cashHighlight}
         </table>
         ${paymentButton}
-        <p style="margin:20px 0 0;font-size:13px;color:#666057;">
-          Prepared by <strong>${escapeHtml(input.salesRepName)}</strong> (${escapeHtml(input.salesRepInitials)}) · ${escapeHtml(companyName)}
-        </p>
+        ${footer}
       </div>
     </div>
   </body>
 </html>`;
 
-  const rfc2822 = [
-    `To: ${input.toEmail.trim()}`,
-    `Subject: ${subject}`,
-    "MIME-Version: 1.0",
-    'Content-Type: text/html; charset="UTF-8"',
-    "",
+  return buildRfc2822Message({
+    toEmail: input.toEmail,
+    replyTo: input.salesRepEmail,
+    subject,
     html,
-  ].join("\r\n");
-
-  return Buffer.from(rfc2822, "utf8").toString("base64url");
+  });
 }
 
 async function sendViaWorkspaceGmail(raw: string, toEmail: string): Promise<QuoteEmailResult> {
@@ -313,7 +363,10 @@ function decodeRawEmailParts(rawBase64Url: string): { subject: string; html: str
   const headerBlock = sep >= 0 ? decoded.slice(0, sep) : "";
   const html = sep >= 0 ? decoded.slice(sep + 4) : decoded;
   const subjectMatch = headerBlock.match(/^Subject:\s*(.+)$/m);
-  return { subject: subjectMatch?.[1]?.trim() ?? "Sales Document", html };
+  return {
+    subject: subjectMatch?.[1] ? decodeMimeSubject(subjectMatch[1].trim()) : "Sales Document",
+    html,
+  };
 }
 
 type TenantEmailConfig = typeof emailProviderConfigsTable.$inferSelect;
@@ -455,18 +508,43 @@ export async function deliverTenantEmail(params: {
   }
 }
 
+async function enrichOrgContact<T extends QuoteEmailPayload>(input: T): Promise<T> {
+  if (input.organizationId == null) return input;
+  if (input.companyAddress !== undefined && input.companyPhone !== undefined && input.companyWebsite !== undefined) {
+    return input;
+  }
+  const [org] = await db
+    .select({
+      companyAddress: organizationsTable.companyAddress,
+      phoneNumber: organizationsTable.phoneNumber,
+      websiteUrl: organizationsTable.websiteUrl,
+    })
+    .from(organizationsTable)
+    .where(eq(organizationsTable.id, input.organizationId))
+    .limit(1);
+  if (!org) return input;
+  return {
+    ...input,
+    companyAddress: input.companyAddress ?? org.companyAddress ?? null,
+    companyPhone: input.companyPhone ?? org.phoneNumber ?? null,
+    companyWebsite: input.companyWebsite ?? org.websiteUrl ?? null,
+  };
+}
+
 export async function sendSalesInvoiceEmail(input: InvoiceEmailPayload): Promise<QuoteEmailResult> {
+  const enriched = await enrichOrgContact(input);
   return deliverTenantEmail({
-    organizationId: input.organizationId,
-    toEmail: input.toEmail,
-    rawBase64Url: buildInvoiceEmailRaw(input),
+    organizationId: enriched.organizationId,
+    toEmail: enriched.toEmail,
+    rawBase64Url: buildInvoiceEmailRaw(enriched),
   });
 }
 
 export async function sendSalesQuoteEmail(input: QuoteEmailPayload): Promise<QuoteEmailResult> {
+  const enriched = await enrichOrgContact(input);
   return deliverTenantEmail({
-    organizationId: input.organizationId,
-    toEmail: input.toEmail,
-    rawBase64Url: buildQuoteEmailRaw(input),
+    organizationId: enriched.organizationId,
+    toEmail: enriched.toEmail,
+    rawBase64Url: buildQuoteEmailRaw(enriched),
   });
 }

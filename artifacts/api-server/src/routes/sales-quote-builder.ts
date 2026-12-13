@@ -809,7 +809,7 @@ async function deliverFinalizedQuoteEmail(input: {
   tenant: { organizationId: number; organizationSlug: string; organizationName: string };
   quote: typeof salesQuotesTable.$inferSelect;
   quoteDen: string;
-  rep: { fullName: string; initials: string };
+  rep: { fullName: string; initials: string; email?: string | null };
   pricing: ReturnType<typeof computeQuotePricing>;
   paymentLink: { paymentUrl?: string | null; providerName?: string | null } | null;
   lineItems: Array<{ qbrSlabId: string | null; description: string; amount: number; lineType: string }>;
@@ -835,6 +835,7 @@ async function deliverFinalizedQuoteEmail(input: {
     quoteDen: input.quoteDen,
     salesRepName: input.rep.fullName,
     salesRepInitials: input.rep.initials,
+    salesRepEmail: input.rep.email ?? null,
     subtotal: input.pricing.subtotal,
     discountTotal: input.pricing.discountAmount,
     salesTaxRatePercent: input.pricing.salesTaxRatePercent,
@@ -1008,16 +1009,30 @@ function extractRatePercent(description: string | undefined, fallback: number): 
   return match ? Number(match[1]) : fallback;
 }
 
+function extractQuoteMetadata(
+  items: NonNullable<Awaited<ReturnType<typeof buildBuilderDetail>>>["lineItems"],
+  quoteCode: string,
+) {
+  const taxItem = items.find((i) => i.lineType === "sales_metadata" && i.description.toLowerCase().includes("sales tax"));
+  const feeItem = items.find((i) => i.lineType === "sales_metadata" && i.description.toLowerCase().includes("processing fee"));
+  const firstSlabDen = items.find((i) => i.lineType === "inventory" && i.denCode)?.denCode ?? `2.0.4.${quoteCode}`;
+  return {
+    salesTaxAmount: taxItem?.amount ?? 0,
+    processingFeeAmount: feeItem?.amount ?? 0,
+    salesTaxRatePercent: extractRatePercent(taxItem?.description, 8.25),
+    paymentProcessingFeePercent: extractRatePercent(feeItem?.description, 3.0),
+    firstSlabDen,
+  };
+}
+
 function buildResendEmailPayload(
   tenant: { organizationId: number; organizationSlug: string; organizationName: string },
   quote: typeof salesQuotesTable.$inferSelect,
   items: NonNullable<Awaited<ReturnType<typeof buildBuilderDetail>>>["lineItems"],
+  rep?: { fullName: string; initials: string; email?: string | null } | null,
+  paymentOverride?: { paymentUrl?: string | null; providerName?: string | null } | null,
 ) {
-  const taxItem = items.find((i) => i.lineType === "sales_metadata" && i.description.toLowerCase().includes("sales tax"));
-  const feeItem = items.find((i) => i.lineType === "sales_metadata" && i.description.toLowerCase().includes("processing fee"));
-  const salesTaxAmount = taxItem?.amount ?? 0;
-  const processingFeeAmount = feeItem?.amount ?? 0;
-  const firstSlabDen = items.find((i) => i.lineType === "inventory" && i.denCode)?.denCode ?? `2.0.4.${quote.quoteCode}`;
+  const meta = extractQuoteMetadata(items, quote.quoteCode);
   return {
     organizationId: tenant.organizationId,
     organizationSlug: tenant.organizationSlug,
@@ -1025,19 +1040,20 @@ function buildResendEmailPayload(
     toEmail: quote.clientEmail!.trim(),
     clientName: quote.clientName,
     quoteCode: quote.quoteCode,
-    quoteDen: firstSlabDen,
-    salesRepName: quote.salesRepUserId || "Sales Representative",
-    salesRepInitials: quote.employeeInitials || "REP",
+    quoteDen: meta.firstSlabDen,
+    salesRepName: rep?.fullName || quote.salesRepUserId || "Sales Representative",
+    salesRepInitials: rep?.initials || quote.employeeInitials || "REP",
+    salesRepEmail: rep?.email ?? null,
     subtotal: quote.subtotal,
     discountTotal: quote.discountTotal,
-    salesTaxRatePercent: extractRatePercent(taxItem?.description, 8.25),
-    salesTaxAmount,
-    cashTotal: Math.round((quote.totalAmount - processingFeeAmount) * 100) / 100,
-    paymentProcessingFeePercent: extractRatePercent(feeItem?.description, 3.0),
-    processingFeeAmount,
+    salesTaxRatePercent: meta.salesTaxRatePercent,
+    salesTaxAmount: meta.salesTaxAmount,
+    cashTotal: Math.round((quote.totalAmount - meta.processingFeeAmount) * 100) / 100,
+    paymentProcessingFeePercent: meta.paymentProcessingFeePercent,
+    processingFeeAmount: meta.processingFeeAmount,
     totalAmount: quote.totalAmount,
-    paymentUrl: quote.paymentUrl ?? null,
-    paymentProviderName: quote.paymentProviderName ?? null,
+    paymentUrl: paymentOverride?.paymentUrl ?? quote.paymentUrl ?? null,
+    paymentProviderName: paymentOverride?.providerName ?? quote.paymentProviderName ?? null,
     lineItems: items.map((i) => ({
       qbrSlabId: i.qbrSlabId,
       description: i.description,
@@ -1074,8 +1090,55 @@ router.post("/quotes/:id/resend-email", async (req, res, next) => {
       res.status(404).json({ error: "Sales quote not found" });
       return;
     }
-    const emailResult = await sendSalesQuoteEmail(buildResendEmailPayload(req.tenant!, quote, detail.lineItems));
-    res.json({ emailResult });
+
+    const [rep] = quote.salesRepUserId
+      ? await db
+          .select({
+            fullName: systemUsersTable.fullName,
+            initials: systemUsersTable.initials,
+            email: systemUsersTable.email,
+          })
+          .from(systemUsersTable)
+          .where(
+            and(
+              eq(systemUsersTable.organizationId, orgId),
+              eq(systemUsersTable.userCode, quote.salesRepUserId),
+            ),
+          )
+          .limit(1)
+      : [];
+
+    let paymentLink: { paymentUrl?: string | null; providerName?: string | null; message?: string | null } | null = null;
+    if (!quote.paymentUrl) {
+      const taxItem = detail.lineItems.find(
+        (i) => i.lineType === "sales_metadata" && i.description.toLowerCase().includes("sales tax"),
+      );
+      const feeItem = detail.lineItems.find(
+        (i) => i.lineType === "sales_metadata" && i.description.toLowerCase().includes("processing fee"),
+      );
+      const inventoryCount = detail.lineItems.filter((i) => i.lineType === "inventory").length;
+      const pricing = computeQuotePricing({
+        subtotal: quote.subtotal,
+        discountMode: "amount",
+        discountValue: quote.discountTotal,
+        salesTaxRatePercent: extractRatePercent(taxItem?.description, 8.25),
+        paymentProcessingFeePercent: extractRatePercent(feeItem?.description, 3.0),
+      });
+      paymentLink = await attachQuotePaymentLink({
+        organizationId: orgId,
+        organizationSlug: req.tenant!.organizationSlug,
+        quote,
+        heldSlabCount: inventoryCount,
+        quoteDen: `2.0.4.${quote.quoteCode}`,
+        performedBy: quote.salesRepUserId || "SYSTEM",
+        pricing,
+      });
+    }
+
+    const emailResult = await sendSalesQuoteEmail(
+      buildResendEmailPayload(req.tenant!, quote, detail.lineItems, rep ?? null, paymentLink),
+    );
+    res.json({ emailResult, paymentLink });
   } catch (err) {
     next(err);
   }
