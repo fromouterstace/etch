@@ -74,6 +74,8 @@ const PROTECTED_POST_ROUTES = [
   "/api/finance/landed-costs",
   "/api/finance/remnants",
   "/api/finance/variances",
+  "/api/files/request-upload",
+  "/api/storage/uploads/request-url",
 ];
 
 const CORE_WEB_ROUTES = [
@@ -142,6 +144,7 @@ function findDatabaseInvariantProblems(values: number[], expectedRlsTables: numb
     nullableOrgIdColumns,
     compositeTenantFks,
     securityInvokerReportViews,
+    invalidTenantFiles,
   ] = values;
   const problems: string[] = [];
   if (orphanBundles !== 0) problems.push(`${orphanBundles} orphaned active bundle(s)`);
@@ -164,6 +167,9 @@ function findDatabaseInvariantProblems(values: number[], expectedRlsTables: numb
   }
   if (securityInvokerReportViews < 5) {
     problems.push(`expected >=5 security_invoker views in reports schema, found ${securityInvokerReportViews}`);
+  }
+  if (invalidTenantFiles !== 0) {
+    problems.push(`${invalidTenantFiles} invalid tenant file record(s) in tenants.files`);
   }
   return [...problems, ...findSyntheticDataProblems(leakedActivity, leakedAudit, leakedOrgs)];
 }
@@ -339,7 +345,9 @@ async function main() {
           JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE n.nspname = 'reports'
             AND c.relkind = 'v'
-            AND c.reloptions @> ARRAY['security_invoker=true']) AS security_invoker_report_views;
+            AND c.reloptions @> ARRAY['security_invoker=true']) AS security_invoker_report_views,
+        (SELECT COUNT(*) FROM tenants.files
+          WHERE status <> 'deleted' AND (size_bytes < 0 OR storage_key NOT LIKE 'tenants/%' AND storage_key NOT LIKE 'orgs/%' AND storage_key NOT LIKE 'uploads/%')) AS invalid_tenant_files;
     `;
     const raw = execFileSync("psql", [databaseUrl, "-t", "-A", "-F", "|", "-c", query], {
       encoding: "utf8",

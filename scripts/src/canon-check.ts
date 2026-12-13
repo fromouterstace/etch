@@ -467,6 +467,56 @@ if (!packingListRouteContent.includes("payload.organizationId !== organizationId
   );
 }
 
+// Guardrail: Tenant-Scoped Claude Gateway must enforce cache-bleed rejection, prompt-injection framing, and tenant metadata attribution
+const tenantClaudeContent = readFileSync(
+  join(ROOT, "artifacts/api-server/src/lib/tenant-claude.ts"),
+  "utf8",
+);
+for (const requiredGuard of [
+  "assertNoCrossTenantPromptCache",
+  "UNTRUSTED_DATA_SYSTEM_GUARDRAIL",
+  "metadata: { user_id:",
+]) {
+  if (!tenantClaudeContent.includes(requiredGuard)) {
+    failures.push(`Claude gateway guardrail violation: "${requiredGuard}" missing from lib/tenant-claude.ts`);
+  }
+}
+
+// Guardrail: Google Drive integration must isolate per-tenant folders
+const googleDriveContent = readFileSync(
+  join(ROOT, "artifacts/api-server/src/lib/google-drive.ts"),
+  "utf8",
+);
+if (!googleDriveContent.includes("tenant_${organizationId}_")) {
+  failures.push("Google Drive isolation violation: google-drive.ts must scope folders per tenant (tenant_${organizationId}_...)");
+}
+
+// Guardrail: every document, photo, and file ingestion route must wire into tenant-files.ts and never regress to legacy /objects/uploads/ regexes
+for (const fileRouteRel of [
+  "artifacts/api-server/src/routes/storage.ts",
+  "artifacts/api-server/src/routes/invoice-ingest.ts",
+  "artifacts/api-server/src/routes/packing-list-ingest.ts",
+  "artifacts/api-server/src/routes/shipment-documents.ts",
+  "artifacts/api-server/src/routes/bundle-photos.ts",
+]) {
+  const fileRouteContent = readFileSync(join(ROOT, fileRouteRel), "utf8");
+  if (!fileRouteContent.includes("../lib/tenant-files")) {
+    failures.push(`Tenant file tracking violation: ${fileRouteRel} must wire into lib/tenant-files.ts`);
+  }
+  if (fileRouteContent.includes("/^\\/objects\\/uploads\\/[a-f0-9-]{36}$/")) {
+    failures.push(`Legacy upload path regex violation: ${fileRouteRel} must use isCanonicalTenantUploadPath instead of hardcoded /objects/uploads/`);
+  }
+}
+for (const downloadRouteRel of [
+  "artifacts/api-server/src/routes/storage.ts",
+  "artifacts/api-server/src/routes/shipment-documents.ts",
+]) {
+  const downloadContent = readFileSync(join(ROOT, downloadRouteRel), "utf8");
+  if (!downloadContent.includes("X-Content-Type-Options") || !downloadContent.includes("recordTenantStorageUsage")) {
+    failures.push(`Download security & egress metering violation: ${downloadRouteRel} must set X-Content-Type-Options: nosniff and call recordTenantStorageUsage`);
+  }
+}
+
 // Guardrail: finance COGS/landed-cost/variance tables must use exact bigint cents + currency
 const financeSchemaContent = readFileSync(join(ROOT, "lib/db/src/schema/finance.ts"), "utf8");
 for (const requiredCol of ["total_amount_cents", "amount_cents", "cost_cents", "variance_cents", "currency"]) {
@@ -599,10 +649,12 @@ const testAuthHelperContent = readFileSync(
 );
 if (
   !testAuthHelperContent.includes("userActivityEventsTable") ||
-  !testAuthHelperContent.includes("platformAdminAuditEventsTable")
+  !testAuthHelperContent.includes("platformAdminAuditEventsTable") ||
+  !testAuthHelperContent.includes("tenantFilesTable") ||
+  !testAuthHelperContent.includes("aiProviderConfigsTable")
 ) {
   failures.push(
-    "Operational-metrics hygiene violation: test-auth.ts must clean up user_activity_events and platform_admin_audit_events",
+    "Operational-metrics hygiene violation: test-auth.ts must clean up user_activity_events, platform_admin_audit_events, tenant_files, and ai_provider_configs",
   );
 }
 

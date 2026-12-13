@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import {
+  aiExecutionLogsTable,
+  aiProviderConfigsTable,
   appSettingsTable,
   db,
   emailProviderConfigsTable,
@@ -11,8 +13,11 @@ import {
   platformAdminAuditEventsTable,
   sessionsTable,
   systemUsersTable,
+  tenantFilesTable,
+  tenantStorageUsageTable,
   userActivityEventsTable,
   usersTable,
+  warehouseDensTable,
   type OrganizationRole,
 } from "@workspace/db";
 import { SESSION_COOKIE, SESSION_TTL } from "../../lib/auth.js";
@@ -167,8 +172,13 @@ export async function createTestOrganization(name = "Test Stone Co") {
     org: org!,
     cleanup: async () => {
       await db.delete(userActivityEventsTable).where(eq(userActivityEventsTable.organizationId, org!.id));
+      await db.delete(aiExecutionLogsTable).where(eq(aiExecutionLogsTable.organizationId, org!.id));
+      await db.delete(aiProviderConfigsTable).where(eq(aiProviderConfigsTable.organizationId, org!.id));
+      await db.delete(tenantFilesTable).where(eq(tenantFilesTable.organizationId, org!.id));
+      await db.delete(tenantStorageUsageTable).where(eq(tenantStorageUsageTable.organizationId, org!.id));
       await db.delete(emailProviderConfigsTable).where(eq(emailProviderConfigsTable.organizationId, org!.id));
       await db.delete(paymentProviderConfigsTable).where(eq(paymentProviderConfigsTable.organizationId, org!.id));
+      await db.delete(warehouseDensTable).where(eq(warehouseDensTable.organizationId, org!.id));
       await db.delete(organizationFacilitiesTable).where(eq(organizationFacilitiesTable.organizationId, org!.id));
       await db.delete(organizationMembershipsTable).where(eq(organizationMembershipsTable.organizationId, org!.id));
       await db.delete(systemUsersTable).where(eq(systemUsersTable.organizationId, org!.id));
