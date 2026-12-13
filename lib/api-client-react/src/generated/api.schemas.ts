@@ -1288,11 +1288,37 @@ export interface SalesRepQuote {
   percentPaid?: number;
 }
 
+export type SalesGoalKpiKey = typeof SalesGoalKpiKey[keyof typeof SalesGoalKpiKey];
+
+
+export const SalesGoalKpiKey = {
+  closed_revenue: 'closed_revenue',
+  quoted_revenue: 'quoted_revenue',
+  invoiced_revenue: 'invoiced_revenue',
+  win_percentage: 'win_percentage',
+  quotes_count: 'quotes_count',
+  invoices_count: 'invoices_count',
+  won_count: 'won_count',
+  average_deal_size: 'average_deal_size',
+} as const;
+
+export interface SalesGoalKpiTarget {
+  kpi: SalesGoalKpiKey;
+  /** @minimum 0 */
+  target: number;
+  /**
+     * @maxLength 60
+     * @nullable
+     */
+  label?: string | null;
+}
+
 export interface SalesGoal {
   /** @pattern ^\d{4}-\d{2}$ */
   month: string;
   /** @minimum 0 */
   amount: number;
+  kpiTargets: SalesGoalKpiTarget[];
   setBy: string;
   updatedAt: string;
 }
@@ -1301,7 +1327,8 @@ export interface SalesGoalInput {
   /** @pattern ^\d{4}-\d{2}$ */
   month: string;
   /** @minimum 0 */
-  amount: number;
+  amount?: number;
+  kpiTargets?: SalesGoalKpiTarget[];
   /** @minLength 1 */
   setBy: string;
 }
@@ -1322,6 +1349,9 @@ export type SalesRepDashboardMetrics = {
   wonCount: number;
   lostCount: number;
   winPercentage: number;
+  quotesCount: number;
+  invoicesCount: number;
+  averageDealSize: number;
 };
 
 export interface SalesRepDashboard {

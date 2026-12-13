@@ -140,6 +140,8 @@ export * from './quoteTransitionInput';
 export * from './quoteTransitionInputAction';
 export * from './salesGoal';
 export * from './salesGoalInput';
+export * from './salesGoalKpiKey';
+export * from './salesGoalKpiTarget';
 export * from './salesInvoice';
 export * from './salesInvoiceItem';
 export * from './salesInvoiceSummary';

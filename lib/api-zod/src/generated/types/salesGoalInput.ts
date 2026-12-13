@@ -5,12 +5,14 @@
  * etch API specification for natural stone inventory and sales operations
  * OpenAPI spec version: 0.1.0
  */
+import type { SalesGoalKpiTarget } from './salesGoalKpiTarget';
 
 export interface SalesGoalInput {
   /** @pattern ^\d{4}-\d{2}$ */
   month: string;
   /** @minimum 0 */
-  amount: number;
+  amount?: number;
+  kpiTargets?: SalesGoalKpiTarget[];
   /** @minLength 1 */
   setBy: string;
 }

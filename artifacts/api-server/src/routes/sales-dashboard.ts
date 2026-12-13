@@ -7,6 +7,7 @@ import {
   salesInvoicesTable,
   salesQuotesTable,
   systemUsersTable,
+  type SalesGoalKpiTargetRecord,
 } from "@workspace/db";
 import {
   GetSalesRepDashboardParams,
@@ -81,6 +82,33 @@ function buildQuotePaymentStats(
   return { paymentCount, amountPaid, balanceDue, percentPaid };
 }
 
+function normalizeGoalKpiTargets(
+  rawTargets: SalesGoalKpiTargetRecord[] | null | undefined,
+  legacyAmount: number,
+): SalesGoalKpiTargetRecord[] {
+  const deduped = new Map<SalesGoalKpiTargetRecord["kpi"], SalesGoalKpiTargetRecord>();
+  for (const item of rawTargets ?? []) {
+    const rounded = Math.round(Number(item.target) * 100) / 100;
+    if (!Number.isFinite(rounded) || rounded < 0) continue;
+    const trimmedLabel = item.label?.trim() || null;
+    deduped.set(item.kpi, { kpi: item.kpi, target: rounded, label: trimmedLabel });
+  }
+  if (deduped.size === 0 && legacyAmount > 0) {
+    deduped.set("closed_revenue", { kpi: "closed_revenue", target: Math.round(legacyAmount * 100) / 100, label: null });
+  }
+  return Array.from(deduped.values());
+}
+
+function serializeGoal(goal: typeof salesGoalsTable.$inferSelect, month: string) {
+  return {
+    month,
+    amount: goal.amount,
+    kpiTargets: normalizeGoalKpiTargets(goal.kpiTargets, goal.amount),
+    setBy: goal.setBy,
+    updatedAt: goal.updatedAt.toISOString(),
+  };
+}
+
 router.get("/sales/:username/dashboard", async (req, res, next): Promise<void> => {
   try {
     const params = GetSalesRepDashboardParams.safeParse({
@@ -149,14 +177,7 @@ router.get("/sales/:username/dashboard", async (req, res, next): Promise<void> =
         role: rep.role,
       },
       month,
-      goal: goal
-        ? {
-            month,
-            amount: goal.amount,
-            setBy: goal.setBy,
-            updatedAt: goal.updatedAt.toISOString(),
-          }
-        : null,
+      goal: goal ? serializeGoal(goal, month) : null,
       metrics: computeSalesDashboardMetrics(quotes, month),
       quotes: quotes.map((quote) => ({
         id: quote.id,
@@ -204,7 +225,7 @@ router.put("/sales/:username/goal", async (req, res, next): Promise<void> => {
       return;
     }
 
-    const { month, amount, setBy } = body.data;
+    const { month, amount, kpiTargets, setBy } = body.data;
 
     const [manager] = await db
       .select()
@@ -217,9 +238,14 @@ router.put("/sales/:username/goal", async (req, res, next): Promise<void> => {
       )
       .limit(1);
     if (!manager || !canSetSalesGoals(manager)) {
-      res.status(403).json({ error: "Only Sales Leaders and Directors can set sales goals." });
+      res.status(403).json({ error: "Only Sales Managers, Directors, Owners, and Admins can set sales goals." });
       return;
     }
+
+    const normalizedTargets = normalizeGoalKpiTargets(kpiTargets, amount ?? 0);
+    const closedRevenueTarget =
+      normalizedTargets.find((item) => item.kpi === "closed_revenue")?.target ??
+      Math.round((amount ?? 0) * 100) / 100;
 
     const [goal] = await db
       .insert(salesGoalsTable)
@@ -227,25 +253,22 @@ router.put("/sales/:username/goal", async (req, res, next): Promise<void> => {
         organizationId: orgId,
         salesRepUserId: rep.userCode,
         month: `${month}-01`,
-        amount: Math.round(amount * 100) / 100,
+        amount: closedRevenueTarget,
+        kpiTargets: normalizedTargets,
         setBy,
       })
       .onConflictDoUpdate({
         target: [salesGoalsTable.organizationId, salesGoalsTable.salesRepUserId, salesGoalsTable.month],
         set: {
-          amount: Math.round(amount * 100) / 100,
+          amount: closedRevenueTarget,
+          kpiTargets: normalizedTargets,
           setBy,
           updatedAt: new Date(),
         },
       })
       .returning();
 
-    res.json(SetSalesRepGoalResponse.parse({
-      month,
-      amount: goal!.amount,
-      setBy: goal!.setBy,
-      updatedAt: goal!.updatedAt.toISOString(),
-    }));
+    res.json(SetSalesRepGoalResponse.parse(serializeGoal(goal!, month)));
   } catch (err) {
     next(err);
   }

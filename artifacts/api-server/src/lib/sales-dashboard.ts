@@ -51,6 +51,9 @@ export function computeSalesDashboardMetrics(quotes: SalesQuoteForMetrics[], mon
   );
   const decidedCount = won.length + lost.length;
 
+  const closedRevenue = dollars(won.reduce((sum, quote) => sum + quote.totalAmount, 0));
+  const averageDealSize = won.length > 0 ? dollars(closedRevenue / won.length) : 0;
+
   return {
     openQuoteCount: openQuotes.length,
     openQuoteValue: dollars(
@@ -58,10 +61,13 @@ export function computeSalesDashboardMetrics(quotes: SalesQuoteForMetrics[], mon
     ),
     quotedRevenue: dollars(quoted.reduce((sum, quote) => sum + quote.totalAmount, 0)),
     invoicedRevenue: dollars(invoiced.reduce((sum, quote) => sum + quote.totalAmount, 0)),
-    closedRevenue: dollars(won.reduce((sum, quote) => sum + quote.totalAmount, 0)),
+    closedRevenue,
     wonCount: won.length,
     lostCount: lost.length,
     winPercentage: decidedCount ? Math.round((won.length / decidedCount) * 1000) / 10 : 0,
+    quotesCount: quoted.length,
+    invoicesCount: invoiced.length,
+    averageDealSize,
   };
 }
 
@@ -92,7 +98,14 @@ export function isSalesRepUser(user: { team: string; role: string }): boolean {
   return accepted.has(role) && (user.team.trim().toUpperCase() === "SALES" || role.startsWith("SALES "));
 }
 
-export function canSetSalesGoals(user: { team: string; role: string }): boolean {
+export function canSetSalesGoals(user: {
+  team: string;
+  role: string;
+  canApproveDeletionKey?: string | null;
+}): boolean {
+  if (user.canApproveDeletionKey === "owner" || user.canApproveDeletionKey === "finance_admin") {
+    return true;
+  }
   const role = user.role.trim().toUpperCase();
   return user.team.trim().toUpperCase() === "SALES" &&
     ["SLM", "LEAD", "DIR", "SALES MANAGER", "SALES LEADER", "SALES DIRECTOR"].includes(role);

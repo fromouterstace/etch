@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
@@ -9,19 +9,16 @@ import {
   CircleDollarSign,
   Clock3,
   FileText,
-  LoaderCircle,
-  Target,
   Trophy,
 } from "lucide-react";
 import {
   getGetSalesRepDashboardQueryKey,
   useGetSalesRepDashboard,
   useSetSalesRepGoal,
+  type SalesGoalKpiTarget,
   type SalesRepQuote,
 } from "@workspace/api-client-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { SalesGoalsPanel } from "@/components/sales-goals-panel";
 import { ErrorState } from "@/components/bits";
 import { useToast } from "@/hooks/use-toast";
 import { useOperator } from "@/lib/operator";
@@ -131,13 +128,6 @@ function getQuoteStatusMeta(quote: SalesRepQuote): { label: string; style: strin
   return { label: "Open", style: "border-[#d5dedb] bg-[#edf3f1] text-[#49685f]" };
 }
 
-function getGoalRemainingText(goal: { amount: number } | null | undefined, amountRemaining: number | null): string {
-  if (!goal) return "A goal has not been set for this month.";
-  if (goal.amount === 0) return "A zero-dollar goal is set for this month.";
-  if (amountRemaining === 0) return "Goal reached for this month.";
-  return `${money(amountRemaining ?? 0)} remaining to goal`;
-}
-
 function QuoteRow({ quote }: { quote: SalesRepQuote }) {
   const closed = quoteIsClosed(quote);
   const { label: statusLabel, style: statusStyle } = getQuoteStatusMeta(quote);
@@ -173,103 +163,6 @@ function QuoteRow({ quote }: { quote: SalesRepQuote }) {
         <span className="sr-only">{closed ? "Closed quote" : "Open quote"}</span>
       </td>
     </tr>
-  );
-}
-
-function SalesRepGoalPanel({
-  month,
-  goal,
-  progress,
-  amountRemaining,
-  canManageGoal,
-  goalAmount,
-  setGoalAmount,
-  setGoalDirty,
-  isPending,
-  code,
-  onSaveGoal,
-}: {
-  month: string;
-  goal: { amount: number } | null | undefined;
-  progress: number;
-  amountRemaining: number | null;
-  canManageGoal: boolean;
-  goalAmount: string;
-  setGoalAmount: (v: string) => void;
-  setGoalDirty: (v: boolean) => void;
-  isPending: boolean;
-  code: string;
-  onSaveGoal: () => void;
-}) {
-  const hasPositiveGoal = Boolean(goal && goal.amount > 0);
-  return (
-    <section data-testid="panel-monthly-goal" className="grid gap-5 rounded-2xl border border-[#d9ded6] bg-[#fbfaf6] p-5 sm:p-6 lg:grid-cols-[1fr_auto] lg:items-center">
-      <div>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.15em] text-[#68786f]">
-              <Target className="h-4 w-4 text-[#718a73]" aria-hidden="true" /> Monthly goal
-            </p>
-            <p className="mt-2 font-mono text-2xl font-medium tracking-[-0.05em] text-[#233c33] tabular-nums" data-testid="value-monthly-goal">
-              {goal ? money(goal.amount) : "Goal not set"}
-            </p>
-          </div>
-          <div className="text-right">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#78847d]">Closed revenue</p>
-            <p data-testid="value-goal-progress" className="mt-1 font-mono text-xl font-medium tabular-nums text-[#345c50]">
-              {hasPositiveGoal ? `${progress.toFixed(1)}%` : "—"}
-            </p>
-          </div>
-        </div>
-        <div className="mt-4 h-2 overflow-hidden rounded-full bg-[#e6e9e1]" role="progressbar" aria-label="Monthly closed revenue goal progress" aria-valuenow={hasPositiveGoal ? Math.round(progress) : 0} aria-valuemin={0} aria-valuemax={100}>
-          <div className="h-full rounded-full bg-[#63816b] transition-[width] duration-500" style={{ width: `${progress}%` }} />
-        </div>
-        <p data-testid="text-goal-remaining" className="mt-2 text-xs text-[#79847d]">
-          {getGoalRemainingText(goal, amountRemaining)}
-        </p>
-      </div>
-
-      {canManageGoal && (
-        <form
-          className="flex flex-col gap-2 border-t border-[#e7e8e0] pt-4 lg:min-w-[310px] lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0"
-          onSubmit={(event) => {
-            event.preventDefault();
-            onSaveGoal();
-          }}
-        >
-          <Label htmlFor="monthly-goal-amount" className="text-xs font-medium text-[#53675d]">Set {monthName(month)} goal</Label>
-          <div className="flex gap-2">
-            <div className="relative min-w-0 flex-1">
-              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-[#7c8980]">$</span>
-              <Input
-                id="monthly-goal-amount"
-                data-testid="input-monthly-goal"
-                aria-label="Monthly goal amount in USD"
-                type="number"
-                min="0"
-                step="0.01"
-                value={goalAmount}
-                onChange={(event) => {
-                  setGoalAmount(event.target.value);
-                  setGoalDirty(true);
-                }}
-                placeholder="0.00"
-                className="h-10 border-[#d6ddd4] bg-[#fffefa] pl-7 font-mono tabular-nums"
-              />
-            </div>
-            <Button
-              data-testid="button-save-monthly-goal"
-              type="submit"
-              disabled={isPending || !code || goalAmount.trim() === "" || Number(goalAmount) < 0}
-              className="h-10 shrink-0 bg-[#31584b] px-4 text-[#f7f6ef] hover:bg-[#26483d]"
-            >
-              {isPending ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : "Save goal"}
-            </Button>
-          </div>
-          <p className="text-[10px] text-[#89928a]">For {monthName(month)} · USD</p>
-        </form>
-      )}
-    </section>
   );
 }
 
@@ -472,17 +365,15 @@ export default function SalesRepDashboard({ params }: Props) {
   const { user, code, salesRepCode, setSalesRepCode } = useOperator();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const [goalAmount, setGoalAmount] = useState("");
-  const [goalDirty, setGoalDirty] = useState(false);
   const goalMutation = useSetSalesRepGoal();
 
   const canManageGoal =
-    user?.team?.trim().toUpperCase() === "SALES" &&
-    ["LEAD", "DIR", "SALES LEADER", "SALES DIRECTOR"].includes(user.role.trim().toUpperCase());
-
-  useEffect(() => {
-    if (data && !goalDirty) setGoalAmount(data.goal ? String(data.goal.amount) : "");
-  }, [data, goalDirty]);
+    user?.canApproveDeletionKey === "owner" ||
+    user?.canApproveDeletionKey === "finance_admin" ||
+    (user?.team?.trim().toUpperCase() === "SALES" &&
+      ["SLM", "LEAD", "DIR", "SALES MANAGER", "SALES LEADER", "SALES DIRECTOR"].includes(
+        user.role.trim().toUpperCase(),
+      ));
 
   useEffect(() => {
     if (data && data.rep.userCode !== salesRepCode) setSalesRepCode(data.rep.userCode);
@@ -494,23 +385,22 @@ export default function SalesRepDashboard({ params }: Props) {
     [quotes],
   );
 
-  const saveGoal = () => {
-    if (!data || !code || goalAmount.trim() === "") return;
-    const amount = Number(goalAmount);
-    if (!Number.isFinite(amount) || amount < 0) {
-      toast({ title: "Enter a valid monthly goal", description: "The goal must be a USD amount of zero or more.", variant: "destructive" });
-      return;
-    }
+  const saveGoals = (kpiTargets: SalesGoalKpiTarget[]) => {
+    if (!data || !code) return;
+    const closedRevenueTarget =
+      kpiTargets.find((item) => item.kpi === "closed_revenue")?.target ?? 0;
     goalMutation.mutate(
-      { username, data: { month: data.month, amount, setBy: code } },
+      { username, data: { month: data.month, amount: closedRevenueTarget, kpiTargets, setBy: code } },
       {
         onSuccess: () => {
-          setGoalDirty(false);
           void queryClient.invalidateQueries({ queryKey: getGetSalesRepDashboardQueryKey(username) });
-          toast({ title: "Monthly goal saved", description: `${data.rep.fullName}'s ${monthName(data.month)} goal is updated.` });
+          toast({
+            title: "Monthly KPI goals saved",
+            description: `${data.rep.fullName}'s ${monthName(data.month)} KPI targets are updated.`,
+          });
         },
         onError: (saveError) => {
-          toast({ title: "Could not save monthly goal", description: errMsg(saveError), variant: "destructive" });
+          toast({ title: "Could not save monthly goals", description: errMsg(saveError), variant: "destructive" });
         },
       },
     );
@@ -535,8 +425,6 @@ export default function SalesRepDashboard({ params }: Props) {
   }
 
   const { rep, month, goal, metrics } = data;
-  const progress = goal && goal.amount > 0 ? Math.min(100, (metrics.closedRevenue / goal.amount) * 100) : 0;
-  const amountRemaining = goal ? Math.max(0, goal.amount - metrics.closedRevenue) : null;
 
   return (
     <main className="mx-auto w-full max-w-[1440px] space-y-6 pb-8 text-[#253a33]">
@@ -544,8 +432,8 @@ export default function SalesRepDashboard({ params }: Props) {
 
       <section aria-label={`${monthName(month)} performance metrics`} className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Metric label="Open quote value" value={money(metrics.openQuoteValue)} note={`${metrics.openQuoteCount} active quotes`} icon={Clock3} accent testId="metric-open-quote-value" />
-        <Metric label="Quoted revenue" value={money(metrics.quotedRevenue)} note="Sales quoted this month" icon={FileText} testId="metric-quoted-revenue" />
-        <Metric label="Invoiced revenue" value={money(metrics.invoicedRevenue)} note="Sales invoiced this month" icon={CircleDollarSign} testId="metric-invoiced-revenue" />
+        <Metric label="Quoted revenue" value={money(metrics.quotedRevenue)} note={`${metrics.quotesCount} quotes this month`} icon={FileText} testId="metric-quoted-revenue" />
+        <Metric label="Invoiced revenue" value={money(metrics.invoicedRevenue)} note={`${metrics.invoicesCount} invoices this month`} icon={CircleDollarSign} testId="metric-invoiced-revenue" />
         <Metric label="Closed revenue" value={money(metrics.closedRevenue)} note={`${metrics.wonCount} won · ${metrics.lostCount} lost`} icon={BadgeCheck} testId="metric-closed-revenue" />
         <Metric label="Open quotes" value={String(metrics.openQuoteCount)} note={`${money(metrics.openQuoteValue)} in pipeline`} icon={FileText} testId="metric-open-quote-count" />
         <Metric label="Won" value={String(metrics.wonCount)} note="Closed sales" icon={ArrowUpRight} testId="metric-won-count" />
@@ -553,18 +441,13 @@ export default function SalesRepDashboard({ params }: Props) {
         <Metric label="Win percentage" value={`${Number(metrics.winPercentage).toFixed(1)}%`} note="Won share of closed quotes" icon={Trophy} testId="metric-win-percentage" />
       </section>
 
-      <SalesRepGoalPanel
-        month={month}
+      <SalesGoalsPanel
+        monthLabel={monthName(month)}
         goal={goal}
-        progress={progress}
-        amountRemaining={amountRemaining}
+        metrics={metrics}
         canManageGoal={canManageGoal}
-        goalAmount={goalAmount}
-        setGoalAmount={setGoalAmount}
-        setGoalDirty={setGoalDirty}
         isPending={goalMutation.isPending}
-        code={code}
-        onSaveGoal={saveGoal}
+        onSaveGoals={saveGoals}
       />
 
       <DashboardSectionCard

@@ -3089,3 +3089,9 @@ END $$;
 ALTER TABLE tenants.organizations
   ADD COLUMN IF NOT EXISTS equipment_wear_cost_per_sqft NUMERIC(10, 4) NOT NULL DEFAULT 0.3300,
   ADD COLUMN IF NOT EXISTS employment_cost_per_sqft NUMERIC(10, 4) NOT NULL DEFAULT 0.3300;
+
+-- =============================================================================
+-- 0021: Customizable Multi-KPI Sales Goals (sales.sales_goals.kpi_targets)
+-- =============================================================================
+ALTER TABLE sales.sales_goals
+  ADD COLUMN IF NOT EXISTS kpi_targets JSONB NOT NULL DEFAULT '[]'::jsonb;

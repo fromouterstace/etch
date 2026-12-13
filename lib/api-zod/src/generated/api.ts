@@ -3275,6 +3275,10 @@ export const getSalesRepDashboardResponseMonthRegExp = new RegExp('^\\d{4}-\\d{2
 export const getSalesRepDashboardResponseGoalOneMonthRegExp = new RegExp('^\\d{4}-\\d{2}$');
 export const getSalesRepDashboardResponseGoalOneAmountMin = 0;
 
+export const getSalesRepDashboardResponseGoalOneKpiTargetsItemTargetMin = 0;
+
+export const getSalesRepDashboardResponseGoalOneKpiTargetsItemLabelMax = 60;
+
 
 
 export const GetSalesRepDashboardResponse = zod.object({
@@ -3288,6 +3292,11 @@ export const GetSalesRepDashboardResponse = zod.object({
   "goal": zod.union([zod.object({
   "month": zod.string().regex(getSalesRepDashboardResponseGoalOneMonthRegExp),
   "amount": zod.number().min(getSalesRepDashboardResponseGoalOneAmountMin),
+  "kpiTargets": zod.array(zod.object({
+  "kpi": zod.enum(['closed_revenue', 'quoted_revenue', 'invoiced_revenue', 'win_percentage', 'quotes_count', 'invoices_count', 'won_count', 'average_deal_size']),
+  "target": zod.number().min(getSalesRepDashboardResponseGoalOneKpiTargetsItemTargetMin),
+  "label": zod.string().max(getSalesRepDashboardResponseGoalOneKpiTargetsItemLabelMax).nullish()
+})),
   "setBy": zod.string(),
   "updatedAt": zod.coerce.date()
 }),zod.null()]),
@@ -3299,7 +3308,10 @@ export const GetSalesRepDashboardResponse = zod.object({
   "closedRevenue": zod.number(),
   "wonCount": zod.int(),
   "lostCount": zod.int(),
-  "winPercentage": zod.number()
+  "winPercentage": zod.number(),
+  "quotesCount": zod.int(),
+  "invoicesCount": zod.int(),
+  "averageDealSize": zod.number()
 }),
   "quotes": zod.array(zod.object({
   "id": zod.int(),
@@ -3335,24 +3347,42 @@ export const SetSalesRepGoalParams = zod.object({
 export const setSalesRepGoalBodyMonthRegExp = new RegExp('^\\d{4}-\\d{2}$');
 export const setSalesRepGoalBodyAmountMin = 0;
 
+export const setSalesRepGoalBodyKpiTargetsItemTargetMin = 0;
+
+export const setSalesRepGoalBodyKpiTargetsItemLabelMax = 60;
+
 export const setSalesRepGoalBodySetByMin = 1;
 
 
 
 export const SetSalesRepGoalBody = zod.object({
   "month": zod.string().regex(setSalesRepGoalBodyMonthRegExp),
-  "amount": zod.number().min(setSalesRepGoalBodyAmountMin),
+  "amount": zod.number().min(setSalesRepGoalBodyAmountMin).optional(),
+  "kpiTargets": zod.array(zod.object({
+  "kpi": zod.enum(['closed_revenue', 'quoted_revenue', 'invoiced_revenue', 'win_percentage', 'quotes_count', 'invoices_count', 'won_count', 'average_deal_size']),
+  "target": zod.number().min(setSalesRepGoalBodyKpiTargetsItemTargetMin),
+  "label": zod.string().max(setSalesRepGoalBodyKpiTargetsItemLabelMax).nullish()
+})).optional(),
   "setBy": zod.string().min(setSalesRepGoalBodySetByMin)
 })
 
 export const setSalesRepGoalResponseMonthRegExp = new RegExp('^\\d{4}-\\d{2}$');
 export const setSalesRepGoalResponseAmountMin = 0;
 
+export const setSalesRepGoalResponseKpiTargetsItemTargetMin = 0;
+
+export const setSalesRepGoalResponseKpiTargetsItemLabelMax = 60;
+
 
 
 export const SetSalesRepGoalResponse = zod.object({
   "month": zod.string().regex(setSalesRepGoalResponseMonthRegExp),
   "amount": zod.number().min(setSalesRepGoalResponseAmountMin),
+  "kpiTargets": zod.array(zod.object({
+  "kpi": zod.enum(['closed_revenue', 'quoted_revenue', 'invoiced_revenue', 'win_percentage', 'quotes_count', 'invoices_count', 'won_count', 'average_deal_size']),
+  "target": zod.number().min(setSalesRepGoalResponseKpiTargetsItemTargetMin),
+  "label": zod.string().max(setSalesRepGoalResponseKpiTargetsItemLabelMax).nullish()
+})),
   "setBy": zod.string(),
   "updatedAt": zod.coerce.date()
 })

@@ -15,4 +15,7 @@ export type SalesRepDashboardMetrics = {
   wonCount: number;
   lostCount: number;
   winPercentage: number;
+  quotesCount: number;
+  invoicesCount: number;
+  averageDealSize: number;
 };

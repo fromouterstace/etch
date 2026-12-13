@@ -29,6 +29,9 @@ describe("Sales Rep Dashboard — ownership, goals and monthly KPIs", () => {
       wonCount: 1,
       lostCount: 1,
       winPercentage: 50,
+      quotesCount: 1,
+      invoicesCount: 2,
+      averageDealSize: 150,
     });
   });
 
