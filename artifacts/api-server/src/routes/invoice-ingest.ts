@@ -758,7 +758,32 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
     let bundlesCreated = 0;
     let slabsCreated = 0;
 
-    // 3. Create one material-order container per line under the parent supplier order.
+    // Pre-aggregate totals per material_order_code so duplicate-code invoice lines
+    // (e.g. two pricing tiers of the same stone in one container) share one canonical
+    // material_order while preserving separate invoice line items and sequential bundleSeqs.
+    const totalsByCode = new Map<string, { bundleCount: number; slabCount: number }>();
+    for (const item of lineItems) {
+      const code = buildMaterialOrderCode(
+        supplierCode,
+        buildMaterialCode(item.stoneClassId, item.stoneSpeciesId, item.stoneFinishId),
+      );
+      const prev = totalsByCode.get(code) ?? { bundleCount: 0, slabCount: 0 };
+      totalsByCode.set(code, {
+        bundleCount: prev.bundleCount + item.bundleCount,
+        slabCount: prev.slabCount + item.totalSlabCount,
+      });
+    }
+    const materialOrderByCode = new Map<
+      string,
+      {
+        rawContainer: typeof containersTable.$inferSelect;
+        materialOrder: typeof materialOrdersTable.$inferSelect;
+        materialOrderId: string;
+        nextBundleSeq: number;
+      }
+    >();
+
+    // 3. Create one canonical material-order container per unique material_order_code under the parent order.
     const processMaterialLine = async (idx: number, item: (typeof lineItems)[number]) => {
       const bsCode = buildMaterialOrderCode(
         supplierCode,
@@ -808,56 +833,72 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         birthstonesCreated.push(bsCode);
       }
 
-      // Ensure unique containerNumber if an invoice has multiple material lines or reuses a container ID
-      const baseContainer = invoiceMeta.containerNumber.trim().toUpperCase();
-      let candidateContainerNum =
-        lineItems.length > 1 ? `${baseContainer}-${idx + 1}` : baseContainer;
+      let group = materialOrderByCode.get(bs.birthstoneCode);
+      if (!group) {
+        const baseContainer = invoiceMeta.containerNumber.trim().toUpperCase();
+        let candidateContainerNum =
+          totalsByCode.size > 1 ? `${baseContainer}-${materialOrderByCode.size + 1}` : baseContainer;
 
-      const existingContainer = await db
-        .select()
-        .from(containersTable)
-        .where(and(eq(containersTable.organizationId, orgId), eq(containersTable.containerNumber, candidateContainerNum)));
-      if (existingContainer.length > 0) {
-        candidateContainerNum = `${candidateContainerNum}-${Date.now().toString().slice(-3)}`;
-      }
+        const existingContainer = await db
+          .select()
+          .from(containersTable)
+          .where(and(eq(containersTable.organizationId, orgId), eq(containersTable.containerNumber, candidateContainerNum)));
+        if (existingContainer.length > 0) {
+          candidateContainerNum = `${candidateContainerNum}-${Date.now().toString().slice(-3)}`;
+        }
 
-      const materialOrderId = buildMaterialOrderId(
-        nextOrderOrdinal,
-        item.bundleCount,
-        bs.birthstoneCode,
-      );
-      const [rawContainer] = await db
-        .insert(containersTable)
-        .values({
-          organizationId: orgId,
-          orderId: orderRow!.id,
-          containerNumber: candidateContainerNum,
-          vendorInvoiceNumber: invoiceMeta.vendorInvoiceNumber.trim(),
-          supplierInvoiceId: invoiceRow!.id,
-          birthstoneId: bs.id,
-          qbrContainerId: materialOrderId,
-          whId: 0,
-          denCode: "0.0.1",
-          movementStage: -1,
-          etaDate: invoiceMeta.etaDate ?? null,
-          status: 1,
-        })
-        .returning();
-      const [materialOrder] = await db
-        .insert(materialOrdersTable)
-        .values({
-          organizationId: orgId,
-          orderRowId: orderRow!.id,
-          physicalContainerRowId: physicalContainer!.id,
-          supplierInvoiceId: invoiceRow!.id,
-          materialOrderId,
-          materialOrderCode: bs.birthstoneCode,
+        const agg = totalsByCode.get(bs.birthstoneCode) ?? {
           bundleCount: item.bundleCount,
           slabCount: item.totalSlabCount,
-          status: 1,
-          legacyContainerRowId: rawContainer!.id,
-        })
-        .returning();
+        };
+        const materialOrderId = buildMaterialOrderId(
+          nextOrderOrdinal,
+          agg.bundleCount,
+          bs.birthstoneCode,
+        );
+        const [rawContainer] = await db
+          .insert(containersTable)
+          .values({
+            organizationId: orgId,
+            orderId: orderRow!.id,
+            containerNumber: candidateContainerNum,
+            vendorInvoiceNumber: invoiceMeta.vendorInvoiceNumber.trim(),
+            supplierInvoiceId: invoiceRow!.id,
+            birthstoneId: bs.id,
+            qbrContainerId: materialOrderId,
+            whId: 0,
+            denCode: "0.0.1",
+            movementStage: -1,
+            etaDate: invoiceMeta.etaDate ?? null,
+            status: 1,
+          })
+          .returning();
+        const [materialOrder] = await db
+          .insert(materialOrdersTable)
+          .values({
+            organizationId: orgId,
+            orderRowId: orderRow!.id,
+            physicalContainerRowId: physicalContainer!.id,
+            supplierInvoiceId: invoiceRow!.id,
+            materialOrderId,
+            materialOrderCode: bs.birthstoneCode,
+            bundleCount: agg.bundleCount,
+            slabCount: agg.slabCount,
+            status: 1,
+            legacyContainerRowId: rawContainer!.id,
+          })
+          .returning();
+        containersCreated.push(candidateContainerNum);
+        group = {
+          rawContainer: rawContainer!,
+          materialOrder: materialOrder!,
+          materialOrderId,
+          nextBundleSeq: 1,
+        };
+        materialOrderByCode.set(bs.birthstoneCode, group);
+      }
+
+      const { rawContainer, materialOrder, materialOrderId } = group;
 
       const invoicedSqft = Math.round(item.totalSlabCount * item.sqFtPerSlab * 100) / 100;
       const lineTotal = Math.round(invoicedSqft * item.pricePerSqFt * 100) / 100;
@@ -866,8 +907,8 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         .values({
           organizationId: orgId,
           supplierInvoiceId: invoiceRow!.id,
-          materialOrderRowId: materialOrder!.id,
-          legacyMaterialOrderRowId: rawContainer!.id,
+          materialOrderRowId: materialOrder.id,
+          legacyMaterialOrderRowId: rawContainer.id,
           birthstoneId: bs.id,
           lineNumber: idx + 1,
           materialOrderId,
@@ -882,19 +923,19 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         })
         .returning();
 
-      containersCreated.push(candidateContainerNum);
-
       const slabsPerCrate = Math.floor(item.totalSlabCount / item.bundleCount);
       const extraSlabs = item.totalSlabCount % item.bundleCount;
-      for (let bSeq = 1; bSeq <= item.bundleCount; bSeq++) {
+      for (let localSeq = 1; localSeq <= item.bundleCount; localSeq++) {
+        const bSeq = group.nextBundleSeq;
+        group.nextBundleSeq += 1;
         const bundleQbrId = `${materialOrderId}.${bSeq}`;
         const [bundle] = await db
           .insert(bundlesTable)
           .values({
             organizationId: orgId,
             orderId: orderRow!.id,
-            containerId: rawContainer!.id,
-            materialOrderRowId: materialOrder!.id,
+            containerId: rawContainer.id,
+            materialOrderRowId: materialOrder.id,
             physicalContainerRowId: physicalContainer!.id,
             bundleSeq: bSeq,
             qbrBundleId: bundleQbrId,
@@ -912,19 +953,19 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
           bundleId: bundle!.id,
           bundleQbrId: bundle!.qbrBundleId,
           lineItemIndex: idx,
-          bundleSeq: bSeq,
+          bundleSeq: localSeq,
         });
 
         const slabRows = [];
-        const slabsInCrate = slabsPerCrate + (bSeq <= extraSlabs ? 1 : 0);
+        const slabsInCrate = slabsPerCrate + (localSeq <= extraSlabs ? 1 : 0);
         for (let sSeq = 1; sSeq <= slabsInCrate; sSeq++) {
           const qbrSlabId = `${materialOrderId}.${bSeq}.${sSeq}`;
           const estSqft = Math.round(item.sqFtPerSlab * 100) / 100;
           slabRows.push({
             organizationId: orgId,
             bundleId: bundle!.id,
-            containerId: rawContainer!.id,
-            materialOrderRowId: materialOrder!.id,
+            containerId: rawContainer.id,
+            materialOrderRowId: materialOrder.id,
             physicalContainerRowId: physicalContainer!.id,
             birthstoneId: bs.id,
             slabSeq: sSeq,
@@ -958,8 +999,8 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
       await db.insert(movementMemosTable).values({
         organizationId: orgId,
         entityType: "container",
-        entityId: rawContainer!.id,
-        entityRef: candidateContainerNum,
+        entityId: rawContainer.id,
+        entityRef: rawContainer.containerNumber,
         version: 1,
         fromDen: "0.0.0",
         toDen: "0.0.1",
