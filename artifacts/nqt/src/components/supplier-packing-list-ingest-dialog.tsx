@@ -344,17 +344,11 @@ function PackingListUploadStep({
   onFileChange: (event: ChangeEvent<HTMLInputElement>) => void;
 }) {
   return (
-    <div className="space-y-5">
-      <p className="text-sm text-muted-foreground">
-        {advanceToDen102
-          ? "Upload the supplier packing list for this order. Claude will read every slab row and assign each item to its saved bundle_id and slab_id. Before saving, add at least one photo to every assigned bundle."
-          : "Select the invoice this packing list belongs to. Claude will compare invoice and container references, verify crate and slab counts, and map each row to its saved bundle_id and slab_id. Before saving, add at least one photo to every assigned bundle."}
-      </p>
-
+    <div className="space-y-4">
       {lockedInvoice ? (
         <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-3 text-sm dark:border-blue-900 dark:bg-blue-950/30">
           <div className="font-mono font-semibold">{lockedInvoice.orderCode}</div>
-          <div className="mt-0.5 text-muted-foreground">
+          <div className="mt-0.5 text-xs text-muted-foreground">
             {lockedInvoice.supplierName} · Invoice {lockedInvoice.vendorInvoiceNumber} · Container {lockedInvoice.containerNumber}
           </div>
         </div>
@@ -411,7 +405,7 @@ function PackingListUploadStep({
           {selectedInvoice && (
             <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-3 text-sm dark:border-blue-900 dark:bg-blue-950/30">
               <div className="font-semibold">{selectedInvoice.vendorInvoiceNumber} · {selectedInvoice.containerNumber}</div>
-              <div className="mt-1 text-muted-foreground">
+              <div className="mt-1 text-xs text-muted-foreground">
                 The packing list will be stored against this invoice record and mapped to its saved bundles and slabs.
               </div>
             </div>
@@ -419,10 +413,7 @@ function PackingListUploadStep({
         </>
       )}
 
-      {effectiveInvoiceId && <BundlePhotoAssignment invoiceId={effectiveInvoiceId} />}
-
       <div className="space-y-2">
-        <Label htmlFor="packing-list-file">Packing-list document</Label>
         <input
           ref={fileInputRef}
           id="packing-list-file"
@@ -430,15 +421,35 @@ function PackingListUploadStep({
           type="file"
           accept={ACCEPTED_FILES}
           onChange={onFileChange}
-          className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-sm file:font-medium"
+          className="sr-only"
         />
-        {selectedFile && (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <FileText className="h-4 w-4" />
-            {selectedFile.name} · {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
-          </div>
-        )}
-        <p className="text-xs text-muted-foreground">PDF, image, CSV, or text; 20 MB maximum.</p>
+        <label
+          htmlFor="packing-list-file"
+          className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-border bg-muted/20 px-6 py-8 text-center cursor-pointer transition-colors hover:border-blue-400 hover:bg-blue-50/30"
+        >
+          <Upload className="h-6 w-6 text-muted-foreground mb-2" />
+          {selectedFile ? (
+            <>
+              <div className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                <FileText className="h-4 w-4 text-blue-600" />
+                {selectedFile.name}
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB · Click to replace file
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="text-sm font-semibold text-foreground">Click to upload supplier packing list</div>
+              <p className="mt-1 text-xs text-muted-foreground">Supports PDF, PNG, JPG, WEBP, CSV, or TXT (20 MB max)</p>
+            </>
+          )}
+        </label>
+        <p className="text-xs text-muted-foreground">
+          {advanceToDen102
+            ? "Upload the supplier packing list Claude will read. Existing bundle photos for this order are recalled below, and any missing photos can be added now or in Data Integrity Review before moving to Den 1.0.2."
+            : "Upload the supplier packing list Claude will read. Existing bundle photos for this order are recalled below, and any missing photos can be added now or in Data Integrity Review before committing."}
+        </p>
       </div>
 
       {!isAuthenticated && (
@@ -447,6 +458,8 @@ function PackingListUploadStep({
           Sign in is required to save the document in private storage.
         </div>
       )}
+
+      {effectiveInvoiceId && <BundlePhotoAssignment invoiceId={effectiveInvoiceId} />}
     </div>
   );
 }
@@ -483,6 +496,11 @@ function PackingListDialogFooter({
   const canSave = Boolean(analysis && analysis.identityMatches && analysis.countsMatch && bundlePhotosComplete && !busy);
   return (
     <DialogFooter className="gap-2 sm:gap-2">
+      {step === "done" ? (
+        <Button onClick={onClose} className="rounded-lg">Done</Button>
+      ) : (
+        <Button variant="outline" onClick={onClose} disabled={busy} className="rounded-lg">Cancel</Button>
+      )}
       {step === "upload" && (
         <Button data-testid="button-analyze-packing-list" onClick={onAnalyze} disabled={!effectiveInvoiceId || !selectedFile || !fileBase64 || busy} className="rounded-lg">
           {ingestPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
@@ -499,11 +517,6 @@ function PackingListDialogFooter({
             {advanceToDen102 ? "Assign IDs & Move to 1.0.2" : "Save & Assign IDs"}
           </Button>
         </>
-      )}
-      {step === "done" ? (
-        <Button onClick={onClose} className="rounded-lg">Done</Button>
-      ) : (
-        <Button variant="outline" onClick={onClose} disabled={busy} className="rounded-lg">Cancel</Button>
       )}
     </DialogFooter>
   );
@@ -536,12 +549,26 @@ function isPackingListReadyToSave(input: {
 }
 
 function PackingListDialogHeader({ step }: { step: Step }) {
+  const pillCls = (active: boolean) =>
+    active
+      ? "rounded-full bg-foreground px-3 py-1 text-xs font-medium text-background"
+      : "px-2 py-1 text-xs text-muted-foreground";
   return (
-    <DialogHeader>
+    <DialogHeader className="space-y-2">
       <DialogTitle className="flex items-center gap-2 text-xl font-bold">
         {step === "done" ? <CheckCircle2 className="h-5 w-5 text-emerald-600" /> : <Sparkles className="h-5 w-5 text-blue-600" />}
-        {step === "done" ? "Packing list saved" : "Add Supplier Packing List"}
+        {step === "done" ? "Packing List Committed" : "Claude Supplier Packing List Ingest"}
       </DialogTitle>
+      <p className="text-xs text-muted-foreground">
+        Claude reads your supplier packing list, verifies crate and slab counts against the invoice, and assigns every slab to its saved bundle_id and slab_id.
+      </p>
+      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+        <span className={pillCls(step === "upload")}>1. Provide Packing List</span>
+        <span className="text-xs text-muted-foreground">→</span>
+        <span className={pillCls(step === "review")}>2. Data Integrity Review</span>
+        <span className="text-xs text-muted-foreground">→</span>
+        <span className={pillCls(step === "done")}>3. Committed to etch</span>
+      </div>
     </DialogHeader>
   );
 }
