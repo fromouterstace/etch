@@ -28,7 +28,7 @@ function MicrosoftIcon() {
   );
 }
 
-export type EtchLandingMode = "home" | "login" | "trial";
+export type EtchLandingMode = "home" | "login";
 
 const DISPLAY_FONT = { fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif" };
 
@@ -62,7 +62,7 @@ function FooterCtaPattern() {
 
 export function EtchLandingSurface({ mode = "home" }: { mode?: EtchLandingMode }) {
   const auth = useAuth();
-  const isAuthPage = mode === "login" || mode === "trial";
+  const isAuthPage = mode === "login";
   const [providers, setProviders] = useState<{ google: boolean; microsoft: boolean }>({
     google: false,
     microsoft: false,
@@ -183,16 +183,6 @@ export function EtchLandingSurface({ mode = "home" }: { mode?: EtchLandingMode }
                           <MicrosoftIcon />
                           Continue with Microsoft
                         </button>
-                        {mode === "trial" && (
-                          <Link
-                            href="/onboarding"
-                            data-testid="button-start-trial-wizard"
-                            className="inline-flex items-center gap-2 rounded-full bg-[#DF3E2E] px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#C93425]"
-                          >
-                            <ArrowRight className="h-4 w-4" />
-                            Start your Organization&apos;s Freeish Trial
-                          </Link>
-                        )}
                       </div>
                       {socialNotice && (
                         <p className="text-xs text-[#B42318] bg-white/95 border border-[#B42318]/20 rounded-lg px-3 py-1.5">
@@ -330,7 +320,7 @@ export default function Home() {
             </p>
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
               <Link
-                href="/login?mode=trial"
+                href="/onboarding"
                 className="inline-flex items-center justify-center rounded-full bg-[#E13D2A] px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#CA3322]"
               >Start Your 30 Day Free Trial</Link>
               <a
