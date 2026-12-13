@@ -59,6 +59,8 @@ export const TENANT_RLS_TABLES = [
   // warehouse
   "warehouse.organization_facilities",
   "warehouse.dens",
+  // reports
+  "reports.saved_reports",
 ] as const;
 
 export function parseQualifiedTable(qualified: string): { schema: string; table: string } {

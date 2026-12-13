@@ -1,5 +1,5 @@
 import { Router, type IRouter, type Request } from "express";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import {
   db,
   slabsTable,
@@ -15,6 +15,9 @@ import {
   clientsTable,
   movementMemosTable,
   systemUsersTable,
+  savedReportsTable,
+  SAVED_REPORT_TYPES,
+  type SavedReportType,
 } from "@workspace/db";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 import { getOrCreateOrganizationFacilities } from "../lib/facilities";
@@ -204,6 +207,160 @@ router.get("/reporting/export", async (req, res, next) => {
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     res.send(csv);
+  } catch (err) {
+    next(err);
+  }
+});
+
+const VALID_REPORT_TYPES = new Set<string>(SAVED_REPORT_TYPES);
+
+const REPORT_VIEW_SQL: Record<string, string> = {
+  inventory_summary: "reports.inventory_summary_v",
+  sales_pipeline: "reports.sales_pipeline_v",
+  finalized_sales: "reports.finalized_sales_v",
+  supplier_performance: "reports.supplier_performance_v",
+  movement_audit: "reports.movement_audit_v",
+};
+
+function parsePositiveId(raw: unknown): number | null {
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+function parseSavedReportPayload(body: Record<string, unknown>) {
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  if (name.length < 2 || name.length > 120) {
+    return { error: "Report name must be between 2 and 120 characters." };
+  }
+  const reportType = typeof body.reportType === "string" ? body.reportType.trim() : "";
+  if (!VALID_REPORT_TYPES.has(reportType)) {
+    return { error: `Invalid reportType. Allowed: ${SAVED_REPORT_TYPES.join(", ")}` };
+  }
+  const description = typeof body.description === "string" ? body.description.trim().slice(0, 500) || null : null;
+  const filtersJson =
+    body.filtersJson && typeof body.filtersJson === "object" && !Array.isArray(body.filtersJson)
+      ? (body.filtersJson as Record<string, unknown>)
+      : {};
+  const isShared = body.isShared === undefined ? true : Boolean(body.isShared);
+  return {
+    data: {
+      name,
+      reportType: reportType as SavedReportType,
+      description,
+      filtersJson,
+      isShared,
+    },
+  };
+}
+
+router.get("/reporting/views/:viewName", async (req, res, next) => {
+  try {
+    const viewName = String(req.params.viewName ?? "").trim();
+    const qualifiedView = REPORT_VIEW_SQL[viewName];
+    if (!qualifiedView) {
+      res.status(400).json({
+        error: `Invalid report view. Allowed: ${Object.keys(REPORT_VIEW_SQL).join(", ")}`,
+      });
+      return;
+    }
+    const orgId = getTenantOrgId(req);
+    const limitParam = parsePositiveId(req.query.limit);
+    const limit = Math.min(limitParam ?? 500, 1000);
+    const result = await db.execute(
+      sql`SELECT * FROM ${sql.raw(qualifiedView)} WHERE organization_id = ${orgId} LIMIT ${limit}`,
+    );
+    res.json({ view: viewName, rows: result.rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/reporting/saved", async (req, res, next) => {
+  try {
+    const orgId = getTenantOrgId(req);
+    const rows = await db
+      .select()
+      .from(savedReportsTable)
+      .where(eq(savedReportsTable.organizationId, orgId))
+      .orderBy(desc(savedReportsTable.updatedAt), desc(savedReportsTable.id));
+    res.json({ reports: rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/reporting/saved", async (req, res, next) => {
+  try {
+    const parsed = parseSavedReportPayload((req.body ?? {}) as Record<string, unknown>);
+    if ("error" in parsed) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const orgId = getTenantOrgId(req);
+    const userId = req.user?.id;
+    if (!userId) {
+      res.status(401).json({ error: "Authentication required." });
+      return;
+    }
+    const [created] = await db
+      .insert(savedReportsTable)
+      .values({
+        organizationId: orgId,
+        createdByUserId: userId,
+        ...parsed.data,
+      })
+      .returning();
+    res.status(201).json({ report: created });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch("/reporting/saved/:id", async (req, res, next) => {
+  try {
+    const id = parsePositiveId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: "Invalid saved report ID." });
+      return;
+    }
+    const parsed = parseSavedReportPayload((req.body ?? {}) as Record<string, unknown>);
+    if ("error" in parsed) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const orgId = getTenantOrgId(req);
+    const [updated] = await db
+      .update(savedReportsTable)
+      .set({ ...parsed.data, updatedAt: new Date() })
+      .where(and(eq(savedReportsTable.id, id), eq(savedReportsTable.organizationId, orgId)))
+      .returning();
+    if (!updated) {
+      res.status(404).json({ error: "Saved report not found." });
+      return;
+    }
+    res.json({ report: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/reporting/saved/:id", async (req, res, next) => {
+  try {
+    const id = parsePositiveId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: "Invalid saved report ID." });
+      return;
+    }
+    const orgId = getTenantOrgId(req);
+    const [deleted] = await db
+      .delete(savedReportsTable)
+      .where(and(eq(savedReportsTable.id, id), eq(savedReportsTable.organizationId, orgId)))
+      .returning();
+    if (!deleted) {
+      res.status(404).json({ error: "Saved report not found." });
+      return;
+    }
+    res.status(204).end();
   } catch (err) {
     next(err);
   }

@@ -482,11 +482,15 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
 
   it("enforces zero nullable organization_id columns across all schemas and houses identity in tenants/users", async () => {
     const nullableCols = await db.execute(sql`
-      SELECT table_schema, table_name
-      FROM information_schema.columns
-      WHERE table_schema NOT IN ('pg_catalog', 'information_schema', 'stripe')
-        AND column_name = 'organization_id'
-        AND is_nullable = 'YES'
+      SELECT c.table_schema, c.table_name
+      FROM information_schema.columns c
+      JOIN information_schema.tables t
+        ON t.table_schema = c.table_schema
+       AND t.table_name = c.table_name
+       AND t.table_type = 'BASE TABLE'
+      WHERE c.table_schema NOT IN ('pg_catalog', 'information_schema', 'stripe')
+        AND c.column_name = 'organization_id'
+        AND c.is_nullable = 'YES'
     `);
     assert.deepEqual(nullableCols.rows, []);
 

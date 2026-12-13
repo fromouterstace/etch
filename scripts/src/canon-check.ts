@@ -89,6 +89,7 @@ const REQUIRED_RLS_TABLES = [
   "finance.slab_cost_ledger",
   "warehouse.organization_facilities",
   "warehouse.dens",
+  "reports.saved_reports",
 ];
 
 const RLS_SCHEMA_FILES: Record<string, string> = {
@@ -128,6 +129,7 @@ const RLS_SCHEMA_FILES: Record<string, string> = {
   "finance.slab_cost_ledger": "lib/db/src/schema/finance.ts",
   "warehouse.organization_facilities": "lib/db/src/schema/facilities.ts",
   "warehouse.dens": "lib/db/src/schema/warehouse.ts",
+  "reports.saved_reports": "lib/db/src/schema/reports.ts",
 };
 
 function walk(dir: string, files: string[] = []): string[] {
@@ -253,6 +255,7 @@ const SCHEMA_VAR_TO_NAME: Record<string, string> = {
   financeSchema: "finance",
   warehouseSchema: "warehouse",
   tcfSchema: "tcf",
+  reportsSchema: "reports",
 };
 const schemaDir = join(ROOT, "lib/db/src/schema");
 for (const fileName of readdirSync(schemaDir)) {

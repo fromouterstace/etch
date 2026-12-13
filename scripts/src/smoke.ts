@@ -39,6 +39,8 @@ const PROTECTED_API_ROUTES = [
   "/api/movements",
   "/api/reporting/overview",
   "/api/reporting/export",
+  "/api/reporting/saved",
+  "/api/reporting/views/inventory_summary",
   "/api/suppliers/invoices/1/bundle-photos",
   "/api/storage/bundle-photos/1",
   "/api/onboarding/status",
@@ -132,6 +134,7 @@ function findDatabaseInvariantProblems(values: number[], expectedRlsTables: numb
     leakedOrgs,
     nullableOrgIdColumns,
     compositeTenantFks,
+    securityInvokerReportViews,
   ] = values;
   const problems: string[] = [];
   if (orphanBundles !== 0) problems.push(`${orphanBundles} orphaned active bundle(s)`);
@@ -151,6 +154,9 @@ function findDatabaseInvariantProblems(values: number[], expectedRlsTables: numb
   }
   if (compositeTenantFks < 20) {
     problems.push(`expected >=20 composite tenant foreign keys, found ${compositeTenantFks}`);
+  }
+  if (securityInvokerReportViews < 5) {
+    problems.push(`expected >=5 security_invoker views in reports schema, found ${securityInvokerReportViews}`);
   }
   return [...problems, ...findSyntheticDataProblems(leakedActivity, leakedAudit, leakedOrgs)];
 }
@@ -310,14 +316,23 @@ async function main() {
         (SELECT COUNT(*) FROM users.user_activity_events WHERE user_id LIKE 'test-%') AS leaked_test_activity,
         (SELECT COUNT(*) FROM users.platform_admin_audit_events WHERE actor_email LIKE '%@example.test' OR actor_id LIKE 'test-%') AS leaked_test_audit,
         (SELECT COUNT(*) FROM tenants.organizations WHERE slug LIKE 'test-org-%') AS leaked_test_orgs,
-        (SELECT COUNT(*) FROM information_schema.columns
-          WHERE table_schema NOT IN ('pg_catalog', 'information_schema', 'stripe')
-            AND column_name = 'organization_id'
-            AND is_nullable = 'YES') AS nullable_org_id_columns,
+        (SELECT COUNT(*) FROM information_schema.columns c
+          JOIN information_schema.tables t
+            ON t.table_schema = c.table_schema
+           AND t.table_name = c.table_name
+           AND t.table_type = 'BASE TABLE'
+          WHERE c.table_schema NOT IN ('pg_catalog', 'information_schema', 'stripe')
+            AND c.column_name = 'organization_id'
+            AND c.is_nullable = 'YES') AS nullable_org_id_columns,
         (SELECT COUNT(*) FROM pg_constraint
           WHERE contype = 'f'
             AND array_length(conkey, 1) >= 2
-            AND pg_get_constraintdef(oid) LIKE 'FOREIGN KEY (organization_id,%') AS composite_tenant_fks;
+            AND pg_get_constraintdef(oid) LIKE 'FOREIGN KEY (organization_id,%') AS composite_tenant_fks,
+        (SELECT COUNT(*) FROM pg_class c
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'reports'
+            AND c.relkind = 'v'
+            AND c.reloptions @> ARRAY['security_invoker=true']) AS security_invoker_report_views;
     `;
     const raw = execFileSync("psql", [databaseUrl, "-t", "-A", "-F", "|", "-c", query], {
       encoding: "utf8",
@@ -326,12 +341,13 @@ async function main() {
     const values = raw.split("|").map(Number);
     const enforcedRlsTables = values[9];
     const compositeTenantFks = values[14];
+    const securityInvokerReportViews = values[15];
 
     const problems = findDatabaseInvariantProblems(values, rlsTables.length);
     if (problems.length > 0) {
       throw new Error(problems.join("; "));
     }
-    return `0 orphan bundles, 0 Den/status drift, 0 nullable org_id cols, ${compositeTenantFks} composite tenant FKs, 0 leaked test records, ${enforcedRlsTables}/${rlsTables.length} forced RLS tables`;
+    return `0 orphan bundles, 0 Den/status drift, 0 nullable org_id cols, ${compositeTenantFks} composite tenant FKs, ${securityInvokerReportViews} security_invoker report views, 0 leaked test records, ${enforcedRlsTables}/${rlsTables.length} forced RLS tables`;
   });
 
   const failed = results.filter((r) => !r.ok);
