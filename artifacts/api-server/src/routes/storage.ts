@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Readable } from 'stream';
 import {
   bundlePhotosTable,
@@ -20,6 +21,12 @@ import {
   ObjectNotFoundError,
   ObjectStorageService,
 } from '../lib/objectStorage';
+import {
+  assertWithinTenantStorageQuota,
+  isInlineDisplayForbidden,
+  recordTenantStorageUsage,
+  registerPendingTenantFile,
+} from '../lib/tenant-files';
 import { getTenantOrgId } from '../middlewares/tenantMiddleware';
 
 const router: IRouter = Router();
@@ -82,9 +89,24 @@ router.post(
       }
 
       const organizationId = getTenantOrgId(req);
-      const uploadURL = await objectStorageService.getObjectEntityUploadURL(organizationId);
-      const objectPath =
-        objectStorageService.normalizeObjectEntityPath(uploadURL);
+      const quota = await assertWithinTenantStorageQuota(organizationId, size);
+      if (!quota.allowed) {
+        res.status(402).json({ code: 'STORAGE_QUOTA_EXCEEDED', error: quota.error });
+        return;
+      }
+      const fileId = randomUUID();
+      const { uploadUrl: uploadURL, storageKey, bucketName } =
+        await objectStorageService.getTenantFileUploadURL(organizationId, fileId, quota.storageBucket);
+      const objectPath = `/objects/${storageKey}`;
+      await registerPendingTenantFile({
+        id: fileId,
+        organizationId,
+        storageKey,
+        storageBucket: bucketName,
+        originalName: name,
+        sizeBytes: size,
+        uploadedBy: req.user?.id ?? null,
+      });
 
       res.json(
         RequestUploadUrlResponse.parse({
@@ -188,13 +210,21 @@ router.get('/storage/invoices/:invoiceId/document', async (req: Request, res: Re
 
     res.status(response.status);
     response.headers.forEach((value, key) => res.setHeader(key, value));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const servedMime = response.headers.get('content-type');
+    const dispMode = isInlineDisplayForbidden(servedMime) ? 'attachment' : 'inline';
+    if (isInlineDisplayForbidden(servedMime)) {
+      res.setHeader('Content-Type', 'application/octet-stream');
+    }
     if (invoice.documentFileName) {
       const safeName = invoice.documentFileName.replace(/[\r\n"]/g, '_');
       res.setHeader(
         'Content-Disposition',
-        `inline; filename*=UTF-8''${encodeURIComponent(safeName)}`,
+        `${dispMode}; filename*=UTF-8''${encodeURIComponent(safeName)}`,
       );
     }
+    const contentLen = Number(response.headers.get('content-length') ?? 0);
+    void recordTenantStorageUsage(organizationId, { egressBytesDelta: contentLen, requestsDelta: 1 });
 
     if (response.body) {
       const nodeStream = Readable.fromWeb(
@@ -259,11 +289,19 @@ router.get('/storage/packing-lists/:packingListId/document', async (req: Request
     const response = await objectStorageService.downloadObject(objectFile);
     res.status(response.status);
     response.headers.forEach((value, key) => res.setHeader(key, value));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const plMime = response.headers.get('content-type');
+    const plDisp = isInlineDisplayForbidden(plMime) ? 'attachment' : 'inline';
+    if (isInlineDisplayForbidden(plMime)) {
+      res.setHeader('Content-Type', 'application/octet-stream');
+    }
     const safeName = packingList.documentFileName.replace(/[\r\n"]/g, '_');
     res.setHeader(
       'Content-Disposition',
-      `inline; filename*=UTF-8''${encodeURIComponent(safeName)}`,
+      `${plDisp}; filename*=UTF-8''${encodeURIComponent(safeName)}`,
     );
+    const plBytes = Number(response.headers.get('content-length') ?? 0);
+    void recordTenantStorageUsage(organizationId, { egressBytesDelta: plBytes, requestsDelta: 1 });
 
     if (response.body) {
       const nodeStream = Readable.fromWeb(response.body as ReadableStream<Uint8Array>);
@@ -317,8 +355,11 @@ router.get('/storage/bundle-photos/:photoId', async (req: Request, res: Response
     const response = await objectStorageService.downloadObject(objectFile);
     res.status(response.status);
     response.headers.forEach((value, key) => res.setHeader(key, value));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     const safeName = photo.fileName.replace(/[\r\n"]/g, '_');
     res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(safeName)}`);
+    const photoBytes = Number(response.headers.get('content-length') ?? photo.size ?? 0);
+    void recordTenantStorageUsage(organizationId, { egressBytesDelta: photoBytes, requestsDelta: 1 });
     if (response.body) {
       const nodeStream = Readable.fromWeb(response.body as ReadableStream<Uint8Array>);
       nodeStream.pipe(res);

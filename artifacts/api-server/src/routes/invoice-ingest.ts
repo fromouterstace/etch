@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 import { checkAiIngestQuota, checkSlabQuota, recordUsageEvent } from "../lib/usageQuotas";
 import { callClaudeForTenant, type ClaudeMessageParams } from "../lib/tenant-claude";
+import { finalizeTenantFileByObjectPath, isCanonicalTenantUploadPath } from "../lib/tenant-files";
 import {
   db,
   suppliersTable,
@@ -541,6 +542,8 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
       document,
     } = parsed.data;
 
+    const orgId = getTenantOrgId(req);
+
     const verifyDocument = async (): Promise<boolean> => {
       if (!document) return true;
       if (!req.isAuthenticated()) {
@@ -548,7 +551,7 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         return false;
       }
       if (
-        !/^\/objects\/uploads\/[a-f0-9-]{36}$/i.test(document.objectPath) ||
+        !isCanonicalTenantUploadPath(document.objectPath, orgId) ||
         !ALLOWED_DOCUMENT_TYPES.has(document.contentType) ||
         document.size > 20 * 1024 * 1024
       ) {
@@ -564,8 +567,6 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
       return true;
     };
     if (!(await verifyDocument())) return;
-
-    const orgId = getTenantOrgId(req);
 
     if (lineItems.some((item) => item.totalSlabCount < item.bundleCount)) {
       res.status(400).json({ error: "Each crate must contain at least one slab. Check the material-line crate and total-slab counts." });
@@ -721,6 +722,16 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
     return { orderCode, orderRow, invoiceRow, nextOrderOrdinal };
     };
     const { orderCode, orderRow, invoiceRow, nextOrderOrdinal } = await createSupplierOrder();
+    if (document) {
+      await finalizeTenantFileByObjectPath({
+        organizationId: orgId,
+        objectPath: document.objectPath,
+        originalName: document.fileName,
+        mimeType: document.contentType,
+        sizeBytes: document.size,
+        uploadedBy: req.user?.id ?? null,
+      });
+    }
     const [physicalContainer] = await db
       .insert(physicalContainersTable)
       .values({

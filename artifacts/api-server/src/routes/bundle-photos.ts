@@ -18,6 +18,11 @@ import {
   supplierInvoicesTable,
 } from "@workspace/db";
 import { ObjectStorageService, isObjectPathAllowedForOrg } from "../lib/objectStorage";
+import {
+  finalizeTenantFileByObjectPath,
+  isCanonicalTenantUploadPath,
+  softDeleteTenantFileByObjectPath,
+} from "../lib/tenant-files";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 
 const router: IRouter = Router();
@@ -29,10 +34,9 @@ function isValidBundlePhotoUpload(
   organizationId: number,
   photo: { objectPath: string; contentType: string; size: number },
 ): boolean {
-  const orgUploadPrefix = new RegExp(`^/objects/orgs/${organizationId}/uploads/[a-f0-9-]{36}$`, "i");
   return photo.size <= MAX_PHOTO_BYTES
     && PHOTO_TYPES.has(photo.contentType)
-    && orgUploadPrefix.test(photo.objectPath)
+    && isCanonicalTenantUploadPath(photo.objectPath, organizationId)
     && isObjectPathAllowedForOrg(photo.objectPath, organizationId);
 }
 
@@ -189,6 +193,14 @@ router.post("/bundles/:bundleId/photos", async (req, res): Promise<void> => {
       .insert(bundlePhotosTable)
       .values({ organizationId, bundleId, objectPath, fileName, contentType, size })
       .returning();
+    await finalizeTenantFileByObjectPath({
+      organizationId,
+      objectPath,
+      originalName: fileName,
+      mimeType: contentType,
+      sizeBytes: size,
+      uploadedBy: req.user?.id ?? null,
+    });
     res.status(201).json(AddBundlePhotoResponse.parse({
       id: photo!.id,
       bundleId: photo!.bundleId,
@@ -243,6 +255,7 @@ router.delete("/bundles/:bundleId/photos/:photoId", async (req, res): Promise<vo
       eq(bundlePhotosTable.id, photo.id),
       eq(bundlePhotosTable.organizationId, organizationId),
     ));
+  await softDeleteTenantFileByObjectPath(organizationId, photo.objectPath, photo.size);
   res.json(DeleteBundlePhotoResponse.parse({ deleted: true }));
 });
 

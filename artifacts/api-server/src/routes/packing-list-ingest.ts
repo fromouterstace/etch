@@ -7,6 +7,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
 import { and, eq, inArray } from "drizzle-orm";
 import { callClaudeForTenant, type ClaudeMessageParams } from "../lib/tenant-claude";
+import { finalizeTenantFileByObjectPath, isCanonicalTenantUploadPath } from "../lib/tenant-files";
 import {
   db,
   birthstonesTable,
@@ -841,13 +842,16 @@ router.post("/suppliers/ingest-packing-list", async (req, res, next) => {
   }
 });
 
-function isValidPackingListDocumentMeta(document: {
-  objectPath: string;
-  contentType: string;
-  size: number;
-}): boolean {
+function isValidPackingListDocumentMeta(
+  organizationId: number,
+  document: {
+    objectPath: string;
+    contentType: string;
+    size: number;
+  },
+): boolean {
   return (
-    /^\/objects\/uploads\/[a-f0-9-]{36}$/i.test(document.objectPath) &&
+    isCanonicalTenantUploadPath(document.objectPath, organizationId) &&
     ALLOWED_DOCUMENT_TYPES.has(document.contentType) &&
     document.size <= MAX_DOCUMENT_BYTES
   );
@@ -1400,11 +1404,11 @@ router.post("/suppliers/commit-packing-list", async (req, res, next) => {
     }
 
     const { supplierInvoiceId, result, document, performedBy, advanceToDen102 } = parsed.data;
-    if (!isValidPackingListDocumentMeta(document)) {
+    const commitOrgId = getTenantOrgId(req);
+    if (!isValidPackingListDocumentMeta(commitOrgId, document)) {
       res.status(400).json({ error: "Invalid packing-list document metadata." });
       return;
     }
-    const commitOrgId = getTenantOrgId(req);
     const invoiceContext = await loadInvoiceMaterials(supplierInvoiceId, commitOrgId);
     if (!invoiceContext) {
       res.status(404).json({ error: "The selected supplier invoice was not found." });
@@ -1433,6 +1437,15 @@ router.post("/suppliers/commit-packing-list", async (req, res, next) => {
       res.status(409).json({ error: "The uploaded document differs from the document Claude analyzed. Upload and analyze the same file before saving." });
       return;
     }
+    await finalizeTenantFileByObjectPath({
+      organizationId: commitOrgId,
+      objectPath: document.objectPath,
+      originalName: document.fileName,
+      mimeType: document.contentType,
+      sizeBytes: storedDocumentDigest.size,
+      checksum: storedDocumentDigest.sha256,
+      uploadedBy: req.user?.id ?? null,
+    });
 
     const { ok: revalidationOk, expectedTotals } = revalidateCommittedPackingList(invoiceContext, result);
     if (!revalidationOk) {

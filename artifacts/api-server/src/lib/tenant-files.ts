@@ -1,5 +1,5 @@
-import { sql } from "drizzle-orm";
-import { db, tenantStorageUsageTable } from "@workspace/db";
+import { and, eq, ne, sql } from "drizzle-orm";
+import { db, organizationsTable, tenantFilesTable, tenantStorageUsageTable } from "@workspace/db";
 
 const BYTES_PER_GB = 1024 ** 3;
 
@@ -23,6 +23,151 @@ export const STORAGE_COST_RATES = {
 
 export function buildTenantStorageKey(organizationId: number, fileId: string): string {
   return `tenants/${organizationId}/${fileId}`;
+}
+
+export function storageKeyFromObjectPath(objectPath: string): string {
+  return objectPath.replace(/^\/objects\//, "");
+}
+
+export function isCanonicalTenantUploadPath(objectPath: string, organizationId: number): boolean {
+  const canonical = new RegExp(`^/objects/tenants/${organizationId}/[a-f0-9-]{36}$`, "i");
+  const legacyOrg = new RegExp(`^/objects/orgs/${organizationId}/uploads/[a-f0-9-]{36}$`, "i");
+  if (canonical.test(objectPath) || legacyOrg.test(objectPath)) return true;
+  if (organizationId === 1 && /^\/objects\/uploads\/[a-f0-9-]{36}$/i.test(objectPath)) return true;
+  return false;
+}
+
+export async function assertWithinTenantStorageQuota(
+  organizationId: number,
+  incomingBytes: number,
+): Promise<{ allowed: true; storageBucket: string | null } | { allowed: false; error: string }> {
+  const [[org], [totals]] = await Promise.all([
+    db
+      .select({ planTier: organizationsTable.planTier, storageBucket: organizationsTable.storageBucket })
+      .from(organizationsTable)
+      .where(eq(organizationsTable.id, organizationId))
+      .limit(1),
+    db
+      .select({ totalBytes: sql<number>`COALESCE(SUM(${tenantFilesTable.sizeBytes}), 0)::bigint` })
+      .from(tenantFilesTable)
+      .where(and(eq(tenantFilesTable.organizationId, organizationId), ne(tenantFilesTable.status, "deleted"))),
+  ]);
+  const quotaBytes = PLAN_STORAGE_QUOTA_BYTES[org?.planTier ?? "trial"] ?? PLAN_STORAGE_QUOTA_BYTES.trial;
+  if (quotaBytes !== null && Number(totals?.totalBytes ?? 0) + Math.max(0, incomingBytes) > quotaBytes) {
+    return {
+      allowed: false,
+      error: "Organization storage quota exceeded. Upgrade your plan or remove unused files.",
+    };
+  }
+  return { allowed: true, storageBucket: org?.storageBucket ?? null };
+}
+
+export async function registerPendingTenantFile(input: {
+  id: string;
+  organizationId: number;
+  storageKey: string;
+  storageBucket: string | null;
+  originalName: string | null;
+  sizeBytes: number;
+  uploadedBy?: string | null;
+}): Promise<void> {
+  await db
+    .insert(tenantFilesTable)
+    .values({
+      id: input.id,
+      organizationId: input.organizationId,
+      storageKey: input.storageKey,
+      storageBucket: input.storageBucket,
+      originalName: input.originalName,
+      sizeBytes: Math.max(0, Math.trunc(input.sizeBytes)),
+      uploadedBy: input.uploadedBy ?? null,
+      status: "pending",
+    })
+    .onConflictDoNothing();
+  await recordTenantStorageUsage(input.organizationId, { requestsDelta: 1 });
+}
+
+export async function finalizeTenantFileByObjectPath(input: {
+  organizationId: number;
+  objectPath: string;
+  originalName?: string | null;
+  mimeType?: string | null;
+  sizeBytes: number;
+  checksum?: string | null;
+  uploadedBy?: string | null;
+}): Promise<void> {
+  const storageKey = storageKeyFromObjectPath(input.objectPath);
+  const size = Math.max(0, Math.trunc(input.sizeBytes));
+  const [existing] = await db
+    .select({ id: tenantFilesTable.id, status: tenantFilesTable.status, sizeBytes: tenantFilesTable.sizeBytes })
+    .from(tenantFilesTable)
+    .where(and(eq(tenantFilesTable.organizationId, input.organizationId), eq(tenantFilesTable.storageKey, storageKey)))
+    .limit(1);
+
+  if (existing) {
+    const alreadyCounted = existing.status === "ready" ? existing.sizeBytes : 0;
+    await db
+      .update(tenantFilesTable)
+      .set({
+        originalName: input.originalName ?? undefined,
+        mimeType: input.mimeType ?? undefined,
+        sizeBytes: size,
+        checksum: input.checksum ?? undefined,
+        status: "ready",
+      })
+      .where(and(eq(tenantFilesTable.id, existing.id), eq(tenantFilesTable.organizationId, input.organizationId)));
+    await recordTenantStorageUsage(input.organizationId, {
+      storageBytesDelta: size - alreadyCounted,
+      processingUnitsDelta: 1,
+    });
+    return;
+  }
+
+  await db
+    .insert(tenantFilesTable)
+    .values({
+      organizationId: input.organizationId,
+      storageKey,
+      originalName: input.originalName ?? null,
+      mimeType: input.mimeType ?? null,
+      sizeBytes: size,
+      checksum: input.checksum ?? null,
+      uploadedBy: input.uploadedBy ?? null,
+      status: "ready",
+    })
+    .onConflictDoNothing();
+  await recordTenantStorageUsage(input.organizationId, {
+    storageBytesDelta: size,
+    processingUnitsDelta: 1,
+  });
+}
+
+export async function softDeleteTenantFileByObjectPath(
+  organizationId: number,
+  objectPath: string,
+  fallbackSizeBytes = 0,
+): Promise<void> {
+  const storageKey = storageKeyFromObjectPath(objectPath);
+  const [existing] = await db
+    .select({ id: tenantFilesTable.id, sizeBytes: tenantFilesTable.sizeBytes, status: tenantFilesTable.status })
+    .from(tenantFilesTable)
+    .where(and(eq(tenantFilesTable.organizationId, organizationId), eq(tenantFilesTable.storageKey, storageKey)))
+    .limit(1);
+  if (existing && existing.status !== "deleted") {
+    await db
+      .update(tenantFilesTable)
+      .set({ status: "deleted", deletedAt: new Date() })
+      .where(and(eq(tenantFilesTable.id, existing.id), eq(tenantFilesTable.organizationId, organizationId)));
+    await recordTenantStorageUsage(organizationId, {
+      storageBytesDelta: -existing.sizeBytes,
+      requestsDelta: 1,
+    });
+  } else if (!existing && fallbackSizeBytes > 0) {
+    await recordTenantStorageUsage(organizationId, {
+      storageBytesDelta: -Math.trunc(fallbackSizeBytes),
+      requestsDelta: 1,
+    });
+  }
 }
 
 export function currentUsageMonth(date: Date = new Date()): string {

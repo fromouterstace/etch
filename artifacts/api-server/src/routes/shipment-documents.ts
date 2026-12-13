@@ -3,6 +3,11 @@ import { Router, type IRouter, type Request, type Response } from "express";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { callClaudeForTenant } from "../lib/tenant-claude";
 import {
+  finalizeTenantFileByObjectPath,
+  isInlineDisplayForbidden,
+  recordTenantStorageUsage,
+} from "../lib/tenant-files";
+import {
   bundlesTable,
   db,
   materialOrdersTable,
@@ -596,6 +601,15 @@ router.post("/shipment-documents", async (req: Request, res: Response) => {
       })
       .returning();
 
+    await finalizeTenantFileByObjectPath({
+      organizationId,
+      objectPath,
+      originalName: fileName,
+      mimeType: created!.contentType,
+      sizeBytes: created!.fileSize,
+      uploadedBy: req.user?.id ?? null,
+    });
+
     res.status(201).json({
       ...created,
       documentUrl: `/api/storage/shipment-documents/${created!.id}`,
@@ -758,9 +772,13 @@ router.get("/storage/shipment-documents/:id", async (req: Request, res: Response
     const objectFile = await objectStorageService.getObjectEntityFile(doc.objectPath);
     const response = await objectStorageService.downloadObject(objectFile);
     res.status(response.status);
-    res.setHeader("Content-Type", doc.contentType || "application/pdf");
-    res.setHeader("Content-Disposition", `inline; filename="${doc.fileName.replace(/"/g, "")}"`);
+    const blockedInline = isInlineDisplayForbidden(doc.contentType);
+    res.setHeader("Content-Type", blockedInline ? "application/octet-stream" : (doc.contentType || "application/pdf"));
+    res.setHeader("Content-Disposition", `${blockedInline ? "attachment" : "inline"}; filename="${doc.fileName.replace(/[\r\n"]/g, "_")}"`);
+    res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Cache-Control", "private, max-age=300");
+    const servedBytes = Number(response.headers.get("content-length") ?? doc.fileSize ?? 0);
+    void recordTenantStorageUsage(organizationId, { egressBytesDelta: servedBytes, requestsDelta: 1 });
 
     if (response.body) {
       const nodeStream = Readable.fromWeb(response.body as ReadableStream<Uint8Array>);
