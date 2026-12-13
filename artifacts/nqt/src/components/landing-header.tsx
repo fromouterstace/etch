@@ -142,11 +142,11 @@ export function LandingHeader() {
             Log in
           </Link>
           <Link
-            href="/login?mode=trial"
+            href="/onboarding"
             data-testid="button-landing-trial"
             className="inline-flex items-center justify-center rounded-full bg-[#E13D2A] px-4 sm:px-5 py-1.5 text-[12.5px] sm:text-[13px] font-medium text-white transition-colors hover:bg-[#CA3322]"
           >
-            Click here for a 30 day free trial
+            Start Your 30 Day Free Trial
           </Link>
         </div>
       </div>
