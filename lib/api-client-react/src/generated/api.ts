@@ -79,6 +79,16 @@ import type {
   PaymentTransactionInput,
   PaymentTransactionResult,
   PhysicalContainer,
+  PlatformAccountDeleteInput,
+  PlatformAccountEmailVerificationInput,
+  PlatformAccountMergeInput,
+  PlatformAccountMergePreview,
+  PlatformAccountMergePreviewInput,
+  PlatformAccountReasonInput,
+  PlatformAccountStatusInput,
+  PlatformAdminImpersonationStartInput,
+  PlatformAdminImpersonationStartResponse,
+  PlatformAdminImpersonationStopInput,
   PlatformAdminRoleAssignmentInput,
   PlatformAdminRoleRemovalInput,
   ProcurementPlan,
@@ -734,6 +744,807 @@ export const useRemovePlatformAdminRole = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getRemovePlatformAdminRoleMutationOptions(options), queryClient);
+    }
+
+export const getStartPlatformAdminImpersonationUrl = () => {
+
+
+
+
+  return `/api/super-admin/impersonation/start`
+}
+
+/**
+ * @summary Start a read-only account view
+ */
+export const startPlatformAdminImpersonation = async (platformAdminImpersonationStartInput: PlatformAdminImpersonationStartInput, options?: Parameters<typeof customFetch>[1]): Promise<PlatformAdminImpersonationStartResponse> => {
+
+  return customFetch<PlatformAdminImpersonationStartResponse>(getStartPlatformAdminImpersonationUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(platformAdminImpersonationStartInput)
+  }
+);}
+
+
+
+
+
+export const getStartPlatformAdminImpersonationMutationKey = () => ['startPlatformAdminImpersonation'] as const;
+
+export const getStartPlatformAdminImpersonationMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startPlatformAdminImpersonation>>, TError,StartPlatformAdminImpersonationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof startPlatformAdminImpersonation>>, TError,StartPlatformAdminImpersonationMutationVariables, TContext> => {
+
+const mutationKey = getStartPlatformAdminImpersonationMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startPlatformAdminImpersonation>>, StartPlatformAdminImpersonationMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  startPlatformAdminImpersonation(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartPlatformAdminImpersonationMutationResult = NonNullable<Awaited<ReturnType<typeof startPlatformAdminImpersonation>>>
+    export type StartPlatformAdminImpersonationMutationBody = BodyType<PlatformAdminImpersonationStartInput>
+    export type StartPlatformAdminImpersonationMutationError = ErrorType<void>
+    export type StartPlatformAdminImpersonationMutationVariables = {data: BodyType<PlatformAdminImpersonationStartInput>}
+
+    /** @summary Start a read-only account view */
+export const useStartPlatformAdminImpersonation = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startPlatformAdminImpersonation>>, TError,StartPlatformAdminImpersonationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof startPlatformAdminImpersonation>>,
+        TError,
+        StartPlatformAdminImpersonationMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStartPlatformAdminImpersonationMutationOptions(options), queryClient);
+    }
+
+export const getStopPlatformAdminImpersonationUrl = () => {
+
+
+
+
+  return `/api/super-admin/impersonation/stop`
+}
+
+/**
+ * @summary End a read-only account view
+ */
+export const stopPlatformAdminImpersonation = async (platformAdminImpersonationStopInput: PlatformAdminImpersonationStopInput, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getStopPlatformAdminImpersonationUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(platformAdminImpersonationStopInput)
+  }
+);}
+
+
+
+
+
+export const getStopPlatformAdminImpersonationMutationKey = () => ['stopPlatformAdminImpersonation'] as const;
+
+export const getStopPlatformAdminImpersonationMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof stopPlatformAdminImpersonation>>, TError,StopPlatformAdminImpersonationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof stopPlatformAdminImpersonation>>, TError,StopPlatformAdminImpersonationMutationVariables, TContext> => {
+
+const mutationKey = getStopPlatformAdminImpersonationMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof stopPlatformAdminImpersonation>>, StopPlatformAdminImpersonationMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  stopPlatformAdminImpersonation(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StopPlatformAdminImpersonationMutationResult = NonNullable<Awaited<ReturnType<typeof stopPlatformAdminImpersonation>>>
+    export type StopPlatformAdminImpersonationMutationBody = BodyType<PlatformAdminImpersonationStopInput>
+    export type StopPlatformAdminImpersonationMutationError = ErrorType<void>
+    export type StopPlatformAdminImpersonationMutationVariables = {data: BodyType<PlatformAdminImpersonationStopInput>}
+
+    /** @summary End a read-only account view */
+export const useStopPlatformAdminImpersonation = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof stopPlatformAdminImpersonation>>, TError,StopPlatformAdminImpersonationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof stopPlatformAdminImpersonation>>,
+        TError,
+        StopPlatformAdminImpersonationMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStopPlatformAdminImpersonationMutationOptions(options), queryClient);
+    }
+
+export const getSetPlatformAccountStatusUrl = (userId: string,) => {
+
+
+
+
+  return `/api/super-admin/accounts/${userId}/status`
+}
+
+/**
+ * @summary Suspend or ban an account
+ */
+export const setPlatformAccountStatus = async (userId: string,
+    platformAccountStatusInput: PlatformAccountStatusInput, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getSetPlatformAccountStatusUrl(userId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(platformAccountStatusInput)
+  }
+);}
+
+
+
+
+
+export const getSetPlatformAccountStatusMutationKey = () => ['setPlatformAccountStatus'] as const;
+
+export const getSetPlatformAccountStatusMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setPlatformAccountStatus>>, TError,SetPlatformAccountStatusMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setPlatformAccountStatus>>, TError,SetPlatformAccountStatusMutationVariables, TContext> => {
+
+const mutationKey = getSetPlatformAccountStatusMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setPlatformAccountStatus>>, SetPlatformAccountStatusMutationVariables> = (props) => {
+          const {userId,data} = props ?? {};
+
+          return  setPlatformAccountStatus(userId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetPlatformAccountStatusMutationResult = NonNullable<Awaited<ReturnType<typeof setPlatformAccountStatus>>>
+    export type SetPlatformAccountStatusMutationBody = BodyType<PlatformAccountStatusInput>
+    export type SetPlatformAccountStatusMutationError = ErrorType<void>
+    export type SetPlatformAccountStatusMutationVariables = {userId: string;data: BodyType<PlatformAccountStatusInput>}
+
+    /** @summary Suspend or ban an account */
+export const useSetPlatformAccountStatus = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setPlatformAccountStatus>>, TError,SetPlatformAccountStatusMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof setPlatformAccountStatus>>,
+        TError,
+        SetPlatformAccountStatusMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSetPlatformAccountStatusMutationOptions(options), queryClient);
+    }
+
+export const getUnlockPlatformAccountUrl = (userId: string,) => {
+
+
+
+
+  return `/api/super-admin/accounts/${userId}/unlock`
+}
+
+/**
+ * @summary Restore access to a suspended account
+ */
+export const unlockPlatformAccount = async (userId: string,
+    platformAccountReasonInput: PlatformAccountReasonInput, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getUnlockPlatformAccountUrl(userId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(platformAccountReasonInput)
+  }
+);}
+
+
+
+
+
+export const getUnlockPlatformAccountMutationKey = () => ['unlockPlatformAccount'] as const;
+
+export const getUnlockPlatformAccountMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unlockPlatformAccount>>, TError,UnlockPlatformAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof unlockPlatformAccount>>, TError,UnlockPlatformAccountMutationVariables, TContext> => {
+
+const mutationKey = getUnlockPlatformAccountMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof unlockPlatformAccount>>, UnlockPlatformAccountMutationVariables> = (props) => {
+          const {userId,data} = props ?? {};
+
+          return  unlockPlatformAccount(userId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UnlockPlatformAccountMutationResult = NonNullable<Awaited<ReturnType<typeof unlockPlatformAccount>>>
+    export type UnlockPlatformAccountMutationBody = BodyType<PlatformAccountReasonInput>
+    export type UnlockPlatformAccountMutationError = ErrorType<void>
+    export type UnlockPlatformAccountMutationVariables = {userId: string;data: BodyType<PlatformAccountReasonInput>}
+
+    /** @summary Restore access to a suspended account */
+export const useUnlockPlatformAccount = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unlockPlatformAccount>>, TError,UnlockPlatformAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof unlockPlatformAccount>>,
+        TError,
+        UnlockPlatformAccountMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUnlockPlatformAccountMutationOptions(options), queryClient);
+    }
+
+export const getForcePlatformAccountReauthenticationUrl = (userId: string,) => {
+
+
+
+
+  return `/api/super-admin/accounts/${userId}/reauthenticate`
+}
+
+/**
+ * @summary Revoke sessions and require sign-in again
+ */
+export const forcePlatformAccountReauthentication = async (userId: string,
+    platformAccountReasonInput: PlatformAccountReasonInput, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getForcePlatformAccountReauthenticationUrl(userId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(platformAccountReasonInput)
+  }
+);}
+
+
+
+
+
+export const getForcePlatformAccountReauthenticationMutationKey = () => ['forcePlatformAccountReauthentication'] as const;
+
+export const getForcePlatformAccountReauthenticationMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof forcePlatformAccountReauthentication>>, TError,ForcePlatformAccountReauthenticationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof forcePlatformAccountReauthentication>>, TError,ForcePlatformAccountReauthenticationMutationVariables, TContext> => {
+
+const mutationKey = getForcePlatformAccountReauthenticationMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof forcePlatformAccountReauthentication>>, ForcePlatformAccountReauthenticationMutationVariables> = (props) => {
+          const {userId,data} = props ?? {};
+
+          return  forcePlatformAccountReauthentication(userId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ForcePlatformAccountReauthenticationMutationResult = NonNullable<Awaited<ReturnType<typeof forcePlatformAccountReauthentication>>>
+    export type ForcePlatformAccountReauthenticationMutationBody = BodyType<PlatformAccountReasonInput>
+    export type ForcePlatformAccountReauthenticationMutationError = ErrorType<void>
+    export type ForcePlatformAccountReauthenticationMutationVariables = {userId: string;data: BodyType<PlatformAccountReasonInput>}
+
+    /** @summary Revoke sessions and require sign-in again */
+export const useForcePlatformAccountReauthentication = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof forcePlatformAccountReauthentication>>, TError,ForcePlatformAccountReauthenticationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof forcePlatformAccountReauthentication>>,
+        TError,
+        ForcePlatformAccountReauthenticationMutationVariables,
+        TContext
+      > => {
+      return useMutation(getForcePlatformAccountReauthenticationMutationOptions(options), queryClient);
+    }
+
+export const getSetPlatformAccountEmailVerificationOverrideUrl = (userId: string,) => {
+
+
+
+
+  return `/api/super-admin/accounts/${userId}/email-verification`
+}
+
+/**
+ * @summary Set an application-level email verification override
+ */
+export const setPlatformAccountEmailVerificationOverride = async (userId: string,
+    platformAccountEmailVerificationInput: PlatformAccountEmailVerificationInput, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getSetPlatformAccountEmailVerificationOverrideUrl(userId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(platformAccountEmailVerificationInput)
+  }
+);}
+
+
+
+
+
+export const getSetPlatformAccountEmailVerificationOverrideMutationKey = () => ['setPlatformAccountEmailVerificationOverride'] as const;
+
+export const getSetPlatformAccountEmailVerificationOverrideMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setPlatformAccountEmailVerificationOverride>>, TError,SetPlatformAccountEmailVerificationOverrideMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setPlatformAccountEmailVerificationOverride>>, TError,SetPlatformAccountEmailVerificationOverrideMutationVariables, TContext> => {
+
+const mutationKey = getSetPlatformAccountEmailVerificationOverrideMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setPlatformAccountEmailVerificationOverride>>, SetPlatformAccountEmailVerificationOverrideMutationVariables> = (props) => {
+          const {userId,data} = props ?? {};
+
+          return  setPlatformAccountEmailVerificationOverride(userId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetPlatformAccountEmailVerificationOverrideMutationResult = NonNullable<Awaited<ReturnType<typeof setPlatformAccountEmailVerificationOverride>>>
+    export type SetPlatformAccountEmailVerificationOverrideMutationBody = BodyType<PlatformAccountEmailVerificationInput>
+    export type SetPlatformAccountEmailVerificationOverrideMutationError = ErrorType<void>
+    export type SetPlatformAccountEmailVerificationOverrideMutationVariables = {userId: string;data: BodyType<PlatformAccountEmailVerificationInput>}
+
+    /** @summary Set an application-level email verification override */
+export const useSetPlatformAccountEmailVerificationOverride = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setPlatformAccountEmailVerificationOverride>>, TError,SetPlatformAccountEmailVerificationOverrideMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof setPlatformAccountEmailVerificationOverride>>,
+        TError,
+        SetPlatformAccountEmailVerificationOverrideMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSetPlatformAccountEmailVerificationOverrideMutationOptions(options), queryClient);
+    }
+
+export const getSoftDeletePlatformAccountUrl = (userId: string,) => {
+
+
+
+
+  return `/api/super-admin/accounts/${userId}/delete`
+}
+
+/**
+ * @summary Soft-delete an account for 30 days
+ */
+export const softDeletePlatformAccount = async (userId: string,
+    platformAccountDeleteInput: PlatformAccountDeleteInput, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getSoftDeletePlatformAccountUrl(userId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(platformAccountDeleteInput)
+  }
+);}
+
+
+
+
+
+export const getSoftDeletePlatformAccountMutationKey = () => ['softDeletePlatformAccount'] as const;
+
+export const getSoftDeletePlatformAccountMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof softDeletePlatformAccount>>, TError,SoftDeletePlatformAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof softDeletePlatformAccount>>, TError,SoftDeletePlatformAccountMutationVariables, TContext> => {
+
+const mutationKey = getSoftDeletePlatformAccountMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof softDeletePlatformAccount>>, SoftDeletePlatformAccountMutationVariables> = (props) => {
+          const {userId,data} = props ?? {};
+
+          return  softDeletePlatformAccount(userId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SoftDeletePlatformAccountMutationResult = NonNullable<Awaited<ReturnType<typeof softDeletePlatformAccount>>>
+    export type SoftDeletePlatformAccountMutationBody = BodyType<PlatformAccountDeleteInput>
+    export type SoftDeletePlatformAccountMutationError = ErrorType<void>
+    export type SoftDeletePlatformAccountMutationVariables = {userId: string;data: BodyType<PlatformAccountDeleteInput>}
+
+    /** @summary Soft-delete an account for 30 days */
+export const useSoftDeletePlatformAccount = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof softDeletePlatformAccount>>, TError,SoftDeletePlatformAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof softDeletePlatformAccount>>,
+        TError,
+        SoftDeletePlatformAccountMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSoftDeletePlatformAccountMutationOptions(options), queryClient);
+    }
+
+export const getRestorePlatformAccountUrl = (userId: string,) => {
+
+
+
+
+  return `/api/super-admin/accounts/${userId}/restore`
+}
+
+/**
+ * @summary Restore an account during its recovery window
+ */
+export const restorePlatformAccount = async (userId: string,
+    platformAccountReasonInput: PlatformAccountReasonInput, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getRestorePlatformAccountUrl(userId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(platformAccountReasonInput)
+  }
+);}
+
+
+
+
+
+export const getRestorePlatformAccountMutationKey = () => ['restorePlatformAccount'] as const;
+
+export const getRestorePlatformAccountMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof restorePlatformAccount>>, TError,RestorePlatformAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof restorePlatformAccount>>, TError,RestorePlatformAccountMutationVariables, TContext> => {
+
+const mutationKey = getRestorePlatformAccountMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof restorePlatformAccount>>, RestorePlatformAccountMutationVariables> = (props) => {
+          const {userId,data} = props ?? {};
+
+          return  restorePlatformAccount(userId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RestorePlatformAccountMutationResult = NonNullable<Awaited<ReturnType<typeof restorePlatformAccount>>>
+    export type RestorePlatformAccountMutationBody = BodyType<PlatformAccountReasonInput>
+    export type RestorePlatformAccountMutationError = ErrorType<void>
+    export type RestorePlatformAccountMutationVariables = {userId: string;data: BodyType<PlatformAccountReasonInput>}
+
+    /** @summary Restore an account during its recovery window */
+export const useRestorePlatformAccount = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof restorePlatformAccount>>, TError,RestorePlatformAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof restorePlatformAccount>>,
+        TError,
+        RestorePlatformAccountMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRestorePlatformAccountMutationOptions(options), queryClient);
+    }
+
+export const getPurgePlatformAccountUrl = (userId: string,) => {
+
+
+
+
+  return `/api/super-admin/accounts/${userId}/purge`
+}
+
+/**
+ * @summary Permanently remove an account after recovery expires
+ */
+export const purgePlatformAccount = async (userId: string,
+    platformAccountDeleteInput: PlatformAccountDeleteInput, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getPurgePlatformAccountUrl(userId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(platformAccountDeleteInput)
+  }
+);}
+
+
+
+
+
+export const getPurgePlatformAccountMutationKey = () => ['purgePlatformAccount'] as const;
+
+export const getPurgePlatformAccountMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof purgePlatformAccount>>, TError,PurgePlatformAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof purgePlatformAccount>>, TError,PurgePlatformAccountMutationVariables, TContext> => {
+
+const mutationKey = getPurgePlatformAccountMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof purgePlatformAccount>>, PurgePlatformAccountMutationVariables> = (props) => {
+          const {userId,data} = props ?? {};
+
+          return  purgePlatformAccount(userId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PurgePlatformAccountMutationResult = NonNullable<Awaited<ReturnType<typeof purgePlatformAccount>>>
+    export type PurgePlatformAccountMutationBody = BodyType<PlatformAccountDeleteInput>
+    export type PurgePlatformAccountMutationError = ErrorType<void>
+    export type PurgePlatformAccountMutationVariables = {userId: string;data: BodyType<PlatformAccountDeleteInput>}
+
+    /** @summary Permanently remove an account after recovery expires */
+export const usePurgePlatformAccount = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof purgePlatformAccount>>, TError,PurgePlatformAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof purgePlatformAccount>>,
+        TError,
+        PurgePlatformAccountMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPurgePlatformAccountMutationOptions(options), queryClient);
+    }
+
+export const getPreviewPlatformAccountMergeUrl = (userId: string,) => {
+
+
+
+
+  return `/api/super-admin/accounts/${userId}/merge-preview`
+}
+
+/**
+ * @summary Preview a recovery-safe account merge
+ */
+export const previewPlatformAccountMerge = async (userId: string,
+    platformAccountMergePreviewInput: PlatformAccountMergePreviewInput, options?: Parameters<typeof customFetch>[1]): Promise<PlatformAccountMergePreview> => {
+
+  return customFetch<PlatformAccountMergePreview>(getPreviewPlatformAccountMergeUrl(userId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(platformAccountMergePreviewInput)
+  }
+);}
+
+
+
+
+
+export const getPreviewPlatformAccountMergeMutationKey = () => ['previewPlatformAccountMerge'] as const;
+
+export const getPreviewPlatformAccountMergeMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewPlatformAccountMerge>>, TError,PreviewPlatformAccountMergeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof previewPlatformAccountMerge>>, TError,PreviewPlatformAccountMergeMutationVariables, TContext> => {
+
+const mutationKey = getPreviewPlatformAccountMergeMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof previewPlatformAccountMerge>>, PreviewPlatformAccountMergeMutationVariables> = (props) => {
+          const {userId,data} = props ?? {};
+
+          return  previewPlatformAccountMerge(userId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PreviewPlatformAccountMergeMutationResult = NonNullable<Awaited<ReturnType<typeof previewPlatformAccountMerge>>>
+    export type PreviewPlatformAccountMergeMutationBody = BodyType<PlatformAccountMergePreviewInput>
+    export type PreviewPlatformAccountMergeMutationError = ErrorType<void>
+    export type PreviewPlatformAccountMergeMutationVariables = {userId: string;data: BodyType<PlatformAccountMergePreviewInput>}
+
+    /** @summary Preview a recovery-safe account merge */
+export const usePreviewPlatformAccountMerge = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewPlatformAccountMerge>>, TError,PreviewPlatformAccountMergeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof previewPlatformAccountMerge>>,
+        TError,
+        PreviewPlatformAccountMergeMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPreviewPlatformAccountMergeMutationOptions(options), queryClient);
+    }
+
+export const getMergePlatformAccountsUrl = (userId: string,) => {
+
+
+
+
+  return `/api/super-admin/accounts/${userId}/merge`
+}
+
+/**
+ * @summary Merge accounts with a 30-day recovery window
+ */
+export const mergePlatformAccounts = async (userId: string,
+    platformAccountMergeInput: PlatformAccountMergeInput, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getMergePlatformAccountsUrl(userId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(platformAccountMergeInput)
+  }
+);}
+
+
+
+
+
+export const getMergePlatformAccountsMutationKey = () => ['mergePlatformAccounts'] as const;
+
+export const getMergePlatformAccountsMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof mergePlatformAccounts>>, TError,MergePlatformAccountsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof mergePlatformAccounts>>, TError,MergePlatformAccountsMutationVariables, TContext> => {
+
+const mutationKey = getMergePlatformAccountsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof mergePlatformAccounts>>, MergePlatformAccountsMutationVariables> = (props) => {
+          const {userId,data} = props ?? {};
+
+          return  mergePlatformAccounts(userId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type MergePlatformAccountsMutationResult = NonNullable<Awaited<ReturnType<typeof mergePlatformAccounts>>>
+    export type MergePlatformAccountsMutationBody = BodyType<PlatformAccountMergeInput>
+    export type MergePlatformAccountsMutationError = ErrorType<void>
+    export type MergePlatformAccountsMutationVariables = {userId: string;data: BodyType<PlatformAccountMergeInput>}
+
+    /** @summary Merge accounts with a 30-day recovery window */
+export const useMergePlatformAccounts = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof mergePlatformAccounts>>, TError,MergePlatformAccountsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof mergePlatformAccounts>>,
+        TError,
+        MergePlatformAccountsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getMergePlatformAccountsMutationOptions(options), queryClient);
     }
 
 export const getGetDashboardSummaryUrl = () => {

@@ -96,7 +96,7 @@ export const assignPlatformAdminRoleBodyReasonMax = 500;
 
 export const AssignPlatformAdminRoleBody = zod.object({
   "email": zod.email(),
-  "role": zod.enum(['super_admin', 'support', 'read_only']),
+  "role": zod.enum(['master_admin', 'support', 'read_only']),
   "reason": zod.string().min(assignPlatformAdminRoleBodyReasonMin).max(assignPlatformAdminRoleBodyReasonMax)
 })
 
@@ -120,6 +120,253 @@ export const RemovePlatformAdminRoleBody = zod.object({
 })
 
 export const RemovePlatformAdminRoleResponse = zod.unknown()
+
+
+/**
+ * @summary Start a read-only account view
+ */
+export const startPlatformAdminImpersonationBodyTargetUserIdMin = 1;
+
+export const startPlatformAdminImpersonationBodyTargetOrganizationIdMin = 1;
+
+export const startPlatformAdminImpersonationBodyReasonMin = 5;
+export const startPlatformAdminImpersonationBodyReasonMax = 500;
+
+
+
+export const StartPlatformAdminImpersonationBody = zod.object({
+  "targetUserId": zod.string().min(startPlatformAdminImpersonationBodyTargetUserIdMin),
+  "targetOrganizationId": zod.int().min(startPlatformAdminImpersonationBodyTargetOrganizationIdMin).nullish(),
+  "reason": zod.string().min(startPlatformAdminImpersonationBodyReasonMin).max(startPlatformAdminImpersonationBodyReasonMax)
+})
+
+export const StartPlatformAdminImpersonationResponse = zod.object({
+  "id": zod.int(),
+  "targetUserId": zod.string(),
+  "targetEmail": zod.email().nullable(),
+  "targetOrganizationId": zod.int().nullable(),
+  "startedAt": zod.coerce.date(),
+  "readOnly": zod.literal(true)
+})
+
+
+/**
+ * @summary End a read-only account view
+ */
+export const stopPlatformAdminImpersonationBodyReasonMin = 5;
+export const stopPlatformAdminImpersonationBodyReasonMax = 500;
+
+
+
+export const StopPlatformAdminImpersonationBody = zod.object({
+  "reason": zod.string().min(stopPlatformAdminImpersonationBodyReasonMin).max(stopPlatformAdminImpersonationBodyReasonMax)
+})
+
+export const StopPlatformAdminImpersonationResponse = zod.unknown()
+
+
+/**
+ * @summary Suspend or ban an account
+ */
+export const SetPlatformAccountStatusParams = zod.object({
+  "userId": zod.coerce.string()
+})
+
+export const setPlatformAccountStatusBodyReasonMin = 5;
+export const setPlatformAccountStatusBodyReasonMax = 500;
+
+
+
+export const SetPlatformAccountStatusBody = zod.object({
+  "status": zod.enum(['suspended', 'banned']),
+  "reason": zod.string().min(setPlatformAccountStatusBodyReasonMin).max(setPlatformAccountStatusBodyReasonMax)
+})
+
+export const SetPlatformAccountStatusResponse = zod.unknown()
+
+
+/**
+ * @summary Restore access to a suspended account
+ */
+export const UnlockPlatformAccountParams = zod.object({
+  "userId": zod.coerce.string()
+})
+
+export const unlockPlatformAccountBodyReasonMin = 5;
+export const unlockPlatformAccountBodyReasonMax = 500;
+
+
+
+export const UnlockPlatformAccountBody = zod.object({
+  "reason": zod.string().min(unlockPlatformAccountBodyReasonMin).max(unlockPlatformAccountBodyReasonMax)
+})
+
+export const UnlockPlatformAccountResponse = zod.unknown()
+
+
+/**
+ * @summary Revoke sessions and require sign-in again
+ */
+export const ForcePlatformAccountReauthenticationParams = zod.object({
+  "userId": zod.coerce.string()
+})
+
+export const forcePlatformAccountReauthenticationBodyReasonMin = 5;
+export const forcePlatformAccountReauthenticationBodyReasonMax = 500;
+
+
+
+export const ForcePlatformAccountReauthenticationBody = zod.object({
+  "reason": zod.string().min(forcePlatformAccountReauthenticationBodyReasonMin).max(forcePlatformAccountReauthenticationBodyReasonMax)
+})
+
+export const ForcePlatformAccountReauthenticationResponse = zod.unknown()
+
+
+/**
+ * @summary Set an application-level email verification override
+ */
+export const SetPlatformAccountEmailVerificationOverrideParams = zod.object({
+  "userId": zod.coerce.string()
+})
+
+export const setPlatformAccountEmailVerificationOverrideBodyReasonMin = 5;
+export const setPlatformAccountEmailVerificationOverrideBodyReasonMax = 500;
+
+
+
+export const SetPlatformAccountEmailVerificationOverrideBody = zod.object({
+  "verified": zod.boolean(),
+  "reason": zod.string().min(setPlatformAccountEmailVerificationOverrideBodyReasonMin).max(setPlatformAccountEmailVerificationOverrideBodyReasonMax)
+})
+
+export const SetPlatformAccountEmailVerificationOverrideResponse = zod.unknown()
+
+
+/**
+ * @summary Soft-delete an account for 30 days
+ */
+export const SoftDeletePlatformAccountParams = zod.object({
+  "userId": zod.coerce.string()
+})
+
+export const softDeletePlatformAccountBodyConfirmEmailMin = 1;
+
+export const softDeletePlatformAccountBodyReasonMin = 5;
+export const softDeletePlatformAccountBodyReasonMax = 500;
+
+
+
+export const SoftDeletePlatformAccountBody = zod.object({
+  "confirmEmail": zod.string().min(softDeletePlatformAccountBodyConfirmEmailMin),
+  "reason": zod.string().min(softDeletePlatformAccountBodyReasonMin).max(softDeletePlatformAccountBodyReasonMax)
+})
+
+export const SoftDeletePlatformAccountResponse = zod.unknown()
+
+
+/**
+ * @summary Restore an account during its recovery window
+ */
+export const RestorePlatformAccountParams = zod.object({
+  "userId": zod.coerce.string()
+})
+
+export const restorePlatformAccountBodyReasonMin = 5;
+export const restorePlatformAccountBodyReasonMax = 500;
+
+
+
+export const RestorePlatformAccountBody = zod.object({
+  "reason": zod.string().min(restorePlatformAccountBodyReasonMin).max(restorePlatformAccountBodyReasonMax)
+})
+
+export const RestorePlatformAccountResponse = zod.unknown()
+
+
+/**
+ * @summary Permanently remove an account after recovery expires
+ */
+export const PurgePlatformAccountParams = zod.object({
+  "userId": zod.coerce.string()
+})
+
+export const purgePlatformAccountBodyConfirmEmailMin = 1;
+
+export const purgePlatformAccountBodyReasonMin = 5;
+export const purgePlatformAccountBodyReasonMax = 500;
+
+
+
+export const PurgePlatformAccountBody = zod.object({
+  "confirmEmail": zod.string().min(purgePlatformAccountBodyConfirmEmailMin),
+  "reason": zod.string().min(purgePlatformAccountBodyReasonMin).max(purgePlatformAccountBodyReasonMax)
+})
+
+export const PurgePlatformAccountResponse = zod.unknown()
+
+
+/**
+ * @summary Preview a recovery-safe account merge
+ */
+export const PreviewPlatformAccountMergeParams = zod.object({
+  "userId": zod.coerce.string()
+})
+
+export const previewPlatformAccountMergeBodyTargetUserIdMin = 1;
+
+export const previewPlatformAccountMergeBodyReasonMin = 5;
+export const previewPlatformAccountMergeBodyReasonMax = 500;
+
+
+
+export const PreviewPlatformAccountMergeBody = zod.object({
+  "targetUserId": zod.string().min(previewPlatformAccountMergeBodyTargetUserIdMin),
+  "reason": zod.string().min(previewPlatformAccountMergeBodyReasonMin).max(previewPlatformAccountMergeBodyReasonMax)
+})
+
+export const PreviewPlatformAccountMergeResponse = zod.object({
+  "source": zod.looseObject({
+
+}),
+  "target": zod.looseObject({
+
+}),
+  "memberships": zod.array(zod.looseObject({
+
+})),
+  "conflicts": zod.array(zod.looseObject({
+
+})),
+  "canMerge": zod.boolean(),
+  "confirmationPhrase": zod.string(),
+  "recoveryDays": zod.literal(30)
+})
+
+
+/**
+ * @summary Merge accounts with a 30-day recovery window
+ */
+export const MergePlatformAccountsParams = zod.object({
+  "userId": zod.coerce.string()
+})
+
+export const mergePlatformAccountsBodyTargetUserIdMin = 1;
+
+export const mergePlatformAccountsBodyConfirmationPhraseMin = 1;
+
+export const mergePlatformAccountsBodyReasonMin = 5;
+export const mergePlatformAccountsBodyReasonMax = 500;
+
+
+
+export const MergePlatformAccountsBody = zod.object({
+  "targetUserId": zod.string().min(mergePlatformAccountsBodyTargetUserIdMin),
+  "confirmationPhrase": zod.string().min(mergePlatformAccountsBodyConfirmationPhraseMin),
+  "reason": zod.string().min(mergePlatformAccountsBodyReasonMin).max(mergePlatformAccountsBodyReasonMax)
+})
+
+export const MergePlatformAccountsResponse = zod.unknown()
 
 
 /**
@@ -651,8 +898,9 @@ export const GetCurrentAuthUserResponse = zod.object({
   "lastName": zod.string().nullable(),
   "profileImageUrl": zod.string().nullable(),
   "isSuperAdmin": zod.boolean().optional(),
-  "platformAdminRole": zod.union([zod.literal('super_admin'),zod.literal('support'),zod.literal('read_only'),zod.literal(null)]).nullish(),
-  "isMasterAdmin": zod.boolean().optional()
+  "platformAdminRole": zod.union([zod.literal('master_admin'),zod.literal('support'),zod.literal('read_only'),zod.literal(null)]).nullish(),
+  "isMasterAdmin": zod.boolean().optional(),
+  "isEmailVerifiedByAdmin": zod.boolean().optional()
 }),zod.null()]),
   "organization": zod.union([zod.object({
   "id": zod.int(),
@@ -675,7 +923,18 @@ export const GetCurrentAuthUserResponse = zod.object({
   "name": zod.string(),
   "logoUrl": zod.string().nullish(),
   "role": zod.string()
-})).optional()
+})).optional(),
+  "supportImpersonation": zod.union([zod.object({
+  "id": zod.int(),
+  "actorUserId": zod.string(),
+  "actorEmail": zod.email(),
+  "actorRole": zod.enum(['master_admin', 'support']),
+  "targetUserId": zod.string(),
+  "targetEmail": zod.email().nullable(),
+  "targetOrganizationId": zod.int().nullable(),
+  "startedAt": zod.coerce.date(),
+  "reason": zod.string()
+}),zod.null()])
 })
 
 

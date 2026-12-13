@@ -17,6 +17,7 @@ import billingRouter from "./billing";
 import onboardingRouter from "./onboarding";
 import invitationsRouter from "./invitations";
 import superAdminRouter from "./super-admin";
+import superAdminSupportRouter from "./super-admin-support";
 import squareOAuthRouter from "./square-oauth";
 import stripeOAuthRouter from "./stripe-oauth";
 import authRouter from "./auth";
@@ -61,6 +62,7 @@ router.use(authRouter);
 router.use(onboardingRouter);
 
 // Super-admin support console requires authenticated super-admin user (independent of tenant suspension)
+router.use(superAdminSupportRouter);
 router.use(superAdminRouter);
 
 // All operational API routes require an authenticated session, active tenant membership,

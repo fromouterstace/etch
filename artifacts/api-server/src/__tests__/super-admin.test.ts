@@ -129,7 +129,7 @@ describe("Super-Admin Console — Auth Guard, Overview, Suspend, Export & Delete
     await db.insert(platformAdminRolesTable).values({
       userId: superSession.userId,
       email: `${superSession.userId}@example.test`,
-      role: "super_admin",
+      role: "master_admin",
       assignedBy: SUPER_ADMIN_EMAIL,
     });
     await db
@@ -249,7 +249,9 @@ describe("Super-Admin Console — Auth Guard, Overview, Suspend, Export & Delete
       assert.ok(auditEvents.events.some((event) => event.action === "organization.status_change" && event.targetId === String(targetOrg.id)));
       assert.ok(auditEvents.events.some((event) => event.action === "organization.delete" && event.targetId === String(targetOrg.id)));
       assert.ok(auditEvents.events.every((event) => event.reason.length >= 5));
-      assert.ok(auditEvents.events.every((event) => event.actorId === superSession.userId));
+      const targetEvents = auditEvents.events.filter((event) => event.targetId === String(targetOrg.id));
+      assert.ok(targetEvents.length >= 2);
+      assert.ok(targetEvents.every((event) => event.actorId === superSession.userId));
 
       const immutableLogAttempt = await fetch(`${baseUrl}/api/super-admin/audit-events/1`, {
         method: "DELETE",
@@ -306,7 +308,9 @@ describe("Super-Admin Console — Auth Guard, Overview, Suspend, Export & Delete
       const readOnlySearch = await fetch(`${baseUrl}/api/super-admin/lookup?q=${encodeURIComponent(reader.userId)}&reason=${encodeURIComponent(reason)}`, {
         headers: reader.headers,
       });
-      assert.equal(readOnlySearch.status, 403);
+      assert.equal(readOnlySearch.status, 200);
+      const readOnlyResults = (await readOnlySearch.json()) as { users: Array<{ id: string }> };
+      assert.ok(readOnlyResults.users.some((result) => result.id === reader.userId));
       const deniedWrite = await fetch(`${baseUrl}/api/super-admin/organizations/${org.id}/status`, {
         method: "POST",
         headers: { ...reader.headers, "Content-Type": "application/json" },

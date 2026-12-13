@@ -17,6 +17,7 @@ import {
   organizationMembershipsTable,
   organizationsTable,
   organizationUsageEventsTable,
+  platformAdminAccountControlsTable,
   platformAdminAuditEventsTable,
   platformAdminRolesTable,
   physicalContainersTable,
@@ -67,15 +68,17 @@ const router: IRouter = Router();
 
 async function requirePlatformAdmin(req: Request, res: Response, next: NextFunction) {
   try {
-    if (!req.isAuthenticated() || !req.user?.id) {
+    const actor = req.platformAdminActor ?? req.user;
+    if (!req.isAuthenticated() || !actor?.id) {
       res.status(401).json({ error: "Authentication required." });
       return;
     }
-    const role = await getPlatformAdminRole(req.user.id, req.user.email);
+    const role = req.platformAdminRole ?? await getPlatformAdminRole(actor.id, actor.email);
     if (!role) {
       res.status(403).json({ error: "Platform-admin access required." });
       return;
     }
+    res.locals.platformAdminActor = actor;
     res.locals.platformAdminRole = role;
     next();
   } catch (err) {
@@ -94,24 +97,16 @@ function requireAdminReason(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
-function requireSuperAdmin(req: Request, res: Response, next: NextFunction) {
-  if (res.locals.platformAdminRole !== "super_admin") {
-    res.status(403).json({ error: "Super-admin privileges required." });
-    return;
-  }
-  next();
-}
-
-function requireLookupAccess(req: Request, res: Response, next: NextFunction) {
-  if (res.locals.platformAdminRole === "read_only") {
-    res.status(403).json({ error: "User and organization search is not available to read-only admins." });
+function requireMasterAdminRole(req: Request, res: Response, next: NextFunction) {
+  if (res.locals.platformAdminRole !== "master_admin") {
+    res.status(403).json({ error: "Master-admin privileges required." });
     return;
   }
   next();
 }
 
 function requireMasterAdmin(req: Request, res: Response, next: NextFunction) {
-  if (!isMasterAdminIdentity(req.user?.email)) {
+  if (!isMasterAdminIdentity((res.locals.platformAdminActor as Request["user"])?.email ?? req.user?.email)) {
     res.status(403).json({ error: "Master-admin privileges required." });
     return;
   }
@@ -123,9 +118,10 @@ function auditValues(
   res: Response,
   input: { action: string; targetType: string; targetId?: string | number | null; changes?: unknown },
 ) {
+  const actor = (res.locals.platformAdminActor as Request["user"]) ?? req.platformAdminActor ?? req.user!;
   return {
-    actorId: req.user!.id,
-    actorEmail: req.user!.email ?? "unknown",
+    actorId: actor.id,
+    actorEmail: actor.email ?? "unknown",
     actorRole: String(res.locals.platformAdminRole),
     action: input.action,
     targetType: input.targetType,
@@ -146,7 +142,7 @@ async function recordAdminAction(
 router.use("/super-admin", requirePlatformAdmin, trustedRlsContextMiddleware);
 router.use("/super-admin", requireAdminReason);
 
-router.get("/super-admin/admin-roles", requireSuperAdmin, async (req, res, next) => {
+router.get("/super-admin/admin-roles", requireMasterAdminRole, async (req, res, next) => {
   try {
     await recordAdminAction(req, res, {
       action: "admin_roles.list",
@@ -183,8 +179,8 @@ router.post("/super-admin/admin-roles", requireMasterAdmin, async (req, res, nex
       res.status(400).json({ error: "The master-admin account is managed by the root identity." });
       return;
     }
-    if (role !== "super_admin" && role !== "support" && role !== "read_only") {
-      res.status(400).json({ error: "Role must be super_admin, support, or read_only." });
+    if (role !== "master_admin" && role !== "support" && role !== "read_only") {
+      res.status(400).json({ error: "Role must be master_admin, support, or read_only." });
       return;
     }
     const [user] = await db
@@ -204,14 +200,14 @@ router.post("/super-admin/admin-roles", requireMasterAdmin, async (req, res, nex
           userId: user.id,
           email: user.email ?? email,
           role,
-          assignedBy: req.user?.email ?? req.user!.id,
+          assignedBy: (res.locals.platformAdminActor as Request["user"])?.email ?? req.user?.email ?? req.user!.id,
         })
         .onConflictDoUpdate({
           target: platformAdminRolesTable.userId,
           set: {
             email: user.email ?? email,
             role,
-            assignedBy: req.user?.email ?? req.user!.id,
+            assignedBy: (res.locals.platformAdminActor as Request["user"])?.email ?? req.user?.email ?? req.user!.id,
             updatedAt: new Date(),
           },
         });
@@ -509,9 +505,17 @@ function lookupOrgUsage(stats: AdminLookupStats, organizationId: number) {
   };
 }
 
-function mapAdminLookupUsers(users: AdminLookupUserRow[], stats: AdminLookupStats) {
+function mapAdminLookupUsers(
+  users: AdminLookupUserRow[],
+  stats: AdminLookupStats,
+  accountControls: Map<string, typeof platformAdminAccountControlsTable.$inferSelect>,
+) {
   return users.map((user) => ({
     ...user,
+    accountStatus: accountControls.get(user.id)?.status ?? "active",
+    emailVerifiedByAdmin: accountControls.get(user.id)?.emailVerifiedOverrideAt != null,
+    recoverUntil: accountControls.get(user.id)?.recoverUntil?.toISOString() ?? null,
+    mergedIntoUserId: accountControls.get(user.id)?.mergedIntoUserId ?? null,
     createdAt: user.createdAt.toISOString(),
     lastActiveAt: stats.latestByUser.get(user.id)?.toISOString() ?? null,
     linkedAccounts: (stats.linkedOrganizationsByUser.get(user.id) ?? []).map((membership) => ({
@@ -557,7 +561,7 @@ function mapAdminLookupOrganizations(organizations: AdminLookupOrgRow[], stats: 
   }));
 }
 
-router.get("/super-admin/lookup", requireLookupAccess, async (req, res, next) => {
+router.get("/super-admin/lookup", async (req, res, next) => {
   try {
     const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
     if (query.length < 2 || query.length > 200) {
@@ -570,10 +574,14 @@ router.get("/super-admin/lookup", requireLookupAccess, async (req, res, next) =>
       ...records.organizations.map((org) => org.id),
       ...records.memberships.map((membership) => membership.organizationId),
     ])];
-    const [activity, usage] = await Promise.all([
+    const [activity, usage, accountControlRows] = await Promise.all([
       loadAdminLookupActivity(userIds, organizationIds),
       loadAdminLookupUsage(organizationIds),
+      userIds.length
+        ? db.select().from(platformAdminAccountControlsTable).where(inArray(platformAdminAccountControlsTable.userId, userIds))
+        : Promise.resolve([]),
     ]);
+    const accountControls = new Map(accountControlRows.map((row) => [row.userId, row]));
     const stats = buildAdminLookupStats(activity, usage, records);
     await recordAdminAction(req, res, {
       action: "lookup.search",
@@ -583,7 +591,7 @@ router.get("/super-admin/lookup", requireLookupAccess, async (req, res, next) =>
     });
     res.json({
       query,
-      users: mapAdminLookupUsers(records.users, stats),
+      users: mapAdminLookupUsers(records.users, stats, accountControls),
       organizations: mapAdminLookupOrganizations(records.organizations, stats),
     });
   } catch (err) {
@@ -749,7 +757,7 @@ router.get("/super-admin/overview", async (req, res, next) => {
   }
 });
 
-router.post("/super-admin/organizations/:orgId/status", requireSuperAdmin, async (req, res, next) => {
+router.post("/super-admin/organizations/:orgId/status", requireMasterAdminRole, async (req, res, next) => {
   try {
     const orgId = Number(req.params.orgId);
     const nextStatus = req.body?.status;
@@ -802,7 +810,7 @@ router.post("/super-admin/organizations/:orgId/status", requireSuperAdmin, async
   }
 });
 
-router.get("/super-admin/organizations/:orgId/export", requireSuperAdmin, async (req, res, next) => {
+router.get("/super-admin/organizations/:orgId/export", requireMasterAdminRole, async (req, res, next) => {
   try {
     const orgId = Number(req.params.orgId);
     if (!Number.isInteger(orgId) || orgId <= 0) {
@@ -885,7 +893,7 @@ router.get("/super-admin/organizations/:orgId/export", requireSuperAdmin, async 
   }
 });
 
-router.delete("/super-admin/organizations/:orgId", requireSuperAdmin, async (req, res, next) => {
+router.delete("/super-admin/organizations/:orgId", requireMasterAdminRole, async (req, res, next) => {
   try {
     const orgId = Number(req.params.orgId);
     const confirmSlug = typeof req.body?.confirmSlug === "string" ? req.body.confirmSlug.trim() : "";
@@ -1051,7 +1059,7 @@ function getRequestOrigin(req: { headers: Record<string, unknown>; protocol?: st
   return `${String(p)}://${String(h)}`;
 }
 
-router.post("/super-admin/seo-audits/run", requireSuperAdmin, async (req, res, next) => {
+router.post("/super-admin/seo-audits/run", requireMasterAdminRole, async (req, res, next) => {
   try {
     const organizationId = parsePositiveOrgId(req.body?.organizationId);
     const useClaude = req.body?.useClaude !== false;

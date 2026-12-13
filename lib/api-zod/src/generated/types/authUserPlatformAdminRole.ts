@@ -13,7 +13,7 @@ export type AuthUserPlatformAdminRole = typeof AuthUserPlatformAdminRole[keyof t
 
 
 export const AuthUserPlatformAdminRole = {
-  super_admin: 'super_admin',
+  master_admin: 'master_admin',
   support: 'support',
   read_only: 'read_only',
 } as const;

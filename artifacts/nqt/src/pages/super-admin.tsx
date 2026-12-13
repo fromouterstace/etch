@@ -25,6 +25,7 @@ import { useToast } from "@/hooks/use-toast";
 import { errMsg, usd } from "@/lib/fmt";
 import { cn } from "@/lib/utils";
 import { useOperator } from "@/lib/operator";
+import { AdminAccountActions } from "@/components/admin-account-actions";
 
 const apiUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
 
@@ -118,6 +119,10 @@ type AdminLookupResponse = {
     lastName: string | null;
     createdAt: string;
     lastActiveAt: string | null;
+    accountStatus: string;
+    emailVerifiedByAdmin: boolean;
+    recoverUntil: string | null;
+    mergedIntoUserId: string | null;
     linkedAccounts: Array<{
       organizationId: number;
       organizationName: string;
@@ -173,7 +178,7 @@ type AdminAuditEvent = {
 type PlatformAdminRole = {
   userId: string;
   email: string;
-  role: "super_admin" | "support" | "read_only";
+  role: "master_admin" | "support" | "read_only";
   assignedBy: string;
   createdAt: string;
 };
@@ -578,6 +583,8 @@ function AdminReasonPanel(props: {
 function AdminLookupPanel(props: {
   hasReason: boolean;
   canSearch: boolean;
+  role: "master_admin" | "support" | "read_only" | null;
+  reason: string;
   input: string;
   lookup: UseQueryResult<AdminLookupResponse, Error>;
   onInput: (value: string) => void;
@@ -585,7 +592,7 @@ function AdminLookupPanel(props: {
 }) {
   const { hasReason, canSearch, input, lookup } = props;
   if (!canSearch) {
-    return <Panel title="User and organization lookup" icon={Search}><p className="text-sm text-muted-foreground">Your read-only role can view platform metrics and audit history, but not personal account records.</p></Panel>;
+    return <Panel title="User and organization lookup" icon={Search}><p className="text-sm text-muted-foreground">A platform-admin role is required to search user and organization records.</p></Panel>;
   }
   const results = lookup.data;
   return (
@@ -606,6 +613,11 @@ function AdminLookupPanel(props: {
                 <div className="font-medium">{[user.firstName, user.lastName].filter(Boolean).join(" ") || user.email || "Unnamed user"}</div>
                 <div className="text-sm text-muted-foreground">{user.email || "No email"}</div>
                 <div className="break-all font-mono text-xs text-muted-foreground">{user.id}</div>
+                <div className="mt-1 text-xs">
+                  Status: <span className={user.accountStatus === "active" ? "text-emerald-700" : "font-semibold text-destructive"}>{user.accountStatus}</span>
+                  {user.emailVerifiedByAdmin && <span className="ml-2 text-emerald-700">Email verified in etch</span>}
+                  {user.mergedIntoUserId && <span className="ml-2 text-muted-foreground">Merged into {user.mergedIntoUserId}</span>}
+                </div>
                 <div className="mt-1 text-xs text-muted-foreground">
                   Signed up {new Date(user.createdAt).toLocaleDateString()} · Last active {user.lastActiveAt ? new Date(user.lastActiveAt).toLocaleString() : "not recorded"}
                 </div>
@@ -616,6 +628,12 @@ function AdminLookupPanel(props: {
                     </div>
                   ))}
                 </div>
+                <AdminAccountActions
+                  user={user}
+                  role={props.role}
+                  reason={props.reason}
+                  onRefresh={() => void lookup.refetch()}
+                />
               </div>
             ))}
             {results.users.length === 0 && <p className="text-sm text-muted-foreground">No users matched.</p>}
@@ -671,7 +689,7 @@ function PlatformRolesPanel(props: {
         <select className="h-10 rounded-md border border-input bg-background px-3 text-sm" value={props.role} onChange={(event) => props.onRole(event.target.value as PlatformAdminRole["role"])} aria-label="Platform role">
           <option value="support">Support</option>
           <option value="read_only">Read only</option>
-          <option value="super_admin">Super admin</option>
+          <option value="master_admin">Master admin</option>
         </select>
         <Button type="submit" disabled={!props.hasReason || props.busy || !props.email.trim()}>{props.busy ? "Saving…" : "Assign role"}</Button>
       </form>
@@ -1012,7 +1030,9 @@ export default function SuperAdminPage() {
 
       <AdminLookupPanel
         hasReason={hasAdminReason}
-        canSearch={platformAdminRole !== "read_only"}
+        canSearch={platformAdminRole !== null}
+        role={platformAdminRole}
+        reason={adminReason}
         input={lookupInput}
         lookup={lookup}
         onInput={setLookupInput}

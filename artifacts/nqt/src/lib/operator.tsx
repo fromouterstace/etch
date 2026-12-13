@@ -25,7 +25,8 @@ type Ctx = {
   isSuperAdmin: boolean;
   isPlatformAdmin: boolean;
   isMasterAdmin: boolean;
-  platformAdminRole: "super_admin" | "support" | "read_only" | null;
+  platformAdminRole: "master_admin" | "support" | "read_only" | null;
+  supportImpersonation: AuthUserEnvelope["supportImpersonation"] | null;
   hasTenantAccess: boolean;
   salesRepCode: string;
   salesRepUser: SystemUser | undefined;
@@ -51,6 +52,7 @@ const OperatorCtx = createContext<Ctx>({
   isPlatformAdmin: false,
   isMasterAdmin: false,
   platformAdminRole: null,
+  supportImpersonation: null,
   hasTenantAccess: false,
   salesRepCode: "",
   salesRepUser: undefined,
@@ -101,7 +103,7 @@ function buildFallbackSessionUser(
 function parsePlatformAdminAuth(authUser: AuthUserEnvelope["user"] | undefined) {
   const platformAdminRole = authUser?.platformAdminRole ?? null;
   return {
-    isSuperAdmin: platformAdminRole === "super_admin",
+    isSuperAdmin: platformAdminRole === "master_admin",
     isPlatformAdmin: platformAdminRole !== null,
     isMasterAdmin: Boolean(authUser?.isMasterAdmin),
     platformAdminRole,
@@ -113,12 +115,14 @@ function parseOperatorAuth(authData: AuthUserEnvelope | undefined) {
   const organization = authData?.organization ?? null;
   const organizations = authData?.organizations ?? [];
   const membership = authData?.membership ?? null;
+  const supportImpersonation = authData?.supportImpersonation ?? null;
   return {
     isAuthenticated: Boolean(authUser),
     ...parsePlatformAdminAuth(authUser),
     organization,
     organizations,
     membership,
+    supportImpersonation,
     hasTenantAccess: Boolean(authUser && organization && membership),
     authUser,
   };
@@ -133,6 +137,7 @@ export function OperatorProvider({ children }: { children: ReactNode }) {
     isPlatformAdmin,
     isMasterAdmin,
     platformAdminRole,
+    supportImpersonation,
     organization,
     organizations,
     membership,
@@ -214,6 +219,7 @@ export function OperatorProvider({ children }: { children: ReactNode }) {
         isPlatformAdmin,
         isMasterAdmin,
         platformAdminRole,
+        supportImpersonation,
         hasTenantAccess,
         salesRepCode,
         salesRepUser: salesUsers.find((u) => u.userCode === salesRepCode),

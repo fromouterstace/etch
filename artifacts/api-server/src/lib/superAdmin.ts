@@ -18,7 +18,7 @@ export async function getPlatformAdminRole(
   userId: string,
   email?: string | null,
 ): Promise<PlatformAdminRole | null> {
-  if (isMasterAdminIdentity(email)) return "super_admin";
+  if (isMasterAdminIdentity(email)) return "master_admin";
   const [row] = await db
     .select({ role: platformAdminRolesTable.role })
     .from(platformAdminRolesTable)
@@ -27,11 +27,11 @@ export async function getPlatformAdminRole(
   return row?.role ?? null;
 }
 
-export async function isSuperAdminUser(
+export async function isMasterAdminUser(
   userId: string,
   email?: string | null,
 ): Promise<boolean> {
-  return (await getPlatformAdminRole(userId, email)) === "super_admin";
+  return (await getPlatformAdminRole(userId, email)) === "master_admin";
 }
 
 export async function hasPlatformAdminAccess(
@@ -39,7 +39,7 @@ export async function hasPlatformAdminAccess(
   email?: string | null,
 ): Promise<boolean> {
   const role = await getPlatformAdminRole(userId, email);
-  return role === "super_admin" || role === "support" || role === "read_only";
+  return role === "master_admin" || role === "support" || role === "read_only";
 }
 
 /* Existing analytics helpers continue below. */

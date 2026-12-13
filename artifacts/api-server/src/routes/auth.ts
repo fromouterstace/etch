@@ -4,7 +4,14 @@ import {
   GetCurrentAuthUserResponse,
   LogoutMobileSessionResponse,
 } from '@workspace/api-zod';
-import { db, usersTable } from '@workspace/db';
+import {
+  db,
+  platformAdminAccountControlsTable,
+  platformAdminAuditEventsTable,
+  platformAdminImpersonationSessionsTable,
+  usersTable,
+} from '@workspace/db';
+import { and, eq, isNull } from 'drizzle-orm';
 import { Router, type IRouter, type Request, type Response } from 'express';
 import * as oidc from 'openid-client';
 
@@ -14,6 +21,7 @@ import {
   deleteSession,
   getOidcConfig,
   getSessionId,
+  getSession,
   ISSUER_URL,
   SESSION_COOKIE,
   SESSION_TTL,
@@ -30,6 +38,7 @@ import {
   isMasterAdminIdentity,
   SUPER_ADMIN_EMAIL,
 } from '../lib/superAdmin';
+import { getPlatformAccountStatus } from '../lib/platformAccountControls';
 import {
   buildSocialAuthorizeUrl,
   createPkcePair,
@@ -155,23 +164,31 @@ router.get('/auth/user', async (req: Request, res: Response, next) => {
           organization: null,
           membership: null,
           organizations: [],
+          supportImpersonation: null,
         }),
       );
       return;
     }
 
-    const [tenant, organizations, platformAdminRole] = await Promise.all([
+    const [tenant, organizations, platformAdminRole, accountControl] = await Promise.all([
       resolveTenantContextForUser(req.user.id, getPreferredOrgIdFromRequest(req)),
       listUserOrganizations(req.user.id),
-      getPlatformAdminRole(req.user.id, req.user.email),
+      req.supportImpersonation ? Promise.resolve(null) : getPlatformAdminRole(req.user.id, req.user.email),
+      db
+        .select({ emailVerifiedOverrideAt: platformAdminAccountControlsTable.emailVerifiedOverrideAt })
+        .from(platformAdminAccountControlsTable)
+        .where(eq(platformAdminAccountControlsTable.userId, req.user.id))
+        .limit(1)
+        .then((rows) => rows[0] ?? null),
     ]);
     res.json(
       GetCurrentAuthUserResponse.parse({
         user: {
           ...req.user,
-          isSuperAdmin: platformAdminRole === 'super_admin',
+          isSuperAdmin: platformAdminRole === 'master_admin',
           platformAdminRole,
-          isMasterAdmin: isMasterAdminIdentity(req.user.email),
+          isMasterAdmin: !req.supportImpersonation && isMasterAdminIdentity(req.user.email),
+          isEmailVerifiedByAdmin: accountControl?.emailVerifiedOverrideAt != null,
         },
         organization: tenant
           ? {
@@ -193,6 +210,7 @@ router.get('/auth/user', async (req: Request, res: Response, next) => {
             }
           : null,
         organizations,
+        supportImpersonation: req.supportImpersonation ?? null,
       }),
     );
   } catch (err) {
@@ -338,6 +356,10 @@ for (const provider of ['google', 'microsoft'] as const satisfies readonly Socia
         codeVerifier,
       });
       const dbUser = await upsertSocialUser(profile);
+      if (await getPlatformAccountStatus(dbUser.id) !== 'active') {
+        res.redirect('/login?auth_error=account_restricted');
+        return;
+      }
 
       const sessionId = await createSession({
         user: {
@@ -435,6 +457,10 @@ router.get('/callback', async (req: Request, res: Response) => {
   }
 
   const dbUser = await upsertUser(claims as unknown as Record<string, unknown>);
+  if (await getPlatformAccountStatus(dbUser.id) !== 'active') {
+    res.status(403).send('Account access is restricted. Contact support.');
+    return;
+  }
 
   const now = Math.floor(Date.now() / 1000);
   const sessionData: SessionData = {
@@ -462,6 +488,40 @@ router.get('/logout', async (req: Request, res: Response) => {
   const postLogoutRedirectUrl = new URL(returnTo, `${origin}/`).href;
 
   const sid = getSessionId(req);
+  const session = sid ? await getSession(sid) : null;
+  const impersonationId = session?.supportImpersonationId;
+  if (impersonationId) {
+    const [impersonation] = await db
+      .select()
+      .from(platformAdminImpersonationSessionsTable)
+      .where(eq(platformAdminImpersonationSessionsTable.id, impersonationId))
+      .limit(1);
+    if (impersonation && !impersonation.endedAt) {
+      const reason = 'Impersonation ended because the admin signed out.';
+      const endedAt = new Date();
+      await db.transaction(async (tx) => {
+        const [ended] = await tx
+          .update(platformAdminImpersonationSessionsTable)
+          .set({ endedAt, endedReason: reason })
+          .where(and(
+            eq(platformAdminImpersonationSessionsTable.id, impersonationId),
+            isNull(platformAdminImpersonationSessionsTable.endedAt),
+          ))
+          .returning({ id: platformAdminImpersonationSessionsTable.id });
+        if (!ended) return;
+        await tx.insert(platformAdminAuditEventsTable).values({
+          actorId: impersonation.actorUserId,
+          actorEmail: impersonation.actorEmail,
+          actorRole: impersonation.actorRole,
+          action: 'impersonation.end',
+          targetType: 'user',
+          targetId: impersonation.targetUserId,
+          reason,
+          changes: { impersonationSessionId: impersonationId, endedAutomatically: true },
+        });
+      });
+    }
+  }
   await clearSession(res, sid);
 
   const endSessionUrl = oidc.buildEndSessionUrl(config, {
@@ -507,6 +567,10 @@ router.post(
       const dbUser = await upsertUser(
         claims as unknown as Record<string, unknown>,
       );
+      if (await getPlatformAccountStatus(dbUser.id) !== 'active') {
+        res.status(403).json({ error: 'Account access is restricted.' });
+        return;
+      }
 
       const now = Math.floor(Date.now() / 1000);
       const sessionData: SessionData = {

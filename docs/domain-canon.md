@@ -157,7 +157,8 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
 
 ## 9. Super-Admin Console & SEO / AEO / GEO Monitoring
 
-- **Super-Admin Access:** `etch.rocks@gmail.com` and users with `users.is_super_admin = true` can access `/super-admin` and `/api/super-admin/*`; all other authenticated users receive HTTP `403`.
+- **Master-Admin Access:** `etch.rocks.admin@gmail.com` is the root `master_admin`; platform access is granted by the platform-admin role table, never by the legacy `users.is_super_admin` flag. Support and read-only roles have narrower server-enforced permissions.
+- **Account Support Guardrails:** Read-only impersonation keeps the admin identity in the session, sets the target only on the request, displays a persistent banner, blocks writes server-side, and audits start/end. Every support action requires a reason. Support can suspend/unlock, revoke sessions, and set an app-only email-verification override; master admins can ban, merge, soft-delete, restore, and purge after a 30-day recovery window. Merge previews reject shared-organization conflicts and retain a membership snapshot for safe recovery.
 - **Engagement & Carts:** `user_activity_events` records daily distinct user activity per organization to compute overall and per-tenant **DAU / WAU / MAU**. Active unpaid, uncancelled `sales_quotes` (`stage < 4`) older than 24 hours are reported as **Abandoned Carts** (count and USD value).
 - **Tenant Lifecycle Support:** Super-admins can suspend/reactivate delinquent organizations, export full tenant JSON compliance archives, and permanently delete non-anchor organizations with typed-slug confirmation (`tcf` anchor deletion is blocked).
 - **SEO & AEO / GEO Monitoring:** `seoAeoGeoAudit.ts` runs deterministic HTML/metadata/structured-data/`robots.txt`/`sitemap.xml`/`llms.txt` checks plus Claude (`claude-sonnet-5-5`) citation-readiness analysis, persisting scorecards in `super_admin_seo_audits`.

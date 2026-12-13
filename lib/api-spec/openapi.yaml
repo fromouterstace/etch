@@ -157,6 +157,247 @@ paths:
         "403": { description: Master-admin privileges required }
         "404": { description: Platform-admin role not found }
 
+  /super-admin/impersonation/start:
+    post:
+      operationId: startPlatformAdminImpersonation
+      tags: [admin]
+      summary: Start a read-only account view
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformAdminImpersonationStartInput"
+      responses:
+        "201":
+          description: Read-only account view started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformAdminImpersonationStartResponse"
+        "400": { description: Invalid target or browser session required }
+        "403": { description: Support or master-admin access required }
+        "409": { description: Target account cannot be viewed }
+
+  /super-admin/impersonation/stop:
+    post:
+      operationId: stopPlatformAdminImpersonation
+      tags: [admin]
+      summary: End a read-only account view
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformAdminImpersonationStopInput"
+      responses:
+        "200": { description: Read-only account view ended }
+        "400": { description: Required reason is missing }
+        "409": { description: No active account view }
+
+  /super-admin/accounts/{userId}/status:
+    post:
+      operationId: setPlatformAccountStatus
+      tags: [admin]
+      summary: Suspend or ban an account
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformAccountStatusInput"
+      responses:
+        "200": { description: Account status changed and active sessions revoked }
+        "400": { description: Invalid status or missing reason }
+        "403": { description: Platform role cannot perform this action }
+        "404": { description: Account not found }
+        "409": { description: Account state does not permit this change }
+
+  /super-admin/accounts/{userId}/unlock:
+    post:
+      operationId: unlockPlatformAccount
+      tags: [admin]
+      summary: Restore access to a suspended account
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformAccountReasonInput"
+      responses:
+        "200": { description: Account unlocked }
+        "403": { description: Support or master-admin access required }
+        "404": { description: Account not found }
+        "409": { description: Account is not suspended or banned }
+
+  /super-admin/accounts/{userId}/reauthenticate:
+    post:
+      operationId: forcePlatformAccountReauthentication
+      tags: [admin]
+      summary: Revoke sessions and require sign-in again
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformAccountReasonInput"
+      responses:
+        "200": { description: Active sessions revoked }
+        "403": { description: Support or master-admin access required }
+        "404": { description: Account not found }
+
+  /super-admin/accounts/{userId}/email-verification:
+    post:
+      operationId: setPlatformAccountEmailVerificationOverride
+      tags: [admin]
+      summary: Set an application-level email verification override
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformAccountEmailVerificationInput"
+      responses:
+        "200": { description: App-level verification override recorded }
+        "403": { description: Support or master-admin access required }
+        "404": { description: Account not found }
+
+  /super-admin/accounts/{userId}/delete:
+    post:
+      operationId: softDeletePlatformAccount
+      tags: [admin]
+      summary: Soft-delete an account for 30 days
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformAccountDeleteInput"
+      responses:
+        "200": { description: Account scheduled for recovery-safe deletion }
+        "403": { description: Master-admin role required }
+        "404": { description: Account not found }
+        "409": { description: Account cannot be deleted in its current state }
+
+  /super-admin/accounts/{userId}/restore:
+    post:
+      operationId: restorePlatformAccount
+      tags: [admin]
+      summary: Restore an account during its recovery window
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformAccountReasonInput"
+      responses:
+        "200": { description: Account restored }
+        "403": { description: Master-admin role required }
+        "404": { description: Account not found }
+        "409": { description: Recovery window expired or merge changed }
+
+  /super-admin/accounts/{userId}/purge:
+    post:
+      operationId: purgePlatformAccount
+      tags: [admin]
+      summary: Permanently remove an account after recovery expires
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformAccountDeleteInput"
+      responses:
+        "200": { description: Account permanently removed after recovery window }
+        "403": { description: Master-admin role required }
+        "404": { description: Account not found }
+        "409": { description: Recovery window has not expired }
+
+  /super-admin/accounts/{userId}/merge-preview:
+    post:
+      operationId: previewPlatformAccountMerge
+      tags: [admin]
+      summary: Preview a recovery-safe account merge
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformAccountMergePreviewInput"
+      responses:
+        "200":
+          description: Source and target membership preview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformAccountMergePreview"
+        "403": { description: Master-admin role required }
+        "404": { description: Source or target account not found }
+        "409": { description: Accounts cannot be merged in their current state }
+
+  /super-admin/accounts/{userId}/merge:
+    post:
+      operationId: mergePlatformAccounts
+      tags: [admin]
+      summary: Merge accounts with a 30-day recovery window
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformAccountMergeInput"
+      responses:
+        "200": { description: Account merged and recoverable for 30 days }
+        "400": { description: Confirmation phrase or reason is invalid }
+        "403": { description: Master-admin role required }
+        "404": { description: Source or target account not found }
+        "409": { description: Membership conflicts or account state changed }
+
   /dashboard/summary:
     get:
       operationId: getDashboardSummary
@@ -1981,7 +2222,7 @@ components:
       required: [email, role, reason]
       properties:
         email: { type: string, format: email }
-        role: { type: string, enum: [super_admin, support, read_only] }
+        role: { type: string, enum: [master_admin, support, read_only] }
         reason: { type: string, minLength: 5, maxLength: 500 }
 
     PlatformAdminRoleRemovalInput:
@@ -1989,6 +2230,85 @@ components:
       required: [reason]
       properties:
         reason: { type: string, minLength: 5, maxLength: 500 }
+
+    PlatformAdminImpersonationStartInput:
+      type: object
+      required: [targetUserId, reason]
+      properties:
+        targetUserId: { type: string, minLength: 1 }
+        targetOrganizationId: { type: ["integer", "null"], minimum: 1 }
+        reason: { type: string, minLength: 5, maxLength: 500 }
+
+    PlatformAdminImpersonationStopInput:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 5, maxLength: 500 }
+
+    PlatformAdminImpersonationStartResponse:
+      type: object
+      required: [id, targetUserId, targetEmail, targetOrganizationId, startedAt, readOnly]
+      properties:
+        id: { type: integer }
+        targetUserId: { type: string }
+        targetEmail: { type: ["string", "null"], format: email }
+        targetOrganizationId: { type: ["integer", "null"] }
+        startedAt: { type: string, format: date-time }
+        readOnly: { type: boolean, const: true }
+
+    PlatformAccountReasonInput:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 5, maxLength: 500 }
+
+    PlatformAccountStatusInput:
+      type: object
+      required: [status, reason]
+      properties:
+        status: { type: string, enum: [suspended, banned] }
+        reason: { type: string, minLength: 5, maxLength: 500 }
+
+    PlatformAccountEmailVerificationInput:
+      type: object
+      required: [verified, reason]
+      properties:
+        verified: { type: boolean }
+        reason: { type: string, minLength: 5, maxLength: 500 }
+
+    PlatformAccountDeleteInput:
+      type: object
+      required: [confirmEmail, reason]
+      properties:
+        confirmEmail: { type: string, minLength: 1 }
+        reason: { type: string, minLength: 5, maxLength: 500 }
+
+    PlatformAccountMergeInput:
+      type: object
+      required: [targetUserId, confirmationPhrase, reason]
+      properties:
+        targetUserId: { type: string, minLength: 1 }
+        confirmationPhrase: { type: string, minLength: 1 }
+        reason: { type: string, minLength: 5, maxLength: 500 }
+
+    PlatformAccountMergePreviewInput:
+      type: object
+      required: [targetUserId, reason]
+      properties:
+        targetUserId: { type: string, minLength: 1 }
+        reason: { type: string, minLength: 5, maxLength: 500 }
+
+    PlatformAccountMergePreview:
+      type: object
+      required: [source, target, memberships, conflicts, canMerge, confirmationPhrase, recoveryDays]
+      properties:
+        source: { type: object }
+        target: { type: object }
+        memberships: { type: array, items: { type: object } }
+        conflicts: { type: array, items: { type: object } }
+        canMerge: { type: boolean }
+        confirmationPhrase: { type: string }
+        recoveryDays: { type: integer, const: 30 }
 
     HealthStatus:
       type: object
@@ -3548,8 +3868,9 @@ components:
         lastName: { type: ["string", "null"] }
         profileImageUrl: { type: ["string", "null"] }
         isSuperAdmin: { type: boolean }
-        platformAdminRole: { type: ["string", "null"], enum: [super_admin, support, read_only, null] }
+        platformAdminRole: { type: ["string", "null"], enum: [master_admin, support, read_only, null] }
         isMasterAdmin: { type: boolean }
+        isEmailVerifiedByAdmin: { type: boolean }
 
     AuthOrganization:
       type: object
@@ -3583,7 +3904,7 @@ components:
         role: { type: string }
     AuthUserEnvelope:
       type: object
-      required: [user]
+      required: [user, supportImpersonation]
       properties:
         user:
           oneOf:
@@ -3601,6 +3922,24 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/AuthOrganizationSummary"
+        supportImpersonation:
+          oneOf:
+            - $ref: "#/components/schemas/SupportImpersonationContext"
+            - type: "null"
+
+    SupportImpersonationContext:
+      type: object
+      required: [id, actorUserId, actorEmail, actorRole, targetUserId, targetEmail, targetOrganizationId, startedAt, reason]
+      properties:
+        id: { type: integer }
+        actorUserId: { type: string }
+        actorEmail: { type: string, format: email }
+        actorRole: { type: string, enum: [master_admin, support] }
+        targetUserId: { type: string }
+        targetEmail: { type: ["string", "null"], format: email }
+        targetOrganizationId: { type: ["integer", "null"] }
+        startedAt: { type: string, format: date-time }
+        reason: { type: string }
 
     MobileTokenExchangeRequest:
       type: object

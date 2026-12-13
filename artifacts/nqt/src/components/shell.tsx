@@ -223,7 +223,7 @@ function SidebarBody({ close }: { close: () => void }) {
             )}
           >
             <ShieldCheck className="w-4 h-4 shrink-0 text-primary" strokeWidth={1.75} />
-            Super Admin
+            Master Admin
           </Link>
         )}
       </nav>
@@ -400,8 +400,29 @@ function OnboardingFinishBanner() {
 
 export function Shell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const { organization } = useOperator();
+  const [endingImpersonation, setEndingImpersonation] = useState(false);
+  const { organization, supportImpersonation } = useOperator();
   const orgName = organization?.name ?? "etch";
+
+  const stopImpersonation = async () => {
+    setEndingImpersonation(true);
+    try {
+      const response = await fetch(apiUrl("/api/super-admin/impersonation/stop"), {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ reason: "Support review ended by admin" }),
+      });
+      if (!response.ok) {
+        const result = await response.json() as { error?: string };
+        throw new Error(result.error || "Could not end the read-only account view.");
+      }
+      window.location.reload();
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Could not end the read-only account view.");
+      setEndingImpersonation(false);
+    }
+  };
 
   return (
     <div className="min-h-[100dvh] flex bg-background">
@@ -409,7 +430,34 @@ export function Shell({ children }: { children: ReactNode }) {
         <SidebarBody close={() => {}} />
       </aside>
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="lg:hidden bg-card border-b border-border flex items-center justify-between px-4 py-3 sticky top-0 z-40">
+        {supportImpersonation && (
+          <div
+            role="alert"
+            className="sticky top-0 z-50 flex flex-wrap items-center justify-between gap-3 border-b border-red-300 bg-red-50 px-4 py-3 text-sm text-red-950"
+            data-testid="support-impersonation-banner"
+          >
+            <div>
+              <strong>Read-only account view</strong>
+              <span className="ml-2">
+                Viewing {supportImpersonation.targetEmail ?? supportImpersonation.targetUserId}
+                {supportImpersonation.actorEmail && ` · Started by ${supportImpersonation.actorEmail}`}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void stopImpersonation()}
+              disabled={endingImpersonation}
+              className="rounded-md border border-red-400 px-3 py-1.5 font-semibold hover:bg-red-100 disabled:opacity-60"
+              data-testid="button-end-support-impersonation"
+            >
+              {endingImpersonation ? "Ending view..." : "End account view"}
+            </button>
+          </div>
+        )}
+        <header className={cn(
+          "lg:hidden bg-card border-b border-border flex items-center justify-between px-4 py-3 sticky z-40",
+          supportImpersonation ? "top-[52px]" : "top-0",
+        )}>
           <div className="flex items-center gap-2">
             <Link
               href="/"

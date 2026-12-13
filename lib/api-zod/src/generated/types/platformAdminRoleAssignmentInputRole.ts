@@ -10,7 +10,7 @@ export type PlatformAdminRoleAssignmentInputRole = typeof PlatformAdminRoleAssig
 
 
 export const PlatformAdminRoleAssignmentInputRole = {
-  super_admin: 'super_admin',
+  master_admin: 'master_admin',
   support: 'support',
   read_only: 'read_only',
 } as const;

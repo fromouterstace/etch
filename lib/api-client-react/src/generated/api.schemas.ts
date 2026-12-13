@@ -9,7 +9,7 @@ export type PlatformAdminRoleAssignmentInputRole = typeof PlatformAdminRoleAssig
 
 
 export const PlatformAdminRoleAssignmentInputRole = {
-  super_admin: 'super_admin',
+  master_admin: 'master_admin',
   support: 'support',
   read_only: 'read_only',
 } as const;
@@ -30,6 +30,124 @@ export interface PlatformAdminRoleRemovalInput {
      * @maxLength 500
      */
   reason: string;
+}
+
+export interface PlatformAdminImpersonationStartInput {
+  /** @minLength 1 */
+  targetUserId: string;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  targetOrganizationId?: number | null;
+  /**
+     * @minLength 5
+     * @maxLength 500
+     */
+  reason: string;
+}
+
+export interface PlatformAdminImpersonationStopInput {
+  /**
+     * @minLength 5
+     * @maxLength 500
+     */
+  reason: string;
+}
+
+export interface PlatformAdminImpersonationStartResponse {
+  id: number;
+  targetUserId: string;
+  /** @nullable */
+  targetEmail: string | null;
+  /** @nullable */
+  targetOrganizationId: number | null;
+  startedAt: string;
+  readOnly: true;
+}
+
+export interface PlatformAccountReasonInput {
+  /**
+     * @minLength 5
+     * @maxLength 500
+     */
+  reason: string;
+}
+
+export type PlatformAccountStatusInputStatus = typeof PlatformAccountStatusInputStatus[keyof typeof PlatformAccountStatusInputStatus];
+
+
+export const PlatformAccountStatusInputStatus = {
+  suspended: 'suspended',
+  banned: 'banned',
+} as const;
+
+export interface PlatformAccountStatusInput {
+  status: PlatformAccountStatusInputStatus;
+  /**
+     * @minLength 5
+     * @maxLength 500
+     */
+  reason: string;
+}
+
+export interface PlatformAccountEmailVerificationInput {
+  verified: boolean;
+  /**
+     * @minLength 5
+     * @maxLength 500
+     */
+  reason: string;
+}
+
+export interface PlatformAccountDeleteInput {
+  /** @minLength 1 */
+  confirmEmail: string;
+  /**
+     * @minLength 5
+     * @maxLength 500
+     */
+  reason: string;
+}
+
+export interface PlatformAccountMergeInput {
+  /** @minLength 1 */
+  targetUserId: string;
+  /** @minLength 1 */
+  confirmationPhrase: string;
+  /**
+     * @minLength 5
+     * @maxLength 500
+     */
+  reason: string;
+}
+
+export interface PlatformAccountMergePreviewInput {
+  /** @minLength 1 */
+  targetUserId: string;
+  /**
+     * @minLength 5
+     * @maxLength 500
+     */
+  reason: string;
+}
+
+export type PlatformAccountMergePreviewSource = { [key: string]: unknown };
+
+export type PlatformAccountMergePreviewTarget = { [key: string]: unknown };
+
+export type PlatformAccountMergePreviewMembershipsItem = { [key: string]: unknown };
+
+export type PlatformAccountMergePreviewConflictsItem = { [key: string]: unknown };
+
+export interface PlatformAccountMergePreview {
+  source: PlatformAccountMergePreviewSource;
+  target: PlatformAccountMergePreviewTarget;
+  memberships: PlatformAccountMergePreviewMembershipsItem[];
+  conflicts: PlatformAccountMergePreviewConflictsItem[];
+  canMerge: boolean;
+  confirmationPhrase: string;
+  recoveryDays: 30;
 }
 
 export interface HealthStatus {
@@ -1543,7 +1661,7 @@ export type AuthUserPlatformAdminRole = typeof AuthUserPlatformAdminRole[keyof t
 
 
 export const AuthUserPlatformAdminRole = {
-  super_admin: 'super_admin',
+  master_admin: 'master_admin',
   support: 'support',
   read_only: 'read_only',
 } as const;
@@ -1562,6 +1680,7 @@ export interface AuthUser {
   /** @nullable */
   platformAdminRole?: AuthUserPlatformAdminRole;
   isMasterAdmin?: boolean;
+  isEmailVerifiedByAdmin?: boolean;
 }
 
 export interface AuthOrganization {
@@ -1593,11 +1712,34 @@ export interface AuthOrganizationSummary {
   role: string;
 }
 
+export type SupportImpersonationContextActorRole = typeof SupportImpersonationContextActorRole[keyof typeof SupportImpersonationContextActorRole];
+
+
+export const SupportImpersonationContextActorRole = {
+  master_admin: 'master_admin',
+  support: 'support',
+} as const;
+
+export interface SupportImpersonationContext {
+  id: number;
+  actorUserId: string;
+  actorEmail: string;
+  actorRole: SupportImpersonationContextActorRole;
+  targetUserId: string;
+  /** @nullable */
+  targetEmail: string | null;
+  /** @nullable */
+  targetOrganizationId: number | null;
+  startedAt: string;
+  reason: string;
+}
+
 export interface AuthUserEnvelope {
   user: AuthUser | null;
   organization?: AuthOrganization | null;
   membership?: AuthMembership | null;
   organizations?: AuthOrganizationSummary[];
+  supportImpersonation: SupportImpersonationContext | null;
 }
 
 export interface MobileTokenExchangeRequest {

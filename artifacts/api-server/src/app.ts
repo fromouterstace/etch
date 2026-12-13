@@ -4,7 +4,7 @@ import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
-import { authMiddleware } from "./middlewares/authMiddleware";
+import { authMiddleware, supportImpersonationReadOnlyGuard } from "./middlewares/authMiddleware";
 import { WebhookHandlers } from "./lib/webhookHandlers";
 import { handleMerchantPaymentWebhook } from "./lib/payment-webhooks";
 
@@ -74,6 +74,7 @@ app.use((req, res, next) => {
 });
 app.use(express.urlencoded({ extended: true, limit: "30mb" }));
 app.use(authMiddleware);
+app.use(supportImpersonationReadOnlyGuard);
 
 app.use("/api", router);
 

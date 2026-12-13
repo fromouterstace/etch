@@ -36,6 +36,9 @@ declare global {
 export const ACTIVE_ORG_COOKIE = "etch_active_org";
 
 export function getPreferredOrgIdFromRequest(req: Request): number | undefined {
+  if (req.supportImpersonation?.targetOrganizationId != null) {
+    return req.supportImpersonation.targetOrganizationId;
+  }
   const raw = req.cookies?.[ACTIVE_ORG_COOKIE];
   if (raw == null || raw === "") return undefined;
   const parsed = Number(raw);

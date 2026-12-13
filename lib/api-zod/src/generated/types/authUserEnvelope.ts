@@ -9,10 +9,12 @@ import type { AuthMembership } from './authMembership';
 import type { AuthOrganization } from './authOrganization';
 import type { AuthOrganizationSummary } from './authOrganizationSummary';
 import type { AuthUser } from './authUser';
+import type { SupportImpersonationContext } from './supportImpersonationContext';
 
 export interface AuthUserEnvelope {
   user: AuthUser | null;
   organization?: AuthOrganization | null;
   membership?: AuthMembership | null;
   organizations?: AuthOrganizationSummary[];
+  supportImpersonation: SupportImpersonationContext | null;
 }

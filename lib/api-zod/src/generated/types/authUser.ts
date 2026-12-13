@@ -21,4 +21,5 @@ export interface AuthUser {
   /** @nullable */
   platformAdminRole?: AuthUserPlatformAdminRole;
   isMasterAdmin?: boolean;
+  isEmailVerifiedByAdmin?: boolean;
 }
