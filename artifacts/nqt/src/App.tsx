@@ -120,6 +120,9 @@ function Router() {
       <Route path="/coming-soon">{() => <WipPage title="Coming Soon" />}</Route>
       <Route path="/ccpa">{() => <WipPage title="CCPA" />}</Route>
       <Route path="/tou">{() => <WipPage title="Terms of Use" />}</Route>
+      <Route path="/about">{() => <WipPage title="About" />}</Route>
+      <Route path="/support">{() => <WipPage title="Support" />}</Route>
+      <Route path="/contact-us">{() => <WipPage title="Contact Us" />}</Route>
       <Route path="/idk-yet" component={IdkYetPage} />
       <Route path="/login" component={Login} />
       <Route path="/own-your-data" component={OwnYourDataPage} />

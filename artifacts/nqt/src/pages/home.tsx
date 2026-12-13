@@ -489,6 +489,21 @@ export default function Home() {
                 </Link>
               </div>
             </div>
+
+            <div className="flex flex-col items-center sm:items-start">
+              <p className="text-[12px] font-bold text-white">Company</p>
+              <div className="mt-1.5 flex flex-col items-center gap-1 font-mono text-[11px] sm:items-start">
+                <Link href="/about" className="transition-colors hover:text-white">
+                  About
+                </Link>
+                <Link href="/support" className="transition-colors hover:text-white">
+                  Support
+                </Link>
+                <Link href="/contact-us" className="transition-colors hover:text-white">
+                  Contact Us
+                </Link>
+              </div>
+            </div>
           </div>
 
           <p>© 2026 etch · Solutions Lifecycle Manager</p>
