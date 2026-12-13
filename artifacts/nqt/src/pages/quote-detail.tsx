@@ -578,6 +578,14 @@ function QuotePackingListPanel({
   );
 }
 
+function resolveQuoteOpenClosedBadge(q: QuoteDetailData["quote"]): { isClosed: boolean; label: string } {
+  const isClosed = q.status !== 1 || q.stage === 0 || q.stage >= 4 || Boolean(q.paidAt || q.cancelledAt);
+  if (!isClosed) return { isClosed: false, label: "OPEN" };
+  if (q.paidAt || q.stage >= 4) return { isClosed: true, label: "CLOSED · PAID" };
+  if (q.cancelledAt || (q.stage === 0 && q.status === 1)) return { isClosed: true, label: "CLOSED · LOST" };
+  return { isClosed: true, label: "CLOSED · DRAFT" };
+}
+
 function QuoteHeaderIdentity({
   quote: q,
   ageDays,
@@ -595,9 +603,21 @@ function QuoteHeaderIdentity({
     : q.clientEmail
       ? `Resend Email to ${q.clientEmail}`
       : "No Client Email on File";
+  const { isClosed, label: openClosedLabel } = resolveQuoteOpenClosedBadge(q);
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2">
+        <span
+          data-testid="badge-quote-open-closed"
+          className={cn(
+            "inline-flex items-center rounded-sm border px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider",
+            isClosed
+              ? "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800"
+              : "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800",
+          )}
+        >
+          {openClosedLabel}
+        </span>
         <span className="font-mono text-[10px] uppercase tracking-[0.25em] text-accent">
           Stage {q.stage} · {q.stageLabel}
         </span>

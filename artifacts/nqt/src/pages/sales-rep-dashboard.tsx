@@ -395,7 +395,12 @@ function AgingPipelineTable({
                 </span>
               </td>
               <td className="px-4 py-3.5 text-right font-mono font-semibold sm:px-5">{exactMoney(q.totalAmount)}</td>
-              <td className="px-4 py-3.5 text-right font-mono text-xs text-[#7a867e] sm:px-5">{shortDate(baseDate)}</td>
+              <td className="px-4 py-3.5 text-right font-mono text-xs text-[#7a867e] sm:px-5">
+                <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-800 mr-2">
+                  Open
+                </span>
+                {shortDate(baseDate)}
+              </td>
             </tr>
           );
         })}

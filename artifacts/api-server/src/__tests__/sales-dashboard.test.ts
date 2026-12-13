@@ -21,8 +21,8 @@ describe("Sales Rep Dashboard — ownership, goals and monthly KPIs", () => {
     );
 
     assert.deepEqual(metrics, {
-      openQuoteCount: 4,
-      openQuoteValue: 250,
+      openQuoteCount: 3,
+      openQuoteValue: 200,
       quotedRevenue: 100,
       invoicedRevenue: 230,
       closedRevenue: 150,

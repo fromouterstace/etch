@@ -23,7 +23,13 @@ function dollars(value: number): number {
 
 export function computeSalesDashboardMetrics(quotes: SalesQuoteForMetrics[], month: string) {
   const openQuotes = quotes.filter(
-    (quote) => quote.status === 1 && quote.stage >= -1 && quote.stage <= 3,
+    (quote) =>
+      quote.status === 1 &&
+      quote.stage !== 0 &&
+      quote.stage >= -1 &&
+      quote.stage <= 3 &&
+      !quote.cancelledAt &&
+      !quote.paidAt,
   );
   const quoted = quotes.filter(
     (quote) => quote.stage >= 1 && isInMonth(quote.quotedAt ?? quote.createdAt, month),

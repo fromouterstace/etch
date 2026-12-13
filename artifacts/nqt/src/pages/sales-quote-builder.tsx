@@ -145,9 +145,27 @@ function SalesQuotesTable({
               </td>
               <td className={td + " font-mono text-[11px]"}>{q.employeeInitials}</td>
               <td className={td}>
-                <span className="text-xs px-1.5 py-0.5 rounded-sm bg-primary/10 text-primary">
-                  <span className="font-mono mr-1">{q.stage}</span>{q.stageLabel}
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(() => {
+                    const isClosed = q.stage === 0 || q.stage >= 4 || Boolean(q.paidAt || q.cancelledAt);
+                    const closedReason = q.paidAt || q.stage >= 4 ? "Closed · Won" : q.cancelledAt || q.stage === 0 ? "Closed · Lost" : "Closed";
+                    return (
+                      <span
+                        data-testid={`badge-quote-open-closed-${q.id}`}
+                        className={
+                          isClosed
+                            ? "font-mono text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded-sm bg-rose-50 text-rose-700 border border-rose-200"
+                            : "font-mono text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded-sm bg-emerald-50 text-emerald-800 border border-emerald-200"
+                        }
+                      >
+                        {isClosed ? closedReason : "Open"}
+                      </span>
+                    );
+                  })()}
+                  <span className="text-xs px-1.5 py-0.5 rounded-sm bg-primary/10 text-primary">
+                    <span className="font-mono mr-1">{q.stage}</span>{q.stageLabel}
+                  </span>
+                </div>
               </td>
               <td className={td + " text-right font-mono"}>{q.slabCount}</td>
               <td className={td + " text-right font-mono text-muted-foreground"}>{q.discountTotal ? "-" + usd(q.discountTotal) : "—"}</td>
