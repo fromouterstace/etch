@@ -1307,10 +1307,41 @@ router.post(
           })
           .returning();
 
+        const CANONICAL_CLASS_CODE: Record<string, string> = {
+          granite: "GRA",
+          quartzite: "QTE",
+          marble: "MRB",
+          dolomite: "DOL",
+          quartz: "QTZ",
+          "engineered quartz": "QTZ",
+          soapstone: "SOA",
+          onyx: "ONX",
+          travertine: "TRV",
+          limestone: "LIM",
+          sandstone: "SND",
+          slate: "SLT",
+          schist: "SCH",
+          porcelain: "PRC",
+        };
+        const CANONICAL_FINISH_CODE: Record<string, string> = {
+          polished: "POL",
+          honed: "HON",
+          leathered: "LTH",
+          satin: "SAT",
+          brushed: "BRS",
+          flamed: "FLM",
+          "river washed": "RIV",
+          "river-washed": "RIV",
+        };
+
         const seedItem = async (item: (typeof items)[number], idx: number) => {
-          const classId = makeCodeSegment(item.stoneClassName, 3, "NAT");
+          const classId =
+            CANONICAL_CLASS_CODE[item.stoneClassName.trim().toLowerCase()] ??
+            makeCodeSegment(item.stoneClassName, 3, "NAT");
           const speciesId = makeCodeSegment(item.speciesName, 3, "SPE");
-          const finishId = makeCodeSegment(item.finishName, 3, "POL");
+          const finishId =
+            CANONICAL_FINISH_CODE[item.finishName.trim().toLowerCase()] ??
+            makeCodeSegment(item.finishName, 3, "POL");
           const materialOrderCode = buildMaterialOrderCode(
             "ONB",
             buildMaterialCode(classId, speciesId, finishId),

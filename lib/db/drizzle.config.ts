@@ -9,6 +9,9 @@ export default defineConfig({
   schema: path.join(__dirname, "./src/schema/index.ts"),
   schemaFilter: [
     "public",
+    "tenants",
+    "users",
+    "tcf",
     "community",
     "procurement",
     "inventory",
@@ -17,7 +20,7 @@ export default defineConfig({
     "payments",
     "finance",
     "warehouse",
-    "tcf",
+    "reports",
   ],
   dialect: "postgresql",
   dbCredentials: {

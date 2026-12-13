@@ -35,15 +35,20 @@ The immutable QBR identity is `<container_id>_<material_order_id>.<N-three>.<N-f
 | Transaction ID | `<sales_invoice_id>_<MMDDYY>_<HHMMSS>` | `104012026SBR_040126_153045` | `buildTransactionId` in `nqt-standards.ts` |
 
 - **Database vs. API/UI Naming Symmetry:** PostgreSQL columns use `snake_case` (`order_ordinal`, `den_code`, `organization_id`); OpenAPI/JSON payloads and React state use `camelCase` (`orderOrdinal`, `denCode`, `organizationId`).
-- **Domain PostgreSQL Schemas (SSOT Layout):** Tables are organized into eight dedicated PostgreSQL schemas plus `public` for platform/tenant identity and shared catalogs:
+- **Domain PostgreSQL Schemas (SSOT Layout):** Tables are organized into 12 dedicated domain schemas plus `public`:
+  - `tenants`: `organizations`, `organization_memberships`, `organization_invitations`, `organization_usage_events`, `app_settings`, `email_provider_configs`, `deletion_requests`, `tenant_feature_flag_overrides`, `tenant_seo_audits`
+  - `users`: `users`, `system_users`, `user_activity_events`, `platform_admin_roles`, `platform_admin_audit_events`, `platform_admin_impersonation_sessions`, `platform_admin_user_merges`, `platform_admin_deletion_holds`
+  - `tcf`: Global, zero-duplicate canonical reference tables (`stone_classes`, `stone_species`, `stones`, `stone_finishes`, `material_codes`, `user_roles`, `conversion_factors`, `qbr_birthstone_tokens`, `qbr_birthstone_compositions`, `qbr_segments`, `qbr_identifiers`, `product_journey`) plus tenant-scoped supplier/order tables (`stone_suppliers`, `material_order_codes`)
   - `community`: `clients`
-  - `procurement`: `orders`, `supplier_invoices`, `supplier_invoice_items`, `physical_containers`, `material_orders`, `supplier_packing_lists`, `supplier_packing_list_items`, `procurement_plans`, `procurement_plan_lines`
-  - `inventory`: `bundles`, `slabs`, `bundle_photos`
+  - `procurement`: `orders`, `supplier_invoices`, `supplier_invoice_items`, `physical_containers`, `material_orders`, `containers` (legacy compat), `supplier_packing_lists`, `supplier_packing_list_items`, `procurement_plans`, `procurement_plan_lines`, `shipment_documents`
+  - `inventory`: `bundles`, `slabs`, `bundle_photos`, `remnants`
   - `sales`: `sales_quotes`, `quote_line_items`, `sales_invoices`, `sales_invoice_items`, `sales_goals`
   - `operations`: `movement_memos`
   - `payments`: `payment_provider_configs`, `payment_transactions`
-  - `finance`: `slab_cost_ledger`
+  - `finance`: `slab_cost_ledger`, `landed_cost_allocations`, `cost_layers`, `cogs_entries`, `pricing_variances`
   - `warehouse`: `organization_facilities`, `dens`
+  - `reports`: `saved_reports` + five `WITH (security_invoker = true)` views (`inventory_summary_v`, `sales_pipeline_v`, `finalized_sales_v`, `supplier_performance_v`, `movement_audit_v`)
+  - `public`: `sessions`, `suppliers`, `birthstones`, `supplier_contacts`, platform operations tables (`platform_feature_flags`, `platform_quota_overrides`, `platform_rate_limit_windows`, `platform_announcements`, `platform_job_runs`, `super_admin_seo_audits`, `pricing_overrides`)
 
 ---
 

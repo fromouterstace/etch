@@ -354,6 +354,38 @@ async function main() {
     return `0 orphan bundles, 0 Den/status drift, 0 nullable org_id cols, ${compositeTenantFks} composite tenant FKs, ${securityInvokerReportViews} security_invoker report views, 0 leaked test records, ${enforcedRlsTables}/${rlsTables.length} forced RLS tables`;
   });
 
+  await check("Global TCF reference catalog & QBR standards", async () => {
+    const databaseUrl = process.env.DATABASE_URL;
+    if (!databaseUrl) {
+      throw new Error("DATABASE_URL is not set");
+    }
+    const q = `
+      SELECT
+        (SELECT COUNT(*) FROM tcf.stone_classes),
+        (SELECT COUNT(*) FROM tcf.stone_species),
+        (SELECT COUNT(*) FROM tcf.stones),
+        (SELECT COUNT(*) FROM tcf.stone_finishes),
+        (SELECT COUNT(*) FROM tcf.user_roles),
+        (SELECT COUNT(*) FROM tcf.conversion_factors WHERE significant_digits = 4),
+        (SELECT COUNT(*) FROM tcf.qbr_identifiers WHERE example ~ regex_pattern),
+        (SELECT COUNT(*) FROM tcf.product_journey);
+    `;
+    const [classes, species, stones, finishes, roles, factors, qbrIds, journey] = execFileSync(
+      "psql",
+      [databaseUrl, "-t", "-A", "-F", "|", "-c", q],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    )
+      .trim()
+      .split("|")
+      .map(Number);
+    if (classes < 31 || species < 454 || stones < 460 || finishes < 33 || roles < 12 || factors < 4 || qbrIds < 7 || journey !== 23) {
+      throw new Error(
+        `Unexpected TCF catalog counts: classes=${classes}, species=${species}, stones=${stones}, finishes=${finishes}, roles=${roles}, factors=${factors}, qbrIds=${qbrIds}, journey=${journey}`,
+      );
+    }
+    return `${classes} classes, ${species} species, ${stones} stones, ${finishes} finishes, ${roles} roles, ${factors} 4-sig-fig factors, ${qbrIds} QBR specs, ${journey} journey stages`;
+  });
+
   const failed = results.filter((r) => !r.ok);
   console.log(`\nSmoke summary: ${results.length - failed.length}/${results.length} passed`);
   if (failed.length > 0) {

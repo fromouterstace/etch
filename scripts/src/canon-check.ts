@@ -65,11 +65,15 @@ const REQUIRED_RLS_TABLES = [
   "tenants.tenant_seo_audits",
   "users.system_users",
   "users.user_activity_events",
+  "tcf.stone_suppliers",
+  "tcf.material_order_codes",
   "community.clients",
   "procurement.orders",
   "procurement.supplier_invoices",
   "procurement.supplier_invoice_items",
   "procurement.containers",
+  "procurement.physical_containers",
+  "procurement.material_orders",
   "procurement.supplier_packing_lists",
   "procurement.supplier_packing_list_items",
   "procurement.procurement_plans",
@@ -110,11 +114,15 @@ const RLS_SCHEMA_FILES: Record<string, string> = {
   "tenants.tenant_feature_flag_overrides": "lib/db/src/schema/platform-operations.ts",
   "tenants.tenant_seo_audits": "lib/db/src/schema/activity.ts",
   "users.user_activity_events": "lib/db/src/schema/activity.ts",
+  "tcf.stone_suppliers": "lib/db/src/schema/tcf-catalog.ts",
+  "tcf.material_order_codes": "lib/db/src/schema/tcf-catalog.ts",
   "community.clients": "lib/db/src/schema/clients.ts",
   "procurement.orders": "lib/db/src/schema/procurement.ts",
   "procurement.supplier_invoices": "lib/db/src/schema/birthstones.ts",
   "procurement.supplier_invoice_items": "lib/db/src/schema/procurement.ts",
   "procurement.containers": "lib/db/src/schema/inventory.ts",
+  "procurement.physical_containers": "lib/db/src/schema/procurement.ts",
+  "procurement.material_orders": "lib/db/src/schema/procurement.ts",
   "procurement.supplier_packing_lists": "lib/db/src/schema/supplier-packing-lists.ts",
   "procurement.supplier_packing_list_items": "lib/db/src/schema/supplier-packing-lists.ts",
   "procurement.procurement_plans": "lib/db/src/schema/procurement.ts",
@@ -308,8 +316,24 @@ if (
   failures.push("RLS context violation: tenant transactions must isolate nested contexts and restore parent policy settings");
 }
 const drizzledbConfig = readFileSync(join(ROOT, "lib/db/drizzle.config.ts"), "utf8");
-if (!drizzledbConfig.includes('"community"')) {
-  failures.push("Schema filter violation: the community schema containing canonical clients must be included");
+for (const requiredSchema of [
+  "public",
+  "tenants",
+  "users",
+  "tcf",
+  "community",
+  "procurement",
+  "inventory",
+  "sales",
+  "operations",
+  "payments",
+  "finance",
+  "warehouse",
+  "reports",
+]) {
+  if (!drizzledbConfig.includes(`"${requiredSchema}"`)) {
+    failures.push(`Schema filter violation: "${requiredSchema}" missing from lib/db/drizzle.config.ts`);
+  }
 }
 const reportingRoute = readFileSync(join(ROOT, "artifacts/api-server/src/routes/reporting.ts"), "utf8");
 const reportingLogic = readFileSync(join(ROOT, "artifacts/api-server/src/lib/reporting.ts"), "utf8");
@@ -371,14 +395,53 @@ if (/\b(1|2)\.(11|12|13)\b/.test(standardsContent)) {
   failures.push("Zone 0 Den canon violation: legacy 1.11-1.13 or 2.11-2.13 Den reference found in nqt-standards.ts");
 }
 
-// Guardrail: procurement and reporting routes must enforce tenant organizationId scoping
+// Guardrail: procurement, reporting, and finance routes must enforce tenant organizationId scoping
 for (const tenantRouteRel of [
   "artifacts/api-server/src/routes/procurement.ts",
   "artifacts/api-server/src/routes/reporting.ts",
+  "artifacts/api-server/src/routes/finance.ts",
 ]) {
   const tenantRouteContent = readFileSync(join(ROOT, tenantRouteRel), "utf8");
   if (!/organizationId/.test(tenantRouteContent)) {
     failures.push(`Tenant scoping violation: ${tenantRouteRel} must scope queries by organizationId`);
+  }
+}
+
+// Guardrail: global TCF reference catalog tables must remain global (no organization_id, not in TENANT_RLS_TABLES)
+const tcfSchemaContent = readFileSync(join(ROOT, "lib/db/src/schema/tcf-catalog.ts"), "utf8");
+for (const globalTcfTable of [
+  "stone_classes",
+  "stone_species",
+  "stones",
+  "stone_finishes",
+  "material_codes",
+  "user_roles",
+  "conversion_factors",
+  "qbr_birthstone_tokens",
+  "qbr_birthstone_compositions",
+  "qbr_segments",
+  "qbr_identifiers",
+  "product_journey",
+]) {
+  if (!tcfSchemaContent.includes(`"${globalTcfTable}"`)) {
+    failures.push(`Global TCF catalog violation: "tcf.${globalTcfTable}" missing from lib/db/src/schema/tcf-catalog.ts`);
+  }
+  if (rlsContent.includes(`"tcf.${globalTcfTable}"`)) {
+    failures.push(`Global TCF catalog violation: "tcf.${globalTcfTable}" must be global and NOT in TENANT_RLS_TABLES`);
+  }
+}
+
+// Guardrail: 4 significant digits hard rule in unit-conversions.ts
+const unitConvContent = readFileSync(join(ROOT, "artifacts/api-server/src/lib/unit-conversions.ts"), "utf8");
+if (!unitConvContent.includes("CANONICAL_SIGNIFICANT_DIGITS = 4")) {
+  failures.push("Unit conversion canon violation: CANONICAL_SIGNIFICANT_DIGITS must be locked to 4");
+}
+
+// Guardrail: finance COGS/landed-cost/variance tables must use exact bigint cents + currency
+const financeSchemaContent = readFileSync(join(ROOT, "lib/db/src/schema/finance.ts"), "utf8");
+for (const requiredCol of ["total_amount_cents", "amount_cents", "cost_cents", "variance_cents", "currency"]) {
+  if (!financeSchemaContent.includes(`"${requiredCol}"`)) {
+    failures.push(`Finance exact-money violation: "${requiredCol}" missing from lib/db/src/schema/finance.ts`);
   }
 }
 
