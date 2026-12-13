@@ -23,6 +23,11 @@ export interface SystemUserInput {
   lastName: string;
   /** @maxLength 254 */
   email: string;
+  /**
+     * @maxLength 60
+     * @nullable
+     */
+  phoneNumber?: string | null;
   team: SystemUserInputTeam;
   role: SystemUserInputRole;
   /** @minLength 1 */

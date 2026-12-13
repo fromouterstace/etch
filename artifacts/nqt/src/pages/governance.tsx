@@ -137,6 +137,15 @@ function SystemUserCardActions({
   );
 }
 
+function SystemUserPhone({ id, phoneNumber }: { id: number; phoneNumber?: string | null }) {
+  if (!phoneNumber) return null;
+  return (
+    <div className="text-[11px] text-muted-foreground truncate" data-testid={"text-user-phone-" + id}>
+      {phoneNumber}
+    </div>
+  );
+}
+
 function SystemUserCard({
   u,
   code,
@@ -186,6 +195,7 @@ function SystemUserCard({
           <div className="font-mono text-[11px] text-primary" data-testid={"text-usercode-" + u.id}>{u.userCode}</div>
           <div className="text-xs text-muted-foreground">{u.role || "Role not set"}</div>
           {u.email && <div className="text-[11px] text-muted-foreground truncate mt-1" data-testid={"text-user-email-" + u.id}>{u.email}</div>}
+          <SystemUserPhone id={u.id} phoneNumber={u.phoneNumber} />
         </div>
       </div>
       <SystemUserCardActions

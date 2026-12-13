@@ -115,6 +115,45 @@ function parseOptionalText(value: unknown, label: string, maxLength: number): Pa
   return { ok: true, value: normalized };
 }
 
+type ConfirmedInviteeProfile = {
+  firstName: string;
+  middleInitial: string | null;
+  lastName: string;
+  phoneNumber: string | null;
+};
+
+function parseConfirmedInviteeProfile(body: unknown): ParseResult<ConfirmedInviteeProfile> {
+  const input = typeof body === "object" && body !== null ? body as Record<string, unknown> : {};
+  const firstName = typeof input.firstName === "string" ? input.firstName.trim() : "";
+  const lastName = typeof input.lastName === "string" ? input.lastName.trim() : "";
+  if (!firstName || firstName.length > 80) {
+    return { ok: false, error: "First name must be between 1 and 80 characters." };
+  }
+  if (!lastName || lastName.length > 80) {
+    return { ok: false, error: "Last name must be between 1 and 80 characters." };
+  }
+
+  const rawMiddleInitial =
+    typeof input.middleInitial === "string" ? input.middleInitial.trim().replace(/\.$/, "") : input.middleInitial;
+  const middleInitial = parseOptionalText(rawMiddleInitial, "Middle initial", 1);
+  if (!middleInitial.ok) return middleInitial;
+  if (!middleInitial.value) {
+    return { ok: false, error: "Middle initial is required." };
+  }
+  const phoneNumber = parseOptionalText(input.phoneNumber, "Phone number", 60);
+  if (!phoneNumber.ok) return phoneNumber;
+
+  return {
+    ok: true,
+    value: {
+      firstName,
+      middleInitial: middleInitial.value.toLocaleUpperCase(),
+      lastName,
+      phoneNumber: phoneNumber.value,
+    },
+  };
+}
+
 function parseWebsiteUrl(value: unknown): ParseResult<string | null> {
   const error = "Website URL must be a valid http(s) URL.";
   if (value == null) return { ok: true, value: null };
@@ -417,6 +456,7 @@ function invitedMemberRole(invite: InvitationRecord): "admin" | "warehouse_lead"
 async function ensureInvitationMembership(
   invite: InvitationRecord,
   user: InvitationUser,
+  profile: ConfirmedInviteeProfile,
 ): Promise<void> {
   const [existing] = await db
     .select()
@@ -427,8 +467,25 @@ async function ensureInvitationMembership(
     ))
     .limit(1);
   const role = invitedMemberRole(invite);
+  const fullName = [profile.firstName, profile.middleInitial, profile.lastName].filter(Boolean).join(" ");
+  const initials = `${profile.firstName[0]}${profile.lastName[0]}`
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase();
+  if (existing?.systemUserId != null) {
+    await db
+      .update(systemUsersTable)
+      .set({
+        fullName,
+        firstName: profile.firstName,
+        middleName: profile.middleInitial,
+        lastName: profile.lastName,
+        phoneNumber: profile.phoneNumber,
+      })
+      .where(eq(systemUsersTable.id, existing.systemUserId));
+  }
   if (existing?.isActive) return;
-  if (existing) {
+  if (existing && existing.systemUserId != null) {
     await db
       .update(organizationMembershipsTable)
       .set({ isActive: true, role })
@@ -436,16 +493,17 @@ async function ensureInvitationMembership(
     return;
   }
 
-  const { fullName, initials } = ownerIdentity(user.firstName, user.lastName, user.email ?? invite.email);
   const [seat] = await db
     .insert(systemUsersTable)
     .values({
       organizationId: invite.organizationId,
       userCode: `${invite.team}_${initials}${String(Date.now()).slice(-3)}_${invite.seatRole}`,
       fullName,
-      firstName: user.firstName ?? null,
-      lastName: user.lastName ?? null,
+      firstName: profile.firstName,
+      middleName: profile.middleInitial,
+      lastName: profile.lastName,
       email: user.email ?? invite.email,
+      phoneNumber: profile.phoneNumber,
       team: invite.team,
       initials,
       role: invite.seatRole,
@@ -454,13 +512,20 @@ async function ensureInvitationMembership(
     })
     .returning();
 
-  await db.insert(organizationMembershipsTable).values({
-    organizationId: invite.organizationId,
-    userId: user.id,
-    systemUserId: seat!.id,
-    role,
-    isActive: true,
-  });
+  if (existing) {
+    await db
+      .update(organizationMembershipsTable)
+      .set({ systemUserId: seat!.id, isActive: true, role })
+      .where(eq(organizationMembershipsTable.id, existing.id));
+  } else {
+    await db.insert(organizationMembershipsTable).values({
+      organizationId: invite.organizationId,
+      userId: user.id,
+      systemUserId: seat!.id,
+      role,
+      isActive: true,
+    });
+  }
 }
 
 router.get(
@@ -830,6 +895,12 @@ router.post("/onboarding/invitations/:token/accept", requireAuth, async (req, re
       return;
     }
 
+    const profile = parseConfirmedInviteeProfile(req.body);
+    if (!profile.ok) {
+      res.status(400).json({ error: profile.error });
+      return;
+    }
+
     // Enforce 1 email = 1 org/tenant: block joining a second, different organization
     const existingOrg = await findExistingActiveOrgForUser(user.id, user.email);
     if (existingOrg && existingOrg.organizationId !== invite.organizationId) {
@@ -841,7 +912,7 @@ router.post("/onboarding/invitations/:token/accept", requireAuth, async (req, re
       return;
     }
 
-    await ensureInvitationMembership(invite, user);
+    await ensureInvitationMembership(invite, user, profile.value);
 
     await db
       .update(organizationInvitationsTable)

@@ -15,6 +15,7 @@ export const systemUsersTable = pgTable(
     middleName: text("middle_name"),
     lastName: text("last_name"),
     email: text("email"),
+    phoneNumber: text("phone_number"),
     team: text("team").notNull(),
     initials: text("initials").notNull(),
     role: text("role").notNull(),

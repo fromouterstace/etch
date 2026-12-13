@@ -3134,6 +3134,7 @@ export const ListSystemUsersResponseItem = zod.object({
   "middleName": zod.string().nullable(),
   "lastName": zod.string().nullable(),
   "email": zod.email().nullable(),
+  "phoneNumber": zod.string().nullish(),
   "team": zod.string(),
   "initials": zod.string(),
   "role": zod.string(),
@@ -3161,6 +3162,8 @@ export const createSystemUserBodyLastNameMax = 80;
 
 export const createSystemUserBodyEmailMax = 254;
 
+export const createSystemUserBodyPhoneNumberMax = 60;
+
 export const createSystemUserBodyCreatedByMin = 1;
 
 
@@ -3170,6 +3173,7 @@ export const CreateSystemUserBody = zod.object({
   "middleName": zod.string().max(createSystemUserBodyMiddleNameMax).optional(),
   "lastName": zod.string().min(createSystemUserBodyLastNameMin).max(createSystemUserBodyLastNameMax),
   "email": zod.email().max(createSystemUserBodyEmailMax),
+  "phoneNumber": zod.string().max(createSystemUserBodyPhoneNumberMax).nullish(),
   "team": zod.enum(['SALES', 'WH', 'OPS', 'FIN', 'EXEC']),
   "role": zod.enum(['REP', 'LEAD', 'DIR', 'MGR', 'ADM', 'OWN']),
   "createdBy": zod.string().min(createSystemUserBodyCreatedByMin)
@@ -3183,6 +3187,7 @@ export const CreateSystemUserResponse = zod.object({
   "middleName": zod.string().nullable(),
   "lastName": zod.string().nullable(),
   "email": zod.email().nullable(),
+  "phoneNumber": zod.string().nullish(),
   "team": zod.string(),
   "initials": zod.string(),
   "role": zod.string(),
@@ -3213,6 +3218,8 @@ export const updateSystemUserBodyLastNameMax = 80;
 
 export const updateSystemUserBodyEmailMax = 254;
 
+export const updateSystemUserBodyPhoneNumberMax = 60;
+
 export const updateSystemUserBodyUpdatedByMin = 1;
 
 
@@ -3222,6 +3229,7 @@ export const UpdateSystemUserBody = zod.object({
   "middleName": zod.string().max(updateSystemUserBodyMiddleNameMax).nullable(),
   "lastName": zod.string().min(updateSystemUserBodyLastNameMin).max(updateSystemUserBodyLastNameMax),
   "email": zod.email().max(updateSystemUserBodyEmailMax).nullable(),
+  "phoneNumber": zod.string().max(updateSystemUserBodyPhoneNumberMax).nullish(),
   "team": zod.enum(['SALES', 'WH', 'OPS', 'FIN', 'EXEC']),
   "role": zod.enum(['REP', 'LEAD', 'DIR', 'MGR', 'ADM', 'OWN']),
   "updatedBy": zod.string().min(updateSystemUserBodyUpdatedByMin)
@@ -3235,6 +3243,7 @@ export const UpdateSystemUserResponse = zod.object({
   "middleName": zod.string().nullable(),
   "lastName": zod.string().nullable(),
   "email": zod.email().nullable(),
+  "phoneNumber": zod.string().nullish(),
   "team": zod.string(),
   "initials": zod.string(),
   "role": zod.string(),
@@ -3293,6 +3302,7 @@ export const DeactivateSystemUserResponse = zod.object({
   "middleName": zod.string().nullable(),
   "lastName": zod.string().nullable(),
   "email": zod.email().nullable(),
+  "phoneNumber": zod.string().nullish(),
   "team": zod.string(),
   "initials": zod.string(),
   "role": zod.string(),
@@ -3329,6 +3339,7 @@ export const ReactivateSystemUserResponse = zod.object({
   "middleName": zod.string().nullable(),
   "lastName": zod.string().nullable(),
   "email": zod.email().nullable(),
+  "phoneNumber": zod.string().nullish(),
   "team": zod.string(),
   "initials": zod.string(),
   "role": zod.string(),

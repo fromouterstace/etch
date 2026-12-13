@@ -1238,6 +1238,8 @@ export interface SystemUser {
   lastName: string | null;
   /** @nullable */
   email: string | null;
+  /** @nullable */
+  phoneNumber?: string | null;
   team: string;
   initials: string;
   role: string;
@@ -1292,6 +1294,11 @@ export interface SystemUserInput {
   lastName: string;
   /** @maxLength 254 */
   email: string;
+  /**
+     * @maxLength 60
+     * @nullable
+     */
+  phoneNumber?: string | null;
   team: SystemUserInputTeam;
   role: SystemUserInputRole;
   /** @minLength 1 */
@@ -1342,6 +1349,11 @@ export interface SystemUserUpdate {
      * @nullable
      */
   email: string | null;
+  /**
+     * @maxLength 60
+     * @nullable
+     */
+  phoneNumber?: string | null;
   team: SystemUserUpdateTeam;
   role: SystemUserUpdateRole;
   /** @minLength 1 */

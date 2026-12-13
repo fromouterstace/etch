@@ -3210,6 +3210,7 @@ components:
         middleName: { type: ["string", "null"] }
         lastName: { type: ["string", "null"] }
         email: { type: ["string", "null"], format: email }
+        phoneNumber: { type: ["string", "null"] }
         team: { type: string }
         initials: { type: string }
         role: { type: string }
@@ -3229,6 +3230,7 @@ components:
         middleName: { type: string, maxLength: 80 }
         lastName: { type: string, minLength: 1, maxLength: 80 }
         email: { type: string, format: email, maxLength: 254 }
+        phoneNumber: { type: ["string", "null"], maxLength: 60 }
         team: { type: string, enum: [SALES, WH, OPS, FIN, EXEC] }
         role: { type: string, enum: [REP, LEAD, DIR, MGR, ADM, OWN] }
         createdBy: { type: string, minLength: 1 }
@@ -3241,6 +3243,7 @@ components:
         middleName: { type: ["string", "null"], maxLength: 80 }
         lastName: { type: string, minLength: 1, maxLength: 80 }
         email: { type: ["string", "null"], format: email, maxLength: 254 }
+        phoneNumber: { type: ["string", "null"], maxLength: 60 }
         team: { type: string, enum: [SALES, WH, OPS, FIN, EXEC] }
         role: { type: string, enum: [REP, LEAD, DIR, MGR, ADM, OWN] }
         updatedBy: { type: string, minLength: 1 }

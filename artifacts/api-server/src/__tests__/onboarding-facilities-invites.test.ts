@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import {
   appSettingsTable,
   db,
@@ -256,11 +256,43 @@ describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff In
       });
       assert.equal(wrongEmailAcceptRes.status, 403);
 
-      const acceptRes = await fetch(`${baseUrl}/api/onboarding/invitations/${token}/accept`, {
+      const missingProfileRes = await fetch(`${baseUrl}/api/onboarding/invitations/${token}/accept`, {
         method: "POST",
         headers: staffSession.headers,
       });
+      assert.equal(missingProfileRes.status, 400);
+
+      const missingMiddleInitialRes = await fetch(
+        `${baseUrl}/api/onboarding/invitations/${token}/accept`,
+        {
+          method: "POST",
+          headers: { ...staffSession.headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ firstName: "Taylor", lastName: "Stone" }),
+        },
+      );
+      assert.equal(missingMiddleInitialRes.status, 400);
+
+      const acceptRes = await fetch(`${baseUrl}/api/onboarding/invitations/${token}/accept`, {
+        method: "POST",
+        headers: { ...staffSession.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          firstName: "Taylor",
+          middleInitial: "Q",
+          lastName: "Stone",
+          phoneNumber: "512-555-0147",
+        }),
+      });
       assert.equal(acceptRes.status, 200);
+      const [acceptedSeat] = await db
+        .select()
+        .from(systemUsersTable)
+        .where(and(
+          eq(systemUsersTable.organizationId, createdOrgId),
+          eq(systemUsersTable.email, "newrep@phoenixmarble.example"),
+        ))
+        .limit(1);
+      assert.equal(acceptedSeat?.fullName, "Taylor Q Stone");
+      assert.equal(acceptedSeat?.phoneNumber, "512-555-0147");
 
       const authRes = await fetch(`${baseUrl}/api/auth/user`, { headers: staffSession.headers });
       const authBody = (await authRes.json()) as {

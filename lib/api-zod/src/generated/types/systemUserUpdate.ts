@@ -29,6 +29,11 @@ export interface SystemUserUpdate {
      * @nullable
      */
   email: string | null;
+  /**
+     * @maxLength 60
+     * @nullable
+     */
+  phoneNumber?: string | null;
   team: SystemUserUpdateTeam;
   role: SystemUserUpdateRole;
   /** @minLength 1 */

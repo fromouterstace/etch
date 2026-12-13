@@ -61,6 +61,7 @@ function mapSystemUser(u: typeof systemUsersTable.$inferSelect) {
     middleName: u.middleName ?? null,
     lastName: u.lastName ?? null,
     email: u.email ?? null,
+    phoneNumber: u.phoneNumber ?? null,
     team: u.team,
     initials: u.initials,
     role: u.role,
@@ -198,6 +199,7 @@ router.post("/governance/users", async (req, res, next): Promise<void> => {
         middleName,
         lastName,
         email,
+        phoneNumber: input.phoneNumber?.trim() || null,
         team: input.team,
         initials,
         role: input.role,
@@ -372,6 +374,9 @@ router.patch("/governance/users/:id", async (req, res, next): Promise<void> => {
       .update(systemUsersTable)
       .set({
         ...fields,
+        ...(input.phoneNumber !== undefined
+          ? { phoneNumber: input.phoneNumber?.trim() || null }
+          : {}),
         team: input.team,
         role: input.role,
         canApproveDeletionKey: deletionKeyForAssignment(input.team, input.role),

@@ -19,6 +19,8 @@ export interface SystemUser {
   lastName: string | null;
   /** @nullable */
   email: string | null;
+  /** @nullable */
+  phoneNumber?: string | null;
   team: string;
   initials: string;
   role: string;

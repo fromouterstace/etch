@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Loader2, LogIn, Mail, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { useOperator } from "@/lib/operator";
 import { useToast } from "@/hooks/use-toast";
 import { errMsg } from "@/lib/fmt";
+import { useAuth } from "@workspace/replit-auth-web";
 
 const apiUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
 
@@ -21,9 +24,25 @@ type InvitePreview = {
 
 export default function InviteAcceptPage({ token }: { token: string }) {
   const { isAuthenticated, authLoading } = useOperator();
+  const { user: authUser } = useAuth();
   const { toast } = useToast();
   const qc = useQueryClient();
   const [accepting, setAccepting] = useState(false);
+  const [profile, setProfile] = useState({
+    firstName: "",
+    middleInitial: "",
+    lastName: "",
+    phoneNumber: "",
+  });
+
+  useEffect(() => {
+    if (!authUser) return;
+    setProfile((current) => ({
+      ...current,
+      firstName: current.firstName || authUser.firstName || "",
+      lastName: current.lastName || authUser.lastName || "",
+    }));
+  }, [authUser]);
 
   const { data, isLoading, isError, error } = useQuery<InvitePreview>({
     queryKey: ["invite-preview", token],
@@ -35,12 +54,18 @@ export default function InviteAcceptPage({ token }: { token: string }) {
     },
   });
 
-  const acceptInvite = async () => {
+  const acceptInvite = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     setAccepting(true);
     try {
       const res = await fetch(
         apiUrl(`/api/onboarding/invitations/${encodeURIComponent(token)}/accept`),
-        { method: "POST", credentials: "include" },
+        {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(profile),
+        },
       );
       const json = (await res.json()) as { error?: string; organization?: { name: string } };
       if (!res.ok) throw new Error(json.error || `Could not accept invite (HTTP ${res.status})`);
@@ -110,19 +135,68 @@ export default function InviteAcceptPage({ token }: { token: string }) {
             Sign In to Accept Invitation
           </Button>
         ) : (
-          <Button
-            className="w-full"
-            disabled={accepting}
-            onClick={() => void acceptInvite()}
-            data-testid="button-accept-invitation"
-          >
-            {accepting ? (
-              <Loader2 className="w-4 h-4 animate-spin mr-1.5" />
-            ) : (
-              <CheckCircle2 className="w-4 h-4 mr-1.5" />
+          <form onSubmit={(event) => void acceptInvite(event)} className="space-y-4">
+            <p className="text-sm font-medium">Confirm your details to finish joining.</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <Label htmlFor="invitee-first-name">First name <span className="text-destructive">*</span></Label>
+                <Input
+                  id="invitee-first-name"
+                  data-testid="input-invitee-first-name"
+                  autoComplete="given-name"
+                  required
+                  maxLength={80}
+                  value={profile.firstName}
+                  onChange={(event) => setProfile({ ...profile, firstName: event.target.value })}
+                />
+              </div>
+              <div>
+                <Label htmlFor="invitee-middle-initial">Middle initial <span className="text-destructive">*</span></Label>
+                <Input
+                  id="invitee-middle-initial"
+                  data-testid="input-invitee-middle-initial"
+                  autoComplete="additional-name"
+                  required
+                  maxLength={2}
+                  value={profile.middleInitial}
+                  onChange={(event) => setProfile({ ...profile, middleInitial: event.target.value })}
+                />
+              </div>
+              <div>
+                <Label htmlFor="invitee-last-name">Last name <span className="text-destructive">*</span></Label>
+                <Input
+                  id="invitee-last-name"
+                  data-testid="input-invitee-last-name"
+                  autoComplete="family-name"
+                  required
+                  maxLength={80}
+                  value={profile.lastName}
+                  onChange={(event) => setProfile({ ...profile, lastName: event.target.value })}
+                />
+              </div>
+              <div>
+                <Label htmlFor="invitee-phone-number">Phone number <span className="text-muted-foreground">(optional)</span></Label>
+                <Input
+                  id="invitee-phone-number"
+                  data-testid="input-invitee-phone-number"
+                  type="tel"
+                  autoComplete="tel"
+                  maxLength={60}
+                  value={profile.phoneNumber}
+                  onChange={(event) => setProfile({ ...profile, phoneNumber: event.target.value })}
+                />
+              </div>
+            </div>
+            {authUser?.email && authUser.email.toLowerCase() !== data.email.toLowerCase() && (
+              <p className="text-xs text-destructive" role="alert">
+                You&apos;re signed in as {authUser.email}, but this invitation is for {data.email}. Sign in with the invited email to continue.
+              </p>
             )}
-            {accepting ? "Joining…" : `Accept & Join ${data.organizationName}`}
-          </Button>
+            <Button type="submit" className="w-full" disabled={accepting} data-testid="button-accept-invitation">
+              {accepting ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : <CheckCircle2 className="w-4 h-4 mr-1.5" />}
+              {accepting ? "Joining…" : `Accept & Join ${data.organizationName}`}
+            </Button>
+          </form>
         )}
       </div>
     </div>
