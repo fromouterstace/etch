@@ -5,6 +5,7 @@ import {
   doublePrecision,
   foreignKey,
   integer,
+  numeric,
   serial,
   text,
   timestamp,
@@ -220,6 +221,32 @@ export const userRolesTable = tcfSchema.table(
   ],
 );
 
+// Global deduplicated unit conversion factors (hard rule: 4 significant digits; 1959 International Yard & Pound Agreement)
+export const conversionFactorsTable = tcfSchema.table(
+  "conversion_factors",
+  {
+    id: serial("id").primaryKey(),
+    factorCode: text("factor_code").notNull(),
+    fromUnit: text("from_unit").notNull(),
+    toUnit: text("to_unit").notNull(),
+    dimension: text("dimension").notNull(),
+    significantDigits: integer("significant_digits").notNull().default(4),
+    factorValue: numeric("factor_value", { precision: 12, scale: 4 }).notNull(),
+    exactFactorValue: numeric("exact_factor_value", { precision: 18, scale: 8 }).notNull(),
+    sourceStandard: text("source_standard")
+      .notNull()
+      .default("1959 International Yard and Pound Agreement"),
+    notes: text("notes").notNull().default(""),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("conversion_factors_code_uidx").on(table.factorCode),
+    uniqueIndex("conversion_factors_units_uidx").on(table.fromUnit, table.toUnit),
+    check("conversion_factors_positive_chk", sql`${table.factorValue} > 0 AND ${table.exactFactorValue} > 0`),
+    check("conversion_factors_sig_digits_chk", sql`${table.significantDigits} = 4`),
+  ],
+);
+
 export type StoneSupplierRow = typeof stoneSuppliersTable.$inferSelect;
 export type StoneClassRow = typeof stoneClassesTable.$inferSelect;
 export type StoneSpeciesRow = typeof stoneSpeciesTable.$inferSelect;
@@ -228,3 +255,4 @@ export type StoneFinishRow = typeof stoneFinishesTable.$inferSelect;
 export type MaterialCodeRow = typeof materialCodesTable.$inferSelect;
 export type MaterialOrderCodeRow = typeof materialOrderCodesTable.$inferSelect;
 export type UserRoleRow = typeof userRolesTable.$inferSelect;
+export type ConversionFactorRow = typeof conversionFactorsTable.$inferSelect;
