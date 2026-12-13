@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   doublePrecision,
   foreignKey,
@@ -194,6 +195,31 @@ export const materialOrderCodesTable = tcfSchema.table(
   ],
 );
 
+export const USER_ROLE_SCOPES = ["tenant", "platform"] as const;
+export type UserRoleScope = (typeof USER_ROLE_SCOPES)[number];
+
+// Global deduplicated role catalog (10 tenant roles + 2 platform-internal roles: MAD, SAD)
+export const userRolesTable = tcfSchema.table(
+  "user_roles",
+  {
+    id: serial("id").primaryKey(),
+    roleCode: text("role_code").notNull(),
+    name: text("name").notNull(),
+    scope: text("scope").$type<UserRoleScope>().notNull().default("tenant"),
+    description: text("description").notNull().default(""),
+    isPlatformInternal: boolean("is_platform_internal").notNull().default(false),
+    isInvitable: boolean("is_invitable").notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("user_roles_code_uidx").on(table.roleCode),
+    uniqueIndex("user_roles_name_uidx").on(table.name),
+    check("user_roles_code_format_chk", sql`${table.roleCode} ~ '^[A-Z0-9]{3}$'`),
+    check("user_roles_scope_chk", sql`${table.scope} IN ('tenant', 'platform')`),
+  ],
+);
+
 export type StoneSupplierRow = typeof stoneSuppliersTable.$inferSelect;
 export type StoneClassRow = typeof stoneClassesTable.$inferSelect;
 export type StoneSpeciesRow = typeof stoneSpeciesTable.$inferSelect;
@@ -201,3 +227,4 @@ export type StoneRow = typeof stonesTable.$inferSelect;
 export type StoneFinishRow = typeof stoneFinishesTable.$inferSelect;
 export type MaterialCodeRow = typeof materialCodesTable.$inferSelect;
 export type MaterialOrderCodeRow = typeof materialOrderCodesTable.$inferSelect;
+export type UserRoleRow = typeof userRolesTable.$inferSelect;
