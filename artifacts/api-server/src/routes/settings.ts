@@ -1,9 +1,11 @@
 import { Router, type IRouter } from "express";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { findDuplicateOrganizationIdentity } from "../lib/organization-identity";
 import { refreshSquareCredentials } from "../lib/squareOAuth";
 import {
   db,
+  aiExecutionLogsTable,
+  aiProviderConfigsTable,
   appSettingsTable,
   emailProviderConfigsTable,
   organizationFacilitiesTable,
@@ -871,6 +873,150 @@ router.delete("/settings/facilities/:id", async (req, res, next) => {
     res.json({
       facilities: result.facilities.map(serializeFacility),
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const DEFAULT_AI_PROVIDER_CONFIG = {
+  provider: "anthropic",
+  useOwnKey: false,
+  hasApiKey: false,
+  credentialHint: null as string | null,
+  customBaseUrl: null as string | null,
+  zeroDataRetention: false,
+  maxConcurrentRequests: 3,
+  maxRequestsPerMinute: 20,
+  updatedBy: null as string | null,
+  updatedAt: null as Date | null,
+};
+
+function serializeAiProviderConfig(row: typeof aiProviderConfigsTable.$inferSelect | undefined) {
+  if (!row) return { ...DEFAULT_AI_PROVIDER_CONFIG };
+  return {
+    provider: row.provider,
+    useOwnKey: row.useOwnKey,
+    hasApiKey: Boolean(row.encryptedCredentials),
+    credentialHint: row.credentialHint,
+    customBaseUrl: row.customBaseUrl,
+    zeroDataRetention: row.zeroDataRetention,
+    maxConcurrentRequests: row.maxConcurrentRequests,
+    maxRequestsPerMinute: row.maxRequestsPerMinute,
+    updatedBy: row.updatedBy,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function resolveAiCredentials(
+  body: Record<string, unknown>,
+  existing: typeof aiProviderConfigsTable.$inferSelect | undefined,
+): { encryptedCredentials: string | null; credentialHint: string | null } {
+  if (body.clearApiKey === true) {
+    return { encryptedCredentials: null, credentialHint: null };
+  }
+  const rawApiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+  if (rawApiKey) {
+    return {
+      encryptedCredentials: encryptCredentials({ apiKey: rawApiKey }),
+      credentialHint: maskSecret(rawApiKey),
+    };
+  }
+  return {
+    encryptedCredentials: existing?.encryptedCredentials ?? null,
+    credentialHint: existing?.credentialHint ?? null,
+  };
+}
+
+function parseBoundedInt(val: unknown, min: number, max: number, fallback: number): number {
+  if (typeof val === "number" && Number.isInteger(val) && val >= min && val <= max) return val;
+  return fallback;
+}
+
+function pickBoolean(val: unknown, fallback: boolean): boolean {
+  return typeof val === "boolean" ? val : fallback;
+}
+
+function buildAiProviderUpdate(
+  body: Record<string, unknown>,
+  existing: typeof aiProviderConfigsTable.$inferSelect | undefined,
+  updatedBy: string,
+) {
+  const { encryptedCredentials, credentialHint } = resolveAiCredentials(body, existing);
+  const desiredOwnKey = pickBoolean(body.useOwnKey, existing?.useOwnKey ?? false);
+  const customBaseUrl =
+    typeof body.customBaseUrl === "string"
+      ? body.customBaseUrl.trim() || null
+      : (existing?.customBaseUrl ?? null);
+  return {
+    useOwnKey: desiredOwnKey && Boolean(encryptedCredentials),
+    encryptedCredentials,
+    credentialHint,
+    customBaseUrl,
+    zeroDataRetention: pickBoolean(body.zeroDataRetention, existing?.zeroDataRetention ?? false),
+    maxConcurrentRequests: parseBoundedInt(body.maxConcurrentRequests, 1, 20, existing?.maxConcurrentRequests ?? 3),
+    maxRequestsPerMinute: parseBoundedInt(body.maxRequestsPerMinute, 1, 200, existing?.maxRequestsPerMinute ?? 20),
+    updatedBy,
+    updatedAt: new Date(),
+  };
+}
+
+router.get("/settings/ai-provider", async (req, res, next) => {
+  try {
+    const orgId = getTenantOrgId(req);
+    const [[cfg], recentLogs] = await Promise.all([
+      db.select().from(aiProviderConfigsTable).where(eq(aiProviderConfigsTable.organizationId, orgId)).limit(1),
+      db
+        .select({
+          id: aiExecutionLogsTable.id,
+          purpose: aiExecutionLogsTable.purpose,
+          model: aiExecutionLogsTable.model,
+          usedTenantKey: aiExecutionLogsTable.usedTenantKey,
+          inputTokens: aiExecutionLogsTable.inputTokens,
+          outputTokens: aiExecutionLogsTable.outputTokens,
+          latencyMs: aiExecutionLogsTable.latencyMs,
+          status: aiExecutionLogsTable.status,
+          errorCode: aiExecutionLogsTable.errorCode,
+          createdAt: aiExecutionLogsTable.createdAt,
+        })
+        .from(aiExecutionLogsTable)
+        .where(eq(aiExecutionLogsTable.organizationId, orgId))
+        .orderBy(desc(aiExecutionLogsTable.createdAt))
+        .limit(50),
+    ]);
+    res.json({
+      config: serializeAiProviderConfig(cfg),
+      recentExecutions: recentLogs,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put("/settings/ai-provider", async (req, res, next) => {
+  try {
+    const orgId = getTenantOrgId(req);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const [existing] = await db
+      .select()
+      .from(aiProviderConfigsTable)
+      .where(eq(aiProviderConfigsTable.organizationId, orgId))
+      .limit(1);
+
+    const updatedBy = getTenantActorCode(req) ?? req.user?.email ?? "system";
+    const values = buildAiProviderUpdate(body, existing, updatedBy);
+
+    const [saved] = existing
+      ? await db
+          .update(aiProviderConfigsTable)
+          .set(values)
+          .where(eq(aiProviderConfigsTable.organizationId, orgId))
+          .returning()
+      : await db
+          .insert(aiProviderConfigsTable)
+          .values({ organizationId: orgId, provider: "anthropic", ...values })
+          .returning();
+
+    res.json({ config: serializeAiProviderConfig(saved) });
   } catch (err) {
     next(err);
   }

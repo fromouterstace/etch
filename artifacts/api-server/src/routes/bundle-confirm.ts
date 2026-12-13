@@ -4,7 +4,7 @@ import { getOrCreateOrganizationFacilities } from "../lib/facilities";
 import { checkAiIngestQuota, recordUsageEvent } from "../lib/usageQuotas";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
-import { anthropic } from "@workspace/integrations-anthropic-ai";
+import { callClaudeForTenant } from "../lib/tenant-claude";
 import {
   db,
   birthstonesTable,
@@ -670,12 +670,16 @@ function isConfirmedBundleCheckValid(
 }
 
 async function runClaudeBundleVerification(input: {
+  organizationId: number;
+  actorId?: string | null;
   storefrontName: string;
   storefrontCode: string;
   promptPayload: ReturnType<typeof buildVerifyPromptPayload>;
 }) {
-  const message = await anthropic.messages.create({
-    model: "claude-sonnet-5-5",
+  const message = await callClaudeForTenant({
+    organizationId: input.organizationId,
+    purpose: "bundle_confirm",
+    actorId: input.actorId,
     max_tokens: 1024,
     messages: [
       {
@@ -737,6 +741,8 @@ router.post("/bundles/:id/verify-details", async (req, res, next) => {
 
     const check = verifyBundleAgainstDocuments(ctx);
     const verdict = await runClaudeBundleVerification({
+      organizationId: orgId,
+      actorId: req.user?.id,
       storefrontName: storefront.name,
       storefrontCode: storefront.code,
       promptPayload: buildVerifyPromptPayload(ctx, check),

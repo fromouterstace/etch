@@ -6,7 +6,7 @@ import { listMaterialCatalogByOrderRowIds } from "../lib/material-catalog";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
 import { and, eq, inArray } from "drizzle-orm";
-import { anthropic } from "@workspace/integrations-anthropic-ai";
+import { callClaudeForTenant, type ClaudeMessageParams } from "../lib/tenant-claude";
 import {
   db,
   birthstonesTable,
@@ -62,6 +62,7 @@ type ExpectedMaterial = {
 };
 
 type SignedAnalysisPayload = {
+  organizationId: number;
   supplierInvoiceId: number;
   fileSha256: string;
   resultSha256: string;
@@ -84,7 +85,7 @@ export function hashJson(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(canonicalize(value))).digest("hex");
 }
 
-function signAnalysis(payload: SignedAnalysisPayload): string {
+export function signAnalysis(payload: SignedAnalysisPayload): string {
   const secret = process.env.SESSION_SECRET;
   if (!secret) throw new Error("Server cannot sign packing-list analysis without SESSION_SECRET.");
   const encodedPayload = Buffer.from(JSON.stringify(payload)).toString("base64url");
@@ -92,8 +93,9 @@ function signAnalysis(payload: SignedAnalysisPayload): string {
   return `${encodedPayload}.${signature}`;
 }
 
-function verifyAnalysis(
+export function verifyAnalysis(
   token: string,
+  organizationId: number,
   supplierInvoiceId: number,
   result: Record<string, unknown>,
 ): SignedAnalysisPayload | null {
@@ -114,6 +116,7 @@ function verifyAnalysis(
     const payload = JSON.parse(Buffer.from(encodedPayload, "base64url").toString("utf8")) as SignedAnalysisPayload;
     const { analysisToken: _analysisToken, ...resultWithoutToken } = result;
     if (
+      payload.organizationId !== organizationId ||
       payload.supplierInvoiceId !== supplierInvoiceId ||
       payload.expiresAt < Date.now() ||
       payload.resultSha256 !== hashJson(resultWithoutToken)
@@ -595,7 +598,7 @@ export function comparePackingList(
   };
 }
 
-type CreateAnthropicMsgParams = Parameters<typeof anthropic.messages.create>[0];
+type CreateAnthropicMsgParams = ClaudeMessageParams;
 type AnthropicContentBlock = Exclude<CreateAnthropicMsgParams["messages"][number]["content"], string>[number];
 
 function buildPackingListDocumentContent(
@@ -633,12 +636,17 @@ function buildPackingListDocumentContent(
 }
 
 async function extractPackingListWithClaude(
+  organizationId: number,
+  user: { id?: string } | undefined,
   systemPrompt: string,
   content: AnthropicContentBlock[],
   log: { warn: (obj: Record<string, unknown>, msg: string) => void },
 ): Promise<Record<string, unknown>> {
-  const response = await anthropic.messages.create({
-    model: "claude-sonnet-5-5",
+  const actorId = user?.id;
+  const response = await callClaudeForTenant({
+    organizationId,
+    purpose: "packing_list_ingest",
+    actorId,
     max_tokens: 16000,
     system: systemPrompt,
     messages: [{ role: "user", content }],
@@ -651,8 +659,10 @@ async function extractPackingListWithClaude(
     return extractJsonObject(text);
   } catch (parseError) {
     log.warn({ err: parseError }, "Claude returned malformed packing-list JSON; requesting one repair");
-    const repaired = await anthropic.messages.create({
-      model: "claude-sonnet-5-5",
+    const repaired = await callClaudeForTenant({
+      organizationId,
+      purpose: "packing_list_ingest",
+      actorId,
       max_tokens: 16000,
       system: "Repair the supplied response into exactly one valid JSON object without changing intended values. Return JSON only.",
       messages: [{ role: "user", content: `Repair this packing-list JSON:\n\n${text}` }],
@@ -804,7 +814,7 @@ router.post("/suppliers/ingest-packing-list", async (req, res, next) => {
     const content = buildPackingListDocumentContent(upload.resolvedMime, upload.cleanBase64, fileName, upload.fileBytes);
     let extracted: Record<string, unknown>;
     try {
-      extracted = await extractPackingListWithClaude(systemPrompt, content, req.log);
+      extracted = await extractPackingListWithClaude(orgId, req.user, systemPrompt, content, req.log);
     } catch (aiError) {
       const message = aiError instanceof Error ? aiError.message : String(aiError);
       req.log.error({ err: aiError }, "Claude supplier packing-list ingest failed");
@@ -819,6 +829,7 @@ router.post("/suppliers/ingest-packing-list", async (req, res, next) => {
       return;
     }
     const analysisToken = signAnalysis({
+      organizationId: orgId,
       supplierInvoiceId,
       fileSha256: createHash("sha256").update(upload.fileBytes).digest("hex"),
       resultSha256: hashJson(result),
@@ -844,7 +855,7 @@ function isValidPackingListDocumentMeta(document: {
 
 function revalidateCommittedPackingList(
   invoiceContext: NonNullable<Awaited<ReturnType<typeof loadInvoiceMaterials>>>,
-  result: Parameters<typeof verifyAnalysis>[2] & {
+  result: Parameters<typeof verifyAnalysis>[3] & {
     invoiceNumber: string;
     containerNumber: string;
     packingListNumber: string | null;
@@ -1393,7 +1404,8 @@ router.post("/suppliers/commit-packing-list", async (req, res, next) => {
       res.status(400).json({ error: "Invalid packing-list document metadata." });
       return;
     }
-    const invoiceContext = await loadInvoiceMaterials(supplierInvoiceId, getTenantOrgId(req));
+    const commitOrgId = getTenantOrgId(req);
+    const invoiceContext = await loadInvoiceMaterials(supplierInvoiceId, commitOrgId);
     if (!invoiceContext) {
       res.status(404).json({ error: "The selected supplier invoice was not found." });
       return;
@@ -1402,7 +1414,7 @@ router.post("/suppliers/commit-packing-list", async (req, res, next) => {
       res.status(409).json({ error: "The packing-list analysis belongs to a different supplier invoice." });
       return;
     }
-    const signedAnalysis = verifyAnalysis(result.analysisToken, supplierInvoiceId, result);
+    const signedAnalysis = verifyAnalysis(result.analysisToken, commitOrgId, supplierInvoiceId, result);
     if (!signedAnalysis) {
       res.status(409).json({ error: "Packing-list analysis expired or was changed. Analyze the document again before saving." });
       return;

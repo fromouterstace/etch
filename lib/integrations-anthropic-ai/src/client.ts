@@ -16,3 +16,13 @@ export const anthropic = new Anthropic({
   apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY,
   baseURL: process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL,
 });
+
+export function createAnthropicClient(options: { apiKey: string; baseURL?: string | null }): Anthropic {
+  return new Anthropic({
+    apiKey: options.apiKey,
+    ...(options.baseURL ? { baseURL: options.baseURL } : {}),
+  });
+}
+
+export type AnthropicClient = Anthropic;
+export type AnthropicMessage = Anthropic.Message;

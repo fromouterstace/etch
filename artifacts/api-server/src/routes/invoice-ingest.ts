@@ -2,7 +2,7 @@ import { Router, type IRouter, type Response } from "express";
 import { and, eq } from "drizzle-orm";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 import { checkAiIngestQuota, checkSlabQuota, recordUsageEvent } from "../lib/usageQuotas";
-import { anthropic } from "@workspace/integrations-anthropic-ai";
+import { callClaudeForTenant, type ClaudeMessageParams } from "../lib/tenant-claude";
 import {
   db,
   suppliersTable,
@@ -411,7 +411,7 @@ Keep the JSON concise so it stays well below the output token limit:
 - Do not repeat the same warning in both lineItems and integrityPrompts unless the prompt asks the operator to make a decision.
 Always include at least 1 helpful integrityPrompt (especially if a new supplier will be created, if container number was missing/inferred, if m² was converted to sq ft, or if a new Birthstone code is proposed).`;
 
-    type CreateMsgParams = Parameters<typeof anthropic.messages.create>[0];
+    type CreateMsgParams = ClaudeMessageParams;
     type ContentBlockParam = Exclude<CreateMsgParams["messages"][number]["content"], string>[number];
     const buildContentBlocks = (): { contentBlocks: ContentBlockParam[]; error?: string } => {
       const contentBlocks: ContentBlockParam[] = [];
@@ -463,8 +463,10 @@ Always include at least 1 helpful integrityPrompt (especially if a new supplier 
 
     const requestExtraction = async (): Promise<Record<string, unknown> | null> => {
       try {
-        const response = await anthropic.messages.create({
-          model: "claude-sonnet-5-5",
+        const response = await callClaudeForTenant({
+          organizationId: orgId,
+          purpose: "invoice_ingest",
+          actorId: req.user?.id,
           max_tokens: 8192,
           system: systemPrompt,
           messages: [{ role: "user", content: contentBlocks }],
@@ -480,8 +482,10 @@ Always include at least 1 helpful integrityPrompt (especially if a new supplier 
             { err: parseErr, stopReason: response.stop_reason },
             "Claude returned malformed invoice JSON; requesting one repair",
           );
-          const repairResponse = await anthropic.messages.create({
-            model: "claude-sonnet-5-5",
+          const repairResponse = await callClaudeForTenant({
+            organizationId: orgId,
+            purpose: "invoice_ingest",
+            actorId: req.user?.id,
             max_tokens: 8192,
             system:
               "Repair the supplied content into exactly one valid JSON object. Preserve its intended values and structure. Do not add markdown fences or prose. If a value is absent, use null, an empty string, or an empty array as appropriate. Return JSON only.",

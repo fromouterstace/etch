@@ -26,6 +26,7 @@ const PROTECTED_API_ROUTES = [
   "/api/settings/organization",
   "/api/settings/facilities",
   "/api/settings/email-provider",
+  "/api/settings/ai-provider",
   "/api/settings/payment-provider",
   "/api/billing/plans",
   "/api/billing/subscription",

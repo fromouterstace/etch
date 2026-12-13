@@ -1,6 +1,8 @@
 import { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
 import { and, asc, desc, eq, gte, ilike, inArray, or, sql } from "drizzle-orm";
 import {
+  aiExecutionLogsTable,
+  aiProviderConfigsTable,
   birthstonesTable,
   bundlePhotosTable,
   bundlesTable,
@@ -1294,6 +1296,8 @@ router.delete("/super-admin/organizations/:orgId", requireMasterAdminRole, async
       await tx.delete(suppliersTable).where(eq(suppliersTable.organizationId, orgId));
       await tx.delete(clientsTable).where(eq(clientsTable.organizationId, orgId));
       await tx.delete(emailProviderConfigsTable).where(eq(emailProviderConfigsTable.organizationId, orgId));
+      await tx.delete(aiProviderConfigsTable).where(eq(aiProviderConfigsTable.organizationId, orgId));
+      await tx.delete(aiExecutionLogsTable).where(eq(aiExecutionLogsTable.organizationId, orgId));
       await tx.delete(organizationInvitationsTable).where(eq(organizationInvitationsTable.organizationId, orgId));
       await tx.delete(warehouseDensTable).where(eq(warehouseDensTable.organizationId, orgId));
       await tx.delete(organizationFacilitiesTable).where(eq(organizationFacilitiesTable.organizationId, orgId));

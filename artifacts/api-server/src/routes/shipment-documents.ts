@@ -1,7 +1,7 @@
 import { Readable } from "stream";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { anthropic } from "@workspace/integrations-anthropic-ai";
+import { callClaudeForTenant } from "../lib/tenant-claude";
 import {
   bundlesTable,
   db,
@@ -514,8 +514,10 @@ Return ONLY a JSON object with these exact keys (use null when not found):
 
     const contentBlock = buildAnalysisContentBlock(mime, base64);
 
-    const response = await anthropic.messages.create({
-      model: "claude-sonnet-4-6",
+    const response = await callClaudeForTenant({
+      organizationId,
+      purpose: "shipment_document",
+      actorId: req.user?.id,
       max_tokens: 1024,
       messages: [
         {

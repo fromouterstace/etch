@@ -59,6 +59,8 @@ const REQUIRED_RLS_TABLES = [
   "tenants.deletion_requests",
   "tenants.app_settings",
   "tenants.email_provider_configs",
+  "tenants.ai_provider_configs",
+  "tenants.ai_execution_logs",
   "tenants.organization_invitations",
   "tenants.organization_usage_events",
   "tenants.tenant_feature_flag_overrides",
@@ -109,6 +111,8 @@ const RLS_SCHEMA_FILES: Record<string, string> = {
   "tenants.deletion_requests": "lib/db/src/schema/governance.ts",
   "tenants.app_settings": "lib/db/src/schema/settings.ts",
   "tenants.email_provider_configs": "lib/db/src/schema/settings.ts",
+  "tenants.ai_provider_configs": "lib/db/src/schema/settings.ts",
+  "tenants.ai_execution_logs": "lib/db/src/schema/settings.ts",
   "tenants.organization_invitations": "lib/db/src/schema/invitations.ts",
   "tenants.organization_usage_events": "lib/db/src/schema/usage.ts",
   "tenants.tenant_feature_flag_overrides": "lib/db/src/schema/platform-operations.ts",
@@ -435,6 +439,28 @@ for (const globalTcfTable of [
 const unitConvContent = readFileSync(join(ROOT, "artifacts/api-server/src/lib/unit-conversions.ts"), "utf8");
 if (!unitConvContent.includes("CANONICAL_SIGNIFICANT_DIGITS = 4")) {
   failures.push("Unit conversion canon violation: CANONICAL_SIGNIFICANT_DIGITS must be locked to 4");
+}
+
+// Guardrail: routes must never import raw Anthropic SDK singleton directly; every Claude call must go through lib/tenant-claude.ts
+for (const routeFile of readdirSync(join(ROOT, "artifacts/api-server/src/routes"))) {
+  if (!routeFile.endsWith(".ts")) continue;
+  const routeContent = readFileSync(join(ROOT, "artifacts/api-server/src/routes", routeFile), "utf8");
+  if (routeContent.includes("@workspace/integrations-anthropic-ai")) {
+    failures.push(
+      `Claude tenant-sequestration violation: artifacts/api-server/src/routes/${routeFile} must use lib/tenant-claude.ts instead of importing @workspace/integrations-anthropic-ai directly`,
+    );
+  }
+}
+
+// Guardrail: packing-list HMAC analysisToken must bind organizationId
+const packingListRouteContent = readFileSync(
+  join(ROOT, "artifacts/api-server/src/routes/packing-list-ingest.ts"),
+  "utf8",
+);
+if (!packingListRouteContent.includes("payload.organizationId !== organizationId")) {
+  failures.push(
+    "Packing-list token isolation violation: verifyAnalysis must verify payload.organizationId === organizationId",
+  );
 }
 
 // Guardrail: finance COGS/landed-cost/variance tables must use exact bigint cents + currency

@@ -1,4 +1,4 @@
-import { anthropic } from "@workspace/integrations-anthropic-ai";
+import { callClaudeForPlatform } from "./tenant-claude";
 
 export interface SiteProbes {
   hasRobotsTxt: boolean;
@@ -328,8 +328,8 @@ async function getClaudeEnhancement(
   base: Omit<SeoAeoGeoAnalysis, "claudeSummary">,
 ): Promise<{ claudeSummary: string | null; recommendations: SeoAeoGeoRecommendation[] }> {
   try {
-    const response = await anthropic.messages.create({
-      model: "claude-sonnet-5-5",
+    const response = await callClaudeForPlatform({
+      purpose: "seo_audit",
       max_tokens: 768,
       messages: [{
         role: "user",
