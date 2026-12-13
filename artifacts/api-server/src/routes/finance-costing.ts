@@ -485,8 +485,9 @@ async function loadInvoiceHierarchyForCostBasis(organizationId: number, invoiceI
   const bundleMoCode = new Map(
     bundles.map((b) => [
       b.bundleId,
-      (b.materialOrderRowId ? moCodeById.get(b.materialOrderRowId) : null) ??
-        b.bundleQbrId.replace(/\.\d+$/, ""),
+      b.bundleQbrId.replace(/\.\d+$/, "") ||
+        (b.materialOrderRowId ? moCodeById.get(b.materialOrderRowId) : null) ||
+        b.bundleQbrId,
     ]),
   );
   const slabs = bundleIds.length > 0

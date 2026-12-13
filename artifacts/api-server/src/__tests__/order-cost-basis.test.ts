@@ -39,17 +39,17 @@ describe("Order Cost Basis & COGS Engine (Order 126.7.THR)", () => {
 
   it("reconciles exact cost sums across Order = Material Orders = Bundles = Slabs with zero penny drift", () => {
     const bundles = [
-      { bundleId: 5, bundleQbrId: "126.2.THRGRABLDLTH.1", materialOrderCode: "126.2.THRGRABLDLTH", crateCode: "169286TH", blockCode: "TH42904R", denCode: "1.1.7" },
-      { bundleId: 7, bundleQbrId: "126.3.THRQTETAJPOL.1", materialOrderCode: "126.3.THRQTETAJPOL", crateCode: "169447TH", blockCode: "TH43058", denCode: "1.10.6" },
-      { bundleId: 10, bundleQbrId: "126.1.THRQTEBELPOL.1", materialOrderCode: "126.1.THRQTEBELPOL", crateCode: "169460TH", blockCode: "TH42923", denCode: "1.1.0" },
-      { bundleId: 11, bundleQbrId: "126.1.THRQTEBELHON.1", materialOrderCode: "126.1.THRQTEBELHON", crateCode: "169459TH", blockCode: "TH42923R", denCode: "1.10.9" },
+      { bundleId: 5, bundleQbrId: "126.2.THRGRABLDLTH.1", materialOrderCode: "THRGRABLDLTH", crateCode: "169286TH", blockCode: "TH42904R", denCode: "1.1.7" },
+      { bundleId: 7, bundleQbrId: "126.3.THRQTETAJPOL.1", materialOrderCode: "THRQTETAJPOL", crateCode: "169447TH", blockCode: "TH43058", denCode: "1.10.6" },
+      { bundleId: 10, bundleQbrId: "126.1.THRQTEBELPOL.1", materialOrderCode: "THRQTEBELPOL", crateCode: "169460TH", blockCode: "TH42923", denCode: "1.1.0" },
+      { bundleId: 11, bundleQbrId: "126.1.THRQTEBELHON.1", materialOrderCode: "THRQTEBELHON", crateCode: "169459TH", blockCode: "TH42923R", denCode: "1.10.9" },
     ];
     const slabs = [
-      { slabId: 1, qbrSlabId: "126.2.THRGRABLDLTH.1.1", bundleId: 5, materialOrderCode: "126.2.THRGRABLDLTH", sqFt: 400, sqM: 37.16, denCode: "1.1.7" },
-      { slabId: 2, qbrSlabId: "126.2.THRGRABLDLTH.1.2", bundleId: 5, materialOrderCode: "126.2.THRGRABLDLTH", sqFt: 393.95, sqM: 36.6, denCode: "1.1.7" },
-      { slabId: 3, qbrSlabId: "126.3.THRQTETAJPOL.1.1", bundleId: 7, materialOrderCode: "126.3.THRQTETAJPOL", sqFt: 1506.84, sqM: 139.99, denCode: "1.10.6" },
-      { slabId: 4, qbrSlabId: "126.1.THRQTEBELPOL.1.1", bundleId: 10, materialOrderCode: "126.1.THRQTEBELPOL", sqFt: 346.92, sqM: 32.23, denCode: "1.1.0" },
-      { slabId: 5, qbrSlabId: "126.1.THRQTEBELHON.1.1", bundleId: 11, materialOrderCode: "126.1.THRQTEBELHON", sqFt: 349.29, sqM: 32.45, denCode: "1.10.9" },
+      { slabId: 1, qbrSlabId: "126.2.THRGRABLDLTH.1.1", bundleId: 5, materialOrderCode: "THRGRABLDLTH", sqFt: 400, sqM: 37.16, denCode: "1.1.7" },
+      { slabId: 2, qbrSlabId: "126.2.THRGRABLDLTH.1.2", bundleId: 5, materialOrderCode: "THRGRABLDLTH", sqFt: 393.95, sqM: 36.6, denCode: "1.1.7" },
+      { slabId: 3, qbrSlabId: "126.3.THRQTETAJPOL.1.1", bundleId: 7, materialOrderCode: "THRQTETAJPOL", sqFt: 1506.84, sqM: 139.99, denCode: "1.10.6" },
+      { slabId: 4, qbrSlabId: "126.1.THRQTEBELPOL.1.1", bundleId: 10, materialOrderCode: "THRQTEBELPOL", sqFt: 346.92, sqM: 32.23, denCode: "1.1.0" },
+      { slabId: 5, qbrSlabId: "126.1.THRQTEBELHON.1.1", bundleId: 11, materialOrderCode: "THRQTEBELHON", sqFt: 349.29, sqM: 32.45, denCode: "1.10.9" },
     ];
 
     const report = computeOrderCostBasis({

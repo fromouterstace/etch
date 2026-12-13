@@ -211,6 +211,12 @@ function resolveLineProformaCosts(
   return distributeExact(target, lines.map((l) => l.lineTotal));
 }
 
+function canonicalMaterialOrderKey(code: string): string {
+  const trimmed = code.trim().toUpperCase();
+  const lastDot = trimmed.lastIndexOf(".");
+  return lastDot >= 0 ? trimmed.slice(lastDot + 1) : trimmed;
+}
+
 function groupByKey<T, K>(items: T[], getKey: (item: T) => K): Map<K, T[]> {
   const map = new Map<K, T[]>();
   for (const item of items) {
@@ -302,16 +308,17 @@ export function computeOrderCostBasis(input: OrderCostBasisInput): OrderCostBasi
   const lineEquips = distributeExact(orderEquipTotal, lineSqFts);
   const lineEmps = distributeExact(orderEmpTotal, lineSqFts);
 
-  const slabsByMo = groupByKey(input.slabs, (sl) => sl.materialOrderCode);
-  const bundlesByMo = groupByKey(input.bundles, (b) => b.materialOrderCode);
+  const slabsByMo = groupByKey(input.slabs, (sl) => canonicalMaterialOrderKey(sl.materialOrderCode));
+  const bundlesByMo = groupByKey(input.bundles, (b) => canonicalMaterialOrderKey(b.materialOrderCode));
 
   const materialOrders: MaterialOrderCostBasisRow[] = [];
   const slabRows: SlabCostBasisRow[] = [];
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
-    const moSlabs = slabsByMo.get(line.materialOrderCode) ?? [];
-    const moBundles = bundlesByMo.get(line.materialOrderCode) ?? [];
+    const moKey = canonicalMaterialOrderKey(line.materialOrderCode);
+    const moSlabs = slabsByMo.get(moKey) ?? [];
+    const moBundles = bundlesByMo.get(moKey) ?? [];
     const moMetrics = finalizeMetrics({
       sqFt: lineSqFts[i]!,
       sqM: lineSqMs[i]!,
