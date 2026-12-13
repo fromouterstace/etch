@@ -478,16 +478,16 @@ export default function Home() {
           >
             <a href="#platform" className="transition-colors hover:text-white">Features</a>
             <a href="#procurement" className="transition-colors hover:text-white">
-              ACE Procurement
+              FAQ
             </a>
             <a href="#theatre" className="transition-colors hover:text-white">
-              THEATRE
+              Blog
             </a>
             <a href="#sales" className="transition-colors hover:text-white">
-              Sales
+              Pricing
             </a>
             <a href="#nigel" className="transition-colors hover:text-white">
-              NIGEL
+              Book a Demo
             </a>
             <a href="#integrations" className="transition-colors hover:text-white">
               BYOPP
