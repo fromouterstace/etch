@@ -141,6 +141,23 @@ function deletionKeyForAssignment(team: string, role: string): "none" | "finance
   return "none";
 }
 
+function resolveUpdatedDeletionKey(
+  seat: typeof systemUsersTable.$inferSelect,
+  actor: typeof systemUsersTable.$inferSelect,
+  team: string,
+  role: string,
+): "none" | "finance_admin" | "owner" {
+  const assigned = deletionKeyForAssignment(team, role);
+  if (assigned !== "none") return assigned;
+  if (
+    seat.id === actor.id &&
+    (seat.canApproveDeletionKey === "owner" || seat.canApproveDeletionKey === "finance_admin")
+  ) {
+    return seat.canApproveDeletionKey;
+  }
+  return "none";
+}
+
 function mapDeletionRow(r: typeof deletionRequestsTable.$inferSelect) {
   return {
     id: r.id,
@@ -433,7 +450,7 @@ router.patch("/governance/users/:id", async (req, res, next): Promise<void> => {
           : {}),
         team: input.team,
         role: input.role,
-        canApproveDeletionKey: deletionKeyForAssignment(input.team, input.role),
+        canApproveDeletionKey: resolveUpdatedDeletionKey(seat, actor, input.team, input.role),
         updatedBy: actor.userCode,
         updatedAt: new Date(),
       })

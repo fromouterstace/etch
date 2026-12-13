@@ -270,7 +270,8 @@ function buildEditRoleChoices(
 }
 
 function getSeatPermissions(user: ReturnType<typeof useOperator>["user"], code: string) {
-  const canManageAllRoles = user?.canApproveDeletionKey === "finance_admin" || user?.canApproveDeletionKey === "owner";
+  const canManageAllRoles =
+    user?.canApproveDeletionKey === "finance_admin" || user?.canApproveDeletionKey === "owner";
   const isSalesManager = Boolean(user && user.team === "SALES" && SALES_MANAGER_ROLES.has(user.role));
   const isSiteLead = Boolean(
     user && ((user.team === "WH" && WAREHOUSE_MANAGER_ROLES.has(user.role)) || (user.team === "OPS" && user.role === "MGR")),

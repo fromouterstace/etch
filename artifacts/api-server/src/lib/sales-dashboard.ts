@@ -78,11 +78,14 @@ export function salesRepSlug(fullName: string): string {
 export function isSalesRepUser(user: { team: string; role: string }): boolean {
   const role = user.role.trim().toUpperCase();
   const accepted = new Set([
+    "SLS",
+    "SLM",
     "REP",
     "LEAD",
     "DIR",
     "SALES REP",
     "SALES REPRESENTATIVE",
+    "SALES MANAGER",
     "SALES LEADER",
     "SALES DIRECTOR",
   ]);
@@ -92,5 +95,5 @@ export function isSalesRepUser(user: { team: string; role: string }): boolean {
 export function canSetSalesGoals(user: { team: string; role: string }): boolean {
   const role = user.role.trim().toUpperCase();
   return user.team.trim().toUpperCase() === "SALES" &&
-    ["LEAD", "DIR", "SALES LEADER", "SALES DIRECTOR"].includes(role);
+    ["SLM", "LEAD", "DIR", "SALES MANAGER", "SALES LEADER", "SALES DIRECTOR"].includes(role);
 }

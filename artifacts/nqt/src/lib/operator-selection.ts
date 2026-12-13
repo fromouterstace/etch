@@ -21,11 +21,14 @@ export function resolveSavedOperatorCode(
 }
 
 const SALES_ROLES = new Set([
+  "SLS",
+  "SLM",
   "REP",
   "LEAD",
   "DIR",
   "SALES REP",
   "SALES REPRESENTATIVE",
+  "SALES MANAGER",
   "SALES LEADER",
   "SALES DIRECTOR",
 ]);
