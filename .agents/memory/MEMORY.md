@@ -9,3 +9,4 @@
 - [Paid invoice Den transition](paid-invoice-den-transition.md) — Tax feeds quote and invoice builders; paid invoices in Den 3.0.0 move to 3.0.1 after the refund window.
 - [TCF material identifiers](material-identifiers.md) — TCF catalog component IDs are distinct 3-character codes; material codes are 9 chars, material-order codes are 12, and Den is mutable.
 - [Slab physical location vs. reservation availability](slab-location-vs-availability.md) — Keep physical bay denCode unchanged during quote/invoice holds; track availability separately with atomic FOR UPDATE locks.
+- [Publish custom-schema migrations](publish-custom-schemas.md) — Replit Publish only diffs the public schema; keep non-public schema additions in idempotent db/production-objects.sql for the prod SQL console.
