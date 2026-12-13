@@ -475,10 +475,19 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 font-mono text-[11px] sm:pt-0.5">
-              <Link href="/own-your-data" className="transition-colors hover:text-white">
-                Own Your Data
-              </Link>
+            <div className="flex flex-col items-center sm:items-start">
+              <p className="text-[12px] font-bold text-white">House Keeping</p>
+              <div className="mt-1.5 flex flex-col items-center gap-1 font-mono text-[11px] sm:items-start">
+                <Link href="/own-your-data" className="transition-colors hover:text-white">
+                  Own Your Data
+                </Link>
+                <Link href="/ccpa" className="transition-colors hover:text-white">
+                  CCPA
+                </Link>
+                <Link href="/tou" className="transition-colors hover:text-white">
+                  Terms of Use
+                </Link>
+              </div>
             </div>
           </div>
 

@@ -118,6 +118,8 @@ function Router() {
       <Route path="/fraud-prevention-measures" component={FraudPreventionPage} />
       <Route path="/fraud-prevention" component={FraudPreventionPage} />
       <Route path="/coming-soon">{() => <WipPage title="Coming Soon" />}</Route>
+      <Route path="/ccpa">{() => <WipPage title="CCPA" />}</Route>
+      <Route path="/tou">{() => <WipPage title="Terms of Use" />}</Route>
       <Route path="/idk-yet" component={IdkYetPage} />
       <Route path="/login" component={Login} />
       <Route path="/own-your-data" component={OwnYourDataPage} />
