@@ -7,8 +7,8 @@ import {
 } from "../lib/shipment-documents-domain";
 
 describe("shipment-documents-domain", () => {
-  it("maps all 7 canonical import document types to their exact Den stages", () => {
-    assert.equal(SHIPMENT_DOC_DEFINITIONS.length, 7);
+  it("maps all 8 canonical import document types to their exact Den stages", () => {
+    assert.equal(SHIPMENT_DOC_DEFINITIONS.length, 8);
     assert.equal(getDefaultDenStageForDocType("inspection_report"), "0.0.0");
     assert.equal(getDefaultDenStageForDocType("proforma_invoice"), "0.0.1");
     assert.equal(getDefaultDenStageForDocType("bill_of_lading"), "0.0.2");
@@ -16,6 +16,7 @@ describe("shipment-documents-domain", () => {
     assert.equal(getDefaultDenStageForDocType("fumigation_certificate"), "0.0.2");
     assert.equal(getDefaultDenStageForDocType("cbp_form_7501"), "0.0.4");
     assert.equal(getDefaultDenStageForDocType("freight_forwarder_invoice"), "1.0.0");
+    assert.equal(getDefaultDenStageForDocType("pre_packing_list"), "1.0.1");
   });
 
   it("deduplicates CBP Form 7501 duty against forwarder invoice pass-through on TH-0236/25", () => {

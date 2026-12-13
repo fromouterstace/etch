@@ -43,8 +43,15 @@ const PROTECTED_API_ROUTES = [
   "/api/reporting/saved",
   "/api/reporting/views/inventory_summary",
   "/api/finance/summary",
+  "/api/finance/standard-costs",
+  "/api/finance/cost-allocations",
+  "/api/finance/inventory-receipts",
+  "/api/finance/inventory-issues",
+  "/api/finance/invoices/1/line-item-costs",
+  "/api/finance/invoices/1/cost-basis",
   "/api/suppliers/invoices/1/bundle-photos",
   "/api/storage/bundle-photos/1",
+  "/api/storage/shipment-documents/1",
   "/api/onboarding/status",
   "/api/oauth/square/status",
   "/api/oauth/square/start",
@@ -122,11 +129,19 @@ async function check(name: string, fn: () => Promise<string>) {
   }
 }
 
-function findSyntheticDataProblems(leakedActivity: number, leakedAudit: number, leakedOrgs: number): string[] {
+function findDataHygieneProblems(
+  leakedActivity: number,
+  leakedAudit: number,
+  leakedOrgs: number,
+  invalidTenantFiles: number,
+  invalidOverheadRates: number,
+): string[] {
   const problems: string[] = [];
   if (leakedActivity !== 0) problems.push(`${leakedActivity} leaked test user_activity_events row(s) polluting DAU/WAU/MAU`);
   if (leakedAudit !== 0) problems.push(`${leakedAudit} leaked test platform_admin_audit_events row(s)`);
   if (leakedOrgs !== 0) problems.push(`${leakedOrgs} leaked test-org-* row(s) in organizations`);
+  if (invalidTenantFiles !== 0) problems.push(`${invalidTenantFiles} invalid tenant file record(s) in tenants.files`);
+  if (invalidOverheadRates !== 0) problems.push(`${invalidOverheadRates} organization(s) with negative or null COGS overhead rates`);
   return problems;
 }
 
@@ -149,6 +164,7 @@ function findDatabaseInvariantProblems(values: number[], expectedRlsTables: numb
     compositeTenantFks,
     securityInvokerReportViews,
     invalidTenantFiles,
+    invalidOverheadRates,
   ] = values;
   const problems: string[] = [];
   if (orphanBundles !== 0) problems.push(`${orphanBundles} orphaned active bundle(s)`);
@@ -172,10 +188,10 @@ function findDatabaseInvariantProblems(values: number[], expectedRlsTables: numb
   if (securityInvokerReportViews < 5) {
     problems.push(`expected >=5 security_invoker views in reports schema, found ${securityInvokerReportViews}`);
   }
-  if (invalidTenantFiles !== 0) {
-    problems.push(`${invalidTenantFiles} invalid tenant file record(s) in tenants.files`);
-  }
-  return [...problems, ...findSyntheticDataProblems(leakedActivity, leakedAudit, leakedOrgs)];
+  return [
+    ...problems,
+    ...findDataHygieneProblems(leakedActivity, leakedAudit, leakedOrgs, invalidTenantFiles, invalidOverheadRates),
+  ];
 }
 
 async function fetchJson<T>(url: string): Promise<{ status: number; data: T }> {
@@ -246,7 +262,7 @@ async function main() {
       companyName: string;
       companyWebsiteUrl: string;
       totalAvailableSlabs: number;
-      slabs: Array<{ denCode: string }>;
+      slabs: Array<{ denCode: string; photoUrl?: string | null }>;
     }>(`${API_BASE}/api/public/showroom/tcf`);
     if (data.organizationSlug !== "tcf") {
       throw new Error(`Expected organizationSlug="tcf", got ${data.organizationSlug}`);
@@ -259,13 +275,28 @@ async function main() {
     if (leakedCost) {
       throw new Error("Public showroom leaked internal slab cost basis");
     }
+    const photoSlab = data.slabs.find((s) => Boolean(s.photoUrl));
+    if (photoSlab?.photoUrl) {
+      const photoRes = await fetch(`${API_BASE}${photoSlab.photoUrl}`);
+      if (!photoRes.ok) throw new Error(`Public showroom photo returned HTTP ${photoRes.status}`);
+      if (!(photoRes.headers.get("content-type") ?? "").startsWith("image/")) {
+        throw new Error(`Public showroom photo returned non-image Content-Type: ${photoRes.headers.get("content-type")}`);
+      }
+      if (photoRes.headers.get("x-content-type-options") !== "nosniff") {
+        throw new Error("Public showroom photo missing X-Content-Type-Options: nosniff");
+      }
+    }
+    const missingPhotoRes = await fetch(`${API_BASE}/api/public/showroom/tcf/bundle-photos/999999999`);
+    if (missingPhotoRes.status !== 404) {
+      throw new Error(`Expected 404 for unknown showroom photo, got HTTP ${missingPhotoRes.status}`);
+    }
     const pageRes = await fetch(`${WEB_BASE}/showroom/tcf`);
     if (!pageRes.ok) throw new Error(`HTTP ${pageRes.status} on /showroom/tcf`);
     const missingRes = await fetch(`${API_BASE}/api/public/showroom/nonexistent-tenant-smoke`);
     if (missingRes.status !== 404) {
       throw new Error(`Expected 404 for unknown showroom slug, got HTTP ${missingRes.status}`);
     }
-    return `slug=${data.organizationSlug}, ${data.totalAvailableSlabs} showroom slab(s), unknown slug returns 404, website=${data.companyWebsiteUrl}`;
+    return `slug=${data.organizationSlug}, ${data.totalAvailableSlabs} showroom slab(s), photo boundary verified, unknown slug returns 404, website=${data.companyWebsiteUrl}`;
   });
 
   await check("Unsigned payment webhook rejection", async () => {
@@ -351,7 +382,10 @@ async function main() {
             AND c.relkind = 'v'
             AND c.reloptions @> ARRAY['security_invoker=true']) AS security_invoker_report_views,
         (SELECT COUNT(*) FROM tenants.files
-          WHERE status <> 'deleted' AND (size_bytes < 0 OR storage_key NOT LIKE 'tenants/%' AND storage_key NOT LIKE 'orgs/%' AND storage_key NOT LIKE 'uploads/%')) AS invalid_tenant_files;
+          WHERE status <> 'deleted' AND (size_bytes < 0 OR storage_key NOT LIKE 'tenants/%' AND storage_key NOT LIKE 'orgs/%' AND storage_key NOT LIKE 'uploads/%')) AS invalid_tenant_files,
+        (SELECT COUNT(*) FROM tenants.organizations
+          WHERE equipment_wear_cost_per_sqft IS NULL OR equipment_wear_cost_per_sqft < 0
+             OR employment_cost_per_sqft IS NULL OR employment_cost_per_sqft < 0) AS invalid_overhead_rates;
     `;
     const raw = execFileSync("psql", [databaseUrl, "-t", "-A", "-F", "|", "-c", query], {
       encoding: "utf8",

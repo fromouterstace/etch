@@ -46,10 +46,22 @@ describe("Supplier bundle photo assignment", () => {
       });
       const body = await response.json() as {
         invoiceId: number;
-        bundles: Array<{ bundleId: number; bundleQbrId: string; photos: Array<{ id: number; imageUrl: string }> }>;
+        bundles: Array<{
+          bundleId: number;
+          bundleQbrId: string;
+          supplierBundleCode: string | null;
+          supplierBlockCode: string | null;
+          photos: Array<{ id: number; imageUrl: string }>;
+        }>;
       };
       assert.equal(response.status, 200);
       assert.equal(body.bundles[0]?.photos[0]?.imageUrl, `/api/storage/bundle-photos/${photo!.id}`);
+      assert.ok("supplierBundleCode" in (body.bundles[0] ?? {}));
+      assert.ok("supplierBlockCode" in (body.bundles[0] ?? {}));
+
+      // Nonpublic Site 1 warehouse bundle photos must never be exposed via the public showroom route
+      const publicLeak = await fetch(`${baseUrl}/api/public/showroom/${org.slug}/bundle-photos/${photo!.id}`);
+      assert.equal(publicLeak.status, 404);
 
       const crossTenant = await fetch(`${baseUrl}/api/suppliers/invoices/${fixture.invoiceId}/bundle-photos`, {
         headers: otherSession.headers,

@@ -28,6 +28,8 @@ const DYNAMIC_FACILITY_FILES = [
   "artifacts/nqt/src/lib/fmt.ts",
   "artifacts/nqt/src/lib/dens.ts",
   "artifacts/nqt/src/components/supplier-invoice-ingest-dialog.tsx",
+  "artifacts/nqt/src/components/order-cost-basis-card.tsx",
+  "artifacts/nqt/src/components/shipment-document-packet.tsx",
   "artifacts/api-server/src/routes/invoice-ingest.ts",
   "artifacts/api-server/src/routes/packing-list-ingest.ts",
   "artifacts/api-server/src/routes/bundle-confirm.ts",
@@ -679,6 +681,31 @@ if (
   failures.push(
     "Master-admin operations guard violation: super-admin-operations.ts must enforce requirePlatformAdmin, trustedRlsContextMiddleware, and requireAdminReason",
   );
+}
+
+// Guardrail: public showroom bundle-photo endpoint must only serve photos for unheld Site 2 showroom slabs with nosniff
+if (
+  !publicInventoryContent.includes("eq(slabsTable.whId, 2)") ||
+  !publicInventoryContent.includes("eq(slabsTable.movementStage, 15)") ||
+  !publicInventoryContent.includes("isNull(slabsTable.activeQuoteId)") ||
+  !publicInventoryContent.includes('"X-Content-Type-Options", "nosniff"')
+) {
+  failures.push(
+    "Public showroom photo boundary violation: public-inventory.ts must restrict bundle photos to unheld Site 2 showroom slabs and set X-Content-Type-Options: nosniff",
+  );
+}
+
+// Guardrail: custom-schema migrations (0019 finance tables & 0020 overhead rate columns) must remain mirrored in db/production-objects.sql
+const prodObjectsContent = readFileSync(join(ROOT, "db/production-objects.sql"), "utf8");
+for (const requiredToken of [
+  "equipment_wear_cost_per_sqft",
+  "employment_cost_per_sqft",
+  "finance.standard_costs",
+  "finance.cost_allocations",
+]) {
+  if (!prodObjectsContent.includes(requiredToken)) {
+    failures.push(`Production schema mirror violation: db/production-objects.sql missing "${requiredToken}"`);
+  }
 }
 
 if (failures.length > 0) {
