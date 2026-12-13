@@ -1,10 +1,9 @@
 -- Idempotent custom-schema objects not automatically migrated by Publish
 -- (Replit's Publish schema diff currently compares only the `public` schema).
 --
--- Run once in the Production Database SQL console with "Enable Editing" turned on,
--- then click Publish again. Safe to re-run; preserves all existing rows and neondb_owner ownership.
-
-BEGIN;
+-- Run once in the Production Database SQL console with "Enable Editing" turned on
+-- (select all statements with Cmd+A and click Run — the SQL console wraps them in a transaction).
+-- Safe to re-run; preserves all existing rows and neondb_owner ownership.
 
 -- 1. Create the normalized TCF catalog schema and tables
 CREATE SCHEMA IF NOT EXISTS tcf;
@@ -203,5 +202,3 @@ CREATE INDEX IF NOT EXISTS supplier_invoice_items_material_order_row_idx
 ALTER TABLE sales.sales_invoices
   ADD COLUMN IF NOT EXISTS refund_window_hours integer,
   ADD COLUMN IF NOT EXISTS refund_window_configured boolean NOT NULL DEFAULT false;
-
-COMMIT;
