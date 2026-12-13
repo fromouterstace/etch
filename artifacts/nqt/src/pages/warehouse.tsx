@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Grid3x3, LayoutDashboard, BarChart3, RotateCw, Filter, Package, Search, ArrowRight, FileText, FileUp, Sparkles, ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
-import { useGetDenMap, getGetDenMapQueryKey, useListBirthstones, useGetDashboardSummary, useListSlabs, getListSlabsQueryKey, useListBundles, useListQuotes, useAdvanceContainerStage, useAdvancePhysicalContainerStage, useAdvanceBundleStage, useAdvanceSlabStage, type Bundle, type DenSlotSummary, type SalesQuote } from "@workspace/api-client-react";
+import { useGetDenMap, getGetDenMapQueryKey, useListBirthstones, useListSuppliers, useGetDashboardSummary, useListSlabs, getListSlabsQueryKey, useListBundles, useListQuotes, useAdvanceContainerStage, useAdvancePhysicalContainerStage, useAdvanceBundleStage, useAdvanceSlabStage, type Bundle, type DenSlotSummary, type SalesQuote } from "@workspace/api-client-react";
 import { PageHeader, Panel, Qbr, Den, Stage, Birth, ErrorState, TableSkeleton, Empty, th, td, rowCls } from "@/components/bits";
 import { SupplierPackingListIngestDialog } from "@/components/supplier-packing-list-ingest-dialog";
 import { TcfBundleConfirmDialog } from "@/components/tcf-bundle-confirm-dialog";
@@ -729,18 +729,6 @@ function resolveFacilitySummary(
   };
 }
 
-function buildLockedPackingListInvoice(order: DenSlotSummary["orders"][number] | null) {
-  if (!order) return null;
-  return {
-    supplierInvoiceId: order.id,
-    supplierCode: order.supplierCode,
-    supplierName: order.supplierName,
-    vendorInvoiceNumber: order.vendorInvoiceNumber,
-    containerNumber: order.containerNumber,
-    orderCode: order.orderCode,
-  };
-}
-
 function WarehouseFacilitySection({
   f,
   expandedLocation,
@@ -1209,6 +1197,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
   const [bundleTargets, setBundleTargets] = useState<Record<number, string>>({});
   const [slabTargets, setSlabTargets] = useState<Record<number, string>>({});
   const [packingListOrder, setPackingListOrder] = useState<DenSlotSummary["orders"][number] | null>(null);
+  const { data: supplierList = [] } = useListSuppliers();
   const [confirmBundle, setConfirmBundle] = useState<{ id: number; qbrBundleId: string } | null>(null);
   const map = useMemo(() => {
     const m = new Map<string, DenSlotSummary>();
@@ -1768,14 +1757,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
         onOpenChange={(open) => {
           if (!open) setPackingListOrder(null);
         }}
-        existingSuppliers={[]}
-        lockedInvoice={buildLockedPackingListInvoice(packingListOrder)}
-        advanceToDen102
-        onCommitted={(saved) => {
-          if (saved.movedToDen) {
-            setSel((current) => (current ? { ...current, denCode: saved.movedToDen! } : current));
-          }
-        }}
+        existingSuppliers={supplierList}
       />
       <TcfBundleConfirmDialog
         bundle={confirmBundle}
