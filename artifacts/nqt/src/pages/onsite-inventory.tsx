@@ -96,31 +96,46 @@ type PublicInventoryPayload = {
 
 const apiUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
 
+function matchesOnsiteSearch(s: PublicSlab, q: string): boolean {
+  if (!q) return true;
+  const thicknessTokens = s.thicknessCm != null ? `${s.thicknessCm} cm ${s.thicknessCm}cm` : "";
+  return [
+    s.speciesName,
+    s.stoneClassName,
+    s.finishName,
+    thicknessTokens,
+    s.countryOfOrigin ?? "",
+    s.qbrSlabId,
+    s.qbrBundleId ?? "",
+    s.denCode,
+    s.storefrontName ?? "",
+    s.storefrontCode ?? "",
+    s.storefrontSiteKey ?? "",
+  ]
+    .join(" ")
+    .toLowerCase()
+    .includes(q);
+}
+
 function filterOnsiteSlabs(
   slabs: PublicInventoryPayload["slabs"],
-  filters: { search: string; selectedStorefront: string; selectedClass: string; selectedFinish: string },
+  filters: {
+    search: string;
+    selectedStorefront: string;
+    selectedClass: string;
+    selectedFinish: string;
+    selectedThickness: string;
+    selectedOrigin: string;
+  },
 ) {
   const q = filters.search.trim().toLowerCase();
   return slabs.filter((s) => {
     if (filters.selectedStorefront !== "all" && (s.storefrontSiteKey ?? "2") !== filters.selectedStorefront) return false;
     if (filters.selectedClass !== "all" && s.stoneClassName !== filters.selectedClass) return false;
     if (filters.selectedFinish !== "all" && s.finishName !== filters.selectedFinish) return false;
-    if (!q) return true;
-    return [
-      s.speciesName,
-      s.stoneClassName,
-      s.finishName,
-      s.countryOfOrigin ?? "",
-      s.qbrSlabId,
-      s.qbrBundleId ?? "",
-      s.denCode,
-      s.storefrontName ?? "",
-      s.storefrontCode ?? "",
-      s.storefrontSiteKey ?? "",
-    ]
-      .join(" ")
-      .toLowerCase()
-      .includes(q);
+    if (filters.selectedThickness !== "all" && String(s.thicknessCm ?? "") !== filters.selectedThickness) return false;
+    if (filters.selectedOrigin !== "all" && (s.countryOfOrigin ?? "") !== filters.selectedOrigin) return false;
+    return matchesOnsiteSearch(s, q);
   });
 }
 
@@ -181,12 +196,69 @@ function OnsiteTopBar({
   );
 }
 
+function FilterPillGroup({
+  allLabel,
+  options,
+  selected,
+  onSelect,
+  formatOption,
+  testIdPrefix,
+}: {
+  allLabel: string;
+  options: string[];
+  selected: string;
+  onSelect: (v: string) => void;
+  formatOption?: (v: string) => string;
+  testIdPrefix: string;
+}) {
+  if (options.length === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <button
+        type="button"
+        onClick={() => onSelect("all")}
+        data-testid={`${testIdPrefix}-all`}
+        className={cn(
+          "px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer",
+          selected === "all"
+            ? "bg-[#171614] text-white border-[#171614]"
+            : "bg-white text-[#5c564e] border-black/15 hover:bg-black/5",
+        )}
+      >
+        {allLabel}
+      </button>
+      {options.map((opt) => (
+        <button
+          key={opt}
+          type="button"
+          onClick={() => onSelect(opt)}
+          data-testid={`${testIdPrefix}-${opt}`}
+          className={cn(
+            "px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer",
+            selected === opt
+              ? "bg-[#171614] text-white border-[#171614]"
+              : "bg-white text-[#5c564e] border-black/15 hover:bg-black/5",
+          )}
+        >
+          {formatOption ? formatOption(opt) : opt}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function OnsiteFilterSection({
   search,
   setSearch,
   stoneClasses,
   selectedClass,
   setSelectedClass,
+  thicknesses,
+  selectedThickness,
+  setSelectedThickness,
+  origins,
+  selectedOrigin,
+  setSelectedOrigin,
   finishes,
   selectedFinish,
   setSelectedFinish,
@@ -196,86 +268,62 @@ function OnsiteFilterSection({
   stoneClasses: string[];
   selectedClass: string;
   setSelectedClass: (v: string) => void;
+  thicknesses: string[];
+  selectedThickness: string;
+  setSelectedThickness: (v: string) => void;
+  origins: string[];
+  selectedOrigin: string;
+  setSelectedOrigin: (v: string) => void;
   finishes: string[];
   selectedFinish: string;
   setSelectedFinish: (v: string) => void;
 }) {
   return (
-    <section className="flex flex-col md:flex-row md:items-center gap-3">
+    <section className="space-y-2.5">
       <div className="relative flex-1">
         <Search className="h-4 w-4 text-[#787168] absolute left-3 top-1/2 -translate-y-1/2" />
         <Input
           data-testid="input-public-search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search stone species, finish, slab or bundle ID, storefront location, or Den (e.g. Taj Mahal, 2A.1.0)"
+          placeholder="Search stone class, species, finish, thickness (3 cm), country of origin (Brazil), slab/bundle ID, or Den"
           className="pl-9 bg-white border-black/15 rounded-lg h-10 text-sm"
         />
       </div>
 
-      {stoneClasses.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setSelectedClass("all")}
-            className={cn(
-              "px-3 py-1.5 rounded-full text-xs font-medium border transition-colors",
-              selectedClass === "all"
-                ? "bg-[#171614] text-white border-[#171614]"
-                : "bg-white text-[#5c564e] border-black/15 hover:bg-black/5",
-            )}
-          >
-            All Stones
-          </button>
-          {stoneClasses.map((cls) => (
-            <button
-              key={cls}
-              type="button"
-              onClick={() => setSelectedClass(cls)}
-              className={cn(
-                "px-3 py-1.5 rounded-full text-xs font-medium border transition-colors",
-                selectedClass === cls
-                  ? "bg-[#171614] text-white border-[#171614]"
-                  : "bg-white text-[#5c564e] border-black/15 hover:bg-black/5",
-              )}
-            >
-              {cls}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {finishes.length > 1 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setSelectedFinish("all")}
-            className={cn(
-              "px-2.5 py-1.5 rounded-full text-xs font-medium border transition-colors",
-              selectedFinish === "all"
-                ? "bg-[#171614]/10 text-[#171614] border-black/25"
-                : "bg-white text-[#5c564e] border-black/15 hover:bg-black/5",
-            )}
-          >
-            Any Finish
-          </button>
-          {finishes.map((fin) => (
-            <button
-              key={fin}
-              type="button"
-              onClick={() => setSelectedFinish(fin)}
-              className={cn(
-                "px-2.5 py-1.5 rounded-full text-xs font-medium border transition-colors",
-                selectedFinish === fin
-                  ? "bg-[#171614]/10 text-[#171614] border-black/25"
-                  : "bg-white text-[#5c564e] border-black/15 hover:bg-black/5",
-              )}
-            >
-              {fin}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <FilterPillGroup
+          allLabel="All Stone Classes"
+          options={stoneClasses}
+          selected={selectedClass}
+          onSelect={setSelectedClass}
+          testIdPrefix="filter-stone-class"
+        />
+        <FilterPillGroup
+          allLabel="All Thicknesses"
+          options={thicknesses}
+          selected={selectedThickness}
+          onSelect={setSelectedThickness}
+          formatOption={(v) => `${v} cm`}
+          testIdPrefix="filter-thickness"
+        />
+        <FilterPillGroup
+          allLabel="All Origins"
+          options={origins}
+          selected={selectedOrigin}
+          onSelect={setSelectedOrigin}
+          testIdPrefix="filter-origin"
+        />
+        {finishes.length > 1 && (
+          <FilterPillGroup
+            allLabel="Any Finish"
+            options={finishes}
+            selected={selectedFinish}
+            onSelect={setSelectedFinish}
+            testIdPrefix="filter-finish"
+          />
+        )}
+      </div>
     </section>
   );
 }
@@ -899,6 +947,8 @@ export default function OnsiteInventory({ slug }: { slug?: string } = {}) {
   const [search, setSearch] = useState("");
   const [selectedStorefront, setSelectedStorefront] = useState("all");
   const [selectedClass, setSelectedClass] = useState("all");
+  const [selectedThickness, setSelectedThickness] = useState("all");
+  const [selectedOrigin, setSelectedOrigin] = useState("all");
   const [selectedFinish, setSelectedFinish] = useState("all");
   const [showEmbed, setShowEmbed] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -937,14 +987,33 @@ export default function OnsiteInventory({ slug }: { slug?: string } = {}) {
     () => Array.from(new Set(slabs.map((s) => s.stoneClassName))).sort(),
     [slabs],
   );
+  const thicknesses = useMemo(
+    () =>
+      Array.from(new Set(slabs.flatMap((s) => (s.thicknessCm != null ? [String(s.thicknessCm)] : [])))).sort(
+        (a, b) => Number(a) - Number(b),
+      ),
+    [slabs],
+  );
+  const origins = useMemo(
+    () => Array.from(new Set(slabs.flatMap((s) => (s.countryOfOrigin ? [s.countryOfOrigin] : [])))).sort(),
+    [slabs],
+  );
   const finishes = useMemo(
     () => Array.from(new Set(slabs.map((s) => s.finishName))).sort(),
     [slabs],
   );
 
   const filtered = useMemo(
-    () => filterOnsiteSlabs(slabs, { search, selectedStorefront, selectedClass, selectedFinish }),
-    [slabs, search, selectedStorefront, selectedClass, selectedFinish],
+    () =>
+      filterOnsiteSlabs(slabs, {
+        search,
+        selectedStorefront,
+        selectedClass,
+        selectedFinish,
+        selectedThickness,
+        selectedOrigin,
+      }),
+    [slabs, search, selectedStorefront, selectedClass, selectedFinish, selectedThickness, selectedOrigin],
   );
 
   const copyEmbed = async () => {
@@ -990,6 +1059,12 @@ export default function OnsiteInventory({ slug }: { slug?: string } = {}) {
           stoneClasses={stoneClasses}
           selectedClass={selectedClass}
           setSelectedClass={setSelectedClass}
+          thicknesses={thicknesses}
+          selectedThickness={selectedThickness}
+          setSelectedThickness={setSelectedThickness}
+          origins={origins}
+          selectedOrigin={selectedOrigin}
+          setSelectedOrigin={setSelectedOrigin}
           finishes={finishes}
           selectedFinish={selectedFinish}
           setSelectedFinish={setSelectedFinish}
@@ -1008,6 +1083,8 @@ export default function OnsiteInventory({ slug }: { slug?: string } = {}) {
             setSearch("");
             setSelectedStorefront("all");
             setSelectedClass("all");
+            setSelectedThickness("all");
+            setSelectedOrigin("all");
             setSelectedFinish("all");
           }}
         />

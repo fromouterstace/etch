@@ -1989,15 +1989,22 @@ router.get("/slabs", async (req, res, next) => {
     }
 
     const orgId = req.tenant!.organizationId;
-    const [slabs, birthstones, quotes] = await Promise.all([
+    const [slabs, birthstones, quotes, suppliers] = await Promise.all([
       db
         .select()
         .from(slabsTable)
         .where(and(eq(slabsTable.organizationId, orgId), eq(slabsTable.status, 1))),
       db.select().from(birthstonesTable).where(eq(birthstonesTable.organizationId, orgId)),
       db.select().from(salesQuotesTable).where(eq(salesQuotesTable.organizationId, orgId)),
+      db
+        .select({ supplierCode: suppliersTable.supplierCode, country: suppliersTable.country })
+        .from(suppliersTable)
+        .where(eq(suppliersTable.organizationId, orgId)),
     ]);
 
+    const supplierOriginMap = new Map(
+      suppliers.map((sup) => [sup.supplierCode.toUpperCase(), sup.country ?? null]),
+    );
     const bsMap = new Map(birthstones.map((b) => [b.id, b]));
     const quoteMap = new Map(quotes.map((q) => [q.id, q]));
     const bundleIds = [...new Set(slabs.map((slab) => slab.bundleId))];
@@ -2012,7 +2019,15 @@ router.get("/slabs", async (req, res, next) => {
     );
 
     let result = await Promise.all(
-      slabs.map((s) => formatSlab(s, bsMap, quoteMap, bundleMap, materialMap)),
+      slabs.map(async (s) => {
+        const formatted = await formatSlab(s, bsMap, quoteMap, bundleMap, materialMap);
+        const bs = bsMap.get(s.birthstoneId);
+        const supCode = (bs?.supplierId ?? formatted.birthstoneCode?.slice(0, 3) ?? "").toUpperCase();
+        return {
+          ...formatted,
+          countryOfOrigin: supCode ? (supplierOriginMap.get(supCode) ?? null) : null,
+        };
+      }),
     );
 
     if (parsed.data.warehouseId !== undefined) {

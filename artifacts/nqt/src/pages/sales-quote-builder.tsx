@@ -552,7 +552,7 @@ function BuilderStep2Slabs({
 
       <div className="relative">
         <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-        <Input data-testid="input-search-slabs" value={slabSearch} onChange={(e) => setSlabSearch(e.target.value)} placeholder="Search available showroom slabs in Dens 2.1.0 – 2.10.9…" className="pl-9 rounded-sm" />
+        <Input data-testid="input-search-slabs" value={slabSearch} onChange={(e) => setSlabSearch(e.target.value)} placeholder="Search stone class, species, finish, thickness (3 cm), origin (Brazil), slab ID, or Den…" className="pl-9 rounded-sm" />
       </div>
 
       <div>
@@ -565,19 +565,32 @@ function BuilderStep2Slabs({
           <Empty title="No available showroom slabs match" hint="Slabs must be unpacked and placed in Showroom Dens 2.(1-10).(0-9) to be quoted." />
         ) : (
           <div className="grid sm:grid-cols-2 gap-2">
-            {filteredSlabs.map((s) => (
-              <div key={s.id} data-testid={"pick-slab-" + s.id} className="p-3 border border-card-border rounded-lg bg-card flex flex-col justify-between gap-2.5">
-                <div>
-                  <div className="flex items-start justify-between gap-2"><Qbr value={s.qbrSlabId} /><Den code={s.denCode} /></div>
-                  <div className="text-xs mt-1 font-medium">{s.speciesName} · {s.finishName}</div>
-                  <div className="text-[11px] font-mono text-muted-foreground mt-0.5">{s.sqFt.toFixed(1)} ft² · {usd(s.salesQuotePrice)}</div>
+            {filteredSlabs.map((s) => {
+              const origin = (s as typeof s & { countryOfOrigin?: string | null }).countryOfOrigin;
+              return (
+                <div key={s.id} data-testid={"pick-slab-" + s.id} className="p-3 border border-card-border rounded-lg bg-card flex flex-col justify-between gap-2.5">
+                  <div>
+                    <div className="flex items-start justify-between gap-2"><Qbr value={s.qbrSlabId} /><Den code={s.denCode} /></div>
+                    <div className="text-[10px] uppercase tracking-wider text-muted-foreground mt-1">
+                      {s.stoneClassName} · {s.finishName}{s.slabCm != null ? ` · ${s.slabCm} cm` : ""}
+                    </div>
+                    <div className="text-xs font-semibold">{s.speciesName}</div>
+                    <div className="text-[11px] font-mono text-muted-foreground mt-0.5">
+                      {s.sqFt.toFixed(1)} ft² · {usd(s.salesQuotePrice)}
+                    </div>
+                    {origin && (
+                      <div className="text-[10px] text-amber-800 dark:text-amber-300 mt-0.5">
+                        Origin: {origin}
+                      </div>
+                    )}
+                  </div>
+                  <Button size="sm" variant="outline" className="w-full h-8 text-xs" disabled={busy !== null} onClick={() => onAttachSlab(s.id)}>
+                    {busy === `attach-${s.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Lock className="h-3.5 w-3.5" />}
+                    Attach &amp; Hold in 2.0.2
+                  </Button>
                 </div>
-                <Button size="sm" variant="outline" className="w-full h-8 text-xs" disabled={busy !== null} onClick={() => onAttachSlab(s.id)}>
-                  {busy === `attach-${s.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Lock className="h-3.5 w-3.5" />}
-                  Attach &amp; Hold in 2.0.2
-                </Button>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -909,12 +922,22 @@ function LiveQuoteBuilderSheet({
   const filteredSlabs = useMemo(() => {
     const q = slabSearch.trim().toLowerCase();
     if (!q) return availableSlabs;
-    return availableSlabs.filter((s) =>
-      [s.speciesName, s.stoneClassName, s.finishName, s.qbrSlabId, s.denCode]
+    return availableSlabs.filter((s) => {
+      const origin = (s as typeof s & { countryOfOrigin?: string | null }).countryOfOrigin ?? "";
+      const thickness = s.slabCm != null ? `${s.slabCm} cm ${s.slabCm}cm` : "";
+      return [
+        s.speciesName,
+        s.stoneClassName,
+        s.finishName,
+        thickness,
+        origin,
+        s.qbrSlabId,
+        s.denCode,
+      ]
         .join(" ")
         .toLowerCase()
-        .includes(q),
-    );
+        .includes(q);
+    });
   }, [availableSlabs, slabSearch]);
 
   const attachedItems = draft.lineItems.filter((i) => i.lineType === "inventory");
