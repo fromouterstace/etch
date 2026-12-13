@@ -32,6 +32,7 @@ import {
 } from "@workspace/api-zod";
 import { buildMaterialCode, buildMaterialOrderCode, getStageDef } from "../lib/nqt-standards";
 import { buildInventoryRollups } from "../lib/inventory-rollups";
+import { ensureMaterialCatalogEntry, listMaterialCatalog } from "../lib/material-catalog";
 
 const router: IRouter = Router();
 
@@ -1072,30 +1073,42 @@ router.get("/birthstones", async (req, res, next) => {
     }
 
     const orgId = getTenantOrgId(req);
-    const [rows, slabs] = await Promise.all([
+    const [catalogRows, legacyRows, slabs] = await Promise.all([
+      listMaterialCatalog(orgId),
       db.select().from(birthstonesTable).where(eq(birthstonesTable.organizationId, orgId)),
       db.select().from(slabsTable).where(and(eq(slabsTable.organizationId, orgId), eq(slabsTable.status, 1))),
     ]);
 
+    // The normalized TCF catalog is authoritative. The legacy row remains a
+    // temporary ID crosswalk while inventory foreign keys are being migrated.
+    const legacyByCode = new Map(legacyRows.map((row) => [row.birthstoneCode, row]));
     const countByBs = new Map<number, number>();
     for (const s of slabs) {
       countByBs.set(s.birthstoneId, (countByBs.get(s.birthstoneId) ?? 0) + 1);
     }
 
-    let result = rows.map((b) => ({
-      id: b.id,
-      supplierId: b.supplierId,
-      supplierName: b.supplierName,
-      stoneClassId: b.stoneClassId,
-      stoneClassName: b.stoneClassName,
-      stoneSpeciesId: b.stoneSpeciesId,
-      stoneSpeciesName: b.stoneSpeciesName,
-      stoneFinishId: b.stoneFinishId,
-      stoneFinishName: b.stoneFinishName,
-      birthstoneCode: b.birthstoneCode,
-      defaultPricePerSqFt: b.defaultPricePerSqFt,
-      slabCount: countByBs.get(b.id) ?? 0,
-    }));
+    let result = catalogRows.flatMap((material) => {
+      const legacy = legacyByCode.get(material.materialOrderCode);
+      if (!legacy) return [];
+      return [{
+        id: legacy.id,
+        supplierId: material.stoneSupplierId,
+        supplierName: material.supplierName,
+        stoneClassId: material.stoneClassId,
+        stoneClassName: material.stoneClassName,
+        stoneSpeciesId: material.stoneSpeciesId,
+        stoneSpeciesName: material.stoneSpeciesName,
+        stoneFinishId: material.stoneFinishId,
+        stoneFinishName: material.stoneFinishName,
+        materialCode: material.materialCode,
+        materialOrderCode: material.materialOrderCode,
+        materialName: material.materialName,
+        materialDescription: material.materialDescription,
+        birthstoneCode: material.materialOrderCode,
+        defaultPricePerSqFt: material.defaultPricePerSqFt,
+        slabCount: countByBs.get(legacy.id) ?? 0,
+      }];
+    });
 
     if (parsed.data.stoneClass) {
       const cls = parsed.data.stoneClass.toUpperCase();
@@ -1110,7 +1123,7 @@ router.get("/birthstones", async (req, res, next) => {
       const q = parsed.data.search.toLowerCase();
       result = result.filter(
         (b) =>
-          b.birthstoneCode.toLowerCase().includes(q) ||
+          b.materialOrderCode.toLowerCase().includes(q) ||
           b.stoneSpeciesName.toLowerCase().includes(q) ||
           b.supplierName.toLowerCase().includes(q) ||
           b.stoneFinishName.toLowerCase().includes(q),
@@ -1141,39 +1154,59 @@ router.post("/birthstones", async (req, res, next) => {
       ),
     );
 
+    const orgId = getTenantOrgId(req);
     const existing = await db
       .select()
       .from(birthstonesTable)
-      .where(eq(birthstonesTable.birthstoneCode, materialOrderCode));
+      .where(and(
+        eq(birthstonesTable.organizationId, orgId),
+        eq(birthstonesTable.birthstoneCode, materialOrderCode),
+      ));
     if (existing.length > 0) {
       res.status(400).json({ error: `Material order code ${materialOrderCode} already exists.` });
       return;
     }
 
-    // Ensure supplier exists in suppliers table too
-    await db
-      .insert(suppliersTable)
-      .values({
-        supplierCode: d.supplierId.toUpperCase(),
-        name: d.supplierName,
-      })
-      .onConflictDoNothing();
-
-    const [created] = await db
-      .insert(birthstonesTable)
-      .values({
-        supplierId: d.supplierId.toUpperCase(),
+    const [created] = await db.transaction(async (tx) => {
+      await ensureMaterialCatalogEntry(tx, {
+        organizationId: orgId,
+        stoneSupplierId: d.supplierId,
         supplierName: d.supplierName,
-        stoneClassId: d.stoneClassId.toUpperCase(),
+        stoneClassId: d.stoneClassId,
         stoneClassName: d.stoneClassName,
-        stoneSpeciesId: d.stoneSpeciesId.toUpperCase(),
+        stoneSpeciesId: d.stoneSpeciesId,
         stoneSpeciesName: d.stoneSpeciesName,
-        stoneFinishId: d.stoneFinishId.toUpperCase(),
+        stoneFinishId: d.stoneFinishId,
         stoneFinishName: d.stoneFinishName,
-        birthstoneCode: materialOrderCode,
         defaultPricePerSqFt: d.defaultPricePerSqFt,
-      })
-      .returning();
+      });
+
+      await tx
+        .insert(suppliersTable)
+        .values({
+          organizationId: orgId,
+          supplierCode: d.supplierId.toUpperCase(),
+          name: d.supplierName.trim(),
+        })
+        .onConflictDoNothing();
+
+      return tx
+        .insert(birthstonesTable)
+        .values({
+          organizationId: orgId,
+          supplierId: d.supplierId.toUpperCase(),
+          supplierName: d.supplierName.trim(),
+          stoneClassId: d.stoneClassId.toUpperCase(),
+          stoneClassName: d.stoneClassName.trim(),
+          stoneSpeciesId: d.stoneSpeciesId.toUpperCase(),
+          stoneSpeciesName: d.stoneSpeciesName.trim(),
+          stoneFinishId: d.stoneFinishId.toUpperCase(),
+          stoneFinishName: d.stoneFinishName.trim(),
+          birthstoneCode: materialOrderCode,
+          defaultPricePerSqFt: d.defaultPricePerSqFt,
+        })
+        .returning();
+    });
 
     res.status(201).json({
       id: created!.id,
@@ -1185,6 +1218,10 @@ router.post("/birthstones", async (req, res, next) => {
       stoneSpeciesName: created!.stoneSpeciesName,
       stoneFinishId: created!.stoneFinishId,
       stoneFinishName: created!.stoneFinishName,
+      materialCode: buildMaterialCode(d.stoneClassId, d.stoneSpeciesId, d.stoneFinishId),
+      materialOrderCode,
+      materialName: `${d.stoneSpeciesName.trim()} ${d.stoneFinishName.trim()}`,
+      materialDescription: "",
       birthstoneCode: created!.birthstoneCode,
       defaultPricePerSqFt: created!.defaultPricePerSqFt,
       slabCount: 0,
