@@ -82,6 +82,7 @@ router.get("/suppliers/invoices/:invoiceId/bundle-photos", async (req, res): Pro
           bundleQbrId: bundlesTable.qbrBundleId,
           bundleSeq: bundlesTable.bundleSeq,
           supplierBundleCode: bundlesTable.supplierBundleCode,
+          supplierBlockCode: bundlesTable.supplierBlockCode,
         })
         .from(bundlesTable)
         .where(and(
@@ -96,6 +97,7 @@ router.get("/suppliers/invoices/:invoiceId/bundle-photos", async (req, res): Pro
           bundleQbrId: bundlesTable.qbrBundleId,
           bundleSeq: bundlesTable.bundleSeq,
           supplierBundleCode: bundlesTable.supplierBundleCode,
+          supplierBlockCode: bundlesTable.supplierBlockCode,
         })
         .from(bundlesTable)
         .innerJoin(containersTable, eq(containersTable.id, bundlesTable.containerId))

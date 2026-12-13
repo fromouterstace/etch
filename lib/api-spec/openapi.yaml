@@ -2956,6 +2956,7 @@ components:
         bundleQbrId: { type: string }
         bundleSeq: { type: integer }
         supplierBundleCode: { type: ["string", "null"] }
+        supplierBlockCode: { type: ["string", "null"] }
         photos:
           type: array
           items:

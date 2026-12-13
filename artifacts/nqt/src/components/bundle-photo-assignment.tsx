@@ -74,18 +74,27 @@ function BundlePhotoStatusBanners({
 function BundlePhotoHeader({
   bundleQbrId,
   bundleId,
+  supplierBundleCode,
+  supplierBlockCode,
   photoCount,
 }: {
   bundleQbrId: string;
   bundleId: number;
+  supplierBundleCode?: string | null;
+  supplierBlockCode?: string | null;
   photoCount: number;
 }) {
   const label = photoCount ? `${photoCount} photo${photoCount === 1 ? "" : "s"} assigned` : "Photo needed";
+  const subtitleParts = [
+    supplierBundleCode ? `crate_code ${supplierBundleCode}` : null,
+    supplierBlockCode ? `block_code ${supplierBlockCode}` : null,
+  ].filter(Boolean);
+  const subtitle = subtitleParts.length > 0 ? subtitleParts.join(" · ") : `bundle_id ${bundleId}`;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="min-w-0">
         <div className="font-mono text-sm font-semibold">{bundleQbrId}</div>
-        <div className="text-xs text-muted-foreground">bundle_id {bundleId}</div>
+        <div className="font-mono text-xs text-muted-foreground">{subtitle}</div>
       </div>
       <div className={`text-xs font-medium ${photoCount ? "text-emerald-700" : "text-amber-700"}`}>
         {label}
@@ -138,7 +147,13 @@ function BundlePhotoCard({
   onDelete,
   onTriggerUpload,
 }: {
-  bundle: { bundleId: number; bundleQbrId: string; photos: BundlePhoto[] };
+  bundle: {
+    bundleId: number;
+    bundleQbrId: string;
+    supplierBundleCode?: string | null;
+    supplierBlockCode?: string | null;
+    photos: BundlePhoto[];
+  };
   isAuthenticated: boolean;
   isBusy: boolean;
   isLoading: boolean;
@@ -156,6 +171,8 @@ function BundlePhotoCard({
       <BundlePhotoHeader
         bundleQbrId={bundle.bundleQbrId}
         bundleId={bundle.bundleId}
+        supplierBundleCode={bundle.supplierBundleCode}
+        supplierBlockCode={bundle.supplierBlockCode}
         photoCount={bundle.photos.length}
       />
 
@@ -215,7 +232,13 @@ function BundlePhotoCard({
 
 function resolveBundlePhotoGroups(
   requiredBundles: BundlePhotoTarget[] | undefined,
-  storedBundles: Array<{ bundleId: number; bundleQbrId: string; photos: BundlePhoto[] }>,
+  storedBundles: Array<{
+    bundleId: number;
+    bundleQbrId: string;
+    supplierBundleCode?: string | null;
+    supplierBlockCode?: string | null;
+    photos: BundlePhoto[];
+  }>,
 ) {
   if (!requiredBundles) return storedBundles;
   return requiredBundles.map((target) => {
@@ -223,6 +246,8 @@ function resolveBundlePhotoGroups(
     return {
       bundleId: target.bundleId,
       bundleQbrId: target.bundleQbrId || stored?.bundleQbrId || `Bundle ${target.bundleId}`,
+      supplierBundleCode: stored?.supplierBundleCode ?? null,
+      supplierBlockCode: stored?.supplierBlockCode ?? null,
       photos: stored?.photos ?? [],
     };
   });

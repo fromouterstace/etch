@@ -13,5 +13,7 @@ export interface SupplierInvoiceBundle {
   bundleSeq: number;
   /** @nullable */
   supplierBundleCode?: string | null;
+  /** @nullable */
+  supplierBlockCode?: string | null;
   photos: BundlePhoto[];
 }

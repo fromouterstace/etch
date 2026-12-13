@@ -1287,6 +1287,7 @@ export const GetSupplierInvoiceBundlePhotosResponse = zod.object({
   "bundleQbrId": zod.string(),
   "bundleSeq": zod.int(),
   "supplierBundleCode": zod.string().nullish(),
+  "supplierBlockCode": zod.string().nullish(),
   "photos": zod.array(zod.object({
   "id": zod.int(),
   "bundleId": zod.int(),
