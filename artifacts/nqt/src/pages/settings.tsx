@@ -130,6 +130,7 @@ export default function SettingsPage() {
       ) : (
         <>
           <OrganizationBrandingSection />
+          <OperatingOverheadRatesSection />
           <FacilitiesSection />
           <TeamInvitationsSection />
           <TenantBillingSection />
@@ -991,8 +992,6 @@ function OrganizationBrandingSection() {
   const [websiteUrl, setWebsiteUrl] = useState("");
   const [logoUrl, setLogoUrl] = useState("");
   const [googleTagId, setGoogleTagId] = useState("");
-  const [equipmentWearRate, setEquipmentWearRate] = useState("0.33");
-  const [employmentRate, setEmploymentRate] = useState("0.33");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -1001,22 +1000,12 @@ function OrganizationBrandingSection() {
       setWebsiteUrl(data.websiteUrl ?? "");
       setLogoUrl(data.logoUrl ?? "");
       setGoogleTagId(data.googleTagId ?? "");
-      setEquipmentWearRate(Number(data.equipmentWearCostPerSqft ?? 0.33).toFixed(2));
-      setEmploymentRate(Number(data.employmentCostPerSqft ?? 0.33).toFixed(2));
     }
   }, [data]);
 
   const saveBranding = async () => {
     setSaving(true);
     try {
-      const equipNum = Number(equipmentWearRate);
-      const empNum = Number(employmentRate);
-      if (!Number.isFinite(equipNum) || equipNum < 0) {
-        throw new Error("Cost of equipment wear and tear must be a non-negative number.");
-      }
-      if (!Number.isFinite(empNum) || empNum < 0) {
-        throw new Error("Cost of employment must be a non-negative number.");
-      }
       const res = await fetch(apiUrl("/api/settings/organization"), {
         method: "PATCH",
         credentials: "include",
@@ -1026,20 +1015,16 @@ function OrganizationBrandingSection() {
           websiteUrl: websiteUrl.trim() || null,
           logoUrl: logoUrl.trim() || null,
           googleTagId: googleTagId.trim() || null,
-          equipmentWearCostPerSqft: equipNum,
-          employmentCostPerSqft: empNum,
         }),
       });
       const json = (await res.json()) as OrgBrandingPayload & { error?: string };
       if (!res.ok) throw new Error(json.error || `Failed to save organization (HTTP ${res.status})`);
       qc.setQueryData(["org-branding"], json);
       setGoogleTagId(json.googleTagId ?? "");
-      setEquipmentWearRate(Number(json.equipmentWearCostPerSqft ?? 0.33).toFixed(2));
-      setEmploymentRate(Number(json.employmentCostPerSqft ?? 0.33).toFixed(2));
       await qc.invalidateQueries();
       toast({
-        title: "Organization settings saved",
-        description: `${json.name} profile and COGS overhead rates updated ($${Number(json.equipmentWearCostPerSqft).toFixed(2)} + $${Number(json.employmentCostPerSqft).toFixed(2)} / ft²).`,
+        title: "Organization profile saved",
+        description: `${json.name} branding updated for sidebar, emails, and public showroom.`,
       });
     } catch (e) {
       toast({ title: "Could not save organization", description: errMsg(e), variant: "destructive" });
@@ -1140,55 +1125,6 @@ function OrganizationBrandingSection() {
         </div>
       </div>
 
-      <div className="rounded-lg border border-border/70 bg-secondary/20 p-4 space-y-3">
-        <div>
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-foreground">
-            Operating Overhead &amp; COGS Cost Rates ($/ft²)
-          </h3>
-          <p className="text-[11px] text-muted-foreground mt-0.5">
-            Applied automatically across every order, material order, bundle, and slab when calculating landed cost, gross cost, and COGS basis.
-          </p>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="input-equipment-wear-cost" className="text-xs font-medium">
-              Cost of Equipment Wear &amp; Tear ($ / ft²)
-            </Label>
-            <Input
-              id="input-equipment-wear-cost"
-              data-testid="input-equipment-wear-cost"
-              type="number"
-              step="0.01"
-              min="0"
-              value={equipmentWearRate}
-              onChange={(e) => setEquipmentWearRate(e.target.value)}
-              className="rounded-sm font-mono text-xs"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="input-employment-cost" className="text-xs font-medium">
-              Cost of Employment ($ / ft²)
-            </Label>
-            <Input
-              id="input-employment-cost"
-              data-testid="input-employment-cost"
-              type="number"
-              step="0.01"
-              min="0"
-              value={employmentRate}
-              onChange={(e) => setEmploymentRate(e.target.value)}
-              className="rounded-sm font-mono text-xs"
-            />
-          </div>
-        </div>
-        <div className="text-[11px] font-mono text-muted-foreground">
-          Combined operating overhead:{" "}
-          <span className="font-semibold text-foreground">
-            ${((Number(equipmentWearRate) || 0) + (Number(employmentRate) || 0)).toFixed(2)} / ft²
-          </span>
-        </div>
-      </div>
-
       <div className="flex items-center justify-between gap-3 pt-1">
         <div className="text-[11px] text-muted-foreground font-mono">
           {data?.slug ? `Tenant slug: ${data.slug}` : ""}
@@ -1200,6 +1136,140 @@ function OrganizationBrandingSection() {
         >
           {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
           {saving ? "Saving…" : "Save Branding"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function OperatingOverheadRatesSection() {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const { data } = useQuery<OrgBrandingPayload>({
+    queryKey: ["org-branding"],
+    queryFn: async () => {
+      const res = await fetch(apiUrl("/api/settings/organization"), { credentials: "include" });
+      if (!res.ok) throw new Error(`Failed to load organization settings (HTTP ${res.status})`);
+      return (await res.json()) as OrgBrandingPayload;
+    },
+  });
+
+  const [equipmentWearRate, setEquipmentWearRate] = useState("0.33");
+  const [employmentRate, setEmploymentRate] = useState("0.33");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (data) {
+      setEquipmentWearRate(Number(data.equipmentWearCostPerSqft ?? 0.33).toFixed(2));
+      setEmploymentRate(Number(data.employmentCostPerSqft ?? 0.33).toFixed(2));
+    }
+  }, [data]);
+
+  const saveRates = async () => {
+    setSaving(true);
+    try {
+      const equipNum = Number(equipmentWearRate);
+      const empNum = Number(employmentRate);
+      if (!Number.isFinite(equipNum) || equipNum < 0) {
+        throw new Error("Equipment depreciation / wear & tear must be a non-negative dollar amount.");
+      }
+      if (!Number.isFinite(empNum) || empNum < 0) {
+        throw new Error("Cost of labor / employment must be a non-negative dollar amount.");
+      }
+      const res = await fetch(apiUrl("/api/settings/organization"), {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          equipmentWearCostPerSqft: equipNum,
+          employmentCostPerSqft: empNum,
+        }),
+      });
+      const json = (await res.json()) as OrgBrandingPayload & { error?: string };
+      if (!res.ok) throw new Error(json.error || `Failed to save overhead rates (HTTP ${res.status})`);
+      qc.setQueryData(["org-branding"], json);
+      setEquipmentWearRate(Number(json.equipmentWearCostPerSqft ?? 0.33).toFixed(2));
+      setEmploymentRate(Number(json.employmentCostPerSqft ?? 0.33).toFixed(2));
+      await qc.invalidateQueries({ queryKey: ["order-cost-basis"] });
+      toast({
+        title: "COGS overhead rates saved",
+        description: `Equipment depreciation $${Number(json.equipmentWearCostPerSqft).toFixed(2)}/ft² + Labor $${Number(json.employmentCostPerSqft).toFixed(2)}/ft² applied to all orders.`,
+      });
+    } catch (e) {
+      toast({ title: "Could not save overhead rates", description: errMsg(e), variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const combined = (Number(equipmentWearRate) || 0) + (Number(employmentRate) || 0);
+
+  return (
+    <div
+      className="rounded-lg border border-card-border bg-card p-6 space-y-5"
+      data-testid="section-operating-overhead-rates"
+    >
+      <div>
+        <h2 className="text-base font-semibold">
+          Operating Overhead &amp; COGS Rates (Labor &amp; Equipment Depreciation)
+        </h2>
+        <p className="text-xs text-muted-foreground mt-1">
+          Applied automatically per ft² when tallying COGS, Landed Cost, and Gross Cost across every order, material order, bundle, and slab.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="space-y-1.5">
+          <Label htmlFor="input-equipment-wear-cost" className="text-xs font-medium">
+            Equipment Depreciation / Wear &amp; Tear ($ / ft²)
+          </Label>
+          <Input
+            id="input-equipment-wear-cost"
+            data-testid="input-equipment-wear-cost"
+            type="number"
+            step="0.01"
+            min="0"
+            value={equipmentWearRate}
+            onChange={(e) => setEquipmentWearRate(e.target.value)}
+            className="rounded-sm font-mono text-xs"
+          />
+          <p className="text-[11px] text-muted-foreground">
+            Default: $0.33 / ft² for forklift, crane, A-frame, and yard equipment depreciation.
+          </p>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="input-employment-cost" className="text-xs font-medium">
+            Cost of Labor / Employment ($ / ft²)
+          </Label>
+          <Input
+            id="input-employment-cost"
+            data-testid="input-employment-cost"
+            type="number"
+            step="0.01"
+            min="0"
+            value={employmentRate}
+            onChange={(e) => setEmploymentRate(e.target.value)}
+            className="rounded-sm font-mono text-xs"
+          />
+          <p className="text-[11px] text-muted-foreground">
+            Default: $0.33 / ft² for warehouse handling, receiving, and showroom labor.
+          </p>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <div className="text-xs font-mono text-muted-foreground">
+          Combined operating overhead:{" "}
+          <span className="font-semibold text-foreground">${combined.toFixed(2)} / ft²</span>
+        </div>
+        <Button
+          data-testid="button-save-overhead-rates"
+          disabled={saving}
+          onClick={() => void saveRates()}
+        >
+          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+          {saving ? "Saving…" : "Save Overhead Rates"}
         </Button>
       </div>
     </div>
