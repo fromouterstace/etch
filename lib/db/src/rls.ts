@@ -35,6 +35,7 @@ export const TENANT_RLS_TABLES = [
   "procurement.physical_containers",
   "procurement.material_orders",
   "procurement.supplier_packing_lists",
+  "procurement.supplier_packing_list_bundles",
   "procurement.supplier_packing_list_items",
   "procurement.procurement_plans",
   "procurement.procurement_plan_lines",
@@ -61,6 +62,10 @@ export const TENANT_RLS_TABLES = [
   "finance.cost_layers",
   "finance.cogs_entries",
   "finance.pricing_variances",
+  "finance.standard_costs",
+  "finance.cost_allocations",
+  "finance.inventory_receipts",
+  "finance.inventory_issues",
   // warehouse
   "warehouse.organization_facilities",
   "warehouse.dens",

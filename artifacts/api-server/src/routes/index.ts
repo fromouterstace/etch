@@ -30,6 +30,7 @@ import shipmentDocumentsRouter from "./shipment-documents";
 import bundlePhotosRouter from "./bundle-photos";
 import reportingRouter from "./reporting";
 import financeRouter from "./finance";
+import financeCostingRouter from "./finance-costing";
 import { requireAuth, requireTenant } from "../middlewares/tenantMiddleware";
 import { requireActiveTrialForWrites } from "../middlewares/trialEnforcementMiddleware";
 import { organizationRateLimitMiddleware } from "../middlewares/rateLimitMiddleware";
@@ -99,5 +100,6 @@ router.use(governanceRouter);
 router.use(salesDashboardRouter);
 router.use(reportingRouter);
 router.use(financeRouter);
+router.use(financeCostingRouter);
 
 export default router;

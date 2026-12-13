@@ -4,14 +4,19 @@ import {
   aiExecutionLogsTable,
   aiProviderConfigsTable,
   appSettingsTable,
+  costAllocationsTable,
   db,
   emailProviderConfigsTable,
+  inventoryIssuesTable,
+  inventoryReceiptsTable,
   organizationFacilitiesTable,
   organizationMembershipsTable,
   organizationsTable,
   paymentProviderConfigsTable,
   platformAdminAuditEventsTable,
   sessionsTable,
+  standardCostsTable,
+  supplierPackingListBundlesTable,
   systemUsersTable,
   tenantFilesTable,
   tenantStorageUsageTable,
@@ -174,6 +179,11 @@ export async function createTestOrganization(name = "Test Stone Co") {
       await db.delete(userActivityEventsTable).where(eq(userActivityEventsTable.organizationId, org!.id));
       await db.delete(aiExecutionLogsTable).where(eq(aiExecutionLogsTable.organizationId, org!.id));
       await db.delete(aiProviderConfigsTable).where(eq(aiProviderConfigsTable.organizationId, org!.id));
+      await db.delete(inventoryIssuesTable).where(eq(inventoryIssuesTable.organizationId, org!.id));
+      await db.delete(inventoryReceiptsTable).where(eq(inventoryReceiptsTable.organizationId, org!.id));
+      await db.delete(costAllocationsTable).where(eq(costAllocationsTable.organizationId, org!.id));
+      await db.delete(standardCostsTable).where(eq(standardCostsTable.organizationId, org!.id));
+      await db.delete(supplierPackingListBundlesTable).where(eq(supplierPackingListBundlesTable.organizationId, org!.id));
       await db.delete(tenantFilesTable).where(eq(tenantFilesTable.organizationId, org!.id));
       await db.delete(tenantStorageUsageTable).where(eq(tenantStorageUsageTable.organizationId, org!.id));
       await db.delete(emailProviderConfigsTable).where(eq(emailProviderConfigsTable.organizationId, org!.id));

@@ -5,6 +5,7 @@ import {
   foreignKey,
   index,
   integer,
+  numeric,
   serial,
   text,
   timestamp,
@@ -15,7 +16,7 @@ import { sql } from "drizzle-orm";
 import { birthstonesTable, supplierInvoicesTable, suppliersTable } from "./birthstones";
 import { organizationsTable } from "./organizations";
 import { procurementSchema } from "./schemas";
-import { materialOrderCodesTable } from "./tcf-catalog";
+import { materialOrderCodesTable, stoneClassesTable, stoneFinishesTable, stoneSpeciesTable } from "./tcf-catalog";
 
 export const procurementPlansTable = procurementSchema.table(
   "procurement_plans",
@@ -212,10 +213,20 @@ export const supplierInvoiceItemsTable = procurementSchema.table(
     unitPricePerSqm: doublePrecision("unit_price_per_sqm"),
     unitPricePerSqft: doublePrecision("unit_price_per_sqft").notNull(),
     lineTotal: doublePrecision("line_total").notNull(),
+    purchaseOrder: text("purchase_order"),
+    stoneSpeciesId: integer("stone_species_id").references(() => stoneSpeciesTable.id),
+    stoneClassId: integer("stone_class_id").references(() => stoneClassesTable.id),
+    finishId: integer("finish_id").references(() => stoneFinishesTable.id),
+    grade: text("grade"),
+    thicknessCm: numeric("thickness_cm", { precision: 4, scale: 1 }),
+    discountPercent: numeric("discount_percent", { precision: 5, scale: 2 }).notNull().default("0"),
+    discountAmount: numeric("discount_amount", { precision: 14, scale: 2 }).notNull().default("0"),
+    rawDescription: text("raw_description"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [
     uniqueIndex("supplier_invoice_items_inv_line_uidx").on(table.supplierInvoiceId, table.lineNumber),
+    unique("supplier_invoice_items_org_id_uq").on(table.organizationId, table.id),
     index("supplier_invoice_items_org_inv_idx").on(table.organizationId, table.supplierInvoiceId),
     foreignKey({
       columns: [table.organizationId, table.supplierInvoiceId],

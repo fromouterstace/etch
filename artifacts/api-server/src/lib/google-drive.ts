@@ -102,20 +102,24 @@ export async function syncFileToGoogleDrive(input: {
   originalName: string;
   mimeType: string;
   bytes: Buffer;
+  subfolders?: string[];
 }): Promise<{ fileId: string; webViewLink: string | null }> {
-  const folderId = await ensureTenantDriveFolder(input.organizationId, input.orgSlug);
+  let folderId = await ensureTenantDriveFolder(input.organizationId, input.orgSlug);
+  for (const sub of input.subfolders ?? []) {
+    if (sub.trim()) {
+      folderId = await findOrCreateFolder(sub.trim(), folderId);
+    }
+  }
   const boundary = `etch_drive_${Date.now()}`;
   const metadataPart = JSON.stringify({
     name: input.originalName,
     parents: [folderId],
   });
-  const preamble = Buffer.from(
+  const bodyStr =
     `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadataPart}\r\n` +
-      `--${boundary}\r\nContent-Type: ${input.mimeType}\r\n\r\n`,
-    "utf8",
-  );
-  const closing = Buffer.from(`\r\n--${boundary}--`, "utf8");
-  const body = Buffer.concat([preamble, input.bytes, closing]);
+    `--${boundary}\r\nContent-Type: ${input.mimeType}\r\nContent-Transfer-Encoding: base64\r\n\r\n` +
+    input.bytes.toString("base64") +
+    `\r\n--${boundary}--`;
 
   const res = await getConnectors().proxy(
     DRIVE_CONNECTOR,
@@ -125,7 +129,7 @@ export async function syncFileToGoogleDrive(input: {
       headers: {
         "Content-Type": `multipart/related; boundary=${boundary}`,
       },
-      body: new Uint8Array(body),
+      body: bodyStr,
     },
   );
   if (!res.ok) {

@@ -74,6 +74,10 @@ const PROTECTED_POST_ROUTES = [
   "/api/finance/landed-costs",
   "/api/finance/remnants",
   "/api/finance/variances",
+  "/api/finance/standard-costs",
+  "/api/finance/cost-allocations",
+  "/api/finance/inventory-receipts",
+  "/api/finance/inventory-issues",
   "/api/files/request-upload",
   "/api/storage/uploads/request-url",
 ];

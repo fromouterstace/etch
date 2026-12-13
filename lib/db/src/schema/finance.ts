@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   check,
+  date,
   doublePrecision,
   foreignKey,
   index,
@@ -19,6 +20,8 @@ import { bundlesTable, remnantsTable, slabsTable } from "./inventory";
 import { supplierInvoiceItemsTable } from "./procurement";
 import { salesInvoicesTable } from "./sales-invoices";
 import { financeSchema } from "./schemas";
+import { supplierPackingListItemsTable } from "./supplier-packing-lists";
+import { stoneFinishesTable, stoneSpeciesTable } from "./tcf-catalog";
 
 export const LANDED_COST_TYPES = ["freight", "duties", "handling", "customs", "other"] as const;
 export type LandedCostType = (typeof LANDED_COST_TYPES)[number];
@@ -242,7 +245,156 @@ export const pricingVariancesTable = financeSchema.table(
   ],
 );
 
+export const SLAB_COST_ALLOCATION_TYPES = [
+  "purchase",
+  "freight",
+  "duty",
+  "fees",
+  "brokerage",
+  "delivery",
+] as const;
+export type SlabCostAllocationType = (typeof SLAB_COST_ALLOCATION_TYPES)[number];
+
+export const SLAB_COST_ALLOCATION_BASES = ["direct", "area_m2", "weight_kg", "value"] as const;
+export type SlabCostAllocationBasis = (typeof SLAB_COST_ALLOCATION_BASES)[number];
+
+export const INVENTORY_RECEIPT_CONDITIONS = ["ok", "damaged", "missing"] as const;
+export type InventoryReceiptCondition = (typeof INVENTORY_RECEIPT_CONDITIONS)[number];
+
+export const INVENTORY_ISSUE_TYPES = ["sale", "job", "scrap", "adjustment"] as const;
+export type InventoryIssueType = (typeof INVENTORY_ISSUE_TYPES)[number];
+
+export const standardCostsTable = financeSchema.table(
+  "standard_costs",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .references(() => organizationsTable.id),
+    stoneSpeciesId: integer("stone_species_id")
+      .notNull()
+      .references(() => stoneSpeciesTable.id),
+    finishId: integer("finish_id").references(() => stoneFinishesTable.id),
+    thicknessCm: numeric("thickness_cm", { precision: 4, scale: 1 }),
+    costPerM2: numeric("cost_per_m2", { precision: 10, scale: 4 }).notNull(),
+    costPerSqft: numeric("cost_per_sqft", { precision: 10, scale: 4 }),
+    currency: text("currency").notNull().default("USD"),
+    effectiveFrom: date("effective_from").notNull(),
+    effectiveTo: date("effective_to"),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("standard_costs_org_species_idx").on(
+      table.organizationId,
+      table.stoneSpeciesId,
+      table.finishId,
+      table.effectiveFrom,
+    ),
+    check("standard_costs_effective_range_chk", sql`${table.effectiveTo} IS NULL OR ${table.effectiveTo} >= ${table.effectiveFrom}`),
+  ],
+);
+
+export const costAllocationsTable = financeSchema.table(
+  "cost_allocations",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .references(() => organizationsTable.id),
+    slabId: integer("slab_id")
+      .notNull()
+      .references(() => slabsTable.id, { onDelete: "cascade" }),
+    packingListItemId: integer("packing_list_item_id").references(() => supplierPackingListItemsTable.id),
+    costType: text("cost_type").$type<SlabCostAllocationType>().notNull(),
+    sourceTable: text("source_table").notNull(),
+    sourceId: integer("source_id"),
+    allocationBasis: text("allocation_basis").$type<SlabCostAllocationBasis>().notNull(),
+    amount: numeric("amount", { precision: 12, scale: 4 }).notNull(),
+    currency: text("currency").notNull().default("USD"),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("cost_allocations_org_slab_type_idx").on(table.organizationId, table.slabId, table.costType),
+    foreignKey({
+      columns: [table.organizationId, table.slabId],
+      foreignColumns: [slabsTable.organizationId, slabsTable.id],
+      name: "cost_allocations_org_slab_fk",
+    }).onDelete("cascade"),
+    check("cost_allocations_type_chk", sql`${table.costType} IN ('purchase', 'freight', 'duty', 'fees', 'brokerage', 'delivery')`),
+    check("cost_allocations_basis_chk", sql`${table.allocationBasis} IN ('direct', 'area_m2', 'weight_kg', 'value')`),
+  ],
+);
+
+export const inventoryReceiptsTable = financeSchema.table(
+  "inventory_receipts",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .references(() => organizationsTable.id),
+    slabId: integer("slab_id")
+      .notNull()
+      .references(() => slabsTable.id, { onDelete: "cascade" }),
+    packingListItemId: integer("packing_list_item_id").references(() => supplierPackingListItemsTable.id),
+    receivedDate: date("received_date").notNull(),
+    condition: text("condition").$type<InventoryReceiptCondition>().notNull().default("ok"),
+    receivedAreaM2: numeric("received_area_m2", { precision: 10, scale: 4 }),
+    location: text("location"),
+    notes: text("notes"),
+    recordedBy: text("recorded_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("inventory_receipts_org_slab_idx").on(table.organizationId, table.slabId, table.receivedDate),
+    foreignKey({
+      columns: [table.organizationId, table.slabId],
+      foreignColumns: [slabsTable.organizationId, slabsTable.id],
+      name: "inventory_receipts_org_slab_fk",
+    }).onDelete("cascade"),
+    check("inventory_receipts_condition_chk", sql`${table.condition} IN ('ok', 'damaged', 'missing')`),
+  ],
+);
+
+export const inventoryIssuesTable = financeSchema.table(
+  "inventory_issues",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .references(() => organizationsTable.id),
+    slabId: integer("slab_id")
+      .notNull()
+      .references(() => slabsTable.id),
+    packingListItemId: integer("packing_list_item_id").references(() => supplierPackingListItemsTable.id),
+    salesInvoiceId: integer("sales_invoice_id").references(() => salesInvoicesTable.id),
+    issueDate: date("issue_date").notNull(),
+    issueType: text("issue_type").$type<InventoryIssueType>().notNull(),
+    salesOrderRef: text("sales_order_ref"),
+    areaM2: numeric("area_m2", { precision: 10, scale: 4 }).notNull(),
+    costRelieved: numeric("cost_relieved", { precision: 12, scale: 4 }).notNull(),
+    notes: text("notes"),
+    recordedBy: text("recorded_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("inventory_issues_org_slab_date_idx").on(table.organizationId, table.slabId, table.issueDate),
+    foreignKey({
+      columns: [table.organizationId, table.slabId],
+      foreignColumns: [slabsTable.organizationId, slabsTable.id],
+      name: "inventory_issues_org_slab_fk",
+    }),
+    check("inventory_issues_type_chk", sql`${table.issueType} IN ('sale', 'job', 'scrap', 'adjustment')`),
+  ],
+);
+
 export type LandedCostAllocationRow = typeof landedCostAllocationsTable.$inferSelect;
 export type CostLayerRow = typeof costLayersTable.$inferSelect;
 export type CogsEntryRow = typeof cogsEntriesTable.$inferSelect;
 export type PricingVarianceRow = typeof pricingVariancesTable.$inferSelect;
+export type StandardCostRow = typeof standardCostsTable.$inferSelect;
+export type CostAllocationRow = typeof costAllocationsTable.$inferSelect;
+export type InventoryReceiptRow = typeof inventoryReceiptsTable.$inferSelect;
+export type InventoryIssueRow = typeof inventoryIssuesTable.$inferSelect;

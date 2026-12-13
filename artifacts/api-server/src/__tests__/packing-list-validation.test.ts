@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import type { SupplierInvoiceRow } from "@workspace/db";
 import { comparePackingList, hashJson } from "../routes/packing-list-ingest.js";
 import {
   canonicalSupplierInvoice,
@@ -29,7 +30,7 @@ function makeCanonicalInvoice() {
     documentMimeType: null,
     documentSize: null,
     createdAt: new Date("2026-04-01T00:00:00.000Z"),
-  };
+  } as SupplierInvoiceRow;
 }
 
 function makeCanonicalMaterials() {

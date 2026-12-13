@@ -12,3 +12,4 @@
 - [Publish custom-schema migrations](publish-custom-schemas.md) — Replit Publish only diffs the public schema; keep non-public schema additions in idempotent db/production-objects.sql for the prod SQL console.
 - [Real operational metrics only](real-operational-metrics.md) — Standing rule: DAU/WAU/MAU and operational data must never include synthetic or leaked test records; clean up test activity/audit/org rows.
 - [Unit conversion 4 significant digits](unit-conversion-precision.md) — Hard rule: use 4 significant digits and canonical 1959 International Yard & Pound Agreement factors in tcf.conversion_factors.
+- [Canonical etch IDs for file & folder organization](canonical-document-ids.md) — Always use order_id, supplier_invoice_id, and supplier_packing_list_id (never vendor invoice numbers) in Drive paths and document references.
