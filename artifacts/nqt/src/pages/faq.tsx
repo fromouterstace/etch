@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { EtchPattern } from "@/components/etch-pattern";
+import { LandingFooter } from "@/components/landing-footer";
 import { LandingHeader } from "@/components/landing-header";
 
 const DISPLAY_FONT = { fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif" };
@@ -72,6 +73,7 @@ export default function FaqPage() {
           </div>
         </section>
       </main>
+      <LandingFooter />
     </div>
   );
 }

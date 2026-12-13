@@ -1,5 +1,6 @@
 import { Link } from "wouter";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { LandingFooter } from "@/components/landing-footer";
 
 const DISPLAY_FONT = { fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif" };
 
@@ -307,17 +308,7 @@ export default function OwnYourDataPage() {
         </article>
       </main>
 
-      <footer className="bg-[#0E0E0E] border-t border-white/10 py-6 text-white">
-        <div className="mx-auto flex max-w-3xl flex-col items-center justify-between gap-3 px-5 sm:flex-row sm:px-8 text-[12px] text-white/60">
-          <Link href="/" className="transition-colors hover:text-white">
-            Home
-          </Link>
-          <a href="mailto:glyph.rocks@gmail.com" className="transition-colors hover:text-white">
-            glyph.rocks@gmail.com
-          </a>
-          <p>© 2026 etch · California, USA</p>
-        </div>
-      </footer>
+      <LandingFooter />
     </div>
   );
 }
