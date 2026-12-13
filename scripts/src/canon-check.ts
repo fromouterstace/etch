@@ -62,6 +62,9 @@ const REQUIRED_RLS_TABLES = [
   "public.organization_invitations",
   "public.organization_usage_events",
   "public.user_activity_events",
+  "public.platform_feature_flags",
+  "public.platform_quota_overrides",
+  "public.platform_rate_limit_windows",
   "procurement.orders",
   "procurement.supplier_invoices",
   "procurement.supplier_invoice_items",
@@ -473,6 +476,33 @@ if (
 ) {
   failures.push(
     "Cross-org cache violation: routes/index.ts must set Cache-Control: private, no-store and Vary: Cookie on authenticated API routes",
+  );
+}
+
+// Guardrail: test helpers must clean up user_activity_events and platform_admin_audit_events so DAU/WAU/MAU never includes synthetic test data
+const testAuthHelperContent = readFileSync(
+  join(ROOT, "artifacts/api-server/src/__tests__/helpers/test-auth.ts"),
+  "utf8",
+);
+if (
+  !testAuthHelperContent.includes("userActivityEventsTable") ||
+  !testAuthHelperContent.includes("platformAdminAuditEventsTable")
+) {
+  failures.push(
+    "Operational-metrics hygiene violation: test-auth.ts must clean up user_activity_events and platform_admin_audit_events",
+  );
+}
+
+// Guardrail: master-admin operations router must require platform-admin role, trusted RLS context, and required audit reason
+const opsRouterContent = readFileSync(
+  join(ROOT, "artifacts/api-server/src/routes/super-admin-operations.ts"),
+  "utf8",
+);
+if (
+  !opsRouterContent.includes('router.use("/super-admin/operations", requirePlatformAdmin, trustedRlsContextMiddleware, requireAdminReason)')
+) {
+  failures.push(
+    "Master-admin operations guard violation: super-admin-operations.ts must enforce requirePlatformAdmin, trustedRlsContextMiddleware, and requireAdminReason",
   );
 }
 

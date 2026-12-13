@@ -178,7 +178,13 @@ describe("Super-Admin Console — Auth Guard, Overview, Suspend, Export & Delete
       const overview = (await overviewRes.json()) as {
         summary: { dau: number; abandonedCartsCount: number; incompleteOrganizations: number };
         organizations: Array<{ id: number; dau: number; abandonedCartsCount: number; abandonedCartsValueUsd: number }>;
-        incompleteSignups: Array<{ id: number; slug: string; name: string }>;
+        incompleteSignups: Array<{
+          id: number;
+          slug: string;
+          name: string;
+          ownerEmail: string | null;
+          ownerName: string | null;
+        }>;
       };
       const row = overview.organizations.find((o) => o.id === targetOrg.id);
       assert.ok(row);
@@ -186,7 +192,9 @@ describe("Super-Admin Console — Auth Guard, Overview, Suspend, Export & Delete
       assert.equal(row.abandonedCartsCount, 1);
       assert.equal(row.abandonedCartsValueUsd, 4200);
       assert.ok(!overview.organizations.some((o) => o.id === pendingOrg.id));
-      assert.ok(overview.incompleteSignups.some((org) => org.id === pendingOrg.id));
+      const pendingRow = overview.incompleteSignups.find((org) => org.id === pendingOrg.id);
+      assert.ok(pendingRow);
+      assert.ok("ownerEmail" in pendingRow && "ownerName" in pendingRow);
       assert.ok(overview.summary.incompleteOrganizations >= 1);
 
       // 3. Suspend targetOrg

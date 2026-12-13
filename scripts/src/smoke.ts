@@ -49,6 +49,13 @@ const PROTECTED_API_ROUTES = [
   "/api/oauth/stripe/start",
   "/api/oauth/stripe/callback",
   "/api/shipment-documents",
+  "/api/super-admin/operations/feature-flags",
+  "/api/super-admin/operations/quota-overrides",
+  "/api/super-admin/operations/announcements",
+  "/api/super-admin/operations/metrics",
+  "/api/super-admin/operations/jobs",
+  "/api/super-admin/operations/health",
+  "/api/super-admin/operations/pricing",
 ];
 
 const PROTECTED_POST_ROUTES = [
@@ -57,6 +64,7 @@ const PROTECTED_POST_ROUTES = [
   "/api/oauth/stripe/disconnect",
   "/api/onboarding/audit-public-inventory",
   "/api/onboarding/seed-inventory",
+  "/api/super-admin/operations/pricing/update",
 ];
 
 const CORE_WEB_ROUTES = [
@@ -99,6 +107,14 @@ async function check(name: string, fn: () => Promise<string>) {
   }
 }
 
+function findSyntheticDataProblems(leakedActivity: number, leakedAudit: number, leakedOrgs: number): string[] {
+  const problems: string[] = [];
+  if (leakedActivity !== 0) problems.push(`${leakedActivity} leaked test user_activity_events row(s) polluting DAU/WAU/MAU`);
+  if (leakedAudit !== 0) problems.push(`${leakedAudit} leaked test platform_admin_audit_events row(s)`);
+  if (leakedOrgs !== 0) problems.push(`${leakedOrgs} leaked test-org-* row(s) in organizations`);
+  return problems;
+}
+
 function findDatabaseInvariantProblems(values: number[], expectedRlsTables: number): string[] {
   const [
     orphanBundles,
@@ -111,6 +127,9 @@ function findDatabaseInvariantProblems(values: number[], expectedRlsTables: numb
     seatConstraintCount,
     superAdminTcfMemberships,
     enforcedRlsTables,
+    leakedActivity,
+    leakedAudit,
+    leakedOrgs,
   ] = values;
   const problems: string[] = [];
   if (orphanBundles !== 0) problems.push(`${orphanBundles} orphaned active bundle(s)`);
@@ -125,7 +144,7 @@ function findDatabaseInvariantProblems(values: number[], expectedRlsTables: numb
   if (enforcedRlsTables !== expectedRlsTables) {
     problems.push(`forced RLS policies on ${enforcedRlsTables}/${expectedRlsTables} tenant tables`);
   }
-  return problems;
+  return [...problems, ...findSyntheticDataProblems(leakedActivity, leakedAudit, leakedOrgs)];
 }
 
 async function fetchJson<T>(url: string): Promise<{ status: number; data: T }> {
@@ -279,44 +298,23 @@ async function main() {
           JOIN pg_namespace n ON n.oid = c.relnamespace
           JOIN pg_policy p ON p.polrelid = c.oid AND p.polname = 'tenant_isolation_policy'
           WHERE CONCAT(n.nspname, '.', c.relname) IN (${tableListSql})
-            AND c.relrowsecurity AND c.relforcerowsecurity) AS enforced_rls_tables;
+            AND c.relrowsecurity AND c.relforcerowsecurity) AS enforced_rls_tables,
+        (SELECT COUNT(*) FROM public.user_activity_events WHERE user_id LIKE 'test-%') AS leaked_test_activity,
+        (SELECT COUNT(*) FROM public.platform_admin_audit_events WHERE actor_email LIKE '%@example.test' OR actor_id LIKE 'test-%') AS leaked_test_audit,
+        (SELECT COUNT(*) FROM public.organizations WHERE slug LIKE 'test-org-%') AS leaked_test_orgs;
     `;
     const raw = execFileSync("psql", [databaseUrl, "-t", "-A", "-F", "|", "-c", query], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     }).trim();
-    const [
-      orphanBundles,
-      slabDenDrift,
-      bundleDenDrift,
-      invalidSlabStatus,
-      invalidBundleStatus,
-      orphanSupplierContacts,
-      ghostMemberships,
-      seatConstraintCount,
-      superAdminTcfMemberships,
-      enforcedRlsTables,
-    ] = raw.split("|").map(Number);
+    const values = raw.split("|").map(Number);
+    const enforcedRlsTables = values[9];
 
-    const problems = findDatabaseInvariantProblems(
-      [
-        orphanBundles,
-        slabDenDrift,
-        bundleDenDrift,
-        invalidSlabStatus,
-        invalidBundleStatus,
-        orphanSupplierContacts,
-        ghostMemberships,
-        seatConstraintCount,
-        superAdminTcfMemberships,
-        enforcedRlsTables,
-      ],
-      rlsTables.length,
-    );
+    const problems = findDatabaseInvariantProblems(values, rlsTables.length);
     if (problems.length > 0) {
       throw new Error(problems.join("; "));
     }
-    return `0 orphan bundles, 0 Den/status drift, 0 unscoped contacts, 0 ghost memberships, seat constraint active, ${enforcedRlsTables}/${rlsTables.length} forced RLS tables`;
+    return `0 orphan bundles, 0 Den/status drift, 0 unscoped contacts, 0 ghost memberships, 0 leaked test records, seat constraint active, ${enforcedRlsTables}/${rlsTables.length} forced RLS tables`;
   });
 
   const failed = results.filter((r) => !r.ok);

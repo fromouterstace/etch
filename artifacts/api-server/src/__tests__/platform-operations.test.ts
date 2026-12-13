@@ -12,6 +12,7 @@ import {
   platformJobRunsTable,
   platformQuotaOverridesTable,
   platformRateLimitWindowsTable,
+  userActivityEventsTable,
 } from "@workspace/db";
 import app from "../app.js";
 import { computeRolloutBucket, evaluateFeatureFlag } from "../lib/platformOperations.js";
@@ -228,6 +229,30 @@ describe("Platform Product Controls & Operations — API Safeguards", () => {
       createdJobIds.push(retriedBody.run.id);
       assert.equal(retriedBody.run.status, "succeeded");
 
+      // Pricing endpoint guardrails: support can read, cannot update; invalid payload returns 400
+      const pricingListRes = await fetch(
+        `${baseUrl}/api/super-admin/operations/pricing?reason=${encodeURIComponent(reason)}`,
+        { headers: support.headers },
+      );
+      assert.equal(pricingListRes.status, 200);
+      const pricingBody = (await pricingListRes.json()) as { plans: unknown[]; liveStripeConnected: boolean };
+      assert.ok(Array.isArray(pricingBody.plans));
+      assert.equal(typeof pricingBody.liveStripeConnected, "boolean");
+
+      const supportPricingWrite = await fetch(`${baseUrl}/api/super-admin/operations/pricing/update`, {
+        method: "POST",
+        headers: supportJson,
+        body: JSON.stringify({ productId: "prod_test", unitAmountCents: 9900, currency: "usd", interval: "month", reason }),
+      });
+      assert.equal(supportPricingWrite.status, 403);
+
+      const invalidPricingWrite = await fetch(`${baseUrl}/api/super-admin/operations/pricing/update`, {
+        method: "POST",
+        headers: masterJson,
+        body: JSON.stringify({ productId: "prod_test", unitAmountCents: -10, currency: "usd", interval: "month", reason }),
+      });
+      assert.equal(invalidPricingWrite.status, 400);
+
       // Verify audit trail recorded all mutations with the required reason
       const audit = await db.select().from(platformAdminAuditEventsTable).where(eq(platformAdminAuditEventsTable.reason, reason));
       const actions = audit.map((e) => e.action);
@@ -248,5 +273,12 @@ describe("Platform Product Controls & Operations — API Safeguards", () => {
       await support.cleanup();
       await cleanup();
     }
+
+    // Zero leaked synthetic test data after cleanup
+    const leakedActivity = await db
+      .select()
+      .from(userActivityEventsTable)
+      .where(eq(userActivityEventsTable.userId, support.userId));
+    assert.equal(leakedActivity.length, 0);
   });
 });

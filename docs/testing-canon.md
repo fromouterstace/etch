@@ -47,6 +47,8 @@ Every contract test, regression test, and smoke run must protect these codified 
 13. **Physical Order Parentage:** Every newly-created material order links to a same-tenant `procurement.orders` parent; child bundles inherit that parent order ID.
 14. **Supplier Contact Ownership:** Every supplier contact carries the same `organization_id` as its parent supplier, including legacy rows backfilled before RLS policies are forced.
 15. **Paid Invoice Refund Window:** Only fully paid invoice inventory in Den `3.0.0` with an elapsed, non-null snapshotted refund window moves automatically to `3.0.1`; the transition closes the invoice and quote and writes Movement Memos, while a no-refund window remains manual.
+16. **Real Operational Metrics & Zero Test-Data Leakage:** Automated tests must always clean up their `user_activity_events`, `platform_admin_audit_events`, and `test-org-*` records so DAU/WAU/MAU, signups, and audit logs never report synthetic data; `smoke` fails if any leaked test rows remain in dev Postgres.
+17. **Master-Admin Operations, Pricing & Incomplete-Signup Attribution:** `/api/super-admin/operations/*` routes require authentication, platform-admin role, trusted RLS context, and a required reason; mutations (feature flags, quota/rate-limit overrides, announcements, Stripe pricing updates, safe job retries) require `master_admin`; incomplete signups expose founder name and email.
 
 ## Commands & Validation Gates
 
