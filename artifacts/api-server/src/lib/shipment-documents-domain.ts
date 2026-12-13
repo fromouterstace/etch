@@ -6,6 +6,7 @@ export const SHIPMENT_DOC_TYPE_VALUES = [
   "fumigation_certificate",
   "cbp_form_7501",
   "freight_forwarder_invoice",
+  "pre_packing_list",
 ] as const;
 
 export type ShipmentDocType = (typeof SHIPMENT_DOC_TYPE_VALUES)[number];
@@ -91,6 +92,16 @@ export const SHIPMENT_DOC_DEFINITIONS: readonly ShipmentDocDefinition[] = [
     phaseLabel: "1.0.0 · Site 1 Arrival & Landed Cost",
     description: "Itemized ocean freight, ISF, customs entry, wharfage, drayage, and CBP duty pass-through.",
     supportsCostExtraction: true,
+  },
+  {
+    docType: "pre_packing_list",
+    label: "Supplier Pre-Packing List",
+    shortLabel: "Pre-Packing List",
+    denStage: "1.0.1",
+    movementStage: 6,
+    phaseLabel: "1.0.1 · Preliminary Slab Packing List",
+    description: "Preliminary supplier packing list (Pré Packing) issued prior to final container loading.",
+    supportsCostExtraction: false,
   },
 ] as const;
 

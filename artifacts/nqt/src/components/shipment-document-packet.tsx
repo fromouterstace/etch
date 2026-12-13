@@ -35,7 +35,8 @@ export type ShipmentDocType =
   | "certificate_of_origin"
   | "fumigation_certificate"
   | "cbp_form_7501"
-  | "freight_forwarder_invoice";
+  | "freight_forwarder_invoice"
+  | "pre_packing_list";
 
 export interface ShipmentDocDefinition {
   docType: ShipmentDocType;
@@ -313,10 +314,12 @@ async function postShipmentDocumentItem(input: {
 function SupplierShipmentDocsList({
   documents,
   definitions,
+  onPreview,
   onDelete,
 }: {
   documents: ShipmentDocumentRecord[];
   definitions: ShipmentDocDefinition[];
+  onPreview: (doc: ShipmentDocumentRecord) => void;
   onDelete: (id: number) => void;
 }) {
   if (documents.length === 0) {
@@ -333,10 +336,14 @@ function SupplierShipmentDocsList({
         const def = definitions.find((d) => d.docType === doc.docType);
         return (
           <div key={doc.id} className="p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="space-y-0.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => onPreview(doc)}
+              className="space-y-0.5 min-w-0 text-left hover:text-primary transition-colors cursor-pointer"
+            >
               <div className="flex flex-wrap items-center gap-1.5">
                 <Badge variant="secondary" className="text-[10px] font-mono">Den {doc.denStage}</Badge>
-                <span className="font-semibold">{def?.label ?? doc.docType}</span>
+                <span className="font-semibold underline-offset-2 hover:underline">{def?.label ?? doc.docType}</span>
                 {doc.containerNumber && <span className="font-mono text-[11px] text-muted-foreground">· {doc.containerNumber}</span>}
               </div>
               <div className="text-[11px] text-muted-foreground flex flex-wrap gap-2">
@@ -348,10 +355,13 @@ function SupplierShipmentDocsList({
                 {doc.totalAmountUsd != null && <span>Total: {usd(doc.totalAmountUsd)}</span>}
               </div>
               {doc.notes && <div className="text-[11px] text-muted-foreground/90">{doc.notes}</div>}
-            </div>
+            </button>
             <div className="flex items-center gap-1.5 shrink-0">
+              <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-[11px]" onClick={() => onPreview(doc)}>
+                Preview
+              </Button>
               <a href={apiUrl(doc.documentUrl)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium hover:bg-muted">
-                View PDF<ExternalLink className="h-3 w-3" />
+                Open<ExternalLink className="h-3 w-3" />
               </a>
               <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" onClick={() => onDelete(doc.id)}>
                 <Trash2 className="h-3.5 w-3.5" />
@@ -369,12 +379,14 @@ function ShipmentDocChecklistGrid({
   docsByType,
   highlightDenStage,
   onOpenIngest,
+  onPreview,
   onDelete,
 }: {
   visibleDefinitions: ShipmentDocDefinition[];
   docsByType: Map<ShipmentDocType, ShipmentDocumentRecord[]>;
   highlightDenStage?: string | null;
   onOpenIngest: (docType?: ShipmentDocType) => void;
+  onPreview: (doc: ShipmentDocumentRecord) => void;
   onDelete: (id: number) => void;
 }) {
   return (
@@ -382,16 +394,36 @@ function ShipmentDocChecklistGrid({
       {visibleDefinitions.map((def) => {
         const attached = docsByType.get(def.docType) ?? [];
         const isHighlighted = highlightDenStage === def.denStage;
+        const primaryDoc = attached[0] ?? null;
         return (
-          <div key={def.docType} className={cn("rounded-md border px-2.5 py-2 text-xs flex flex-col justify-between gap-1.5 bg-background", isHighlighted ? "border-primary/60 ring-1 ring-primary/20" : "border-border/60")}>
+          <div
+            key={def.docType}
+            className={cn(
+              "rounded-md border px-2.5 py-2 text-xs flex flex-col justify-between gap-1.5 bg-background transition-colors",
+              isHighlighted ? "border-primary/60 ring-1 ring-primary/20" : "border-border/60",
+              primaryDoc && "hover:border-primary/50",
+            )}
+          >
             <div className="flex items-start justify-between gap-2">
-              <div className="flex items-start gap-1.5 min-w-0">
+              <button
+                type="button"
+                disabled={!primaryDoc}
+                onClick={() => primaryDoc && onPreview(primaryDoc)}
+                className={cn(
+                  "flex items-start gap-1.5 min-w-0 text-left",
+                  primaryDoc ? "cursor-pointer hover:text-primary" : "cursor-default",
+                )}
+                title={primaryDoc ? `Click to view ${def.label}` : undefined}
+              >
                 {attached.length > 0 ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" /> : <Circle className="h-3.5 w-3.5 text-muted-foreground/60 shrink-0 mt-0.5" />}
                 <div className="min-w-0">
-                  <div className="font-medium leading-tight truncate">{def.shortLabel}</div>
+                  <div className={cn("font-medium leading-tight truncate", primaryDoc && "underline-offset-2 hover:underline")}>
+                    {def.shortLabel}
+                    {attached.length > 1 && <span className="ml-1 text-[10px] font-mono text-muted-foreground">({attached.length})</span>}
+                  </div>
                   <div className="text-[10px] font-mono text-muted-foreground">Den {def.denStage}</div>
                 </div>
-              </div>
+              </button>
               <Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 text-[11px] shrink-0" onClick={() => onOpenIngest(def.docType)}>
                 <Sparkles className="h-3 w-3 mr-1" />{attached.length > 0 ? "Add" : "Ingest"}
               </Button>
@@ -400,12 +432,28 @@ function ShipmentDocChecklistGrid({
               <div className="space-y-1 pl-5">
                 {attached.map((doc) => (
                   <div key={doc.id} className="flex items-center justify-between gap-1.5 text-[11px] text-muted-foreground">
-                    <a href={apiUrl(doc.documentUrl)} target="_blank" rel="noopener noreferrer" className="truncate text-primary hover:underline inline-flex items-center gap-1">
-                      <span className="truncate">{doc.documentRef || doc.fileName}</span><ExternalLink className="h-2.5 w-2.5 shrink-0" />
-                    </a>
-                    <button type="button" onClick={() => onDelete(doc.id)} className="text-muted-foreground/70 hover:text-destructive shrink-0" title="Archive document">
-                      <Trash2 className="h-3 w-3" />
+                    <button
+                      type="button"
+                      onClick={() => onPreview(doc)}
+                      className="truncate text-primary hover:underline inline-flex items-center gap-1 text-left cursor-pointer"
+                      data-testid={`button-preview-shipment-doc-${doc.id}`}
+                    >
+                      <span className="truncate">{doc.documentRef || doc.fileName}</span>
                     </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <a
+                        href={apiUrl(doc.documentUrl)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-muted-foreground hover:text-primary"
+                        title="Open in new tab"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                      <button type="button" onClick={() => onDelete(doc.id)} className="text-muted-foreground/70 hover:text-destructive" title="Archive document">
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -414,6 +462,68 @@ function ShipmentDocChecklistGrid({
         );
       })}
     </div>
+  );
+}
+
+function ShipmentDocPreviewDialog({
+  doc,
+  def,
+  onClose,
+}: {
+  doc: ShipmentDocumentRecord | null;
+  def: ShipmentDocDefinition | undefined;
+  onClose: () => void;
+}) {
+  if (!doc) return null;
+  const url = apiUrl(doc.documentUrl);
+  return (
+    <Dialog open={Boolean(doc)} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-4xl h-[85vh] flex flex-col">
+        <DialogHeader>
+          <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+            <div className="space-y-0.5 min-w-0">
+              <DialogTitle className="flex items-center gap-2 text-base">
+                <Badge variant="secondary" className="font-mono text-[10px]">Den {doc.denStage}</Badge>
+                <span className="truncate">{def?.label ?? doc.docType}</span>
+              </DialogTitle>
+              <DialogDescription className="text-xs truncate">
+                {doc.fileName}
+                {doc.documentRef ? ` · Ref: ${doc.documentRef}` : ""}
+                {doc.documentDate ? ` · ${doc.documentDate}` : ""}
+              </DialogDescription>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <a
+                href={url}
+                download={doc.fileName}
+                className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted"
+              >
+                Download
+              </a>
+              <a
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-md border bg-primary text-primary-foreground px-2.5 py-1 text-xs font-medium hover:bg-primary/90"
+              >
+                Open in New Tab
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+          </div>
+        </DialogHeader>
+        {doc.notes && (
+          <p className="text-xs text-muted-foreground bg-muted/40 rounded-md px-3 py-1.5">{doc.notes}</p>
+        )}
+        <div className="flex-1 min-h-0 rounded-md border border-border overflow-hidden bg-muted/20">
+          <iframe
+            src={url}
+            title={doc.fileName}
+            className="w-full h-full border-0 bg-white"
+          />
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -498,7 +608,7 @@ function ShipmentIngestDialog({
             <Upload className="h-6 w-6 text-primary" />
             <div className="text-sm font-medium">Click to select shipping PDFs or images (multiple files supported)</div>
             <div className="text-xs text-muted-foreground">PDF, JPG, PNG, or WEBP up to 20 MB each · Claude auto-detects document type &amp; Den stage</div>
-            <input ref={fileInputRef} type="file" multiple accept=".pdf,image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => onFilesSelected(e.target.files)} />
+            <input ref={fileInputRef} type="file" multiple accept=".pdf,.eml,image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => onFilesSelected(e.target.files)} />
           </label>
 
           {stagedItems.length > 0 && (
@@ -622,7 +732,7 @@ function ShipmentPacketHeader({
           {mode === "supplier" ? "Shipment Compliance & Customs Documents" : "Shipment Document Packet"}
         </span>
         <Badge variant="outline" className="text-[10px] font-mono">
-          {uploadedCount}/{totalSlots || (mode === "plan" ? 2 : 7)} attached
+          {uploadedCount}/{totalSlots || (mode === "plan" ? 2 : 8)} attached
         </Badge>
       </div>
       <Button type="button" size="sm" variant="default" className="h-7 text-xs gap-1.5" onClick={onOpenIngest}>
@@ -653,6 +763,7 @@ export function ShipmentDocumentPacket({
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<ShipmentDocumentRecord | null>(null);
 
   const queryParams = useMemo(
     () => buildShipmentQueryParams({ orderId, procurementPlanId, supplierId, supplierCode, containerNumber }),
@@ -873,16 +984,28 @@ export function ShipmentDocumentPacket({
           Loading shipment documents...
         </div>
       ) : mode === "supplier" ? (
-        <SupplierShipmentDocsList documents={documents} definitions={definitions} onDelete={(id) => void handleDelete(id)} />
+        <SupplierShipmentDocsList
+          documents={documents}
+          definitions={definitions}
+          onPreview={(doc) => setPreviewDoc(doc)}
+          onDelete={(id) => void handleDelete(id)}
+        />
       ) : (
         <ShipmentDocChecklistGrid
           visibleDefinitions={visibleDefinitions}
           docsByType={docsByType}
           highlightDenStage={highlightDenStage}
           onOpenIngest={openIngestDialog}
+          onPreview={(doc) => setPreviewDoc(doc)}
           onDelete={(id) => void handleDelete(id)}
         />
       )}
+
+      <ShipmentDocPreviewDialog
+        doc={previewDoc}
+        def={definitions.find((d) => d.docType === previewDoc?.docType)}
+        onClose={() => setPreviewDoc(null)}
+      />
 
       {shouldShowLandedCostCard(mode, landedCost) && (
         <LandedCostReconciliationCard

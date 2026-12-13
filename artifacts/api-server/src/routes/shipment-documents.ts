@@ -773,7 +773,13 @@ router.get("/storage/shipment-documents/:id", async (req: Request, res: Response
     const response = await objectStorageService.downloadObject(objectFile);
     res.status(response.status);
     const blockedInline = isInlineDisplayForbidden(doc.contentType);
-    res.setHeader("Content-Type", blockedInline ? "application/octet-stream" : (doc.contentType || "application/pdf"));
+    const isEml = doc.contentType === "message/rfc822" || doc.fileName.toLowerCase().endsWith(".eml");
+    const servedContentType = blockedInline
+      ? "application/octet-stream"
+      : isEml
+        ? "text/plain; charset=utf-8"
+        : (doc.contentType || "application/pdf");
+    res.setHeader("Content-Type", servedContentType);
     res.setHeader("Content-Disposition", `${blockedInline ? "attachment" : "inline"}; filename="${doc.fileName.replace(/[\r\n"]/g, "_")}"`);
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Cache-Control", "private, max-age=300");
