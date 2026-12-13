@@ -247,6 +247,78 @@ export const conversionFactorsTable = tcfSchema.table(
   ],
 );
 
+// Global deduplicated QBR Foundational Standards metadata tables (drift prevention)
+export const qbrBirthstoneTokensTable = tcfSchema.table(
+  "qbr_birthstone_tokens",
+  {
+    id: serial("id").primaryKey(),
+    tokenCode: text("token_code").notNull(),
+    identifierName: text("identifier_name").notNull(),
+    identifies: text("identifies").notNull(),
+    charLength: integer("char_length").notNull().default(3),
+    regexPattern: text("regex_pattern").notNull().default("^[A-Z0-9]{3}$"),
+    examples: text("examples").notNull().default(""),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("qbr_birthstone_tokens_code_uidx").on(table.tokenCode),
+    uniqueIndex("qbr_birthstone_tokens_ident_uidx").on(table.identifierName),
+    check("qbr_birthstone_tokens_len_chk", sql`${table.charLength} = 3`),
+  ],
+);
+
+export const qbrBirthstoneCompositionsTable = tcfSchema.table(
+  "qbr_birthstone_compositions",
+  {
+    id: serial("id").primaryKey(),
+    identifierName: text("identifier_name").notNull(),
+    formedBy: text("formed_by").notNull(),
+    charLength: integer("char_length").notNull(),
+    regexPattern: text("regex_pattern").notNull(),
+    example: text("example").notNull(),
+    readsAs: text("reads_as").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("qbr_birthstone_compositions_ident_uidx").on(table.identifierName),
+    check("qbr_birthstone_compositions_len_chk", sql`${table.charLength} IN (6, 9, 12)`),
+  ],
+);
+
+export const qbrSegmentsTable = tcfSchema.table(
+  "qbr_segments",
+  {
+    id: serial("id").primaryKey(),
+    segmentCode: text("segment_code").notNull(),
+    meaning: text("meaning").notNull(),
+    rules: text("rules").notNull(),
+    regexPattern: text("regex_pattern").notNull(),
+    example: text("example").notNull(),
+    isBirthstone: boolean("is_birthstone").notNull().default(false),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("qbr_segments_code_uidx").on(table.segmentCode)],
+);
+
+export const qbrIdentifiersTable = tcfSchema.table(
+  "qbr_identifiers",
+  {
+    id: serial("id").primaryKey(),
+    identifierName: text("identifier_name").notNull(),
+    form: text("form").notNull(),
+    example: text("example").notNull(),
+    regexPattern: text("regex_pattern").notNull(),
+    isImmutable: boolean("is_immutable").notNull().default(true),
+    description: text("description").notNull().default(""),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("qbr_identifiers_name_uidx").on(table.identifierName)],
+);
+
 export type StoneSupplierRow = typeof stoneSuppliersTable.$inferSelect;
 export type StoneClassRow = typeof stoneClassesTable.$inferSelect;
 export type StoneSpeciesRow = typeof stoneSpeciesTable.$inferSelect;
@@ -256,3 +328,7 @@ export type MaterialCodeRow = typeof materialCodesTable.$inferSelect;
 export type MaterialOrderCodeRow = typeof materialOrderCodesTable.$inferSelect;
 export type UserRoleRow = typeof userRolesTable.$inferSelect;
 export type ConversionFactorRow = typeof conversionFactorsTable.$inferSelect;
+export type QbrBirthstoneTokenRow = typeof qbrBirthstoneTokensTable.$inferSelect;
+export type QbrBirthstoneCompositionRow = typeof qbrBirthstoneCompositionsTable.$inferSelect;
+export type QbrSegmentRow = typeof qbrSegmentsTable.$inferSelect;
+export type QbrIdentifierRow = typeof qbrIdentifiersTable.$inferSelect;
