@@ -908,6 +908,11 @@ export interface Bundle {
   stageLabel: string;
   status: number;
   slabCount: number;
+  totalSqFt?: number;
+  /** @nullable */
+  totalNetKg?: number | null;
+  /** @nullable */
+  totalGrossKg?: number | null;
 }
 
 export interface BundleInput {

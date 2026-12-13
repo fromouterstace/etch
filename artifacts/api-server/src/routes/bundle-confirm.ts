@@ -21,6 +21,7 @@ import {
 import { getStageDef, resolveDenForStage } from "../lib/nqt-standards";
 import { getMaterialCatalogEntry } from "../lib/material-catalog";
 import { hashJson } from "./packing-list-ingest";
+import { loadOrderCostBasisForInvoice } from "./finance-costing";
 
 const router: IRouter = Router();
 
@@ -103,6 +104,7 @@ export type BundleVerificationInput = {
     bundleCount: number;
     slabCount: number;
   };
+  landedCostBySlabId?: Record<number, { landedCost: number; landedCostPerSqft: number }>;
 };
 
 type SignedBundleVerification = {
@@ -242,10 +244,18 @@ function formatVerifiedSlabDetail(
   item: BundleVerificationInput["packingListItems"][number] | null,
   bundle: BundleVerificationInput["bundle"],
   birthstone: BundleVerificationInput["birthstone"],
-  costPerSqFt: number,
+  fallbackCostPerSqFt: number,
+  landedCost?: { landedCost: number; landedCostPerSqft: number },
 ) {
-  const slabCost = Math.round((birthstone.defaultPricePerSqFt || 0) * slab.sqFt * 100) / 100;
-  const defaultPrice = Math.round((birthstone.defaultPricePerSqFt || 95) * slab.sqFt);
+  const costPerSqFt = landedCost != null
+    ? Math.round(landedCost.landedCostPerSqft * 100) / 100
+    : fallbackCostPerSqFt;
+  const slabCost = landedCost != null
+    ? Math.round(landedCost.landedCost * 100) / 100
+    : Math.round((birthstone.defaultPricePerSqFt || 0) * slab.sqFt * 100) / 100;
+  const defaultPrice = slabCost > 0
+    ? Math.round(slabCost * 2 * 100) / 100
+    : Math.round((birthstone.defaultPricePerSqFt || 95) * slab.sqFt * 2 * 100) / 100;
   return {
     slabId: slab.id,
     slabSeq: slab.slabSeq,
@@ -257,14 +267,14 @@ function formatVerifiedSlabDetail(
     sqFt: slab.sqFt,
     costPerSqFt,
     slabCost,
-    salesQuotePrice: slab.salesQuotePrice ?? defaultPrice,
+    salesQuotePrice: defaultPrice,
     matched: isVerifiedSlabMatched(item, bundle),
   };
 }
 
 export function verifyBundleAgainstDocuments(input: BundleVerificationInput) {
   const discrepancies: string[] = [];
-  const { bundle, container, birthstone, slabs, invoice, packingListItems } = input;
+  const { bundle, container, birthstone, slabs, invoice, packingListItems, landedCostBySlabId } = input;
 
   if (slabs.length === 0) {
     discrepancies.push(`Bundle ${bundle.qbrBundleId} has no active slabs.`);
@@ -280,12 +290,23 @@ export function verifyBundleAgainstDocuments(input: BundleVerificationInput) {
   }
 
   const itemBySlabId = new Map(packingListItems.map((item) => [item.slabId, item]));
-  const costPerSqFt = Math.round((birthstone.defaultPricePerSqFt || 0) * 100) / 100;
+  const fallbackCostPerSqFt = Math.round((birthstone.defaultPricePerSqFt || 0) * 100) / 100;
   const slabDetails = slabs.map((slab) =>
-    formatVerifiedSlabDetail(slab, itemBySlabId.get(slab.id) ?? null, bundle, birthstone, costPerSqFt),
+    formatVerifiedSlabDetail(
+      slab,
+      itemBySlabId.get(slab.id) ?? null,
+      bundle,
+      birthstone,
+      fallbackCostPerSqFt,
+      landedCostBySlabId?.[slab.id],
+    ),
   );
 
   const totalBundleCost = Math.round(slabDetails.reduce((sum, s) => sum + s.slabCost, 0) * 100) / 100;
+  const totalBundleSqFt = slabDetails.reduce((sum, s) => sum + s.sqFt, 0);
+  const costPerSqFt = totalBundleSqFt > 0
+    ? Math.round((totalBundleCost / totalBundleSqFt) * 100) / 100
+    : fallbackCostPerSqFt;
   const allSlabsAccountedFor = slabs.length > 0 && slabDetails.every((s) => s.matched);
   const refs = invoice
     ? buildDocumentRefs(invoice.containerNumber, invoice.orderCode)
@@ -455,6 +476,20 @@ async function countInvoiceBundlesAndSlabs(invoiceId: number, orgId: number) {
   };
 }
 
+async function loadLandedCostMapForInvoice(
+  orgId: number,
+  invoice: { id: number } | null,
+): Promise<Record<number, { landedCost: number; landedCostPerSqft: number }>> {
+  const map: Record<number, { landedCost: number; landedCostPerSqft: number }> = {};
+  if (!invoice) return map;
+  const costBasis = await loadOrderCostBasisForInvoice(orgId, invoice.id);
+  if (!costBasis) return map;
+  for (const s of costBasis.slabs) {
+    map[s.slabId] = { landedCost: s.landedCost, landedCostPerSqft: s.landedCostPerSqft };
+  }
+  return map;
+}
+
 async function loadBundleContext(bundleId: number, orgId: number): Promise<BundleVerificationInput | null> {
   const [bundle] = await db
     .select()
@@ -507,6 +542,7 @@ async function loadBundleContext(bundleId: number, orgId: number): Promise<Bundl
   const totals = invoice ? await countInvoiceBundlesAndSlabs(invoice.id, orgId) : { bundleCount: 0, slabCount: 0 };
   const invoiceBundleCount = totals.bundleCount;
   const invoiceSlabCount = totals.slabCount;
+  const landedCostBySlabId = await loadLandedCostMapForInvoice(orgId, invoice);
 
   return {
     bundle,
@@ -532,6 +568,7 @@ async function loadBundleContext(bundleId: number, orgId: number): Promise<Bundl
       bundleCount: invoiceBundleCount,
       slabCount: invoiceSlabCount,
     },
+    landedCostBySlabId,
   };
 }
 
@@ -601,8 +638,9 @@ function parseClaudeBundleVerdict(rawText: string): {
   summary: string;
   discrepancies: string[];
 } {
-  const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) return { summary: rawText, discrepancies: [] };
+  const cleaned = rawText.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+  const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) return { summary: cleaned, discrepancies: [] };
   try {
     const parsed = JSON.parse(jsonMatch[0]) as { summary?: unknown; discrepancies?: unknown };
     const summary = typeof parsed.summary === "string" && parsed.summary.trim() ? parsed.summary.trim() : "";
@@ -611,7 +649,11 @@ function parseClaudeBundleVerdict(rawText: string): {
       : [];
     return { summary, discrepancies };
   } catch {
-    return { summary: rawText, discrepancies: [] };
+    const summaryFallback = cleaned.match(/"summary"\s*:\s*"((?:[^"\\]|\\.)*)/);
+    return {
+      summary: summaryFallback ? summaryFallback[1]!.replace(/\\"/g, '"').trim() : cleaned,
+      discrepancies: [],
+    };
   }
 }
 
@@ -688,8 +730,8 @@ async function runClaudeBundleVerification(input: {
           `You are the ${input.storefrontName} (${input.storefrontCode}, public-facing retail storefront) intake auditor verifying a stone bundle at Den 2.0.1 (${input.storefrontCode}-DELTA) before unpacking its slabs into Den 2.0.2.`,
           "Compare the bundle and every nested slab against the linked supplier packing list, and then verify the packing list against the linked supplier invoice.",
           "IMPORTANT etch naming canon: A linked supplier packing list ref ALWAYS increments the middle integer of the supplier invoice's orderCode by +1 (for example, invoice ref FCIU6384095_126.7.THR corresponds to packing list ref FCIU6384095_126.8.THR). That +1 increment is the expected canonical linkage — NEVER flag it as a discrepancy.",
-          "Return ONLY valid JSON with keys:",
-          '- "summary": concise 2-sentence audit verdict citing the bundle ID, crate/block code, unit/bundle cost, packing list ID, and supplier invoice ID.',
+          "Return ONLY raw JSON (no markdown code fences) with keys:",
+          '- "summary": concise 2-sentence audit verdict (under 60 words) citing the bundle ID, crate/block code, landed cost, packing list ID, and supplier invoice ID.',
           '- "discrepancies": array of strings (empty array [] if everything matches cleanly).',
           "",
           JSON.stringify(input.promptPayload, null, 2),

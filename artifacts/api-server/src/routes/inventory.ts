@@ -318,10 +318,26 @@ function formatPackingListAssignment(item: typeof supplierPackingListItemsTable.
     supplierBundleCode: item.supplierBundleCode,
     supplierBlockCode: item.supplierBlockCode ?? null,
     productDescription: item.productDescription,
+    slabWidth: item.slabWidth ?? null,
+    slabHeight: item.slabHeight ?? null,
+    slabCm: item.slabCm ?? null,
+    slabSqft: item.slabSqft ?? null,
+    slabSqm: item.slabSqm ?? null,
+    slabQuantity: item.slabQuantity ?? null,
+    slabNetKg: item.slabNetKg ?? null,
+    slabGrossKg: item.slabGrossKg ?? null,
     bundleId: item.bundleId,
     bundleQbrId: item.bundleQbrId,
     slabId: item.slabId,
     slabQbrId: item.slabQbrId,
+  };
+}
+
+function formatBundleTotals(input: { totalSqFt?: number; totalNetKg?: number | null; totalGrossKg?: number | null }) {
+  return {
+    totalSqFt: input.totalSqFt ?? 0,
+    totalNetKg: input.totalNetKg ?? null,
+    totalGrossKg: input.totalGrossKg ?? null,
   };
 }
 
@@ -332,6 +348,9 @@ function formatBundleResponse(input: {
   physicalContainer?: typeof physicalContainersTable.$inferSelect;
   assignments: Array<ReturnType<typeof formatPackingListAssignment>>;
   slabCount: number;
+  totalSqFt?: number;
+  totalNetKg?: number | null;
+  totalGrossKg?: number | null;
 }) {
   const { bundle, birthstone, materialOrder, physicalContainer } = input;
   return {
@@ -355,6 +374,7 @@ function formatBundleResponse(input: {
     stageLabel: getStageDef(bundle.movementStage).warehouseEvent,
     status: bundle.status,
     slabCount: input.slabCount,
+    ...formatBundleTotals(input),
   };
 }
 
@@ -1540,9 +1560,30 @@ router.get("/bundles", async (req, res, next) => {
     const bsMap = new Map(birthstones.map((b) => [b.id, b]));
     const materialOrderMap = new Map(materialOrders.map((row) => [row.id, row]));
     const physicalContainerMap = new Map(physicalContainers.map((row) => [row.id, row]));
-    const slabCountByBundle = new Map<number, number>();
+    const slabMetricsByBundle = new Map<
+      number,
+      { count: number; sqFt: number; netKg: number; hasNetKg: boolean; grossKg: number; hasGrossKg: boolean }
+    >();
     for (const s of slabs) {
-      slabCountByBundle.set(s.bundleId, (slabCountByBundle.get(s.bundleId) ?? 0) + 1);
+      const m = slabMetricsByBundle.get(s.bundleId) ?? {
+        count: 0,
+        sqFt: 0,
+        netKg: 0,
+        hasNetKg: false,
+        grossKg: 0,
+        hasGrossKg: false,
+      };
+      m.count += 1;
+      m.sqFt += Number(s.slabSqft ?? s.sqFt ?? 0);
+      if (s.slabNetKg != null) {
+        m.netKg += Number(s.slabNetKg);
+        m.hasNetKg = true;
+      }
+      if (s.slabGrossKg != null) {
+        m.grossKg += Number(s.slabGrossKg);
+        m.hasGrossKg = true;
+      }
+      slabMetricsByBundle.set(s.bundleId, m);
     }
     const assignmentsByBundle = new Map<number, typeof packingListItems>();
     for (const item of packingListItems) {
@@ -1553,6 +1594,7 @@ router.get("/bundles", async (req, res, next) => {
 
     let result = bundles.map((bundle) => {
       const container = cMap.get(bundle.containerId);
+      const metrics = slabMetricsByBundle.get(bundle.id);
       const assignments = (assignmentsByBundle.get(bundle.id) ?? [])
         .slice()
         .sort((left, right) => left.rowNumber - right.rowNumber)
@@ -1567,7 +1609,10 @@ router.get("/bundles", async (req, res, next) => {
           ? undefined
           : physicalContainerMap.get(bundle.physicalContainerRowId),
         assignments,
-        slabCount: slabCountByBundle.get(bundle.id) ?? 0,
+        slabCount: metrics?.count ?? 0,
+        totalSqFt: metrics?.sqFt ?? 0,
+        totalNetKg: metrics?.hasNetKg ? metrics.netKg : null,
+        totalGrossKg: metrics?.hasGrossKg ? metrics.grossKg : null,
       });
     });
 

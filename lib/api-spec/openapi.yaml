@@ -3275,6 +3275,9 @@ components:
         stageLabel: { type: string }
         status: { type: integer }
         slabCount: { type: integer }
+        totalSqFt: { type: number }
+        totalNetKg: { type: ["number", "null"] }
+        totalGrossKg: { type: ["number", "null"] }
 
     BundleInput:
       type: object

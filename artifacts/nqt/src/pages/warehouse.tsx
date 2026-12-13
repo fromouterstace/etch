@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Grid3x3, LayoutDashboard, BarChart3, RotateCw, Filter, Package, Search, ArrowRight, FileText, FileUp, Sparkles, ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
-import { useGetDenMap, getGetDenMapQueryKey, useListBirthstones, useListSuppliers, useGetDashboardSummary, useListSlabs, getListSlabsQueryKey, useListBundles, useListQuotes, useAdvanceContainerStage, useAdvancePhysicalContainerStage, useAdvanceBundleStage, useAdvanceSlabStage, type Bundle, type DenSlotSummary, type SalesQuote } from "@workspace/api-client-react";
+import { useGetDenMap, getGetDenMapQueryKey, useListBirthstones, useListSuppliers, useGetDashboardSummary, useListSlabs, getListSlabsQueryKey, useListBundles, useListMovementMemos, useListQuotes, useAdvanceContainerStage, useAdvancePhysicalContainerStage, useAdvanceBundleStage, useAdvanceSlabStage, type Bundle, type DenSlotSummary, type MovementMemo, type SalesQuote } from "@workspace/api-client-react";
 import { PageHeader, Panel, Qbr, Den, Stage, Birth, ErrorState, TableSkeleton, Empty, th, td, rowCls } from "@/components/bits";
 import { SupplierPackingListIngestDialog } from "@/components/supplier-packing-list-ingest-dialog";
 import { TcfBundleConfirmDialog } from "@/components/tcf-bundle-confirm-dialog";
@@ -582,11 +582,151 @@ function WarehouseExpandedBaysPanel({
   );
 }
 
+function resolveDenDrawerWidth(selected: DenSlotSummary | null, bundleGroupCount: number): string {
+  if ((selected?.orders?.length ?? 0) > 0) return "sm:max-w-3xl";
+  if (selected?.denCode === "1.0.2" || bundleGroupCount > 0) return "sm:max-w-xl";
+  return "sm:max-w-md";
+}
+
+function DenBundleSlabRows({
+  bundleSlabs,
+  supplierSlabById,
+}: {
+  bundleSlabs: DenSlotSummary["slabs"];
+  supplierSlabById: Map<number, string>;
+}) {
+  return (
+    <div className="rounded-md border border-border/80 bg-secondary/40 divide-y divide-border/60">
+      {bundleSlabs.map((s) => {
+        const supplierSlabNo = supplierSlabById.get(s.id);
+        return (
+          <Link
+            key={s.id}
+            href={"/slabs/" + s.id}
+            data-testid={"link-den-slab-" + s.id}
+            className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs hover:bg-secondary transition-colors first:rounded-t-md last:rounded-b-md"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {supplierSlabNo && <span className="font-mono text-[11px] text-muted-foreground">#{supplierSlabNo}</span>}
+              <Qbr value={s.qbrSlabId} />
+            </div>
+            <span className="font-mono tnum text-muted-foreground shrink-0">{s.sqFt.toFixed(4)} ft²</span>
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
+function formatCrateLabel(bundle: Bundle | null | undefined): string | null {
+  if (!bundle?.supplierBundleCode) return null;
+  return bundle.supplierBlockCode
+    ? `Crate ${bundle.supplierBundleCode} · Block ${bundle.supplierBlockCode}`
+    : `Crate ${bundle.supplierBundleCode}`;
+}
+
+function DenBundleGroupHeader({
+  bundleId,
+  bundle,
+  first,
+  slabCount,
+  totalSqFt,
+}: {
+  bundleId: number;
+  bundle: Bundle | null | undefined;
+  first: DenSlotSummary["slabs"][number] | undefined;
+  slabCount: number;
+  totalSqFt: number;
+}) {
+  const title = bundle?.qbrBundleId ?? first?.qbrSlabId.replace(/\.[^.]+$/, "") ?? `Bundle #${bundleId}`;
+  const weightLine = formatBundleWeightLine(bundle?.totalNetKg, bundle?.totalGrossKg);
+  const crateLabel = formatCrateLabel(bundle);
+  return (
+    <div className="flex items-start justify-between gap-2">
+      <div>
+        <div className="font-mono font-semibold text-sm">{title}</div>
+        {first && <div className="text-xs text-muted-foreground">{first.speciesName} · {first.finishName}</div>}
+        {crateLabel && <div className="font-mono text-[11px] text-muted-foreground">{crateLabel}</div>}
+      </div>
+      <div className="text-right font-mono text-xs shrink-0">
+        <div className="font-semibold text-foreground">{(bundle?.totalSqFt ?? totalSqFt).toFixed(4)} ft²</div>
+        <div className="text-muted-foreground">{slabCount} nested {slabCount === 1 ? "slab" : "slabs"}</div>
+        {weightLine && <div className="text-[10.5px] text-muted-foreground">{weightLine}</div>}
+      </div>
+    </div>
+  );
+}
+
+function DenBundleGroupCard({
+  bundleId,
+  bundle,
+  bundleSlabs,
+  totalSqFt,
+  supplierSlabById,
+  memos,
+  renderBundleMoveControls,
+}: {
+  bundleId: number;
+  bundle: Bundle | null | undefined;
+  bundleSlabs: DenSlotSummary["slabs"];
+  totalSqFt: number;
+  supplierSlabById: Map<number, string>;
+  memos: MovementMemo[];
+  renderBundleMoveControls: (bundle: Bundle) => React.ReactNode;
+}) {
+  const first = bundleSlabs[0];
+  return (
+    <div data-testid={`den-bundle-${bundleId}`} className="border border-border rounded-lg bg-card p-3 space-y-2">
+      <DenBundleGroupHeader bundleId={bundleId} bundle={bundle} first={first} slabCount={bundleSlabs.length} totalSqFt={totalSqFt} />
+      {first && <Stage n={first.movementStage} label={first.stageLabel} />}
+      <DenBundleSlabRows bundleSlabs={bundleSlabs} supplierSlabById={supplierSlabById} />
+      <BundleMovementMemosSection memos={memos} />
+      {bundle && renderBundleMoveControls(bundle)}
+    </div>
+  );
+}
+
+function formatBundleWeightLine(netKg: number | null | undefined, grossKg: number | null | undefined): string | null {
+  const parts: string[] = [];
+  if (netKg != null) parts.push(`Net ${netKg.toFixed(2)} kg`);
+  if (grossKg != null) parts.push(`Gross ${grossKg.toFixed(2)} kg`);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+function BundleMovementMemosSection({ memos }: { memos: MovementMemo[] }) {
+  if (memos.length === 0) return null;
+  return (
+    <div className="mt-2 rounded border border-border/70 bg-background/80 px-2 py-1.5 text-[10.5px]">
+      <div className="mb-1 font-sans text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+        Movement Memos ({memos.length})
+      </div>
+      <div className="max-h-28 space-y-1 overflow-y-auto">
+        {memos.map((m) => (
+          <div key={m.id} className="flex items-start justify-between gap-2 border-t border-border/40 pt-1 first:border-t-0 first:pt-0">
+            <div className="min-w-0">
+              <div className="font-mono text-[10.5px] font-medium text-foreground">
+                v{m.version} · {m.fromDen} → {m.toDen}
+              </div>
+              <div className="truncate text-[10px] text-muted-foreground">
+                {m.eventLabel}{m.performedBy ? ` · ${m.performedBy}` : ""}
+              </div>
+            </div>
+            <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+              {new Date(m.createdAt).toLocaleDateString()}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function Den102BundlesDrawerSection({
   isLoading,
   isError,
   onRetry,
   den102Bundles,
+  memosByBundleId,
   wh1Code,
   renderBundleMoveControls,
 }: {
@@ -594,6 +734,7 @@ function Den102BundlesDrawerSection({
   isError: boolean;
   onRetry: () => void;
   den102Bundles: Bundle[];
+  memosByBundleId: Map<number, MovementMemo[]>;
   wh1Code: string;
   renderBundleMoveControls: (bundle: Bundle) => React.ReactNode;
 }) {
@@ -613,37 +754,49 @@ function Den102BundlesDrawerSection({
       <p className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs leading-relaxed text-amber-900">
         Move bundles individually: each button sends that bundle and its nested slabs to the selected {wh1Code} Den. Other bundles stay in 1.0.2.
       </p>
-      <div className="space-y-2">
-        {den102Bundles.map((bundle) => (
-          <div key={bundle.id} className="rounded-md border border-amber-200 bg-amber-50/70 p-2.5 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <span className="font-mono font-semibold text-sm">{bundle.qbrBundleId}</span>
-                {bundle.supplierBundleCode && (
-                  <div className="font-mono text-[11px] text-muted-foreground">
-                    Crate {bundle.supplierBundleCode}
-                    {bundle.supplierBlockCode ? ` · Block ${bundle.supplierBlockCode}` : ""}
-                  </div>
-                )}
-              </div>
-              <span className="text-muted-foreground">{bundle.slabCount} nested slabs</span>
-            </div>
-            {(bundle.packingListAssignments?.length ?? 0) > 0 && (
-              <div className="mt-2 rounded border border-amber-200/80 bg-white/80 px-2 py-1.5 font-mono text-[10.5px]">
-                <div className="mb-1 font-sans text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Assigned Packing-List Slabs</div>
-                <div className="max-h-32 space-y-0.5 overflow-y-auto">
-                  {bundle.packingListAssignments!.map((item) => (
-                    <div key={`${item.rowNumber}-${item.slabId}`} className="flex items-center justify-between gap-2">
-                      <span className="text-muted-foreground">#{item.supplierSlabNumber ?? item.rowNumber}</span>
-                      <span className="truncate">{item.slabQbrId}</span>
+      <div className="space-y-2.5">
+        {den102Bundles.map((bundle) => {
+          const weightLine = formatBundleWeightLine(bundle.totalNetKg, bundle.totalGrossKg);
+          const bundleMemos = memosByBundleId.get(bundle.id) ?? [];
+          return (
+            <div key={bundle.id} className="rounded-md border border-amber-200 bg-amber-50/70 p-2.5 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="font-mono font-semibold text-sm">{bundle.qbrBundleId}</span>
+                  {bundle.supplierBundleCode && (
+                    <div className="font-mono text-[11px] text-muted-foreground">
+                      Crate {bundle.supplierBundleCode}
+                      {bundle.supplierBlockCode ? ` · Block ${bundle.supplierBlockCode}` : ""}
                     </div>
-                  ))}
+                  )}
+                </div>
+                <div className="text-right font-mono text-[11px] shrink-0">
+                  <div className="font-semibold text-foreground">{(bundle.totalSqFt ?? 0).toFixed(4)} ft²</div>
+                  <div className="text-muted-foreground">{bundle.slabCount} nested slabs</div>
+                  {weightLine && <div className="text-[10.5px] text-muted-foreground">{weightLine}</div>}
                 </div>
               </div>
-            )}
-            {renderBundleMoveControls(bundle)}
-          </div>
-        ))}
+              {(bundle.packingListAssignments?.length ?? 0) > 0 && (
+                <div className="mt-2 rounded border border-amber-200/80 bg-white/80 px-2 py-1.5 font-mono text-[10.5px]">
+                  <div className="mb-1 font-sans text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Assigned Packing-List Slabs</div>
+                  <div className="max-h-36 space-y-0.5 overflow-y-auto">
+                    {bundle.packingListAssignments!.map((item) => (
+                      <div key={`${item.rowNumber}-${item.slabId}`} className="flex items-center justify-between gap-2">
+                        <span className="text-muted-foreground shrink-0">#{item.supplierSlabNumber ?? item.rowNumber}</span>
+                        <span className="truncate flex-1 text-right">{item.slabQbrId}</span>
+                        {item.slabSqft != null && (
+                          <span className="shrink-0 text-foreground/80">{item.slabSqft.toFixed(4)} ft²</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <BundleMovementMemosSection memos={bundleMemos} />
+              {renderBundleMoveControls(bundle)}
+            </div>
+          );
+        })}
       </div>
     </>
   );
@@ -1040,6 +1193,7 @@ function WarehouseDenDrawerBody(props: {
   selected: DenSlotSummary | null;
   bundles: ReturnType<typeof useListBundles>;
   den102Bundles: Bundle[];
+  memosByBundleId: Map<number, MovementMemo[]>;
   wh1: FacilityConfigSummary;
   wh2: FacilityConfigSummary;
   invoiceReviewed: Record<number, boolean>;
@@ -1068,6 +1222,7 @@ function WarehouseDenDrawerBody(props: {
         isError={props.bundles.isError}
         onRetry={() => props.bundles.refetch()}
         den102Bundles={props.den102Bundles}
+        memosByBundleId={props.memosByBundleId}
         wh1Code={props.wh1.code}
         renderBundleMoveControls={props.renderBundleMoveControls}
       />
@@ -1182,6 +1337,17 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
     [facilitiesRes, wh1, wh2],
   );
   const bundles = useListBundles();
+  const { data: bundleMemosData = [] } = useListMovementMemos({ limit: 200 });
+  const memosByBundleId = useMemo(() => {
+    const map = new Map<number, MovementMemo[]>();
+    for (const memo of bundleMemosData) {
+      if (memo.entityType !== "bundle") continue;
+      const list = map.get(memo.entityId) ?? [];
+      list.push(memo);
+      map.set(memo.entityId, list);
+    }
+    return map;
+  }, [bundleMemosData]);
   const { data: allQuotes = [] } = useListQuotes();
   const advanceContainer = useAdvanceContainerStage();
   const advancePhysicalContainer = useAdvancePhysicalContainerStage();
@@ -1663,7 +1829,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
         renderCell={(cellProps) => <Cell {...cellProps} />}
       />
       <Sheet open={!!sel} onOpenChange={(o) => !o && setSel(null)}>
-        <SheetContent className={cn("w-full", (selected?.orders?.length ?? 0) > 0 ? "sm:max-w-3xl" : "sm:max-w-md")}>
+        <SheetContent className={cn("w-full", resolveDenDrawerWidth(selected, selectedBundleGroups.length))}>
           <SheetHeader>
             <SheetTitle className="font-mono text-2xl">{selected?.denCode}</SheetTitle>
             <p className="text-sm text-muted-foreground">
@@ -1681,6 +1847,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
               selected={selected}
               bundles={bundles}
               den102Bundles={den102Bundles}
+              memosByBundleId={memosByBundleId}
               wh1={wh1}
               wh2={wh2}
               invoiceReviewed={invoiceReviewed}
@@ -1699,55 +1866,18 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
               advanceSlabPending={advanceSlab.isPending}
               onMoveSlab={moveSlabToDestination}
               renderBundleMoveControls={renderBundleMoveControls}
-              bundleGroupsNode={selectedBundleGroups.map(({ bundleId, bundle, slabs: bundleSlabs, totalSqFt, supplierSlabById }) => {
-                  const first = bundleSlabs[0];
-                  const fallbackBundleId = first?.qbrSlabId.replace(/\.[^.]+$/, "") ?? `Bundle #${bundleId}`;
-                  return (
-                    <div key={`bundle-${bundleId}`} data-testid={`den-bundle-${bundleId}`} className="border border-border rounded-lg bg-card p-3 space-y-2">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="font-mono font-semibold text-sm">{bundle?.qbrBundleId ?? fallbackBundleId}</div>
-                          {first && (
-                            <div className="text-xs text-muted-foreground">
-                              {first.speciesName} · {first.finishName}
-                            </div>
-                          )}
-                          {bundle?.supplierBundleCode && (
-                            <div className="font-mono text-[11px] text-muted-foreground">
-                              Crate {bundle.supplierBundleCode}
-                              {bundle.supplierBlockCode ? ` · Block ${bundle.supplierBlockCode}` : ""}
-                            </div>
-                          )}
-                        </div>
-                        <div className="text-right text-xs">
-                          <div className="font-medium">{bundleSlabs.length} nested {bundleSlabs.length === 1 ? "slab" : "slabs"}</div>
-                          <div className="tnum text-muted-foreground">{totalSqFt.toFixed(1)} ft²</div>
-                        </div>
-                      </div>
-                      {first && <Stage n={first.movementStage} label={first.stageLabel} />}
-                      <div className="rounded-md border border-border/80 bg-secondary/40 divide-y divide-border/60">
-                        {bundleSlabs.map((s) => {
-                          const supplierSlabNo = supplierSlabById.get(s.id);
-                          return (
-                            <Link
-                              key={s.id}
-                              href={"/slabs/" + s.id}
-                              data-testid={"link-den-slab-" + s.id}
-                              className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs hover:bg-secondary transition-colors first:rounded-t-md last:rounded-b-md"
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                {supplierSlabNo && <span className="font-mono text-[11px] text-muted-foreground">#{supplierSlabNo}</span>}
-                                <Qbr value={s.qbrSlabId} />
-                              </div>
-                              <span className="tnum text-muted-foreground shrink-0">{s.sqFt.toFixed(1)} ft²</span>
-                            </Link>
-                          );
-                        })}
-                      </div>
-                      {bundle && renderBundleMoveControls(bundle)}
-                    </div>
-                  );
-                })}
+              bundleGroupsNode={selectedBundleGroups.map(({ bundleId, bundle, slabs: bundleSlabs, totalSqFt, supplierSlabById }) => (
+                <DenBundleGroupCard
+                  key={`bundle-${bundleId}`}
+                  bundleId={bundleId}
+                  bundle={bundle}
+                  bundleSlabs={bundleSlabs}
+                  totalSqFt={totalSqFt}
+                  supplierSlabById={supplierSlabById}
+                  memos={memosByBundleId.get(bundleId) ?? []}
+                  renderBundleMoveControls={renderBundleMoveControls}
+                />
+              ))}
             />
           </div>
         </SheetContent>

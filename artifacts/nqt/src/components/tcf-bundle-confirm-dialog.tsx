@@ -196,7 +196,7 @@ function VerifySummaryCards({ report }: { report: BundleVerifyReport }) {
           Slabs Verified
         </div>
         <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-          {report.slabs.filter((s) => s.matched).length} / {report.slabs.length} slabs · {usd(report.totalBundleCost)} ({usd(report.costPerSqFt)}/ft²)
+          {report.slabs.filter((s) => s.matched).length} / {report.slabs.length} slabs · Landed {usd(report.totalBundleCost)} ({usd(report.costPerSqFt)}/ft²)
         </div>
       </div>
     </div>
@@ -334,7 +334,7 @@ export function TcfBundleConfirmDialog({
                       <th className="px-2.5 py-2 text-left font-medium">QBR Slab ID</th>
                       <th className="px-2.5 py-2 text-left font-medium">Crate / Block</th>
                       <th className="px-2.5 py-2 text-right font-medium">Sq Ft</th>
-                      <th className="px-2.5 py-2 text-right font-medium">Cost</th>
+                      <th className="px-2.5 py-2 text-right font-medium">Landed Cost</th>
                       <th className="px-2.5 py-2 text-right font-medium">Quote Price ($)</th>
                       <th className="px-2.5 py-2 text-center font-medium">Match</th>
                     </tr>
@@ -350,7 +350,7 @@ export function TcfBundleConfirmDialog({
                           {slab.supplierBundleCode ?? "—"}
                           {slab.supplierBlockCode ? ` / ${slab.supplierBlockCode}` : ""}
                         </td>
-                        <td className="px-2.5 py-1.5 text-right font-mono">{slab.sqFt.toFixed(1)}</td>
+                        <td className="px-2.5 py-1.5 text-right font-mono">{slab.sqFt.toFixed(4)}</td>
                         <td className="px-2.5 py-1.5 text-right font-mono">
                           <div>{usd(slab.slabCost)}</div>
                           <div className="text-[10px] text-muted-foreground">{usd(slab.costPerSqFt)}/ft²</div>
@@ -359,7 +359,7 @@ export function TcfBundleConfirmDialog({
                           <Input
                             type="number"
                             min={0}
-                            step="1"
+                            step="0.01"
                             aria-label={`Sales quote price for ${slab.qbrSlabId}`}
                             className="h-7 w-24 ml-auto text-right font-mono text-xs"
                             value={prices[slab.slabId] ?? String(slab.salesQuotePrice)}

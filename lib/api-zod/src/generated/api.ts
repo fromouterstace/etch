@@ -2437,7 +2437,10 @@ export const ListBundlesResponseItem = zod.object({
   "movementStage": zod.int(),
   "stageLabel": zod.string(),
   "status": zod.int(),
-  "slabCount": zod.int()
+  "slabCount": zod.int(),
+  "totalSqFt": zod.number().optional(),
+  "totalNetKg": zod.number().nullish(),
+  "totalGrossKg": zod.number().nullish()
 })
 export const ListBundlesResponse = zod.array(ListBundlesResponseItem)
 
@@ -2501,7 +2504,10 @@ export const CreateBundleResponse = zod.object({
   "movementStage": zod.int(),
   "stageLabel": zod.string(),
   "status": zod.int(),
-  "slabCount": zod.int()
+  "slabCount": zod.int(),
+  "totalSqFt": zod.number().optional(),
+  "totalNetKg": zod.number().nullish(),
+  "totalGrossKg": zod.number().nullish()
 })
 
 
@@ -2582,7 +2588,10 @@ export const AdvanceBundleStageResponse = zod.object({
   "movementStage": zod.int(),
   "stageLabel": zod.string(),
   "status": zod.int(),
-  "slabCount": zod.int()
+  "slabCount": zod.int(),
+  "totalSqFt": zod.number().optional(),
+  "totalNetKg": zod.number().nullish(),
+  "totalGrossKg": zod.number().nullish()
 })
 
 

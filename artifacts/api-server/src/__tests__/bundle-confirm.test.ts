@@ -83,6 +83,22 @@ describe("TCF Den 2.0.1 Bundle Verification — Packing List & Invoice Parity", 
     assert.equal(result.totalBundleCost, 15796);
   });
 
+  it("uses landed cost per slab and defaults salesQuotePrice to 2x landed cost", () => {
+    const result = verifyBundleAgainstDocuments(
+      makeCanonicalContext({
+        landedCostBySlabId: {
+          76: { landedCost: 2050.25, landedCostPerSqft: 28.555 },
+          77: { landedCost: 2050.25, landedCostPerSqft: 28.555 },
+        },
+      }),
+    );
+
+    assert.equal(result.slabDetails[0]!.slabCost, 2050.25);
+    assert.equal(result.slabDetails[0]!.costPerSqFt, 28.56);
+    assert.equal(result.slabDetails[0]!.salesQuotePrice, 4100.5);
+    assert.equal(result.totalBundleCost, 4100.5);
+  });
+
   it("fails packingListMatches when an active slab in the bundle has no packing-list row", () => {
     const base = makeCanonicalContext();
     const result = verifyBundleAgainstDocuments({
