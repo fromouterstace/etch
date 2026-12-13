@@ -2,6 +2,7 @@ export interface GridSlabLike {
   id: number;
   bundleId: number;
   denCode: string;
+  movementStage?: number;
   activeQuoteId?: number | null;
   activeQuoteCode?: string | null;
 }
@@ -17,6 +18,27 @@ export interface GridSlotLike<TSlab extends GridSlabLike = GridSlabLike, TOrder 
   orders: TOrder[];
 }
 
+function collectUniqueSlabs<TSlab extends GridSlabLike>(
+  slotSlabs: TSlab[],
+  allSlabs: TSlab[],
+  reservedStage?: number,
+): TSlab[] {
+  const seen = new Set<number>();
+  const slabs: TSlab[] = [];
+  const add = (slab: TSlab) => {
+    if (seen.has(slab.id)) return;
+    seen.add(slab.id);
+    slabs.push(slab);
+  };
+  for (const slab of slotSlabs) add(slab);
+  if (reservedStage != null) {
+    for (const slab of allSlabs) {
+      if (slab.activeQuoteId != null && slab.movementStage === reservedStage) add(slab);
+    }
+  }
+  return slabs;
+}
+
 export function buildZone0Rollups<TSlab extends GridSlabLike, TOrder>(
   slotMap: Map<string, GridSlotLike<TSlab, TOrder>>,
   site1Code: string,
@@ -28,6 +50,7 @@ export function buildZone0Rollups<TSlab extends GridSlabLike, TOrder>(
     whId: number;
     label: string;
     match: (denCode: string) => boolean;
+    reservedStage?: number;
   }> = [
     {
       code: "1.0.4",
@@ -52,25 +75,33 @@ export function buildZone0Rollups<TSlab extends GridSlabLike, TOrder>(
       whId: 2,
       label: `${site2Code}-HOLD-OUT: Held by active Sales Quotes`,
       match: (d) => d === "2.0.4" || d.startsWith("2.0.4.") || d.startsWith("2.11."),
+      reservedStage: 16,
     },
     {
       code: "2.0.5",
       whId: 2,
       label: `${site2Code}-OUT: Finalized on Sales Invoices`,
       match: (d) => d === "2.0.5" || d.startsWith("2.0.5.") || d.startsWith("2.12."),
+      reservedStage: 17,
     },
     {
       code: "2.0.6",
       whId: 2,
       label: "Sales Invoices In Payment",
       match: (d) => d === "2.0.6" || d === "2.13",
+      reservedStage: 18,
     },
   ];
 
   const allSlots = Array.from(slotMap.values());
+  const allSlabs = allSlots.flatMap((s) => s.slabs);
   for (const def of defs) {
     const matchedSlots = allSlots.filter((s) => def.match(s.denCode));
-    const slabs = matchedSlots.flatMap((s) => s.slabs);
+    const slabs = collectUniqueSlabs(
+      matchedSlots.flatMap((s) => s.slabs),
+      allSlabs,
+      def.reservedStage,
+    );
     const orders = matchedSlots.flatMap((s) => s.orders);
     rollups.set(def.code, {
       denCode: def.code,

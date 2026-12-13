@@ -93,7 +93,7 @@ router.get("/dashboard/summary", async (req, res, next) => {
     ).length;
     const lockedInQuotesSlabs = slabs.filter(
       (s) =>
-        (s.movementStage === 14 && s.activeQuoteId != null) ||
+        (s.whId === 2 && s.activeQuoteId != null) ||
         s.movementStage === 16 ||
         s.movementStage === 17 ||
         s.movementStage === 18,

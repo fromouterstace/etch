@@ -52,6 +52,33 @@ describe("Warehouse Grid — Zone 0 Roll-Ups, Bay Occupancy & 2.0.2 Draft Partit
     assert.equal(rollups.get("2.0.6")?.slabCount, 2);
   });
 
+  it("rolls up physical-bay reserved slabs at stages 16, 17, and 18 into 2.0.4, 2.0.5, and 2.0.6", () => {
+    const slots = new Map<string, GridSlotLike>([
+      [
+        "2.1.3",
+        {
+          denCode: "2.1.3",
+          whId: 2,
+          label: "Bay 2.1.3",
+          isVirtual: false,
+          slabCount: 3,
+          slabs: [
+            { id: 21, bundleId: 1, denCode: "2.1.3", movementStage: 16, activeQuoteId: 101 },
+            { id: 22, bundleId: 1, denCode: "2.1.3", movementStage: 17, activeQuoteId: 102 },
+            { id: 23, bundleId: 1, denCode: "2.1.3", movementStage: 18, activeQuoteId: 103 },
+          ],
+          orderCount: 0,
+          orders: [],
+        },
+      ],
+    ]);
+
+    const rollups = buildZone0Rollups(slots, "HOU", "TCF");
+    assert.deepEqual(rollups.get("2.0.4")?.slabs.map((s) => s.id), [21]);
+    assert.deepEqual(rollups.get("2.0.5")?.slabs.map((s) => s.id), [22]);
+    assert.deepEqual(rollups.get("2.0.6")?.slabs.map((s) => s.id), [23]);
+  });
+
   it("counts occupied physical bays and total slabs for any custom zone configuration", () => {
     const bayCodes = ["2.1.0", "2.1.1", "2.1.2", "2.2.0"];
     const slots = new Map<string, GridSlotLike>([

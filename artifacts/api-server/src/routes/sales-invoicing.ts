@@ -7,7 +7,7 @@ import {
   RecordInvoicePaymentParams,
   RecordInvoicePaymentResponse,
 } from "@workspace/api-zod";
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, or } from "drizzle-orm";
 import {
   db,
   movementMemosTable,
@@ -23,6 +23,11 @@ import {
   loadSlabMaterialDetails,
 } from "../lib/material-catalog";
 import {
+  claimReservedSlabRow,
+  lockAvailableShowroomSlabs,
+  releaseReservedSlabRow,
+} from "../lib/slab-reservation";
+import {
   QUOTE_STAGE_LABELS,
   buildInvoiceCode,
   deriveThreeLetterInitials,
@@ -31,7 +36,7 @@ import {
   resolveDenForStage,
 } from "../lib/nqt-standards";
 import { sendSalesInvoiceEmail, type QuoteEmailResult } from "../lib/gmail-sender";
-import { computeQuotePricing, parseShowroomDen } from "./sales-quote-builder";
+import { computeQuotePricing } from "./sales-quote-builder";
 import { getOrCreateAppSettings, loadDecryptedPaymentProvider } from "./settings";
 import { PAYMENT_PROVIDER_REGISTRY } from "../lib/payment-providers";
 import { getFacilityZoneCounts } from "../lib/facilities";
@@ -42,8 +47,6 @@ import {
 } from "../lib/sales-invoice-ledger";
 
 const router: IRouter = Router();
-
-const SHOWROOM_DEN_PATTERN = /^2\.([1-9]|10)\.[0-9]$/;
 
 export function nextInvoiceSequenceForRepDate(
   existingInvoiceCodes: Array<string | null | undefined>,
@@ -454,8 +457,11 @@ async function transitionPaidInvoiceSlabsToSold(input: {
         inArray(slabsTable.id, slabIds),
         eq(slabsTable.status, 1),
         eq(slabsTable.whId, 2),
-        eq(slabsTable.denCode, `2.0.5.${input.invoice.invoiceCode}`),
-        eq(slabsTable.movementStage, 17),
+        or(
+          eq(slabsTable.activeQuoteId, input.invoice.sourceQuoteId),
+          eq(slabsTable.denCode, `2.0.5.${input.invoice.invoiceCode}`),
+        ),
+        inArray(slabsTable.movementStage, [17, 18]),
       ),
     );
   for (const slab of slabsToSell) {
@@ -466,7 +472,6 @@ async function transitionPaidInvoiceSlabsToSold(input: {
         and(
           eq(slabsTable.id, slab.id),
           eq(slabsTable.organizationId, input.organizationId),
-          eq(slabsTable.denCode, `2.0.5.${input.invoice.invoiceCode}`),
         ),
       );
     await recordSlabMemo({
@@ -615,20 +620,6 @@ function isPositiveInt(value: number): boolean {
   return Number.isInteger(value) && value > 0;
 }
 
-function isShowroomSlabAvailable(slab: {
-  whId: number;
-  movementStage: number;
-  activeQuoteId: number | null;
-  denCode: string;
-}): boolean {
-  return (
-    slab.whId === 2 &&
-    slab.movementStage === 15 &&
-    slab.activeQuoteId == null &&
-    SHOWROOM_DEN_PATTERN.test(slab.denCode)
-  );
-}
-
 function formatAddedSlabDescription(
   bs: { stoneSpeciesName?: string; stoneClassName?: string; stoneFinishName?: string } | undefined,
   slab: { qbrSlabId: string; sqFt: number },
@@ -667,20 +658,12 @@ router.post("/invoices/:quoteId/add-slab", async (req, res, next) => {
       return;
     }
 
-    const [slab] = await db
-      .select()
-      .from(slabsTable)
-      .where(and(eq(slabsTable.id, slabId), eq(slabsTable.organizationId, req.tenant!.organizationId)));
-    if (!slab || slab.status !== 1) {
-      res.status(404).json({ error: "Slab not found." });
+    const locked = await lockAvailableShowroomSlabs(req.tenant!.organizationId, [slabId]);
+    if (!locked.ok) {
+      res.status(locked.status).json({ error: locked.error });
       return;
     }
-    if (!isShowroomSlabAvailable(slab)) {
-      res.status(409).json({
-        error: `Slab ${slab.qbrSlabId} is not available in TCF Showroom Dens 2.(1-10).(0-9).`,
-      });
-      return;
-    }
+    const slab = locked.slabs[0]!;
 
     const materialDetails = (await loadSlabMaterialDetails(quote.organizationId, [slab])).get(slab.id);
     const price = resolveAddedSlabPrice(slab, materialDetails);
@@ -692,28 +675,17 @@ router.post("/invoices/:quoteId/add-slab", async (req, res, next) => {
     const oddNums = existingItems.filter((i) => i.lineType === "inventory").map((i) => i.lineNumber);
     const nextOddLine = oddNums.length > 0 ? Math.max(...oddNums) + 2 : 1;
 
-    const { wh2ZoneCount } = await getFacilityZoneCounts(
-      req.tenant!.organizationId,
-      req.tenant!.organizationName,
-    );
-    const resolvedQuoteDen = resolveDenForStage(16, {
-      quoteCode: quote.quoteCode,
-      zoneCount: wh2ZoneCount,
+    const claimed = await claimReservedSlabRow({
+      organizationId: quote.organizationId,
+      slab,
+      quoteId: quote.id,
+      nextStage: 16,
+      retailPrice: price,
     });
-    const quoteDen = resolvedQuoteDen.denCode;
-    await db
-      .update(slabsTable)
-      .set({
-        originalDenCode: slab.denCode,
-        denCode: quoteDen,
-        whId: 2,
-        whLocationId: resolvedQuoteDen.whLocationId,
-        whSlot: null,
-        movementStage: 16,
-        activeQuoteId: quote.id,
-        slabSetRetailPrice: price,
-      })
-      .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.organizationId, quote.organizationId)));
+    if (!claimed) {
+      res.status(409).json({ error: `Slab ${slab.qbrSlabId} was just reserved by another quote.` });
+      return;
+    }
 
     await db.insert(quoteLineItemsTable).values({
       organizationId: quote.organizationId,
@@ -730,10 +702,10 @@ router.post("/invoices/:quoteId/add-slab", async (req, res, next) => {
       slabId: slab.id,
       slabRef: slab.qbrSlabId,
       fromDen: slab.denCode,
-      toDen: quoteDen,
+      toDen: slab.denCode,
       fromStage: 15,
       toStage: 16,
-      eventLabel: `Added to Sales Quote ${quote.quoteCode} during Invoicing`,
+      eventLabel: `Added to Sales Quote ${quote.quoteCode} during Invoicing — reserved at Bay ${slab.denCode}`,
       performedBy,
       notes: `Attached to ${quote.quoteCode} before finalizing Sales Invoice.`,
     });
@@ -808,18 +780,10 @@ router.delete("/invoices/:quoteId/remove-slab/:slabId", async (req, res, next) =
       return;
     }
 
-    const restored = parseShowroomDen(slab.originalDenCode);
-    await db
-      .update(slabsTable)
-      .set({
-        denCode: restored.denCode,
-        whId: 2,
-        whLocationId: restored.whLocationId,
-        whSlot: restored.whSlot,
-        movementStage: 15,
-        activeQuoteId: null,
-      })
-      .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.organizationId, quote.organizationId)));
+    const releasedDen = await releaseReservedSlabRow({
+      organizationId: quote.organizationId,
+      slab,
+    });
 
     await db
       .delete(quoteLineItemsTable)
@@ -836,12 +800,12 @@ router.delete("/invoices/:quoteId/remove-slab/:slabId", async (req, res, next) =
       slabId: slab.id,
       slabRef: slab.qbrSlabId,
       fromDen: slab.denCode,
-      toDen: restored.denCode,
+      toDen: releasedDen,
       fromStage: slab.movementStage,
       toStage: 15,
       eventLabel: `Removed from Sales Quote ${quote.quoteCode} during Invoicing`,
       performedBy,
-      notes: `Returned to Showroom Den ${restored.denCode}.`,
+      notes: `Reservation released at Showroom Bay ${releasedDen}.`,
     });
 
     const remainingItems = await db
@@ -931,13 +895,7 @@ async function moveSlabsToInvoiceDen(input: {
   for (const slab of input.attachedSlabs) {
     await db
       .update(slabsTable)
-      .set({
-        denCode: invoiceDen,
-        whId: 2,
-        whLocationId: input.resolvedInvoiceDen.whLocationId,
-        whSlot: null,
-        movementStage: 17,
-      })
+      .set({ movementStage: 17 })
       .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.organizationId, input.organizationId)));
 
     await recordSlabMemo({
@@ -945,10 +903,10 @@ async function moveSlabsToInvoiceDen(input: {
       slabId: slab.id,
       slabRef: slab.qbrSlabId,
       fromDen: slab.denCode,
-      toDen: invoiceDen,
+      toDen: slab.denCode,
       fromStage: slab.movementStage,
       toStage: 17,
-      eventLabel: `Finalized Sales Invoice ${input.invoiceCode} — Moved to ${invoiceDen}`,
+      eventLabel: `Finalized Sales Invoice ${input.invoiceCode} — Reserved at Bay ${slab.denCode} (${invoiceDen})`,
       performedBy: input.performedBy,
       notes: `Converted from Sales Quote ${input.quoteCode} (${input.attachedSlabs.length} slab(s)) for ${input.clientName}.`,
     });

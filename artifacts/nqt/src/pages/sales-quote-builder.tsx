@@ -536,12 +536,12 @@ function BuilderStep2Slabs({
                 <div className="min-w-0">
                   <div className="font-mono font-medium truncate">{item.qbrSlabId}</div>
                   <div className="text-[11px] text-muted-foreground truncate">
-                    {item.originalDenCode ? `From Den ${item.originalDenCode} → 2.0.2` : "Held in 2.0.2"} · {usd(item.amount)}
+                    {item.originalDenCode ? `Reserved at Bay ${item.originalDenCode}` : "Reserved on draft"} · {usd(item.amount)}
                   </div>
                 </div>
                 {item.slabId != null && (
                   <Button size="sm" variant="ghost" className="h-7 text-xs text-destructive hover:bg-destructive/10 shrink-0" disabled={busy !== null} onClick={() => onReleaseSlab(item.slabId!)}>
-                    <Undo2 className="h-3.5 w-3.5" />Return to {item.originalDenCode ?? "Showroom"}
+                    <Undo2 className="h-3.5 w-3.5" />Release hold
                   </Button>
                 )}
               </div>

@@ -14,6 +14,11 @@ import {
   loadSlabMaterialDetails,
 } from "../lib/material-catalog";
 import {
+  claimReservedSlabRow,
+  lockAvailableShowroomSlabs,
+  releaseReservedSlabRow,
+} from "../lib/slab-reservation";
+import {
   QUOTE_STAGE_LABELS,
   buildQuoteCode,
   deriveThreeLetterInitials,
@@ -378,20 +383,6 @@ function isPositiveInt(value: number): boolean {
   return Number.isInteger(value) && value > 0;
 }
 
-function isSlabAvailableInShowroom(slab: {
-  whId: number;
-  movementStage: number;
-  activeQuoteId: number | null;
-  denCode: string;
-}): boolean {
-  return (
-    slab.whId === 2 &&
-    slab.movementStage === 15 &&
-    slab.activeQuoteId == null &&
-    SHOWROOM_DEN_PATTERN.test(slab.denCode)
-  );
-}
-
 function formatSlabLineDescription(
   bs: { stoneSpeciesName?: string; stoneClassName?: string; stoneFinishName?: string } | undefined,
   slab: { qbrSlabId: string; sqFt: number },
@@ -434,20 +425,12 @@ router.post("/quotes/:id/attach-slab", async (req, res, next) => {
       return;
     }
 
-    const [slab] = await db
-      .select()
-      .from(slabsTable)
-      .where(and(eq(slabsTable.id, slabId), eq(slabsTable.organizationId, req.tenant!.organizationId)));
-    if (!slab || slab.status !== 1) {
-      res.status(404).json({ error: "Slab not found." });
+    const locked = await lockAvailableShowroomSlabs(req.tenant!.organizationId, [slabId]);
+    if (!locked.ok) {
+      res.status(locked.status).json({ error: locked.error });
       return;
     }
-    if (!isSlabAvailableInShowroom(slab)) {
-      res.status(409).json({
-        error: `Slab ${slab.qbrSlabId} is no longer available in TCF Showroom Dens 2.(1-10).(0-9).`,
-      });
-      return;
-    }
+    const slab = locked.slabs[0]!;
 
     const materialDetails = (await loadSlabMaterialDetails(quote.organizationId, [slab])).get(slab.id);
     const price = resolveAttachSlabPrice(slab, materialDetails);
@@ -459,19 +442,17 @@ router.post("/quotes/:id/attach-slab", async (req, res, next) => {
     const oddNums = existingItems.filter((i) => i.lineType === "inventory").map((i) => i.lineNumber);
     const nextOddLine = oddNums.length > 0 ? Math.max(...oddNums) + 2 : 1;
 
-    await db
-      .update(slabsTable)
-      .set({
-        originalDenCode: slab.denCode,
-        denCode: "2.0.2",
-        whId: 2,
-        whLocationId: 0,
-        whSlot: 2,
-        movementStage: 14,
-        activeQuoteId: quote.id,
-        slabSetRetailPrice: price,
-      })
-      .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.organizationId, quote.organizationId)));
+    const claimed = await claimReservedSlabRow({
+      organizationId: quote.organizationId,
+      slab,
+      quoteId: quote.id,
+      nextStage: 15,
+      retailPrice: price,
+    });
+    if (!claimed) {
+      res.status(409).json({ error: `Slab ${slab.qbrSlabId} was just reserved by another quote.` });
+      return;
+    }
 
     await db.insert(quoteLineItemsTable).values({
       organizationId: quote.organizationId,
@@ -488,12 +469,12 @@ router.post("/quotes/:id/attach-slab", async (req, res, next) => {
       slabId: slab.id,
       slabRef: slab.qbrSlabId,
       fromDen: slab.denCode,
-      toDen: "2.0.2",
+      toDen: slab.denCode,
       fromStage: 15,
-      toStage: 14,
-      eventLabel: `Temporary Hold — Attached to Draft Sales Quote ${quote.quoteCode}`,
+      toStage: 15,
+      eventLabel: `Temporary Hold — Reserved on Draft Sales Quote ${quote.quoteCode}`,
       performedBy,
-      notes: `Removed from ${slab.denCode} and public /onsite-inventory while draft ${quote.quoteCode} is open.`,
+      notes: `Physical location preserved at Bay ${slab.denCode}; removed from public /onsite-inventory while draft ${quote.quoteCode} is open.`,
     });
 
     await recalculateTotals(quote.id, quote.organizationId);
@@ -541,18 +522,10 @@ router.delete("/quotes/:id/attach-slab/:slabId", async (req, res, next) => {
       return;
     }
 
-    const restored = parseShowroomDen(slab.originalDenCode);
-    await db
-      .update(slabsTable)
-      .set({
-        denCode: restored.denCode,
-        whId: 2,
-        whLocationId: restored.whLocationId,
-        whSlot: restored.whSlot,
-        movementStage: 15,
-        activeQuoteId: null,
-      })
-      .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.organizationId, quote.organizationId)));
+    const releasedDen = await releaseReservedSlabRow({
+      organizationId: quote.organizationId,
+      slab,
+    });
 
     await db
       .delete(quoteLineItemsTable)
@@ -569,12 +542,12 @@ router.delete("/quotes/:id/attach-slab/:slabId", async (req, res, next) => {
       slabId: slab.id,
       slabRef: slab.qbrSlabId,
       fromDen: slab.denCode,
-      toDen: restored.denCode,
+      toDen: releasedDen,
       fromStage: slab.movementStage,
       toStage: 15,
       eventLabel: `Released from Draft Sales Quote ${quote.quoteCode}`,
       performedBy,
-      notes: `Returned to original TCF Showroom Den ${restored.denCode}.`,
+      notes: `Reservation released at Showroom Bay ${releasedDen}.`,
     });
 
     await recalculateTotals(quoteId, quote.organizationId);
@@ -621,33 +594,25 @@ router.post("/quotes/:id/cancel-draft", async (req, res, next) => {
 
     const releasedSlabs: Array<{ slabId: number; qbrSlabId: string; restoredDen: string }> = [];
     for (const slab of heldSlabs) {
-      const restored = parseShowroomDen(slab.originalDenCode);
-      await db
-        .update(slabsTable)
-        .set({
-          denCode: restored.denCode,
-          whId: 2,
-          whLocationId: restored.whLocationId,
-          whSlot: restored.whSlot,
-          movementStage: 15,
-          activeQuoteId: null,
-        })
-        .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.organizationId, quote.organizationId)));
+      const releasedDen = await releaseReservedSlabRow({
+        organizationId: quote.organizationId,
+        slab,
+      });
 
       await recordSlabMemo({
         organizationId: quote.organizationId,
         slabId: slab.id,
         slabRef: slab.qbrSlabId,
         fromDen: slab.denCode,
-        toDen: restored.denCode,
+        toDen: releasedDen,
         fromStage: slab.movementStage,
         toStage: 15,
-        eventLabel: `Cancelled Draft Sales Quote ${quote.quoteCode} — Returned to ${restored.denCode}`,
+        eventLabel: `Cancelled Draft Sales Quote ${quote.quoteCode} — Released at Bay ${releasedDen}`,
         performedBy,
         notes: "Sales rep cancelled unfinalized draft; slab restored to showroom availability.",
       });
 
-      releasedSlabs.push({ slabId: slab.id, qbrSlabId: slab.qbrSlabId, restoredDen: restored.denCode });
+      releasedSlabs.push({ slabId: slab.id, qbrSlabId: slab.qbrSlabId, restoredDen: releasedDen });
     }
 
     await db
@@ -742,13 +707,7 @@ async function moveHeldSlabsToQuoteDen(input: {
   for (const slab of input.heldSlabs) {
     await db
       .update(slabsTable)
-      .set({
-        denCode: quoteDen,
-        whId: 2,
-        whLocationId: input.resolvedQuoteDen.whLocationId,
-        whSlot: null,
-        movementStage: 16,
-      })
+      .set({ movementStage: 16 })
       .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.organizationId, input.organizationId)));
 
     await recordSlabMemo({
@@ -756,10 +715,10 @@ async function moveHeldSlabsToQuoteDen(input: {
       slabId: slab.id,
       slabRef: slab.qbrSlabId,
       fromDen: slab.denCode,
-      toDen: quoteDen,
+      toDen: slab.denCode,
       fromStage: slab.movementStage,
       toStage: 16,
-      eventLabel: `Finalized Sales Quote ${input.quoteCode} — Bundled to ${quoteDen}`,
+      eventLabel: `Finalized Sales Quote ${input.quoteCode} — Reserved at Bay ${slab.denCode} (${quoteDen})`,
       performedBy: input.performedBy,
       notes: `Bundled with ${input.heldSlabs.length} slab(s) for ${input.clientName}.`,
     });
