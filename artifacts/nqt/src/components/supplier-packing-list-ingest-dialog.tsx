@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   FileText,
   Loader2,
+  Package,
   ShieldCheck,
   Sparkles,
   Upload,
@@ -20,6 +21,7 @@ import {
 import { useAuth } from "@workspace/replit-auth-web";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useOperator } from "@/lib/operator";
@@ -76,115 +78,251 @@ function openPackingListAuthLogin(auth: ReturnType<typeof useAuth>) {
   auth.login(window.location.pathname);
 }
 
+interface PackingListQcApprovals {
+  identityConfirmed: boolean;
+  bundlesSlabsConfirmed: boolean;
+  photosReviewed: boolean;
+}
+
+const INITIAL_QC_APPROVALS: PackingListQcApprovals = {
+  identityConfirmed: false,
+  bundlesSlabsConfirmed: false,
+  photosReviewed: false,
+};
+
+function allQcApproved(qc: PackingListQcApprovals): boolean {
+  return qc.identityConfirmed && qc.bundlesSlabsConfirmed && qc.photosReviewed;
+}
+
+interface GroupedBundleSlabs {
+  bundleId: number;
+  bundleQbrId: string;
+  supplierBundleCode: string;
+  supplierBlockCode: string | null;
+  slabs: PackingListIngestResult["slabItems"];
+  totalSqFt: number;
+  totalSqM: number;
+}
+
+function groupSlabsByBundle(items: PackingListIngestResult["slabItems"]): GroupedBundleSlabs[] {
+  const byBundle = new Map<number, GroupedBundleSlabs>();
+  for (const item of items) {
+    const existing = byBundle.get(item.bundleId);
+    if (existing) {
+      existing.slabs.push(item);
+      existing.totalSqFt += item.slabSqft ?? 0;
+      existing.totalSqM += item.slabSqm ?? 0;
+    } else {
+      byBundle.set(item.bundleId, {
+        bundleId: item.bundleId,
+        bundleQbrId: item.bundleQbrId,
+        supplierBundleCode: item.supplierBundleCode,
+        supplierBlockCode: item.supplierBlockCode ?? null,
+        slabs: [item],
+        totalSqFt: item.slabSqft ?? 0,
+        totalSqM: item.slabSqm ?? 0,
+      });
+    }
+  }
+  return Array.from(byBundle.values());
+}
+
+function QcApprovalCheckbox({
+  id,
+  checked,
+  label,
+  onChange,
+}: {
+  id: string;
+  checked: boolean;
+  label: string;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label
+      htmlFor={id}
+      className="flex items-start gap-2.5 rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-xs leading-relaxed text-foreground cursor-pointer hover:bg-muted/50"
+    >
+      <Checkbox
+        id={id}
+        data-testid={id}
+        checked={checked}
+        onCheckedChange={(val) => onChange(val === true)}
+        className="mt-0.5"
+      />
+      <span>{label}</span>
+    </label>
+  );
+}
+
+function BundleWithNestedSlabsCard({ group }: { group: GroupedBundleSlabs }) {
+  return (
+    <div className="rounded-lg border border-border bg-background overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/40 px-3 py-2 border-b border-border/60">
+        <div>
+          <div className="font-mono text-xs font-semibold text-foreground">{group.bundleQbrId}</div>
+          <div className="font-mono text-[11px] text-muted-foreground">
+            Crate {group.supplierBundleCode}
+            {group.supplierBlockCode ? ` · Block ${group.supplierBlockCode}` : ""}
+            {` · bundle_id ${group.bundleId}`}
+          </div>
+        </div>
+        <div className="text-right font-mono text-[11px]">
+          <div className="font-semibold text-foreground">
+            {group.slabs.length} {group.slabs.length === 1 ? "slab" : "slabs"}
+          </div>
+          <div className="text-muted-foreground">
+            {group.totalSqFt.toFixed(2)} ft² · {group.totalSqM.toFixed(3)} m²
+          </div>
+        </div>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-[11px]">
+          <thead className="bg-muted/20 text-left text-[10px] uppercase tracking-wide text-muted-foreground border-b border-border/50">
+            <tr>
+              <th className="px-2.5 py-1.5">Assigned Slab ID</th>
+              <th className="px-2.5 py-1.5">Supplier Slab #</th>
+              <th className="px-2.5 py-1.5">W × H (in)</th>
+              <th className="px-2.5 py-1.5">CM</th>
+              <th className="px-2.5 py-1.5 text-right">SqFt / SqMt</th>
+              <th className="px-2.5 py-1.5 text-right">Net / Gross Kg</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border/40 font-mono">
+            {group.slabs.map((item) => (
+              <tr key={`${item.rowNumber}-${item.slabId}`} className="hover:bg-muted/20">
+                <td className="px-2.5 py-1.5 font-medium text-foreground">{item.slabQbrId}</td>
+                <td className="px-2.5 py-1.5 text-muted-foreground">{item.supplierSlabNumber ?? "—"}</td>
+                <td className="px-2.5 py-1.5">
+                  {item.slabWidth != null && item.slabHeight != null ? `${item.slabWidth.toFixed(2)} × ${item.slabHeight.toFixed(2)}` : "—"}
+                </td>
+                <td className="px-2.5 py-1.5">{item.slabCm != null ? item.slabCm.toFixed(1) : "—"}</td>
+                <td className="px-2.5 py-1.5 text-right">
+                  {item.slabSqft != null ? item.slabSqft.toFixed(2) : "—"} / {item.slabSqm != null ? item.slabSqm.toFixed(4) : "—"}
+                </td>
+                <td className="px-2.5 py-1.5 text-right">
+                  {item.slabNetKg != null ? item.slabNetKg.toFixed(2) : "—"} / {item.slabGrossKg != null ? item.slabGrossKg.toFixed(2) : "—"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function PackingListReviewStep({
   analysis,
   effectiveInvoiceId,
   photoTargets,
+  qcApprovals,
+  onQcChange,
   onAllAssignedChange,
 }: {
   analysis: PackingListIngestResult;
   effectiveInvoiceId: number | null;
   photoTargets: BundlePhotoTarget[];
+  qcApprovals: PackingListQcApprovals;
+  onQcChange: (patch: Partial<PackingListQcApprovals>) => void;
   onAllAssignedChange: (ok: boolean) => void;
 }) {
   const matched = analysis.identityMatches && analysis.countsMatch;
+  const bundleGroups = useMemo(() => groupSlabsByBundle(analysis.slabItems), [analysis.slabItems]);
+
   return (
     <div className="max-h-[65vh] space-y-4 overflow-y-auto pr-1">
-      <div className={`rounded-lg border p-3 ${matched ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30" : "border-amber-300 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30"}`}>
-        <div className="flex items-center gap-2 font-semibold">
-          {matched ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <XCircle className="h-4 w-4 text-amber-600" />}
-          {matched ? "Packing list matches the invoice" : "Packing list cannot be saved yet"}
+      <div className={`rounded-lg border p-3 ${matched ? "border-blue-200 bg-blue-50/70 dark:border-blue-900 dark:bg-blue-950/30" : "border-amber-300 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30"}`}>
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-blue-700 dark:text-blue-300">
+          {matched ? <Sparkles className="h-3.5 w-3.5" /> : <XCircle className="h-4 w-4 text-amber-600" />}
+          {matched ? "Claude Analysis Summary" : "Packing list cannot be committed yet"}
         </div>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Invoice {analysis.invoiceNumber} · Container {analysis.containerNumber}
-          {analysis.packingListNumber ? ` · Packing list ${analysis.packingListNumber}` : ""}
-        </p>
-        <p className="mt-2 text-sm">{analysis.summary}</p>
+        <p className="mt-1.5 text-xs leading-relaxed text-foreground">{analysis.summary}</p>
       </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-lg border p-3">
-          <div className="text-xs uppercase tracking-wide text-muted-foreground">Invoice expects</div>
-          <div className="mt-1 font-mono font-semibold">
-            {analysis.expectedTotals.bundleCount} crates · {analysis.expectedTotals.slabCount} slabs
-          </div>
-        </div>
-        <div className="rounded-lg border p-3">
-          <div className="text-xs uppercase tracking-wide text-muted-foreground">Packing list reads</div>
-          <div className="mt-1 font-mono font-semibold">
-            {analysis.reportedTotals.bundleCount} crates · {analysis.reportedTotals.slabCount} slabs
-          </div>
-        </div>
-      </div>
-
-      <BundlePhotoAssignment
-        invoiceId={effectiveInvoiceId ?? 0}
-        requiredBundles={photoTargets}
-        onAllAssignedChange={onAllAssignedChange}
-      />
-
-      <div className="space-y-2">
-        {analysis.lineItems.map((line, index) => (
-          <div key={`${line.materialOrderCode}-${index}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
-            <div>
-              <div className="font-mono font-semibold">{line.materialOrderCode || "Unmatched material"}</div>
-              <div className="text-muted-foreground">{line.materialDescription || "No description extracted"}</div>
-              {line.supplierBundleCodes.length > 0 && (
-                <div className="mt-1 font-mono text-xs text-muted-foreground">
-                  Supplier crates: {line.supplierBundleCodes.join(", ")}
-                </div>
-              )}
-            </div>
-            <div className="text-right font-mono">{line.bundleCount} crates · {line.slabCount} slabs</div>
-          </div>
-        ))}
-      </div>
-
-      {analysis.slabItems.length > 0 && (
-        <div className="space-y-2">
-          <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Audit Assignment Preview ({analysis.slabItems.length} slab rows mapped)
-          </div>
-          <div className="max-h-56 overflow-auto rounded-lg border">
-            <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 bg-muted/90 font-medium text-muted-foreground">
-                <tr>
-                  <th className="px-2.5 py-1.5">Row</th><th className="px-2.5 py-1.5">Slab No</th><th className="px-2.5 py-1.5">Bundle</th>
-                  <th className="px-2.5 py-1.5">W × H (in)</th><th className="px-2.5 py-1.5">CM</th><th className="px-2.5 py-1.5">SqFt / SqMt</th>
-                  <th className="px-2.5 py-1.5">Net / Gross Kg</th><th className="px-2.5 py-1.5">Assigned Bundle ID</th><th className="px-2.5 py-1.5">Assigned Slab ID</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y font-mono">
-                {analysis.slabItems.map((item) => (
-                  <tr key={`${item.rowNumber}-${item.slabId}`}>
-                    <td className="px-2.5 py-1.5 text-muted-foreground">{item.rowNumber}</td>
-                    <td className="px-2.5 py-1.5">{item.supplierSlabNumber ?? "—"}</td>
-                    <td className="px-2.5 py-1.5">{item.supplierBundleCode}</td>
-                    <td className="px-2.5 py-1.5">
-                      {item.slabWidth != null && item.slabHeight != null ? `${item.slabWidth.toFixed(2)} × ${item.slabHeight.toFixed(2)}` : "—"}
-                    </td>
-                    <td className="px-2.5 py-1.5">{item.slabCm != null ? item.slabCm.toFixed(1) : "—"}</td>
-                    <td className="px-2.5 py-1.5">
-                      {item.slabSqft != null ? item.slabSqft.toFixed(2) : "—"} / {item.slabSqm != null ? item.slabSqm.toFixed(4) : "—"}
-                    </td>
-                    <td className="px-2.5 py-1.5">
-                      {item.slabNetKg != null ? item.slabNetKg.toFixed(2) : "—"} / {item.slabGrossKg != null ? item.slabGrossKg.toFixed(2) : "—"}
-                    </td>
-                    <td className="px-2.5 py-1.5">{item.bundleQbrId}</td>
-                    <td className="px-2.5 py-1.5">{item.slabQbrId}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
 
       {analysis.mismatches.length > 0 && (
-        <ul className="list-disc space-y-1 rounded-lg border border-amber-200 bg-amber-50/60 p-4 pl-8 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+        <ul className="list-disc space-y-1 rounded-lg border border-amber-200 bg-amber-50/60 p-4 pl-8 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
           {analysis.mismatches.map((mismatch, index) => <li key={index}>{mismatch}</li>)}
         </ul>
       )}
+
+      <div className="rounded-lg border border-border bg-card p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-semibold">
+            <ShieldCheck className="h-4 w-4 text-primary" />
+            1. Packing List Identity &amp; Count Verification
+          </div>
+          <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${matched ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
+            {matched ? "Matched to Invoice" : "Mismatch Detected"}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-2.5 text-xs">
+          <div className="rounded-md border border-border/70 bg-background p-2.5">
+            <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Invoice Expects</div>
+            <div className="mt-0.5 font-mono font-semibold">
+              {analysis.expectedTotals.bundleCount} crates · {analysis.expectedTotals.slabCount} slabs
+            </div>
+            <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+              Invoice {analysis.invoiceNumber} · {analysis.containerNumber}
+            </div>
+          </div>
+          <div className="rounded-md border border-border/70 bg-background p-2.5">
+            <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Packing List Reads</div>
+            <div className="mt-0.5 font-mono font-semibold">
+              {analysis.reportedTotals.bundleCount} crates · {analysis.reportedTotals.slabCount} slabs
+            </div>
+            {analysis.packingListNumber && (
+              <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                Packing List {analysis.packingListNumber}
+              </div>
+            )}
+          </div>
+        </div>
+        <QcApprovalCheckbox
+          id="qc-packing-list-identity"
+          checked={qcApprovals.identityConfirmed}
+          label="I confirm the vendor invoice number, container ID, and total crate and slab counts match the physical packing list."
+          onChange={(identityConfirmed) => onQcChange({ identityConfirmed })}
+        />
+      </div>
+
+      <div className="rounded-lg border border-border bg-card p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-semibold">
+            <Package className="h-4 w-4 text-primary" />
+            2. Bundles &amp; Nested Slabs ({bundleGroups.length} bundles · {analysis.slabItems.length} slabs)
+          </div>
+        </div>
+        <div className="space-y-3">
+          {bundleGroups.map((group) => (
+            <BundleWithNestedSlabsCard key={group.bundleId} group={group} />
+          ))}
+        </div>
+        <QcApprovalCheckbox
+          id="qc-packing-list-bundles-slabs"
+          checked={qcApprovals.bundlesSlabsConfirmed}
+          label={`I verified all ${bundleGroups.length} bundles, their supplier crate/block codes, and all ${analysis.slabItems.length} nested slab IDs and dimensions.`}
+          onChange={(bundlesSlabsConfirmed) => onQcChange({ bundlesSlabsConfirmed })}
+        />
+      </div>
+
+      <div className="rounded-lg border border-border bg-card p-3.5 space-y-3">
+        <div className="flex items-center gap-2 text-xs font-semibold">
+          <CheckCircle2 className="h-4 w-4 text-primary" />
+          3. Bundle Photos &amp; Visual Quality Control
+        </div>
+        <BundlePhotoAssignment
+          invoiceId={effectiveInvoiceId ?? 0}
+          requiredBundles={photoTargets}
+          onAllAssignedChange={onAllAssignedChange}
+        />
+        <QcApprovalCheckbox
+          id="qc-packing-list-photos"
+          checked={qcApprovals.photosReviewed}
+          label="I reviewed the assigned bundle photos (and approve advancing any remaining unphotographed bundles to warehouse slotting)."
+          onChange={(photosReviewed) => onQcChange({ photosReviewed })}
+        />
+      </div>
     </div>
   );
 }
@@ -471,6 +609,7 @@ function PackingListDialogFooter({
   selectedFile,
   fileBase64,
   analysis,
+  qcApproved,
   advanceToDen102,
   onAnalyze,
   onBackToUpload,
@@ -484,13 +623,14 @@ function PackingListDialogFooter({
   selectedFile: File | null;
   fileBase64: string;
   analysis: PackingListIngestResult | null;
+  qcApproved: boolean;
   advanceToDen102: boolean;
   onAnalyze: () => void;
   onBackToUpload: () => void;
   onSave: () => void;
   onClose: () => void;
 }) {
-  const canSave = Boolean(analysis && analysis.identityMatches && analysis.countsMatch && !busy);
+  const canSave = Boolean(analysis && analysis.identityMatches && analysis.countsMatch && qcApproved && !busy);
   return (
     <DialogFooter className="gap-2 sm:gap-2">
       {step === "done" ? (
@@ -539,9 +679,10 @@ function isPackingListReadyToSave(input: {
   analysis: PackingListIngestResult | null;
   selectedFile: File | null;
   effectiveInvoiceId: number | null;
+  qcApproved: boolean;
 }): boolean {
-  const { analysis, selectedFile, effectiveInvoiceId } = input;
-  return Boolean(analysis && selectedFile && effectiveInvoiceId && analysis.identityMatches && analysis.countsMatch);
+  const { analysis, selectedFile, effectiveInvoiceId, qcApproved } = input;
+  return Boolean(analysis && selectedFile && effectiveInvoiceId && qcApproved && analysis.identityMatches && analysis.countsMatch);
 }
 
 function PackingListDialogHeader({ step }: { step: Step }) {
@@ -596,6 +737,7 @@ export function SupplierPackingListIngestDialog({
   const [savedPackingList, setSavedPackingList] = useState<PackingListCommitResult | null>(null);
   const [error, setError] = useState("");
   const [, setBundlePhotosComplete] = useState(false);
+  const [qcApprovals, setQcApprovals] = useState<PackingListQcApprovals>(INITIAL_QC_APPROVALS);
 
   const selectedSupplier = existingSuppliers.find((supplier) => supplier.supplierCode === supplierCode);
   const performanceQuery = useGetSupplierPerformance(selectedSupplier?.name ?? "", {
@@ -624,6 +766,7 @@ export function SupplierPackingListIngestDialog({
     setSavedPackingList(null);
     setError("");
     setBundlePhotosComplete(false);
+    setQcApprovals(INITIAL_QC_APPROVALS);
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
@@ -669,16 +812,19 @@ export function SupplierPackingListIngestDialog({
       });
       setAnalysis(result);
       setBundlePhotosComplete(false);
+      setQcApprovals(INITIAL_QC_APPROVALS);
       setStep("review");
     } catch (caught) {
       setError(errMsg(caught));
     }
   };
 
+  const qcApproved = allQcApproved(qcApprovals);
   const canSavePackingList = isPackingListReadyToSave({
     analysis,
     selectedFile,
     effectiveInvoiceId,
+    qcApproved,
   });
 
   const savePackingList = async () => {
@@ -780,6 +926,8 @@ export function SupplierPackingListIngestDialog({
             analysis={analysis}
             effectiveInvoiceId={effectiveInvoiceId}
             photoTargets={photoTargets}
+            qcApprovals={qcApprovals}
+            onQcChange={(patch) => setQcApprovals((cur) => ({ ...cur, ...patch }))}
             onAllAssignedChange={setBundlePhotosComplete}
           />
         )}
@@ -801,6 +949,7 @@ export function SupplierPackingListIngestDialog({
           selectedFile={selectedFile}
           fileBase64={fileBase64}
           analysis={analysis}
+          qcApproved={qcApproved}
           advanceToDen102={advanceToDen102}
           onAnalyze={analyze}
           onBackToUpload={() => setStep("upload")}
