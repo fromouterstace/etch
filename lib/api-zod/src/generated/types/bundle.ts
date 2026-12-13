@@ -10,6 +10,16 @@ import type { PackingListSlabAssignment } from './packingListSlabAssignment';
 export interface Bundle {
   id: number;
   containerId: number;
+  /** @nullable */
+  materialOrderRowId?: number | null;
+  /** @nullable */
+  materialOrderId?: string | null;
+  /** @nullable */
+  materialOrderCode?: string | null;
+  /** @nullable */
+  physicalContainerRowId?: number | null;
+  /** @nullable */
+  physicalContainerId?: string | null;
   bundleSeq: number;
   qbrBundleId: string;
   qbrLeftRef: string;

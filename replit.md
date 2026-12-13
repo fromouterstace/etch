@@ -31,7 +31,7 @@ Multi-tenant SaaS natural stone inventory, warehouse Den tracking, 23-stage Move
 
 - `docs/domain-canon.md` — authoritative etch ID formats, 23-stage Zone 0 Den taxonomy, SSOT invariants, and UI/API guardrails
 - `docs/testing-canon.md` — testing standards, size limits, and invariant checklist
-- `lib/db/src/schema/` — Postgres schema (`tcf-catalog.ts` for normalized TCF catalog; `inventory.ts`, `birthstones.ts` legacy compatibility, `supplier-packing-lists.ts`, `sales.ts`, `auth.ts`)
+- `lib/db/src/schema/` — Postgres schema (`tcf-catalog.ts` for normalized TCF catalog; `procurement.ts` for physical containers and material orders; `inventory.ts`, `birthstones.ts` legacy compatibility, `supplier-packing-lists.ts`, `sales.ts`, `auth.ts`)
 - `lib/api-spec/openapi.yaml` — OpenAPI source of truth (always run `codegen` after edits)
 - `artifacts/api-server/src/lib/nqt-standards.ts` — Material Code, Material Order Code, QBR, 23-stage (`-2..20`), and Den resolution canon
 - `artifacts/api-server/src/routes/inventory.ts` — containers, bundles (`POST /api/bundles/:id/advance`), slabs, and Movement Memos
@@ -48,7 +48,7 @@ Multi-tenant SaaS natural stone inventory, warehouse Den tracking, 23-stage Move
 ## Architecture decisions
 
 - **Single Source of Truth (SSOT) via 1-3-7 Double Play Movement Memos:** Every container, bundle, and slab transition writes an auditable Movement Memo and keeps `whId` strictly equal to the leading integer of `denCode`.
-- **Physical Container vs. Material Order Separation:** The legacy `containers` table still stores one row per material line item, and UI views group those rows by physical container. Material catalog listing and new catalog/invoice-ingest writes now use normalized TCF tables, with legacy rows retained as a compatibility bridge. Procurement, inventory, quote, invoice, and physical-container references still need migration; do not drop legacy tables until all consumers switch and data integrity is verified.
+- **Physical Container vs. Material Order Separation:** The development database now has normalized `physical_containers` and `material_orders` tables with a verified backfill. Manual creation and supplier-invoice ingestion dual-write, and canonical list APIs expose the normalized rows. Legacy procurement, inventory, quote, invoice, shipment, packing-list, and onboarding consumers remain; do not drop legacy tables or columns until every reader and writer has switched and data integrity is verified.
 - **Deterministic Signed Packing-List Commit:** Claude packing-list analysis returns a 30-minute HMAC-signed token; `commit-packing-list` revalidates identity, counts, and row-sorted `comparePackingList` hashes before writing `supplier_packing_list_items` and advancing from `1.0.1` to `1.0.2`.
 - **Direct Bundle Moves (`targetStage`):** `POST /api/bundles/:id/advance` defaults to `+1` stage when `targetStage` is omitted and supports direct moves across stages `7..15` (`1.0.2`, `1.(1-N).(0-M)`, `1.0.4.<bundle_id>`, `1.0.5.<bundle_id>`, `1.0.6.<bundle_id>`, `2.0.0`).
 - **Soft-Delete Hierarchy:** Records are soft-deleted via `status = -1` (never hard-deleted), and parent rows must never remain active (`status = 1`) with 0 active children.

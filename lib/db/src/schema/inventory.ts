@@ -10,7 +10,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { birthstonesTable, supplierInvoicesTable } from "./birthstones";
 import { organizationsTable } from "./organizations";
-import { ordersTable } from "./procurement";
+import { materialOrdersTable, ordersTable, physicalContainersTable } from "./procurement";
 import { salesQuotesTable } from "./quotes";
 import { inventorySchema, procurementSchema } from "./schemas";
 
@@ -42,8 +42,6 @@ export const containersTable = procurementSchema.table(
   ],
 );
 
-export const materialOrdersTable = containersTable;
-
 export const bundlesTable = inventorySchema.table(
   "bundles",
   {
@@ -56,6 +54,8 @@ export const bundlesTable = inventorySchema.table(
     containerId: integer("container_id")
       .notNull()
       .references(() => containersTable.id),
+    materialOrderRowId: integer("material_order_row_id").references(() => materialOrdersTable.id),
+    physicalContainerRowId: integer("physical_container_row_id").references(() => physicalContainersTable.id),
     bundleSeq: integer("bundle_seq").notNull(),
     qbrBundleId: text("qbr_bundle_id").notNull(),
     qbrLeftRef: text("qbr_left_ref").notNull(),
@@ -98,6 +98,8 @@ export const slabsTable = inventorySchema.table(
     containerId: integer("container_id")
       .notNull()
       .references(() => containersTable.id),
+    materialOrderRowId: integer("material_order_row_id").references(() => materialOrdersTable.id),
+    physicalContainerRowId: integer("physical_container_row_id").references(() => physicalContainersTable.id),
     birthstoneId: integer("birthstone_id")
       .notNull()
       .references(() => birthstonesTable.id),

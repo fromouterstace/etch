@@ -12,6 +12,14 @@ export interface Container {
   orderId?: number | null;
   physicalOrderKey?: string;
   physicalContainerNumber?: string;
+  /** @nullable */
+  containerId?: string | null;
+  /** @nullable */
+  materialOrderRowId?: number | null;
+  /** @nullable */
+  materialOrderId?: string | null;
+  /** @nullable */
+  materialOrderCode?: string | null;
   containerNumber: string;
   vendorInvoiceNumber: string;
   birthstoneId: number;

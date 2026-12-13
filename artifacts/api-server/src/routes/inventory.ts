@@ -4,6 +4,8 @@ import {
   db,
   birthstonesTable,
   containersTable,
+  materialOrdersTable,
+  physicalContainersTable,
   bundlesTable,
   slabsTable,
   movementMemosTable,
@@ -51,6 +53,10 @@ import {
   loadTenantInventoryRollups,
 } from "../lib/inventory-rollups";
 import { nextOrderOrdinalForYear } from "../lib/procurement";
+import {
+  ensureMaterialCatalogEntry,
+  listMaterialCatalog,
+} from "../lib/material-catalog";
 
 const router: IRouter = Router();
 
@@ -194,6 +200,8 @@ async function formatSlab(
     id: s.id,
     bundleId: s.bundleId,
     containerId: s.containerId,
+    materialOrderRowId: s.materialOrderRowId ?? null,
+    physicalContainerRowId: s.physicalContainerRowId ?? null,
     slabSeq: s.slabSeq,
     qbrSlabId: s.qbrSlabId,
     qbrRightRef: s.qbrRightRef,
@@ -213,6 +221,204 @@ async function formatSlab(
   };
 }
 
+function formatContainerResponse(
+  container: typeof containersTable.$inferSelect,
+  birthstone: typeof birthstonesTable.$inferSelect | undefined,
+  materialOrder: typeof materialOrdersTable.$inferSelect | undefined,
+  physicalContainer: typeof physicalContainersTable.$inferSelect | undefined,
+  bundleCount: number,
+  slabCount: number,
+) {
+  return {
+    id: container.id,
+    orderId: container.orderId ?? null,
+    physicalOrderKey: getPhysicalOrderKey(container),
+    physicalContainerNumber: physicalContainer?.containerId
+      ?? getPhysicalContainerNumber(container.containerNumber),
+    containerId: physicalContainer?.containerId ?? null,
+    containerNumber: container.containerNumber,
+    vendorInvoiceNumber: container.vendorInvoiceNumber,
+    birthstoneId: container.birthstoneId,
+    birthstoneCode: birthstone?.birthstoneCode ?? "",
+    qbrContainerId: container.qbrContainerId,
+    materialOrderRowId: materialOrder?.id ?? null,
+    materialOrderId: materialOrder?.materialOrderId ?? null,
+    materialOrderCode: materialOrder?.materialOrderCode ?? null,
+    whId: container.whId,
+    denCode: container.denCode,
+    movementStage: container.movementStage,
+    stageLabel: getStageDef(container.movementStage).warehouseEvent,
+    status: container.status,
+    bundleCount,
+    slabCount,
+    etaDate: container.etaDate ?? null,
+    createdAt: container.createdAt.toISOString(),
+  };
+}
+
+function formatPackingListAssignment(item: typeof supplierPackingListItemsTable.$inferSelect) {
+  return {
+    rowNumber: item.rowNumber,
+    supplierSlabNumber: item.supplierSlabNumber ?? null,
+    materialOrderCode: item.materialOrderCode,
+    supplierBundleCode: item.supplierBundleCode,
+    supplierBlockCode: item.supplierBlockCode ?? null,
+    productDescription: item.productDescription,
+    bundleId: item.bundleId,
+    bundleQbrId: item.bundleQbrId,
+    slabId: item.slabId,
+    slabQbrId: item.slabQbrId,
+  };
+}
+
+function formatBundleResponse(input: {
+  bundle: typeof bundlesTable.$inferSelect;
+  birthstone?: typeof birthstonesTable.$inferSelect;
+  materialOrder?: typeof materialOrdersTable.$inferSelect;
+  physicalContainer?: typeof physicalContainersTable.$inferSelect;
+  assignments: Array<ReturnType<typeof formatPackingListAssignment>>;
+  slabCount: number;
+}) {
+  const { bundle, birthstone, materialOrder, physicalContainer } = input;
+  return {
+    id: bundle.id,
+    containerId: bundle.containerId,
+    materialOrderRowId: bundle.materialOrderRowId ?? null,
+    materialOrderId: materialOrder?.materialOrderId ?? null,
+    materialOrderCode: materialOrder?.materialOrderCode ?? null,
+    physicalContainerRowId: bundle.physicalContainerRowId ?? null,
+    physicalContainerId: physicalContainer?.containerId ?? null,
+    bundleSeq: bundle.bundleSeq,
+    qbrBundleId: bundle.qbrBundleId,
+    qbrLeftRef: bundle.qbrLeftRef,
+    birthstoneCode: birthstone?.birthstoneCode ?? "",
+    supplierBundleCode: bundle.supplierBundleCode ?? null,
+    supplierBlockCode: bundle.supplierBlockCode ?? null,
+    packingListAssignments: input.assignments,
+    whId: bundle.whId,
+    denCode: bundle.denCode,
+    movementStage: bundle.movementStage,
+    stageLabel: getStageDef(bundle.movementStage).warehouseEvent,
+    status: bundle.status,
+    slabCount: input.slabCount,
+  };
+}
+
+async function listCanonicalMaterialOrders(organizationId: number) {
+  const [rows, catalogRows] = await Promise.all([
+    db
+      .select({
+      rowId: materialOrdersTable.id,
+      orderId: ordersTable.orderCode,
+      physicalContainerRowId: materialOrdersTable.physicalContainerRowId,
+      containerId: physicalContainersTable.containerId,
+      materialOrderId: materialOrdersTable.materialOrderId,
+      materialOrderCode: materialOrdersTable.materialOrderCode,
+      bundleCount: materialOrdersTable.bundleCount,
+      slabCount: materialOrdersTable.slabCount,
+      status: materialOrdersTable.status,
+      createdAt: materialOrdersTable.createdAt,
+    })
+    .from(materialOrdersTable)
+    .leftJoin(
+      ordersTable,
+      and(
+        eq(ordersTable.id, materialOrdersTable.orderRowId),
+        eq(ordersTable.organizationId, materialOrdersTable.organizationId),
+      ),
+    )
+    .leftJoin(
+      physicalContainersTable,
+      and(
+        eq(physicalContainersTable.id, materialOrdersTable.physicalContainerRowId),
+        eq(physicalContainersTable.organizationId, materialOrdersTable.organizationId),
+      ),
+    )
+    .where(eq(materialOrdersTable.organizationId, organizationId))
+      .orderBy(desc(materialOrdersTable.createdAt)),
+    listMaterialCatalog(organizationId),
+  ]);
+  const catalogByCode = new Map(catalogRows.map((row) => [row.materialOrderCode, row]));
+  return rows.map((row) => {
+    const material = catalogByCode.get(row.materialOrderCode);
+    if (!material) {
+      throw new Error(`Missing TCF catalog row for material_order_code ${row.materialOrderCode}.`);
+    }
+    return {
+      ...row,
+      stoneSupplierId: material.stoneSupplierId,
+      supplierName: material.supplierName,
+      materialCode: material.materialCode,
+      materialName: material.materialName,
+      materialDescription: material.materialDescription,
+      stoneClassId: material.stoneClassId,
+      stoneClassName: material.stoneClassName,
+      stoneSpeciesId: material.stoneSpeciesId,
+      stoneSpeciesName: material.stoneSpeciesName,
+      stoneFinishId: material.stoneFinishId,
+      stoneFinishName: material.stoneFinishName,
+      defaultPricePerSqFt: material.defaultPricePerSqFt,
+    };
+  });
+}
+
+async function listCanonicalPhysicalContainers(organizationId: number) {
+  const [containers, materialOrders] = await Promise.all([
+    db
+      .select({
+        rowId: physicalContainersTable.id,
+        orderId: ordersTable.orderCode,
+        containerId: physicalContainersTable.containerId,
+        vendorInvoiceNumber: physicalContainersTable.vendorInvoiceNumber,
+        etaDate: physicalContainersTable.etaDate,
+        denCode: physicalContainersTable.denCode,
+        movementStage: physicalContainersTable.movementStage,
+        status: physicalContainersTable.status,
+        createdAt: physicalContainersTable.createdAt,
+      })
+      .from(physicalContainersTable)
+      .leftJoin(
+        ordersTable,
+        and(
+          eq(ordersTable.id, physicalContainersTable.orderRowId),
+          eq(ordersTable.organizationId, physicalContainersTable.organizationId),
+        ),
+      )
+      .where(eq(physicalContainersTable.organizationId, organizationId))
+      .orderBy(desc(physicalContainersTable.createdAt)),
+    listCanonicalMaterialOrders(organizationId),
+  ]);
+  const materialOrdersByContainer = new Map<number, typeof materialOrders>();
+  for (const materialOrder of materialOrders) {
+    if (materialOrder.physicalContainerRowId == null) continue;
+    const grouped = materialOrdersByContainer.get(materialOrder.physicalContainerRowId) ?? [];
+    grouped.push(materialOrder);
+    materialOrdersByContainer.set(materialOrder.physicalContainerRowId, grouped);
+  }
+  return containers.map((container) => ({
+    ...container,
+    materialOrders: (materialOrdersByContainer.get(container.rowId) ?? []).map(
+      ({ physicalContainerRowId: _rowId, ...materialOrder }) => materialOrder,
+    ),
+  }));
+}
+
+router.get("/material-orders", async (req, res, next) => {
+  try {
+    res.json(await listCanonicalMaterialOrders(getTenantOrgId(req)));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/physical-containers", async (req, res, next) => {
+  try {
+    res.json(await listCanonicalPhysicalContainers(getTenantOrgId(req)));
+  } catch (err) {
+    next(err);
+  }
+});
+
 // --- CONTAINERS ---
 
 router.get("/containers", async (req, res, next) => {
@@ -224,7 +430,7 @@ router.get("/containers", async (req, res, next) => {
     }
 
     const orgId = getTenantOrgId(req);
-    const [containers, birthstones, bundles, slabs] = await Promise.all([
+    const [containers, birthstones, bundles, slabs, materialOrders, physicalContainers] = await Promise.all([
       parsed.data.includeDeleted
         ? db.select().from(containersTable)
             .where(eq(containersTable.organizationId, orgId))
@@ -246,9 +452,17 @@ router.get("/containers", async (req, res, next) => {
         eq(slabsTable.organizationId, orgId),
         eq(slabsTable.status, 1),
       )),
+      db.select().from(materialOrdersTable).where(eq(materialOrdersTable.organizationId, orgId)),
+      db.select().from(physicalContainersTable).where(eq(physicalContainersTable.organizationId, orgId)),
     ]);
 
     const bsMap = new Map(birthstones.map((b) => [b.id, b]));
+    const materialOrderByLegacyRow = new Map(
+      materialOrders
+        .filter((row) => row.legacyContainerRowId != null)
+        .map((row) => [row.legacyContainerRowId!, row]),
+    );
+    const physicalContainerById = new Map(physicalContainers.map((row) => [row.id, row]));
     const bundleCounts = new Map<number, number>();
     for (const b of bundles) {
       bundleCounts.set(b.containerId, (bundleCounts.get(b.containerId) ?? 0) + 1);
@@ -258,31 +472,20 @@ router.get("/containers", async (req, res, next) => {
       slabCounts.set(s.containerId, (slabCounts.get(s.containerId) ?? 0) + 1);
     }
 
-    res.json(
-      containers.map((c) => {
-        const bs = bsMap.get(c.birthstoneId);
-        return {
-          id: c.id,
-          orderId: c.orderId ?? null,
-          physicalOrderKey: getPhysicalOrderKey(c),
-          physicalContainerNumber: getPhysicalContainerNumber(c.containerNumber),
-          containerNumber: c.containerNumber,
-          vendorInvoiceNumber: c.vendorInvoiceNumber,
-          birthstoneId: c.birthstoneId,
-          birthstoneCode: bs?.birthstoneCode ?? "",
-          qbrContainerId: c.qbrContainerId,
-          whId: c.whId,
-          denCode: c.denCode,
-          movementStage: c.movementStage,
-          stageLabel: getStageDef(c.movementStage).warehouseEvent,
-          status: c.status,
-          bundleCount: bundleCounts.get(c.id) ?? 0,
-          slabCount: slabCounts.get(c.id) ?? 0,
-          etaDate: c.etaDate ?? null,
-          createdAt: c.createdAt.toISOString(),
-        };
-      }),
-    );
+    res.json(containers.map((container) => {
+      const materialOrder = materialOrderByLegacyRow.get(container.id);
+      const physicalContainer = materialOrder?.physicalContainerRowId != null
+        ? physicalContainerById.get(materialOrder.physicalContainerRowId)
+        : undefined;
+      return formatContainerResponse(
+        container,
+        bsMap.get(container.birthstoneId),
+        materialOrder,
+        physicalContainer,
+        bundleCounts.get(container.id) ?? 0,
+        slabCounts.get(container.id) ?? 0,
+      );
+    }));
   } catch (err) {
     next(err);
   }
@@ -342,19 +545,24 @@ async function findOrCreateParentOrderForContainer(input: {
 async function seedNestedBundlesAndSlabsAtDen000(input: {
   orgId: number;
   parentOrderId: number;
+  materialOrderRowId: number;
+  physicalContainerRowId: number;
+  physicalContainerId: string;
   container: typeof containersTable.$inferSelect;
   bs: typeof birthstonesTable.$inferSelect;
   bundleCount: number;
   slabsPerBundle: number;
 }): Promise<void> {
   for (let bSeq = 1; bSeq <= input.bundleCount; bSeq++) {
-    const bQbr = buildBundleQbr(input.container.containerNumber, input.container.qbrContainerId, bSeq);
+    const bQbr = buildBundleQbr(input.physicalContainerId, input.container.qbrContainerId, bSeq);
     const [bundle] = await db
       .insert(bundlesTable)
       .values({
         organizationId: input.orgId,
         orderId: input.parentOrderId,
         containerId: input.container.id,
+        materialOrderRowId: input.materialOrderRowId,
+        physicalContainerRowId: input.physicalContainerRowId,
         bundleSeq: bSeq,
         qbrBundleId: bQbr.qbrBundleId,
         qbrLeftRef: bQbr.qbrLeftRef,
@@ -367,11 +575,13 @@ async function seedNestedBundlesAndSlabsAtDen000(input: {
 
     const slabRows = Array.from({ length: input.slabsPerBundle }, (_, idx) => {
       const sSeq = idx + 1;
-      const sQbr = buildSlabQbr(input.container.containerNumber, input.container.qbrContainerId, bSeq, sSeq);
+      const sQbr = buildSlabQbr(input.physicalContainerId, input.container.qbrContainerId, bSeq, sSeq);
       return {
         organizationId: input.orgId,
         bundleId: bundle!.id,
         containerId: input.container.id,
+        materialOrderRowId: input.materialOrderRowId,
+        physicalContainerRowId: input.physicalContainerRowId,
         birthstoneId: input.bs.id,
         slabSeq: sSeq,
         qbrSlabId: sQbr.qbrSlabId,
@@ -389,6 +599,43 @@ async function seedNestedBundlesAndSlabsAtDen000(input: {
       await db.insert(slabsTable).values(slabRows);
     }
   }
+}
+
+async function resolvePhysicalContainer(input: {
+  organizationId: number;
+  orderRowId: number;
+  containerId: string;
+  vendorInvoiceNumber: string;
+  etaDate?: string | null;
+}) {
+  const [existing] = await db
+    .select()
+    .from(physicalContainersTable)
+    .where(and(
+      eq(physicalContainersTable.organizationId, input.organizationId),
+      eq(physicalContainersTable.containerId, input.containerId),
+    ))
+    .limit(1);
+  if (existing) {
+    if (existing.orderRowId !== input.orderRowId) {
+      return { ok: false as const, error: "This physical container is already linked to another order." };
+    }
+    return { ok: true as const, row: existing };
+  }
+  const [created] = await db
+    .insert(physicalContainersTable)
+    .values({
+      organizationId: input.organizationId,
+      orderRowId: input.orderRowId,
+      containerId: input.containerId,
+      vendorInvoiceNumber: input.vendorInvoiceNumber,
+      etaDate: input.etaDate ?? null,
+      denCode: "0.0.0",
+      movementStage: -2,
+      status: 1,
+    })
+    .returning();
+  return { ok: true as const, row: created! };
 }
 
 router.post("/containers", async (req, res, next) => {
@@ -421,6 +668,24 @@ router.post("/containers", async (req, res, next) => {
     }
 
     const containerNumber = getPhysicalContainerNumber(d.containerNumber);
+    if (!/^[A-Z]{4}[0-9]{7}$/.test(containerNumber)) {
+      res.status(400).json({
+        error: "container_id must be four letters followed by seven digits.",
+      });
+      return;
+    }
+    await db.transaction((tx) => ensureMaterialCatalogEntry(tx, {
+      organizationId: orgId,
+      stoneSupplierId: bs.supplierId,
+      supplierName: bs.supplierName,
+      stoneClassId: bs.stoneClassId,
+      stoneClassName: bs.stoneClassName,
+      stoneSpeciesId: bs.stoneSpeciesId,
+      stoneSpeciesName: bs.stoneSpeciesName,
+      stoneFinishId: bs.stoneFinishId,
+      stoneFinishName: bs.stoneFinishName,
+      defaultPricePerSqFt: bs.defaultPricePerSqFt,
+    }));
     const orderResult = await findOrCreateParentOrderForContainer({
       orgId,
       containerNumber,
@@ -433,12 +698,50 @@ router.post("/containers", async (req, res, next) => {
       return;
     }
 
+    const physicalResult = await resolvePhysicalContainer({
+      organizationId: orgId,
+      orderRowId: orderResult.order.id,
+      containerId: containerNumber,
+      vendorInvoiceNumber: d.vendorInvoiceNumber,
+      etaDate: d.etaDate,
+    });
+    if (!physicalResult.ok) {
+      res.status(409).json({ error: physicalResult.error });
+      return;
+    }
+    const physicalContainer = physicalResult.row;
+
+    const orderOrdinal = Number(orderResult.order.orderCode.split(".")[0]);
+    const qbrContainerId = buildMaterialOrderId(orderOrdinal, d.bundleCount, expectedMaterialOrderCode);
+    const [existingMaterialOrder] = await db
+      .select({ id: materialOrdersTable.id })
+      .from(materialOrdersTable)
+      .where(and(
+        eq(materialOrdersTable.organizationId, orgId),
+        eq(materialOrdersTable.materialOrderId, qbrContainerId),
+      ))
+      .limit(1);
+    if (existingMaterialOrder) {
+      res.status(409).json({ error: `Material order ${qbrContainerId} already exists.` });
+      return;
+    }
+
+    const existingMaterialOrders = await db
+      .select({ id: materialOrdersTable.id })
+      .from(materialOrdersTable)
+      .where(and(
+        eq(materialOrdersTable.organizationId, orgId),
+        eq(materialOrdersTable.physicalContainerRowId, physicalContainer.id),
+      ));
+    const legacyContainerNumber = existingMaterialOrders.length
+      ? `${containerNumber}-${existingMaterialOrders.length + 1}`
+      : containerNumber;
     const [created] = await db
       .insert(containersTable)
       .values({
         organizationId: orgId,
         orderId: orderResult.order.id,
-        containerNumber,
+        containerNumber: legacyContainerNumber,
         vendorInvoiceNumber: d.vendorInvoiceNumber,
         birthstoneId: d.birthstoneId,
         qbrContainerId: "PENDING",
@@ -450,17 +753,33 @@ router.post("/containers", async (req, res, next) => {
       })
       .returning();
 
-    const orderOrdinal = Number(orderResult.order.orderCode.split(".")[0]);
-    const qbrContainerId = buildMaterialOrderId(orderOrdinal, d.bundleCount, bs.birthstoneCode);
     const [container] = await db
       .update(containersTable)
       .set({ qbrContainerId })
       .where(and(eq(containersTable.id, created!.id), eq(containersTable.organizationId, orgId)))
       .returning();
 
+    const [materialOrder] = await db
+      .insert(materialOrdersTable)
+      .values({
+        organizationId: orgId,
+        orderRowId: orderResult.order.id,
+        physicalContainerRowId: physicalContainer.id,
+        materialOrderId: qbrContainerId,
+        materialOrderCode: expectedMaterialOrderCode,
+        bundleCount: d.bundleCount,
+        slabCount: d.bundleCount * d.slabsPerBundle,
+        status: 1,
+        legacyContainerRowId: container!.id,
+      })
+      .returning();
+
     await seedNestedBundlesAndSlabsAtDen000({
       orgId,
       parentOrderId: orderResult.order.id,
+      materialOrderRowId: materialOrder!.id,
+      physicalContainerRowId: physicalContainer.id,
+      physicalContainerId: containerNumber,
       container: container!,
       bs,
       bundleCount: d.bundleCount,
@@ -483,10 +802,13 @@ router.post("/containers", async (req, res, next) => {
     res.status(201).json({
       id: container!.id,
       containerNumber: container!.containerNumber,
+      containerId: physicalContainer.containerId,
       vendorInvoiceNumber: container!.vendorInvoiceNumber,
       birthstoneId: container!.birthstoneId,
       birthstoneCode: bs.birthstoneCode,
       qbrContainerId: container!.qbrContainerId,
+      materialOrderId: materialOrder!.materialOrderId,
+      materialOrderCode: materialOrder!.materialOrderCode,
       whId: container!.whId,
       denCode: container!.denCode,
       movementStage: container!.movementStage,
@@ -843,16 +1165,21 @@ router.get("/bundles", async (req, res, next) => {
       return;
     }
 
-    const [bundles, containers, birthstones, slabs, packingListItems] = await Promise.all([
+    const orgId = getTenantOrgId(req);
+    const [bundles, containers, birthstones, slabs, packingListItems, materialOrders, physicalContainers] = await Promise.all([
       db.select().from(bundlesTable).where(eq(bundlesTable.status, 1)),
       db.select().from(containersTable),
       db.select().from(birthstonesTable),
       db.select().from(slabsTable).where(eq(slabsTable.status, 1)),
       db.select().from(supplierPackingListItemsTable),
+      db.select().from(materialOrdersTable).where(eq(materialOrdersTable.organizationId, orgId)),
+      db.select().from(physicalContainersTable).where(eq(physicalContainersTable.organizationId, orgId)),
     ]);
 
     const cMap = new Map(containers.map((c) => [c.id, c]));
     const bsMap = new Map(birthstones.map((b) => [b.id, b]));
+    const materialOrderMap = new Map(materialOrders.map((row) => [row.id, row]));
+    const physicalContainerMap = new Map(physicalContainers.map((row) => [row.id, row]));
     const slabCountByBundle = new Map<number, number>();
     for (const s of slabs) {
       slabCountByBundle.set(s.bundleId, (slabCountByBundle.get(s.bundleId) ?? 0) + 1);
@@ -864,41 +1191,24 @@ router.get("/bundles", async (req, res, next) => {
       assignmentsByBundle.set(item.bundleId, list);
     }
 
-    let result = bundles.map((b) => {
-      const c = cMap.get(b.containerId);
-      const bs = c ? bsMap.get(c.birthstoneId) : undefined;
-      const assignments = (assignmentsByBundle.get(b.id) ?? [])
+    let result = bundles.map((bundle) => {
+      const container = cMap.get(bundle.containerId);
+      const assignments = (assignmentsByBundle.get(bundle.id) ?? [])
         .slice()
         .sort((left, right) => left.rowNumber - right.rowNumber)
-        .map((item) => ({
-          rowNumber: item.rowNumber,
-          supplierSlabNumber: item.supplierSlabNumber ?? null,
-          materialOrderCode: item.materialOrderCode,
-          supplierBundleCode: item.supplierBundleCode,
-          supplierBlockCode: item.supplierBlockCode ?? null,
-          productDescription: item.productDescription,
-          bundleId: item.bundleId,
-          bundleQbrId: item.bundleQbrId,
-          slabId: item.slabId,
-          slabQbrId: item.slabQbrId,
-        }));
-      return {
-        id: b.id,
-        containerId: b.containerId,
-        bundleSeq: b.bundleSeq,
-        qbrBundleId: b.qbrBundleId,
-        qbrLeftRef: b.qbrLeftRef,
-        birthstoneCode: bs?.birthstoneCode ?? "",
-        supplierBundleCode: b.supplierBundleCode ?? null,
-        supplierBlockCode: b.supplierBlockCode ?? null,
-        packingListAssignments: assignments,
-        whId: b.whId,
-        denCode: b.denCode,
-        movementStage: b.movementStage,
-        stageLabel: getStageDef(b.movementStage).warehouseEvent,
-        status: b.status,
-        slabCount: slabCountByBundle.get(b.id) ?? 0,
-      };
+        .map(formatPackingListAssignment);
+      return formatBundleResponse({
+        bundle,
+        birthstone: container ? bsMap.get(container.birthstoneId) : undefined,
+        materialOrder: bundle.materialOrderRowId == null
+          ? undefined
+          : materialOrderMap.get(bundle.materialOrderRowId),
+        physicalContainer: bundle.physicalContainerRowId == null
+          ? undefined
+          : physicalContainerMap.get(bundle.physicalContainerRowId),
+        assignments,
+        slabCount: slabCountByBundle.get(bundle.id) ?? 0,
+      });
     });
 
     if (parsed.data.containerId !== undefined) {

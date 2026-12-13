@@ -20,7 +20,7 @@ Authoritative engineering reference translating the **etch Foundational Standard
 | Natural Stone ID (`natural_stone_id`) | `<CLS><SPE>` (6 characters) | `QTETAJ` | Class + species |
 | Material Code (`material_code`) | `<CLS><SPE><FIN>` (9 characters); the table stores its name and description | `QTETAJPOL` | `tcf.material_codes` |
 | Material Order Code (`material_order_code`) | `<SUP><material_code>` (12 characters) | `THRQTETAJPOL` | `tcf.material_order_codes` |
-| Physical Container ID (`container_id`) | Supplier-assigned identifier (4 letters + 7 digits) | `FCIU6384095` | Normalized from supplier documentation |
+| Physical Container ID (`container_id`) | Supplier-assigned identifier (4 letters + 7 digits) | `FCIU6384095` | `procurement.physical_containers` |
 | Order ID (`order_id`) | `<N-one>.<N-two>.<SUP>`; `N-two` is total bundles/crates across the order | `126.7.THR` | `nextOrderOrdinalForYear` in `procurement.ts` / `invoice-ingest.ts` |
 | Supplier Invoice ID (`supplier_invoice_id`) | `<container_id>_<N-one>.<N-two>.<SUP>` | `FCIU6384095_126.7.THR` | Supplier invoice identity |
 | Supplier Packing List ID (`supplier_packing_list_id`) | `<container_id>_<N-one>.<N-two+1>.<SUP>` | `FCIU6384095_126.8.THR` | Supplier packing-list identity |
@@ -37,7 +37,7 @@ The immutable QBR identity is `<container_id>_<material_order_id>.<N-three>.<N-f
 - **Database vs. API/UI Naming Symmetry:** PostgreSQL columns use `snake_case` (`order_ordinal`, `den_code`, `organization_id`); OpenAPI/JSON payloads and React state use `camelCase` (`orderOrdinal`, `denCode`, `organizationId`).
 - **Domain PostgreSQL Schemas (SSOT Layout):** Tables are organized into eight dedicated PostgreSQL schemas plus `public` for platform/tenant identity and shared catalogs:
   - `community`: `clients`
-  - `procurement`: `orders`, `supplier_invoices`, `supplier_invoice_items`, `containers` (Material Orders), `supplier_packing_lists`, `supplier_packing_list_items`, `procurement_plans`, `procurement_plan_lines`
+  - `procurement`: `orders`, `supplier_invoices`, `supplier_invoice_items`, `physical_containers`, `material_orders`, `supplier_packing_lists`, `supplier_packing_list_items`, `procurement_plans`, `procurement_plan_lines`
   - `inventory`: `bundles`, `slabs`, `bundle_photos`
   - `sales`: `sales_quotes`, `quote_line_items`, `sales_invoices`, `sales_invoice_items`, `sales_goals`
   - `operations`: `movement_memos`
@@ -95,10 +95,14 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
 ## 4. Hierarchy, SSOT & Soft-Delete Guardrails
 
 1. **1 Physical Container -> N Material Orders -> M Bundles -> K Slabs:**
-   - The `containers` table holds one row per Birthstone material line (using `-1..-N` suffixes on `container_number` for DB uniqueness).
-   - Every newly-created material order must link to a parent `procurement.orders` row through `order_id`; manual creation reuses the tenant's parent order when present or creates one before its first material line.
-   - The shared backend rollup service groups material orders by canonical `order_id`; legacy container-number/invoice grouping stays in the backend helper only. UI views consume the server's `physicalOrderKey` and never reimplement normalization.
-   - UI views (`/inventory`, `/suppliers/:supplierName`) display individual Birthstone lines under **Material Orders** while using the canonical physical-order grouping for container cards and KPI counts.
+   - `procurement.physical_containers` stores one row per supplier-assigned `container_id`; `procurement.material_orders` stores one row per material order and references the physical container by `physical_container_row_id`.
+   - `procurement.material_orders.material_order_code` references `tcf.material_order_codes`; `material_order_id` is the N1.N2.material_order_code business identifier.
+   - Every material order links to its parent `procurement.orders` row through `order_row_id`; manual creation reuses the tenant's parent order when present or creates one before its first material line.
+   - The legacy `procurement.containers` table remains a temporary material-order compatibility map. Do not remove it until all readers and writers use the normalized tables and the backfill is verified.
+   - The shared backend rollup service groups material orders by canonical `order_id`; UI views consume the server's `physicalOrderKey` and never reimplement container normalization.
+   - UI views (`/inventory`, `/suppliers/:supplierName`) display individual material orders under physical-container cards and count each physical container once.
+
+**Cutover status:** The development database now has normalized `procurement.physical_containers` and `procurement.material_orders` tables, with verified backfill of existing procurement lines and child links. Manual material-order creation and supplier-invoice ingestion dual-write to the normalized model, and canonical list APIs are available. Quote/invoice consumers, shipment and packing-list references, onboarding imports, and legacy inventory readers still need migration. Keep compatibility tables and columns until these paths are migrated and verified; no production schema changes are made directly.
 2. **Unified Inventory Rollups:**
    - `/inventory`, `/warehouse`, `/suppliers/:supplierName`, and `/reporting` use the shared tenant-scoped rollup rules for physical orders, material orders, bundles, active slabs, and slab square footage.
    - Slab area comes from the canonical `slab_sqft` field; warehouse-level counts include Site 2 intake stages and keep sold slabs in Site 3.
@@ -136,7 +140,7 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
 
 1. **Authenticated Tenant Middleware Gate:** All operational `/api/*` routes must pass through `requireAuth, requireTenant, requireActiveTrialForWrites` in `artifacts/api-server/src/routes/index.ts`.
 2. **PostgreSQL Row-Level Security (RLS):** `ensureTenantRlsPolicies()` (`lib/db/src/rls.ts`) enables and forces `ROW LEVEL SECURITY` across every table in `TENANT_RLS_TABLES`. Protected requests run in a request-local transaction that sets `app.current_organization_id`; policies deny access when no tenant context exists. Only audited token/state-validated pre-tenant routes and the super-admin router may use the explicit trusted-context bypass. Payment webhooks resolve the tenant through the non-tenant organization directory, then verify the signature and process records inside that tenant's RLS transaction. Every operational route must also apply explicit tenant filters and set `organizationId` on inserts.
-3. **Composite Per-Tenant Uniques:** Unique business identifiers (`suppliers`, `birthstones`, `containers`, `bundles`, `slabs`, `sales_quotes`, `clients`) must use composite `(organization_id, ...)` unique indexes so separate organizations can share identical supplier codes, birthstones, container numbers, and client records independently without colliding.
+3. **Composite Per-Tenant Uniques:** Unique business identifiers (`stone_supplier_id`, `material_order_code`, `container_id`, `material_order_id`, `bundle_id`, `slab_id`, `sales_quote_id`, and client identity) must use composite `(organization_id, ...)` unique indexes so tenants remain isolated.
 4. **Multi-Org Switching (`POST /api/auth/switch-organization`):** Active organization selection is stored in the `httpOnly` `etch_active_org` cookie and validated against active `organization_memberships` on every request. Non-member requests return HTTP `403`, and suspended organizations (`status = 'suspended'`) are blocked from operational access.
 5. **Tenant-Prefixed Object Storage:** Uploaded files must be stored under `orgs/${organizationId}/uploads/...` and verified for organization ownership before serving.
 6. **Tenant-Owned Supplier Contacts:** `public.supplier_contacts.organization_id` is copied from its parent supplier for existing rows; new contacts must store the same organization and supplier ID.
@@ -162,5 +166,5 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
 
 ## 10. Business Reporting Suite (`/reporting`)
 
-- **Strict Tenant Scoping:** `GET /api/reporting/overview` and `GET /api/reporting/export` (CSV) filter every query (`slabs`, `bundles`, `sales_quotes`, `clients`, `suppliers`, `supplier_invoices`, `movement_memos`, `birthstones`) by `getTenantOrgId(req)` and read Site 1 / Site 2 labels dynamically from `organization_facilities`.
+- **Strict Tenant Scoping:** `GET /api/reporting/overview` and `GET /api/reporting/export` (CSV) filter every query (`slabs`, `bundles`, `sales_quotes`, `clients`, `stone_suppliers`, `supplier_invoices`, `movement_memos`, `material_order_codes`) by `getTenantOrgId(req)` and read Site 1 / Site 2 labels dynamically from `organization_facilities`.
 - **Operational Accuracy:** Inventory valuation, pipeline/revenue totals, supplier lead times, and sales rep performance are derived strictly from active (`status = 1`) tenant records — never mocked or cross-tenant aggregated.

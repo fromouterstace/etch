@@ -26,6 +26,8 @@ export const TENANT_RLS_TABLES = [
   "procurement.supplier_invoice_items",
   "public.supplier_contacts",
   "procurement.containers",
+  "procurement.physical_containers",
+  "procurement.material_orders",
   "procurement.supplier_packing_lists",
   "procurement.supplier_packing_list_items",
   "procurement.procurement_plans",

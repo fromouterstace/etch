@@ -10,6 +10,10 @@ export interface Slab {
   id: number;
   bundleId: number;
   containerId: number;
+  /** @nullable */
+  materialOrderRowId?: number | null;
+  /** @nullable */
+  physicalContainerRowId?: number | null;
   slabSeq: number;
   qbrSlabId: string;
   qbrRightRef: string;

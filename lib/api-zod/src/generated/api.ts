@@ -91,6 +91,8 @@ export const GetDenMapResponse = zod.object({
   "id": zod.int(),
   "bundleId": zod.int(),
   "containerId": zod.int(),
+  "materialOrderRowId": zod.int().nullish(),
+  "physicalContainerRowId": zod.int().nullish(),
   "slabSeq": zod.int(),
   "qbrSlabId": zod.string(),
   "qbrRightRef": zod.string(),
@@ -309,6 +311,10 @@ export const GetSupplierPerformanceResponse = zod.object({
   "orderId": zod.int().nullish(),
   "physicalOrderKey": zod.string().optional(),
   "physicalContainerNumber": zod.string().optional(),
+  "containerId": zod.string().nullish(),
+  "materialOrderRowId": zod.int().nullish(),
+  "materialOrderId": zod.string().nullish(),
+  "materialOrderCode": zod.string().nullish(),
   "containerNumber": zod.string(),
   "vendorInvoiceNumber": zod.string(),
   "birthstoneId": zod.int(),
@@ -366,6 +372,8 @@ export const GetSupplierPerformanceResponse = zod.object({
   "id": zod.int(),
   "bundleId": zod.int(),
   "containerId": zod.int(),
+  "materialOrderRowId": zod.int().nullish(),
+  "physicalContainerRowId": zod.int().nullish(),
   "slabSeq": zod.int(),
   "qbrSlabId": zod.string(),
   "qbrRightRef": zod.string(),
@@ -1547,6 +1555,90 @@ export const RejectProcurementPlanResponse = zod.object({
 
 
 /**
+ * @summary List canonical material orders
+ */
+export const listMaterialOrdersResponseMaterialOrderIdRegExp = new RegExp('^[0-9]+\\.[0-9]+\\.[A-Z0-9]{12}$');
+export const listMaterialOrdersResponseMaterialOrderCodeRegExp = new RegExp('^[A-Z0-9]{12}$');
+export const listMaterialOrdersResponseMaterialCodeRegExp = new RegExp('^[A-Z0-9]{9}$');
+export const listMaterialOrdersResponseStoneSupplierIdRegExp = new RegExp('^[A-Z0-9]{3}$');
+
+
+export const ListMaterialOrdersResponseItem = zod.object({
+  "rowId": zod.int(),
+  "orderId": zod.string().nullish(),
+  "physicalContainerRowId": zod.int().nullish(),
+  "containerId": zod.string().nullish(),
+  "materialOrderId": zod.string().regex(listMaterialOrdersResponseMaterialOrderIdRegExp),
+  "materialOrderCode": zod.string().regex(listMaterialOrdersResponseMaterialOrderCodeRegExp),
+  "materialCode": zod.string().regex(listMaterialOrdersResponseMaterialCodeRegExp),
+  "materialName": zod.string(),
+  "materialDescription": zod.string(),
+  "stoneSupplierId": zod.string().regex(listMaterialOrdersResponseStoneSupplierIdRegExp),
+  "supplierName": zod.string(),
+  "stoneClassId": zod.string().optional(),
+  "stoneClassName": zod.string().optional(),
+  "stoneSpeciesId": zod.string().optional(),
+  "stoneSpeciesName": zod.string().optional(),
+  "stoneFinishId": zod.string().optional(),
+  "stoneFinishName": zod.string().optional(),
+  "defaultPricePerSqFt": zod.number().nullish(),
+  "bundleCount": zod.int(),
+  "slabCount": zod.int(),
+  "status": zod.int(),
+  "createdAt": zod.string()
+})
+export const ListMaterialOrdersResponse = zod.array(ListMaterialOrdersResponseItem)
+
+
+/**
+ * @summary List physical containers with their material orders
+ */
+export const listPhysicalContainersResponseContainerIdRegExp = new RegExp('^[A-Z]{4}[0-9]{7}$');
+export const listPhysicalContainersResponseMaterialOrdersItemMaterialOrderIdRegExp = new RegExp('^[0-9]+\\.[0-9]+\\.[A-Z0-9]{12}$');
+export const listPhysicalContainersResponseMaterialOrdersItemMaterialOrderCodeRegExp = new RegExp('^[A-Z0-9]{12}$');
+export const listPhysicalContainersResponseMaterialOrdersItemMaterialCodeRegExp = new RegExp('^[A-Z0-9]{9}$');
+export const listPhysicalContainersResponseMaterialOrdersItemStoneSupplierIdRegExp = new RegExp('^[A-Z0-9]{3}$');
+
+
+export const ListPhysicalContainersResponseItem = zod.object({
+  "rowId": zod.int(),
+  "orderId": zod.string().nullish(),
+  "containerId": zod.string().regex(listPhysicalContainersResponseContainerIdRegExp),
+  "vendorInvoiceNumber": zod.string(),
+  "etaDate": zod.string().nullish(),
+  "denCode": zod.string(),
+  "movementStage": zod.int(),
+  "status": zod.int(),
+  "materialOrders": zod.array(zod.object({
+  "rowId": zod.int(),
+  "orderId": zod.string().nullish(),
+  "physicalContainerRowId": zod.int().nullish(),
+  "containerId": zod.string().nullish(),
+  "materialOrderId": zod.string().regex(listPhysicalContainersResponseMaterialOrdersItemMaterialOrderIdRegExp),
+  "materialOrderCode": zod.string().regex(listPhysicalContainersResponseMaterialOrdersItemMaterialOrderCodeRegExp),
+  "materialCode": zod.string().regex(listPhysicalContainersResponseMaterialOrdersItemMaterialCodeRegExp),
+  "materialName": zod.string(),
+  "materialDescription": zod.string(),
+  "stoneSupplierId": zod.string().regex(listPhysicalContainersResponseMaterialOrdersItemStoneSupplierIdRegExp),
+  "supplierName": zod.string(),
+  "stoneClassId": zod.string().optional(),
+  "stoneClassName": zod.string().optional(),
+  "stoneSpeciesId": zod.string().optional(),
+  "stoneSpeciesName": zod.string().optional(),
+  "stoneFinishId": zod.string().optional(),
+  "stoneFinishName": zod.string().optional(),
+  "defaultPricePerSqFt": zod.number().nullish(),
+  "bundleCount": zod.int(),
+  "slabCount": zod.int(),
+  "status": zod.int(),
+  "createdAt": zod.string()
+})),
+  "createdAt": zod.string()
+})
+export const ListPhysicalContainersResponse = zod.array(ListPhysicalContainersResponseItem)
+
+
+/**
  * @summary List stone procurement containers
  */
 export const ListContainersQueryParams = zod.object({
@@ -1558,6 +1650,10 @@ export const ListContainersResponseItem = zod.object({
   "orderId": zod.int().nullish(),
   "physicalOrderKey": zod.string().optional(),
   "physicalContainerNumber": zod.string().optional(),
+  "containerId": zod.string().nullish(),
+  "materialOrderRowId": zod.int().nullish(),
+  "materialOrderId": zod.string().nullish(),
+  "materialOrderCode": zod.string().nullish(),
   "containerNumber": zod.string(),
   "vendorInvoiceNumber": zod.string(),
   "birthstoneId": zod.int(),
@@ -1606,6 +1702,10 @@ export const CreateContainerResponse = zod.object({
   "orderId": zod.int().nullish(),
   "physicalOrderKey": zod.string().optional(),
   "physicalContainerNumber": zod.string().optional(),
+  "containerId": zod.string().nullish(),
+  "materialOrderRowId": zod.int().nullish(),
+  "materialOrderId": zod.string().nullish(),
+  "materialOrderCode": zod.string().nullish(),
   "containerNumber": zod.string(),
   "vendorInvoiceNumber": zod.string(),
   "birthstoneId": zod.int(),
@@ -1690,6 +1790,10 @@ export const AdvanceContainerStageResponse = zod.object({
   "orderId": zod.int().nullish(),
   "physicalOrderKey": zod.string().optional(),
   "physicalContainerNumber": zod.string().optional(),
+  "containerId": zod.string().nullish(),
+  "materialOrderRowId": zod.int().nullish(),
+  "materialOrderId": zod.string().nullish(),
+  "materialOrderCode": zod.string().nullish(),
   "containerNumber": zod.string(),
   "vendorInvoiceNumber": zod.string(),
   "birthstoneId": zod.int(),
@@ -1722,6 +1826,11 @@ export const listBundlesResponsePackingListAssignmentsItemRowNumberMin = 1;
 export const ListBundlesResponseItem = zod.object({
   "id": zod.int(),
   "containerId": zod.int(),
+  "materialOrderRowId": zod.int().nullish(),
+  "materialOrderId": zod.string().nullish(),
+  "materialOrderCode": zod.string().nullish(),
+  "physicalContainerRowId": zod.int().nullish(),
+  "physicalContainerId": zod.string().nullish(),
   "bundleSeq": zod.int(),
   "qbrBundleId": zod.string(),
   "qbrLeftRef": zod.string(),
@@ -1781,6 +1890,11 @@ export const createBundleResponsePackingListAssignmentsItemRowNumberMin = 1;
 export const CreateBundleResponse = zod.object({
   "id": zod.int(),
   "containerId": zod.int(),
+  "materialOrderRowId": zod.int().nullish(),
+  "materialOrderId": zod.string().nullish(),
+  "materialOrderCode": zod.string().nullish(),
+  "physicalContainerRowId": zod.int().nullish(),
+  "physicalContainerId": zod.string().nullish(),
   "bundleSeq": zod.int(),
   "qbrBundleId": zod.string(),
   "qbrLeftRef": zod.string(),
@@ -1857,6 +1971,11 @@ export const advanceBundleStageResponsePackingListAssignmentsItemRowNumberMin = 
 export const AdvanceBundleStageResponse = zod.object({
   "id": zod.int(),
   "containerId": zod.int(),
+  "materialOrderRowId": zod.int().nullish(),
+  "materialOrderId": zod.string().nullish(),
+  "materialOrderCode": zod.string().nullish(),
+  "physicalContainerRowId": zod.int().nullish(),
+  "physicalContainerId": zod.string().nullish(),
   "bundleSeq": zod.int(),
   "qbrBundleId": zod.string(),
   "qbrLeftRef": zod.string(),
@@ -1906,6 +2025,8 @@ export const ListSlabsResponseItem = zod.object({
   "id": zod.int(),
   "bundleId": zod.int(),
   "containerId": zod.int(),
+  "materialOrderRowId": zod.int().nullish(),
+  "physicalContainerRowId": zod.int().nullish(),
   "slabSeq": zod.int(),
   "qbrSlabId": zod.string(),
   "qbrRightRef": zod.string(),
@@ -1957,6 +2078,8 @@ export const GetSlabResponse = zod.object({
   "id": zod.int(),
   "bundleId": zod.int(),
   "containerId": zod.int(),
+  "materialOrderRowId": zod.int().nullish(),
+  "physicalContainerRowId": zod.int().nullish(),
   "slabSeq": zod.int(),
   "qbrSlabId": zod.string(),
   "qbrRightRef": zod.string(),
@@ -2062,6 +2185,8 @@ export const AdvanceSlabStageResponse = zod.object({
   "id": zod.int(),
   "bundleId": zod.int(),
   "containerId": zod.int(),
+  "materialOrderRowId": zod.int().nullish(),
+  "physicalContainerRowId": zod.int().nullish(),
   "slabSeq": zod.int(),
   "qbrSlabId": zod.string(),
   "qbrRightRef": zod.string(),
@@ -2125,6 +2250,8 @@ export const RollbackSlabStageResponse = zod.object({
   "id": zod.int(),
   "bundleId": zod.int(),
   "containerId": zod.int(),
+  "materialOrderRowId": zod.int().nullish(),
+  "physicalContainerRowId": zod.int().nullish(),
   "slabSeq": zod.int(),
   "qbrSlabId": zod.string(),
   "qbrRightRef": zod.string(),

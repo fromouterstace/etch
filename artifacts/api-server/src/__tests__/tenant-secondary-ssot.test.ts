@@ -7,7 +7,15 @@ import {
   birthstonesTable,
   bundlesTable,
   containersTable,
+  materialCodesTable,
+  materialOrderCodesTable,
+  materialOrdersTable,
+  physicalContainersTable,
   db,
+  stoneClassesTable,
+  stoneFinishesTable,
+  stoneSpeciesTable,
+  stoneSuppliersTable,
   deletionRequestsTable,
   movementMemosTable,
   ordersTable,
@@ -211,7 +219,7 @@ describe("API Contract — Secondary Tenant Isolation & Cross-Endpoint Rollup Pa
         method: "POST",
         headers: { ...session.headers, "Content-Type": "application/json" },
         body: JSON.stringify({
-          containerNumber: `PRY${org.id}26-001`,
+          containerNumber: "ABCD0000001",
           vendorInvoiceNumber: `PRY-INV-${org.id}`,
           birthstoneId: stone!.id,
           bundleCount: 2,
@@ -219,6 +227,42 @@ describe("API Contract — Secondary Tenant Isolation & Cross-Endpoint Rollup Pa
         }),
       });
       assert.equal(createRes.status, 201);
+      const [materialOrder] = await db
+        .select()
+        .from(materialOrdersTable)
+        .where(eq(materialOrdersTable.organizationId, org.id));
+      const [physicalContainer] = await db
+        .select()
+        .from(physicalContainersTable)
+        .where(eq(physicalContainersTable.organizationId, org.id));
+      const linkedBundles = await db
+        .select()
+        .from(bundlesTable)
+        .where(eq(bundlesTable.organizationId, org.id));
+      const linkedSlabs = await db
+        .select()
+        .from(slabsTable)
+        .where(eq(slabsTable.organizationId, org.id));
+      assert.ok(materialOrder && /^\d+\.2\.PRYQTETAJPOL$/.test(materialOrder.materialOrderId));
+      assert.equal(materialOrder.materialOrderCode, "PRYQTETAJPOL");
+      assert.equal(physicalContainer.containerId, "ABCD0000001");
+      assert.ok(linkedBundles.every((row) =>
+        row.materialOrderRowId === materialOrder.id
+        && row.physicalContainerRowId === physicalContainer.id));
+      assert.ok(linkedSlabs.every((row) =>
+        row.materialOrderRowId === materialOrder.id
+        && row.physicalContainerRowId === physicalContainer.id));
+      const [materialOrderListRes, physicalContainerListRes] = await Promise.all([
+        fetch(`${baseUrl}/api/material-orders`, { headers: session.headers }),
+        fetch(`${baseUrl}/api/physical-containers`, { headers: session.headers }),
+      ]);
+      assert.equal(materialOrderListRes.status, 200);
+      assert.equal(physicalContainerListRes.status, 200);
+      const materialOrderList = await materialOrderListRes.json() as Array<{ materialOrderId: string }>;
+      const physicalContainerList = await physicalContainerListRes.json() as Array<{ containerId: string; materialOrders: unknown[] }>;
+      assert.equal(materialOrderList[0]?.materialOrderId, materialOrder.materialOrderId);
+      assert.equal(physicalContainerList[0]?.containerId, physicalContainer.containerId);
+      assert.equal(physicalContainerList[0]?.materialOrders.length, 1);
       await db
         .update(slabsTable)
         .set({ whId: 2, denCode: "2.1.0", movementStage: 15 })
@@ -254,9 +298,17 @@ describe("API Contract — Secondary Tenant Isolation & Cross-Endpoint Rollup Pa
       await db.delete(movementMemosTable).where(eq(movementMemosTable.organizationId, org.id));
       await db.delete(slabsTable).where(eq(slabsTable.organizationId, org.id));
       await db.delete(bundlesTable).where(eq(bundlesTable.organizationId, org.id));
+      await db.delete(materialOrdersTable).where(eq(materialOrdersTable.organizationId, org.id));
+      await db.delete(physicalContainersTable).where(eq(physicalContainersTable.organizationId, org.id));
       await db.delete(containersTable).where(eq(containersTable.organizationId, org.id));
       await db.delete(ordersTable).where(eq(ordersTable.organizationId, org.id));
       await db.delete(birthstonesTable).where(eq(birthstonesTable.organizationId, org.id));
+      await db.delete(materialOrderCodesTable).where(eq(materialOrderCodesTable.organizationId, org.id));
+      await db.delete(materialCodesTable).where(eq(materialCodesTable.organizationId, org.id));
+      await db.delete(stoneSpeciesTable).where(eq(stoneSpeciesTable.organizationId, org.id));
+      await db.delete(stoneFinishesTable).where(eq(stoneFinishesTable.organizationId, org.id));
+      await db.delete(stoneClassesTable).where(eq(stoneClassesTable.organizationId, org.id));
+      await db.delete(stoneSuppliersTable).where(eq(stoneSuppliersTable.organizationId, org.id));
       await session.cleanup();
       await cleanup();
     }

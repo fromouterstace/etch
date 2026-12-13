@@ -12,6 +12,8 @@ import {
   ordersTable,
   birthstonesTable,
   containersTable,
+  physicalContainersTable,
+  materialOrdersTable,
   bundlesTable,
   slabsTable,
   slabCostLedgerTable,
@@ -26,6 +28,9 @@ import {
 import {
   buildMaterialCode,
   buildMaterialOrderCode,
+  buildMaterialOrderId,
+  buildBundleQbr,
+  buildSlabQbr,
 } from "../lib/nqt-standards";
 import { nextOrderOrdinalForYear } from "../lib/procurement";
 import { ensureMaterialCatalogEntry } from "../lib/material-catalog";
@@ -572,6 +577,33 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
 
     const supplierCode = supplier.supplierCode.trim().toUpperCase();
     const supplierName = supplier.name.trim();
+    const containerId = invoiceMeta.containerNumber
+      .trim()
+      .toUpperCase()
+      .replace(/-\d+$/, "")
+      .replace(/[\s-]/g, "");
+    if (!/^[A-Z]{4}[0-9]{7}$/.test(containerId)) {
+      res.status(400).json({
+        error: "The supplier document must identify a physical container using four letters followed by seven digits.",
+      });
+      return;
+    }
+    const [existingPhysicalContainer] = await db
+      .select({ id: physicalContainersTable.id })
+      .from(physicalContainersTable)
+      .where(
+        and(
+          eq(physicalContainersTable.organizationId, orgId),
+          eq(physicalContainersTable.containerId, containerId),
+        ),
+      )
+      .limit(1);
+    if (existingPhysicalContainer) {
+      res.status(409).json({
+        error: `Physical container ${containerId} is already registered for this organization.`,
+      });
+      return;
+    }
     const supplierFields = (() => ({
       country: supplier.country?.trim() || null,
       contactName: supplier.contactName?.trim() || null,
@@ -658,11 +690,6 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
     const nextOrderOrdinal = await resolveOrderCode();
     const totalCrates = lineItems.reduce((sum, item) => sum + item.bundleCount, 0);
     const orderCode = `${nextOrderOrdinal}.${totalCrates}.${supplierCode}`;
-    const normalizedContainerNumber = invoiceMeta.containerNumber
-      .trim()
-      .toUpperCase()
-      .replace(/-\d+$/, "")
-      .replace(/[\s-]/g, "");
     const [supplierRow] = await db
       .select({ id: suppliersTable.id })
       .from(suppliersTable)
@@ -675,7 +702,7 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         supplierId: supplierRow?.id ?? null,
         supplierCode,
         supplierName,
-        containerNumber: normalizedContainerNumber,
+        containerNumber: containerId,
         denCode: "0.0.1",
         movementStage: -1,
         etaDate: invoiceMeta.etaDate ?? null,
@@ -690,6 +717,20 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
     return { orderCode, orderRow, invoiceRow, nextOrderOrdinal };
     };
     const { orderCode, orderRow, invoiceRow, nextOrderOrdinal } = await createSupplierOrder();
+    const [physicalContainer] = await db
+      .insert(physicalContainersTable)
+      .values({
+        organizationId: orgId,
+        orderRowId: orderRow!.id,
+        supplierInvoiceId: invoiceRow!.id,
+        containerId,
+        vendorInvoiceNumber: invoiceMeta.vendorInvoiceNumber.trim(),
+        etaDate: invoiceMeta.etaDate ?? null,
+        denCode: "0.0.1",
+        movementStage: -1,
+        status: 1,
+      })
+      .returning();
 
     const birthstonesCreated: string[] = [];
     const containersCreated: string[] = [];
@@ -765,7 +806,11 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         candidateContainerNum = `${candidateContainerNum}-${Date.now().toString().slice(-3)}`;
       }
 
-      const materialOrderId = `${nextOrderOrdinal}.${item.bundleCount}.${bs.birthstoneCode}`;
+      const materialOrderId = buildMaterialOrderId(
+        nextOrderOrdinal,
+        item.bundleCount,
+        bs.birthstoneCode,
+      );
       const [rawContainer] = await db
         .insert(containersTable)
         .values({
@@ -783,6 +828,21 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
           status: 1,
         })
         .returning();
+      const [materialOrder] = await db
+        .insert(materialOrdersTable)
+        .values({
+          organizationId: orgId,
+          orderRowId: orderRow!.id,
+          physicalContainerRowId: physicalContainer!.id,
+          supplierInvoiceId: invoiceRow!.id,
+          materialOrderId,
+          materialOrderCode: bs.birthstoneCode,
+          bundleCount: item.bundleCount,
+          slabCount: item.totalSlabCount,
+          status: 1,
+          legacyContainerRowId: rawContainer!.id,
+        })
+        .returning();
 
       const invoicedSqft = Math.round(item.totalSlabCount * item.sqFtPerSlab * 100) / 100;
       const lineTotal = Math.round(invoicedSqft * item.pricePerSqFt * 100) / 100;
@@ -791,7 +851,8 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         .values({
           organizationId: orgId,
           supplierInvoiceId: invoiceRow!.id,
-          materialOrderRowId: rawContainer!.id,
+          materialOrderRowId: materialOrder!.id,
+          legacyMaterialOrderRowId: rawContainer!.id,
           birthstoneId: bs.id,
           lineNumber: idx + 1,
           materialOrderId,
@@ -818,9 +879,11 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
             organizationId: orgId,
             orderId: orderRow!.id,
             containerId: rawContainer!.id,
+            materialOrderRowId: materialOrder!.id,
+            physicalContainerRowId: physicalContainer!.id,
             bundleSeq: bSeq,
             qbrBundleId: bundleQbrId,
-            qbrLeftRef: `${candidateContainerNum}_${bundleQbrId}`,
+            qbrLeftRef: buildBundleQbr(containerId, materialOrderId, bSeq).qbrLeftRef,
             supplierBundleCode: item.supplierBundleCode ?? null,
             supplierBlockCode: item.supplierBlockCode ?? null,
             whId: 0,
@@ -846,10 +909,12 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
             organizationId: orgId,
             bundleId: bundle!.id,
             containerId: rawContainer!.id,
+            materialOrderRowId: materialOrder!.id,
+            physicalContainerRowId: physicalContainer!.id,
             birthstoneId: bs.id,
             slabSeq: sSeq,
             qbrSlabId,
-            qbrRightRef: `${candidateContainerNum}_${qbrSlabId}`,
+            qbrRightRef: buildSlabQbr(containerId, materialOrderId, bSeq, sSeq).qbrRightRef,
             slabWidth: 120,
             slabHeight: 74,
             slabSqft: estSqft,

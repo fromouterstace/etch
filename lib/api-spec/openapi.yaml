@@ -836,6 +836,36 @@ paths:
         "409":
           description: Only approved material orders can be rejected
 
+  /material-orders:
+    get:
+      operationId: listMaterialOrders
+      tags: [inventory]
+      summary: List canonical material orders
+      responses:
+        "200":
+          description: Material orders joined to the normalized TCF material catalog
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MaterialOrder"
+
+  /physical-containers:
+    get:
+      operationId: listPhysicalContainers
+      tags: [inventory]
+      summary: List physical containers with their material orders
+      responses:
+        "200":
+          description: Physical containers and their child material orders
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PhysicalContainer"
+
   /containers:
     get:
       operationId: listContainers
@@ -2439,6 +2469,10 @@ components:
         orderId: { type: ["integer", "null"] }
         physicalOrderKey: { type: string }
         physicalContainerNumber: { type: string }
+        containerId: { type: ["string", "null"] }
+        materialOrderRowId: { type: ["integer", "null"] }
+        materialOrderId: { type: ["string", "null"] }
+        materialOrderCode: { type: ["string", "null"] }
         containerNumber: { type: string }
         vendorInvoiceNumber: { type: string }
         birthstoneId: { type: integer }
@@ -2452,6 +2486,71 @@ components:
         bundleCount: { type: integer }
         slabCount: { type: integer }
         etaDate: { type: ["string", "null"] }
+        createdAt: { type: string }
+
+    MaterialOrder:
+      type: object
+      required:
+        - rowId
+        - materialOrderId
+        - materialOrderCode
+        - materialCode
+        - materialName
+        - materialDescription
+        - stoneSupplierId
+        - supplierName
+        - bundleCount
+        - slabCount
+        - status
+        - createdAt
+      properties:
+        rowId: { type: integer }
+        orderId: { type: ["string", "null"] }
+        physicalContainerRowId: { type: ["integer", "null"] }
+        containerId: { type: ["string", "null"] }
+        materialOrderId: { type: string, pattern: "^[0-9]+\\.[0-9]+\\.[A-Z0-9]{12}$" }
+        materialOrderCode: { type: string, pattern: "^[A-Z0-9]{12}$" }
+        materialCode: { type: string, pattern: "^[A-Z0-9]{9}$" }
+        materialName: { type: string }
+        materialDescription: { type: string }
+        stoneSupplierId: { type: string, pattern: "^[A-Z0-9]{3}$" }
+        supplierName: { type: string }
+        stoneClassId: { type: string }
+        stoneClassName: { type: string }
+        stoneSpeciesId: { type: string }
+        stoneSpeciesName: { type: string }
+        stoneFinishId: { type: string }
+        stoneFinishName: { type: string }
+        defaultPricePerSqFt: { type: ["number", "null"] }
+        bundleCount: { type: integer }
+        slabCount: { type: integer }
+        status: { type: integer }
+        createdAt: { type: string }
+
+    PhysicalContainer:
+      type: object
+      required:
+        - rowId
+        - containerId
+        - vendorInvoiceNumber
+        - denCode
+        - movementStage
+        - status
+        - materialOrders
+        - createdAt
+      properties:
+        rowId: { type: integer }
+        orderId: { type: ["string", "null"] }
+        containerId: { type: string, pattern: "^[A-Z]{4}[0-9]{7}$" }
+        vendorInvoiceNumber: { type: string }
+        etaDate: { type: ["string", "null"] }
+        denCode: { type: string }
+        movementStage: { type: integer }
+        status: { type: integer }
+        materialOrders:
+          type: array
+          items:
+            $ref: "#/components/schemas/MaterialOrder"
         createdAt: { type: string }
 
     InventoryRollups:
@@ -2519,6 +2618,11 @@ components:
       properties:
         id: { type: integer }
         containerId: { type: integer }
+        materialOrderRowId: { type: ["integer", "null"] }
+        materialOrderId: { type: ["string", "null"] }
+        materialOrderCode: { type: ["string", "null"] }
+        physicalContainerRowId: { type: ["integer", "null"] }
+        physicalContainerId: { type: ["string", "null"] }
         bundleSeq: { type: integer }
         qbrBundleId: { type: string }
         qbrLeftRef: { type: string }
@@ -2572,6 +2676,8 @@ components:
         id: { type: integer }
         bundleId: { type: integer }
         containerId: { type: integer }
+        materialOrderRowId: { type: ["integer", "null"] }
+        physicalContainerRowId: { type: ["integer", "null"] }
         slabSeq: { type: integer }
         qbrSlabId: { type: string }
         qbrRightRef: { type: string }

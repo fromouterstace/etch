@@ -1,4 +1,5 @@
 import {
+  check,
   date,
   doublePrecision,
   foreignKey,
@@ -8,9 +9,11 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { birthstonesTable, supplierInvoicesTable, suppliersTable } from "./birthstones";
 import { organizationsTable } from "./organizations";
 import { procurementSchema } from "./schemas";
+import { materialOrderCodesTable } from "./tcf-catalog";
 
 export const procurementPlansTable = procurementSchema.table(
   "procurement_plans",
@@ -87,6 +90,75 @@ export const ordersTable = procurementSchema.table(
   ],
 );
 
+export const physicalContainersTable = procurementSchema.table(
+  "physical_containers",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .references(() => organizationsTable.id),
+    orderRowId: integer("order_row_id").references(() => ordersTable.id),
+    supplierInvoiceId: integer("supplier_invoice_id").references(() => supplierInvoicesTable.id),
+    containerId: text("container_id").notNull(),
+    vendorInvoiceNumber: text("vendor_invoice_number").notNull().default(""),
+    etaDate: text("eta_date"),
+    denCode: text("den_code").notNull().default("0.0.0"),
+    movementStage: integer("movement_stage").notNull().default(-2),
+    status: integer("status").notNull().default(1),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("physical_containers_org_container_uidx").on(
+      table.organizationId,
+      table.containerId,
+    ),
+    check("physical_containers_id_format_chk", sql`${table.containerId} ~ '^[A-Z]{4}[0-9]{7}$'`),
+    check("physical_containers_status_chk", sql`${table.status} IN (-1, 1)`),
+  ],
+);
+
+export const materialOrdersTable = procurementSchema.table(
+  "material_orders",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .references(() => organizationsTable.id),
+    orderRowId: integer("order_row_id").references(() => ordersTable.id),
+    physicalContainerRowId: integer("physical_container_row_id")
+      .references(() => physicalContainersTable.id),
+    supplierInvoiceId: integer("supplier_invoice_id").references(() => supplierInvoicesTable.id),
+    materialOrderId: text("material_order_id").notNull(),
+    materialOrderCode: text("material_order_code").notNull(),
+    bundleCount: integer("bundle_count").notNull().default(0),
+    slabCount: integer("slab_count").notNull().default(0),
+    status: integer("status").notNull().default(1),
+    legacyContainerRowId: integer("legacy_container_row_id"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("material_orders_org_business_id_uidx").on(
+      table.organizationId,
+      table.materialOrderId,
+    ),
+    uniqueIndex("material_orders_org_legacy_row_uidx").on(
+      table.organizationId,
+      table.legacyContainerRowId,
+    ),
+    foreignKey({
+      columns: [table.organizationId, table.materialOrderCode],
+      foreignColumns: [
+        materialOrderCodesTable.organizationId,
+        materialOrderCodesTable.materialOrderCode,
+      ],
+      name: "material_orders_org_material_order_code_fk",
+    }),
+    check("material_orders_id_format_chk", sql`${table.materialOrderId} ~ '^[0-9]+\\.[0-9]+\\.[A-Z0-9]{12}$'`),
+    check("material_orders_counts_chk", sql`${table.bundleCount} >= 0 AND ${table.slabCount} >= 0`),
+    check("material_orders_status_chk", sql`${table.status} IN (-1, 1)`),
+  ],
+);
+
 export const supplierInvoiceItemsTable = procurementSchema.table(
   "supplier_invoice_items",
   {
@@ -98,7 +170,8 @@ export const supplierInvoiceItemsTable = procurementSchema.table(
     supplierInvoiceId: integer("supplier_invoice_id")
       .notNull()
       .references(() => supplierInvoicesTable.id, { onDelete: "cascade" }),
-    materialOrderRowId: integer("material_order_row_id"),
+    materialOrderRowId: integer("material_order_row_id").references(() => materialOrdersTable.id),
+    legacyMaterialOrderRowId: integer("legacy_material_order_row_id"),
     birthstoneId: integer("birthstone_id")
       .notNull()
       .references(() => birthstonesTable.id),

@@ -64,6 +64,7 @@ import type {
   ListSlabsParams,
   LogoutBrowserSessionParams,
   LogoutSuccess,
+  MaterialOrder,
   MobileTokenExchangeRequest,
   MobileTokenExchangeSuccess,
   MovementMemo,
@@ -73,6 +74,7 @@ import type {
   PackingListIngestResult,
   PaymentTransactionInput,
   PaymentTransactionResult,
+  PhysicalContainer,
   ProcurementPlan,
   ProcurementPlanApproval,
   ProcurementPlanDeleteResponse,
@@ -3176,6 +3178,208 @@ export const useRejectProcurementPlan = <TError = ErrorType<void>,
       > => {
       return useMutation(getRejectProcurementPlanMutationOptions(options), queryClient);
     }
+
+export const getListMaterialOrdersUrl = () => {
+
+
+
+
+  return `/api/material-orders`
+}
+
+/**
+ * @summary List canonical material orders
+ */
+export const listMaterialOrders = async ( options?: Parameters<typeof customFetch>[1]): Promise<MaterialOrder[]> => {
+
+  return customFetch<MaterialOrder[]>(getListMaterialOrdersUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListMaterialOrdersQueryKey = () => {
+    return [
+    `/api/material-orders`
+    ] as const;
+    }
+
+
+export const getListMaterialOrdersQueryOptions = <TData = Awaited<ReturnType<typeof listMaterialOrders>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMaterialOrders>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListMaterialOrdersQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listMaterialOrders>>> = ({ signal }) => listMaterialOrders({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listMaterialOrders>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListMaterialOrdersQueryResult = NonNullable<Awaited<ReturnType<typeof listMaterialOrders>>>
+export type ListMaterialOrdersQueryError = ErrorType<unknown>
+
+
+/** @summary List canonical material orders */
+export function useListMaterialOrders<TData = Awaited<ReturnType<typeof listMaterialOrders>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMaterialOrders>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listMaterialOrders>>,
+          TError,
+          Awaited<ReturnType<typeof listMaterialOrders>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List canonical material orders */
+export function useListMaterialOrders<TData = Awaited<ReturnType<typeof listMaterialOrders>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMaterialOrders>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listMaterialOrders>>,
+          TError,
+          Awaited<ReturnType<typeof listMaterialOrders>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List canonical material orders */
+export function useListMaterialOrders<TData = Awaited<ReturnType<typeof listMaterialOrders>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMaterialOrders>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List canonical material orders */
+export function useListMaterialOrders<TData = Awaited<ReturnType<typeof listMaterialOrders>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMaterialOrders>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListMaterialOrdersQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListPhysicalContainersUrl = () => {
+
+
+
+
+  return `/api/physical-containers`
+}
+
+/**
+ * @summary List physical containers with their material orders
+ */
+export const listPhysicalContainers = async ( options?: Parameters<typeof customFetch>[1]): Promise<PhysicalContainer[]> => {
+
+  return customFetch<PhysicalContainer[]>(getListPhysicalContainersUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPhysicalContainersQueryKey = () => {
+    return [
+    `/api/physical-containers`
+    ] as const;
+    }
+
+
+export const getListPhysicalContainersQueryOptions = <TData = Awaited<ReturnType<typeof listPhysicalContainers>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPhysicalContainers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPhysicalContainersQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPhysicalContainers>>> = ({ signal }) => listPhysicalContainers({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPhysicalContainers>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListPhysicalContainersQueryResult = NonNullable<Awaited<ReturnType<typeof listPhysicalContainers>>>
+export type ListPhysicalContainersQueryError = ErrorType<unknown>
+
+
+/** @summary List physical containers with their material orders */
+export function useListPhysicalContainers<TData = Awaited<ReturnType<typeof listPhysicalContainers>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPhysicalContainers>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPhysicalContainers>>,
+          TError,
+          Awaited<ReturnType<typeof listPhysicalContainers>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List physical containers with their material orders */
+export function useListPhysicalContainers<TData = Awaited<ReturnType<typeof listPhysicalContainers>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPhysicalContainers>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPhysicalContainers>>,
+          TError,
+          Awaited<ReturnType<typeof listPhysicalContainers>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List physical containers with their material orders */
+export function useListPhysicalContainers<TData = Awaited<ReturnType<typeof listPhysicalContainers>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPhysicalContainers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List physical containers with their material orders */
+export function useListPhysicalContainers<TData = Awaited<ReturnType<typeof listPhysicalContainers>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPhysicalContainers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListPhysicalContainersQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getListContainersUrl = (params?: ListContainersParams,) => {
   const normalizedParams = new URLSearchParams();

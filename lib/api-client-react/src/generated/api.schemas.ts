@@ -267,6 +267,14 @@ export interface Container {
   orderId?: number | null;
   physicalOrderKey?: string;
   physicalContainerNumber?: string;
+  /** @nullable */
+  containerId?: string | null;
+  /** @nullable */
+  materialOrderRowId?: number | null;
+  /** @nullable */
+  materialOrderId?: string | null;
+  /** @nullable */
+  materialOrderCode?: string | null;
   containerNumber: string;
   vendorInvoiceNumber: string;
   birthstoneId: number;
@@ -288,6 +296,10 @@ export interface Slab {
   id: number;
   bundleId: number;
   containerId: number;
+  /** @nullable */
+  materialOrderRowId?: number | null;
+  /** @nullable */
+  physicalContainerRowId?: number | null;
   slabSeq: number;
   qbrSlabId: string;
   qbrRightRef: string;
@@ -570,6 +582,55 @@ export interface BirthstoneInput {
   defaultPricePerSqFt: number;
 }
 
+export interface MaterialOrder {
+  rowId: number;
+  /** @nullable */
+  orderId?: string | null;
+  /** @nullable */
+  physicalContainerRowId?: number | null;
+  /** @nullable */
+  containerId?: string | null;
+  /** @pattern ^[0-9]+\.[0-9]+\.[A-Z0-9]{12}$ */
+  materialOrderId: string;
+  /** @pattern ^[A-Z0-9]{12}$ */
+  materialOrderCode: string;
+  /** @pattern ^[A-Z0-9]{9}$ */
+  materialCode: string;
+  materialName: string;
+  materialDescription: string;
+  /** @pattern ^[A-Z0-9]{3}$ */
+  stoneSupplierId: string;
+  supplierName: string;
+  stoneClassId?: string;
+  stoneClassName?: string;
+  stoneSpeciesId?: string;
+  stoneSpeciesName?: string;
+  stoneFinishId?: string;
+  stoneFinishName?: string;
+  /** @nullable */
+  defaultPricePerSqFt?: number | null;
+  bundleCount: number;
+  slabCount: number;
+  status: number;
+  createdAt: string;
+}
+
+export interface PhysicalContainer {
+  rowId: number;
+  /** @nullable */
+  orderId?: string | null;
+  /** @pattern ^[A-Z]{4}[0-9]{7}$ */
+  containerId: string;
+  vendorInvoiceNumber: string;
+  /** @nullable */
+  etaDate?: string | null;
+  denCode: string;
+  movementStage: number;
+  status: number;
+  materialOrders: MaterialOrder[];
+  createdAt: string;
+}
+
 export type InventoryRollupsByWarehouseItem = {
   whId: number;
   physicalOrderCount: number;
@@ -617,6 +678,16 @@ export interface ContainerInput {
 export interface Bundle {
   id: number;
   containerId: number;
+  /** @nullable */
+  materialOrderRowId?: number | null;
+  /** @nullable */
+  materialOrderId?: string | null;
+  /** @nullable */
+  materialOrderCode?: string | null;
+  /** @nullable */
+  physicalContainerRowId?: number | null;
+  /** @nullable */
+  physicalContainerId?: string | null;
   bundleSeq: number;
   qbrBundleId: string;
   qbrLeftRef: string;
