@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
-import { Grid3x3, LayoutDashboard, BarChart3, RotateCw, Filter, Package, Search, ArrowRight, FileText, Sparkles, ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
+import { Grid3x3, LayoutDashboard, BarChart3, RotateCw, Filter, Package, Search, ArrowRight, FileText, FileUp, Sparkles, ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
 import { useGetDenMap, getGetDenMapQueryKey, useListBirthstones, useGetDashboardSummary, useListSlabs, getListSlabsQueryKey, useListBundles, useListQuotes, useAdvanceContainerStage, useAdvancePhysicalContainerStage, useAdvanceBundleStage, useAdvanceSlabStage, type Bundle, type DenSlotSummary, type SalesQuote } from "@workspace/api-client-react";
 import { PageHeader, Panel, Qbr, Den, Stage, Birth, ErrorState, TableSkeleton, Empty, th, td, rowCls } from "@/components/bits";
 import { SupplierPackingListIngestDialog } from "@/components/supplier-packing-list-ingest-dialog";
@@ -916,8 +916,14 @@ function WarehouseDenOrderAdvanceBlock({
         </>
       )}
       {needsPackingList ? (
-        <Button data-testid={`button-ingest-packing-list-${order.id}`} size="sm" className="w-full" onClick={() => setPackingListOrder(order)}>
-          <Sparkles className="w-4 h-4" />Ingest Supplier Packing List with Claude
+        <Button
+          data-testid={`button-ingest-packing-list-${order.id}`}
+          size="sm"
+          className="w-full rounded-lg bg-blue-600 hover:bg-blue-700 text-white"
+          onClick={() => setPackingListOrder(order)}
+        >
+          <FileUp className="w-4 h-4" />
+          Add Supplier Packing List
         </Button>
       ) : (
         <Button data-testid={`button-advance-order-${order.id}`} size="sm" className="w-full" disabled={advancePending || (order.stage === 5 && !invoiceReviewed[order.id])} onClick={() => onAdvanceOrder(order)}>
