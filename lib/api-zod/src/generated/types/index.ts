@@ -160,6 +160,7 @@ export * from './searchPlatformUsersAndOrganizations200';
 export * from './searchPlatformUsersAndOrganizations200OrganizationsItem';
 export * from './searchPlatformUsersAndOrganizations200UsersItem';
 export * from './searchPlatformUsersAndOrganizationsParams';
+export * from './shipToContactSummary';
 export * from './slab';
 export * from './slabDetail';
 export * from './softDeleteInput';

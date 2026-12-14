@@ -3442,9 +3442,20 @@ components:
         - contractor
         - realtor
 
+    ShipToContactSummary:
+      type: object
+      required: [id, name, company, email, phone, address]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        company: { type: string }
+        email: { type: string }
+        phone: { type: string }
+        address: { type: ["string", "null"] }
+
     ClientDirectoryEntry:
       type: object
-      required: [id, nameKey, name, email, phone, tags, archived, createdAt]
+      required: [id, nameKey, name, email, phone, tags, archived, createdAt, shipToContacts]
       properties:
         id: { type: integer }
         nameKey: { type: string }
@@ -3457,6 +3468,10 @@ components:
             $ref: "#/components/schemas/ClientTag"
         archived: { type: boolean }
         createdAt: { type: string }
+        shipToContacts:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShipToContactSummary"
 
     ClientDirectoryResponse:
       type: object

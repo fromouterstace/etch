@@ -2935,7 +2935,15 @@ export const ListClientsResponse = zod.object({
   "phone": zod.string().nullable(),
   "tags": zod.array(zod.enum(['architect', 'fabricator', 'home owner', 'designer', 'contractor', 'realtor'])),
   "archived": zod.boolean(),
-  "createdAt": zod.string()
+  "createdAt": zod.string(),
+  "shipToContacts": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "company": zod.string(),
+  "email": zod.string(),
+  "phone": zod.string(),
+  "address": zod.string().nullable()
+}))
 })),
   "archivedNameKeys": zod.array(zod.string())
 })
@@ -2969,7 +2977,15 @@ export const CreateClientResponse = zod.object({
   "phone": zod.string().nullable(),
   "tags": zod.array(zod.enum(['architect', 'fabricator', 'home owner', 'designer', 'contractor', 'realtor'])),
   "archived": zod.boolean(),
-  "createdAt": zod.string()
+  "createdAt": zod.string(),
+  "shipToContacts": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "company": zod.string(),
+  "email": zod.string(),
+  "phone": zod.string(),
+  "address": zod.string().nullable()
+}))
 })
 
 
@@ -3005,7 +3021,15 @@ export const UpdateClientResponse = zod.object({
   "phone": zod.string().nullable(),
   "tags": zod.array(zod.enum(['architect', 'fabricator', 'home owner', 'designer', 'contractor', 'realtor'])),
   "archived": zod.boolean(),
-  "createdAt": zod.string()
+  "createdAt": zod.string(),
+  "shipToContacts": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "company": zod.string(),
+  "email": zod.string(),
+  "phone": zod.string(),
+  "address": zod.string().nullable()
+}))
 })
 
 
@@ -3029,7 +3053,15 @@ export const ArchiveClientResponse = zod.object({
   "phone": zod.string().nullable(),
   "tags": zod.array(zod.enum(['architect', 'fabricator', 'home owner', 'designer', 'contractor', 'realtor'])),
   "archived": zod.boolean(),
-  "createdAt": zod.string()
+  "createdAt": zod.string(),
+  "shipToContacts": zod.array(zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "company": zod.string(),
+  "email": zod.string(),
+  "phone": zod.string(),
+  "address": zod.string().nullable()
+}))
 })
 
 

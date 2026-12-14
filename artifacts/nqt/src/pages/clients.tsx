@@ -1,5 +1,4 @@
 import { Fragment, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -60,30 +59,14 @@ type ClientRow = {
   email?: string | null;
   phone?: string | null;
   tags: ClientTag[];
+  shipToContacts: ShipToContact[];
   quotes: SalesQuote[];
   total: number;
   paid: number;
   last: string;
 };
 
-type ShipToContact = {
-  id: number;
-  clientId: number | null;
-  name: string;
-  company: string;
-  email: string;
-  phone: string;
-  address: string | null;
-};
-
-const apiUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
-
-async function fetchShipToContacts(): Promise<ShipToContact[]> {
-  const response = await fetch(apiUrl("/api/ship-to-contacts"), { credentials: "include" });
-  if (!response.ok) throw new Error("Could not load Ship To contacts.");
-  const payload = (await response.json()) as { shipToContacts: ShipToContact[] };
-  return payload.shipToContacts;
-}
+type ShipToContact = ClientDirectoryResponse["clients"][number]["shipToContacts"][number];
 
 function clientNameKey(name: string): string {
   return name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
@@ -148,6 +131,7 @@ function accumulateQuoteClients(
       email: quote.clientEmail,
       phone: quote.clientPhone,
       tags: [],
+      shipToContacts: [],
       quotes: [],
       total: 0,
       paid: 0,
@@ -178,6 +162,7 @@ function buildMergedClientRows(
       existing.email = profile.email;
       existing.phone = profile.phone;
       existing.tags = profile.tags ?? [];
+      existing.shipToContacts = profile.shipToContacts ?? [];
       continue;
     }
     map.set(profile.nameKey, {
@@ -187,6 +172,7 @@ function buildMergedClientRows(
       email: profile.email,
       phone: profile.phone,
       tags: profile.tags ?? [],
+      shipToContacts: profile.shipToContacts ?? [],
       quotes: [],
       total: 0,
       paid: 0,
@@ -198,46 +184,21 @@ function buildMergedClientRows(
 
 function ShipToContactsSection({
   clientId,
-  clientNameKeyValue,
   contacts,
-  isLoading,
-  isError,
-  onRetry,
 }: {
   clientId: number | null;
-  clientNameKeyValue: string;
   contacts: ShipToContact[];
-  isLoading: boolean;
-  isError: boolean;
-  onRetry: () => void;
 }) {
-  const linkedContacts = clientId === null ? [] : contacts.filter((contact) => contact.clientId === clientId);
   return (
     <section aria-label="Ship To contacts">
       <div className="mb-2 flex items-center gap-2 text-xs font-semibold">
         <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
         Ship To Contacts
-        {!isLoading && !isError && (
-          <span className="font-mono text-muted-foreground">({linkedContacts.length})</span>
-        )}
+        <span className="font-mono text-muted-foreground">({contacts.length})</span>
       </div>
-      {isLoading ? (
-        <p className="text-xs text-muted-foreground">Loading Ship To contacts…</p>
-      ) : isError ? (
-        <div className="flex items-center gap-2 text-xs text-destructive">
-          <span>Ship To contacts could not be loaded.</span>
-          <button
-            type="button"
-            data-testid={`button-retry-ship-to-${clientId ?? clientNameKeyValue}`}
-            className="underline underline-offset-2"
-            onClick={onRetry}
-          >
-            Retry
-          </button>
-        </div>
-      ) : linkedContacts.length ? (
+      {contacts.length ? (
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {linkedContacts.map((contact) => (
+          {contacts.map((contact) => (
             <article
               key={contact.id}
               data-testid={`card-ship-to-contact-${contact.id}`}
@@ -295,20 +256,12 @@ function QuoteHistorySection({ quotes }: { quotes: SalesQuote[] }) {
 
 function ClientDirectoryRow({
   client,
-  shipToContacts,
-  shipToLoading,
-  shipToError,
-  onRetryShipTo,
   isOpen,
   onToggle,
   onEdit,
   onRemove,
 }: {
   client: ClientRow;
-  shipToContacts: ShipToContact[];
-  shipToLoading: boolean;
-  shipToError: boolean;
-  onRetryShipTo: () => void;
   isOpen: boolean;
   onToggle: () => void;
   onEdit: () => void;
@@ -392,11 +345,7 @@ function ClientDirectoryRow({
             <div className="space-y-4">
               <ShipToContactsSection
                 clientId={client.id}
-                clientNameKeyValue={client.nameKey}
-                contacts={shipToContacts}
-                isLoading={shipToLoading}
-                isError={shipToError}
-                onRetry={onRetryShipTo}
+                contacts={client.shipToContacts}
               />
               <QuoteHistorySection quotes={client.quotes} />
             </div>
@@ -413,10 +362,6 @@ function ClientsDirectoryTable({
   isLoading,
   clientsCount,
   list,
-  shipToContacts,
-  shipToLoading,
-  shipToError,
-  onRetryShipTo,
   openKey,
   onRetry,
   onClearFilters,
@@ -430,10 +375,6 @@ function ClientsDirectoryTable({
   isLoading: boolean;
   clientsCount: number;
   list: ClientRow[];
-  shipToContacts: ShipToContact[];
-  shipToLoading: boolean;
-  shipToError: boolean;
-  onRetryShipTo: () => void;
   openKey: string | null;
   onRetry: () => void;
   onClearFilters: () => void;
@@ -480,10 +421,6 @@ function ClientsDirectoryTable({
             <ClientDirectoryRow
               key={client.nameKey}
               client={client}
-              shipToContacts={shipToContacts}
-              shipToLoading={shipToLoading}
-              shipToError={shipToError}
-              onRetryShipTo={onRetryShipTo}
               isOpen={openKey === client.nameKey}
               onToggle={() => onToggleRow(client.nameKey)}
               onEdit={() => onEdit(client)}
@@ -498,7 +435,7 @@ function ClientsDirectoryTable({
 
 export default function Clients() {
   const quotesQuery = useListQuotes();
-  const directoryQuery = useListClients();
+  const directoryQuery = useListClients({ query: { refetchOnMount: "always" } });
   const createClient = useCreateClient();
   const updateClient = useUpdateClient();
   const archiveClient = useArchiveClient();
@@ -507,11 +444,6 @@ export default function Clients() {
   const [q, setQ] = useState("");
   const [tagFilter, setTagFilter] = useState<ClientTag | "all">("all");
   const [open, setOpen] = useState<string | null>(null);
-  const shipToQuery = useQuery({
-    queryKey: ["clients-directory-ship-to-contacts"],
-    queryFn: fetchShipToContacts,
-    enabled: Boolean(open),
-  });
   const [addOpen, setAddOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<ClientRow | null>(null);
   const [clientToRemove, setClientToRemove] = useState<string | null>(null);
@@ -699,10 +631,6 @@ export default function Clients() {
         isLoading={isLoading}
         clientsCount={clients.length}
         list={list}
-        shipToContacts={shipToQuery.data ?? []}
-        shipToLoading={shipToQuery.isLoading}
-        shipToError={shipToQuery.isError}
-        onRetryShipTo={() => { void shipToQuery.refetch(); }}
         openKey={open}
         onRetry={() => { void quotesQuery.refetch(); void directoryQuery.refetch(); }}
         onClearFilters={() => { setQ(""); setTagFilter("all"); }}

@@ -1024,6 +1024,16 @@ export const ClientTag = {
   realtor: 'realtor',
 } as const;
 
+export interface ShipToContactSummary {
+  id: number;
+  name: string;
+  company: string;
+  email: string;
+  phone: string;
+  /** @nullable */
+  address: string | null;
+}
+
 export interface ClientDirectoryEntry {
   id: number;
   nameKey: string;
@@ -1035,6 +1045,7 @@ export interface ClientDirectoryEntry {
   tags: ClientTag[];
   archived: boolean;
   createdAt: string;
+  shipToContacts: ShipToContactSummary[];
 }
 
 export interface ClientDirectoryResponse {

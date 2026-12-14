@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { ClientTag } from './clientTag';
+import type { ShipToContactSummary } from './shipToContactSummary';
 
 export interface ClientDirectoryEntry {
   id: number;
@@ -18,4 +19,5 @@ export interface ClientDirectoryEntry {
   tags: ClientTag[];
   archived: boolean;
   createdAt: string;
+  shipToContacts: ShipToContactSummary[];
 }

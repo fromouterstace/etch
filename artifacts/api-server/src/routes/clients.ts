@@ -16,6 +16,15 @@ import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 const router: IRouter = Router();
 const VALID_TAG_SET = new Set<string>(CLIENT_TAGS);
 
+type ShipToContactSummary = {
+  id: number;
+  name: string;
+  company: string;
+  email: string;
+  phone: string;
+  address: string | null;
+};
+
 function parsePositiveClientId(value: unknown): number | null {
   const parsed = UpdateClientParams.safeParse({ id: Number(value) });
   return parsed.success && parsed.data.id > 0 ? parsed.data.id : null;
@@ -37,7 +46,21 @@ export function normalizeClientTags(tags: readonly string[] | null | undefined):
   return CLIENT_TAGS.filter((tag) => seen.has(tag));
 }
 
-function clientResponse(row: typeof clientsTable.$inferSelect) {
+function shipToContactSummary(row: typeof shipToContactsTable.$inferSelect): ShipToContactSummary {
+  return {
+    id: row.id,
+    name: row.name,
+    company: row.company,
+    email: row.email,
+    phone: row.phone,
+    address: row.address ?? null,
+  };
+}
+
+function clientResponse(
+  row: typeof clientsTable.$inferSelect,
+  shipToContacts: ShipToContactSummary[] = [],
+) {
   return {
     id: row.id,
     nameKey: row.nameKey,
@@ -47,6 +70,7 @@ function clientResponse(row: typeof clientsTable.$inferSelect) {
     tags: normalizeClientTags(row.tags),
     archived: row.status !== 1,
     createdAt: row.createdAt.toISOString(),
+    shipToContacts,
   };
 }
 
@@ -93,9 +117,27 @@ router.get("/clients", async (req, res, next) => {
       .select()
       .from(clientsTable)
       .where(eq(clientsTable.organizationId, organizationId));
+    const shipToRows = await db
+      .select()
+      .from(shipToContactsTable)
+      .where(
+        and(
+          eq(shipToContactsTable.organizationId, organizationId),
+          eq(shipToContactsTable.status, 1),
+        ),
+      );
+    const contactsByClient = new Map<number, ShipToContactSummary[]>();
+    for (const row of shipToRows) {
+      if (row.clientId === null) continue;
+      const contacts = contactsByClient.get(row.clientId) ?? [];
+      contacts.push(shipToContactSummary(row));
+      contactsByClient.set(row.clientId, contacts);
+    }
     res.json(
       ListClientsResponse.parse({
-        clients: rows.filter((row) => row.status === 1).map(clientResponse),
+        clients: rows
+          .filter((row) => row.status === 1)
+          .map((row) => clientResponse(row, contactsByClient.get(row.id) ?? [])),
         archivedNameKeys: rows
           .filter((row) => row.status !== 1)
           .map((row) => row.nameKey),
