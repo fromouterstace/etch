@@ -64,7 +64,7 @@ export async function ensureQuoteClientLink(quote: SalesQuoteRow): Promise<numbe
   return client.id;
 }
 
-export async function createSalesInvoiceSnapshot(input: {
+export type CreateSalesInvoiceSnapshotInput = {
   quote: SalesQuoteRow;
   clientId: number;
   invoiceCode: string;
@@ -75,7 +75,10 @@ export async function createSalesInvoiceSnapshot(input: {
   issuedAt?: Date;
   pricingSnapshotVersion?: number;
   lines: FrozenInvoiceLine[];
-}) {
+  preloadedSlabs?: Array<{ id: number; qbrSlabId: string; sqFt: number | null }>;
+};
+
+export async function createSalesInvoiceSnapshotWithItems(input: CreateSalesInvoiceSnapshotInput) {
   const existing = await db
     .select({ id: salesInvoicesTable.id })
     .from(salesInvoicesTable)
@@ -89,19 +92,24 @@ export async function createSalesInvoiceSnapshot(input: {
   if (existing.length) throw new Error("This quote already has a sales invoice.");
 
   const slabIds = [...new Set(input.lines.map((line) => line.slabId).filter((id): id is number => id != null))];
-  const slabs =
-    slabIds.length > 0
+  const preloadedMap = new Map((input.preloadedSlabs ?? []).map((slab) => [slab.id, slab]));
+  const missingSlabIds = slabIds.filter((id) => !preloadedMap.has(id));
+  const fetchedSlabs =
+    missingSlabIds.length > 0
       ? await db
           .select({ id: slabsTable.id, qbrSlabId: slabsTable.qbrSlabId, sqFt: slabsTable.sqFt })
           .from(slabsTable)
           .where(
             and(
               eq(slabsTable.organizationId, input.quote.organizationId),
-              inArray(slabsTable.id, slabIds),
+              inArray(slabsTable.id, missingSlabIds),
             ),
           )
       : [];
-  const slabMap = new Map(slabs.map((slab) => [slab.id, slab]));
+  const slabMap = new Map<number, { id: number; qbrSlabId: string; sqFt: number | null }>(preloadedMap);
+  for (const slab of fetchedSlabs) {
+    slabMap.set(slab.id, slab);
+  }
 
   const rawDeposit = input.depositPercent ?? input.quote.depositPercent ?? 50;
   const depositPercent = Number.isFinite(rawDeposit) ? Math.min(100, Math.max(0, rawDeposit)) : 50;
@@ -146,25 +154,34 @@ export async function createSalesInvoiceSnapshot(input: {
       .returning();
     if (!invoice) throw new Error("Sales invoice insert returned no row.");
 
-    if (input.lines.length > 0) {
-      await tx.insert(salesInvoiceItemsTable).values(
-        input.lines.map((line) => {
-          const slab = line.slabId == null ? undefined : slabMap.get(line.slabId);
-          return {
-            organizationId: input.quote.organizationId,
-            invoiceId: invoice.id,
-            sourceQuoteLineItemId: line.sourceQuoteLineItemId ?? null,
-            lineNumber: line.lineNumber,
-            lineType: line.lineType,
-            slabId: line.slabId,
-            slabQbrId: slab?.qbrSlabId ?? null,
-            slabSqFt: slab?.sqFt ?? null,
-            description: line.description,
-            amount: line.amount,
-          };
-        }),
-      );
-    }
-    return invoice;
+    const items =
+      input.lines.length > 0
+        ? await tx
+            .insert(salesInvoiceItemsTable)
+            .values(
+              input.lines.map((line) => {
+                const slab = line.slabId == null ? undefined : slabMap.get(line.slabId);
+                return {
+                  organizationId: input.quote.organizationId,
+                  invoiceId: invoice.id,
+                  sourceQuoteLineItemId: line.sourceQuoteLineItemId ?? null,
+                  lineNumber: line.lineNumber,
+                  lineType: line.lineType,
+                  slabId: line.slabId,
+                  slabQbrId: slab?.qbrSlabId ?? null,
+                  slabSqFt: slab?.sqFt ?? null,
+                  description: line.description,
+                  amount: line.amount,
+                };
+              }),
+            )
+            .returning()
+        : [];
+    return { invoice, items };
   });
+}
+
+export async function createSalesInvoiceSnapshot(input: CreateSalesInvoiceSnapshotInput) {
+  const { invoice } = await createSalesInvoiceSnapshotWithItems(input);
+  return invoice;
 }

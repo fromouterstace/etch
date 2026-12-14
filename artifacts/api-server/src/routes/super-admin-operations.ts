@@ -21,6 +21,7 @@ import {
 import { getGoogleDriveStatus } from "../lib/google-drive";
 import { getPlatformAdminRole } from "../lib/superAdmin";
 import { trustedRlsContextMiddleware } from "../middlewares/rlsContextMiddleware";
+import { invalidateRateLimitOverrideCache } from "../middlewares/rateLimitMiddleware";
 import {
   buildFeatureFlagScopeKey,
   evaluateFeatureFlag,
@@ -525,6 +526,7 @@ router.put("/super-admin/operations/quota-overrides/:orgId", requireMasterAdminR
       }));
       return row!;
     });
+    invalidateRateLimitOverrideCache(organizationId);
     res.json({
       override: {
         ...saved,
@@ -562,6 +564,7 @@ router.delete("/super-admin/operations/quota-overrides/:orgId", requireMasterAdm
       res.status(404).json({ error: "Quota override not found for this organization." });
       return;
     }
+    invalidateRateLimitOverrideCache(organizationId);
     res.json({ organizationId });
   } catch (err) {
     next(err);

@@ -9,6 +9,58 @@ function currentMinuteBucket(now: Date = new Date()): { windowStart: Date; retry
   return { windowStart: new Date(minuteStartMs), retryAfterSeconds };
 }
 
+const RATE_LIMIT_OVERRIDE_CACHE_TTL_MS = 30_000;
+const RATE_LIMIT_OVERRIDE_CACHE_MAX = 2_000;
+const rateLimitOverrideCache = new Map<
+  number,
+  { requestsPerMinute: number | null; overrideExpiresAt: Date | null; cachedUntil: number }
+>();
+
+export function invalidateRateLimitOverrideCache(organizationId?: number): void {
+  if (organizationId === undefined) {
+    rateLimitOverrideCache.clear();
+    return;
+  }
+  rateLimitOverrideCache.delete(organizationId);
+}
+
+async function getOrganizationRateLimit(organizationId: number, now: Date): Promise<number | null> {
+  const nowMs = now.getTime();
+  const cached = rateLimitOverrideCache.get(organizationId);
+  if (cached && cached.cachedUntil > nowMs) {
+    if (cached.overrideExpiresAt != null && cached.overrideExpiresAt.getTime() <= nowMs) {
+      return null;
+    }
+    return cached.requestsPerMinute;
+  }
+
+  const [override] = await db
+    .select({
+      requestsPerMinute: platformQuotaOverridesTable.requestsPerMinute,
+      expiresAt: platformQuotaOverridesTable.expiresAt,
+    })
+    .from(platformQuotaOverridesTable)
+    .where(
+      and(
+        eq(platformQuotaOverridesTable.organizationId, organizationId),
+        or(isNull(platformQuotaOverridesTable.expiresAt), gt(platformQuotaOverridesTable.expiresAt, now)),
+      ),
+    )
+    .limit(1);
+
+  const requestsPerMinute = override?.requestsPerMinute ?? null;
+  const overrideExpiresAt = override?.expiresAt ?? null;
+  if (rateLimitOverrideCache.size >= RATE_LIMIT_OVERRIDE_CACHE_MAX) {
+    rateLimitOverrideCache.clear();
+  }
+  rateLimitOverrideCache.set(organizationId, {
+    requestsPerMinute,
+    overrideExpiresAt,
+    cachedUntil: nowMs + RATE_LIMIT_OVERRIDE_CACHE_TTL_MS,
+  });
+  return requestsPerMinute;
+}
+
 export async function organizationRateLimitMiddleware(
   req: Request,
   res: Response,
@@ -22,18 +74,7 @@ export async function organizationRateLimitMiddleware(
 
   try {
     const now = new Date();
-    const [override] = await db
-      .select({ requestsPerMinute: platformQuotaOverridesTable.requestsPerMinute })
-      .from(platformQuotaOverridesTable)
-      .where(
-        and(
-          eq(platformQuotaOverridesTable.organizationId, organizationId),
-          or(isNull(platformQuotaOverridesTable.expiresAt), gt(platformQuotaOverridesTable.expiresAt, now)),
-        ),
-      )
-      .limit(1);
-
-    const limit = override?.requestsPerMinute;
+    const limit = await getOrganizationRateLimit(organizationId, now);
     if (limit == null || limit <= 0) {
       next();
       return;

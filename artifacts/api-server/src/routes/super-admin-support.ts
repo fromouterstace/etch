@@ -15,7 +15,10 @@ import {
   type PlatformAdminRole,
 } from "@workspace/db";
 import { SESSION_COOKIE, SESSION_TTL, getSession, getSessionId } from "../lib/auth";
-import { getPlatformAccountStatus } from "../lib/platformAccountControls";
+import {
+  getPlatformAccountStatus,
+  invalidatePlatformAccountStatusCache,
+} from "../lib/platformAccountControls";
 import { getPlatformAdminRole, isMasterAdminIdentity } from "../lib/superAdmin";
 import { resolveTenantContextForUser } from "../middlewares/tenantMiddleware";
 import { trustedRlsContextMiddleware } from "../middlewares/rlsContextMiddleware";
@@ -417,6 +420,7 @@ router.post("/super-admin/accounts/:userId/status", ...supportAccess, async (req
       }));
       return count;
     });
+    invalidatePlatformAccountStatusCache(user.id);
     res.json({ userId: user.id, status, revokedSessions });
   } catch (err) {
     next(err);
@@ -447,6 +451,7 @@ router.post("/super-admin/accounts/:userId/unlock", ...supportAccess, async (req
         changes: { before: { status: priorStatus }, after: { status: "active" } },
       }));
     });
+    invalidatePlatformAccountStatusCache(user.id);
     res.json({ userId: user.id, status: "active" });
   } catch (err) {
     next(err);
@@ -589,6 +594,7 @@ router.post("/super-admin/accounts/:userId/delete", ...masterAccess, async (req,
       }));
       return count;
     });
+    invalidatePlatformAccountStatusCache(user.id);
     res.json({ userId: user.id, status: "deleted", recoverUntil: recoverUntil.toISOString(), revokedSessions });
   } catch (err) {
     next(err);
@@ -679,6 +685,7 @@ router.post("/super-admin/accounts/:userId/restore", ...masterAccess, async (req
           changes: { targetUserId: target.id, restoredMembershipCount: membershipIds.length },
         }));
       });
+      invalidatePlatformAccountStatusCache(source.id);
       res.json({ userId: source.id, status: "active", restoredMembershipCount: membershipIds.length });
       return;
     }
@@ -702,6 +709,7 @@ router.post("/super-admin/accounts/:userId/restore", ...masterAccess, async (req
         changes: { before: { status: "deleted" }, after: { status: "active" } },
       }));
     });
+    invalidatePlatformAccountStatusCache(source.id);
     res.json({ userId: source.id, status: "active" });
   } catch (err) {
     next(err);
@@ -881,6 +889,7 @@ router.post("/super-admin/accounts/:userId/merge", ...masterAccess, async (req, 
       res.status(409).json({ error: "Account memberships changed after preview. Refresh the preview before merging." });
       return;
     }
+    invalidatePlatformAccountStatusCache(sourceUserId);
     res.json({ sourceUserId, targetUserId, status: "merged", recoverUntil: recoverUntil.toISOString() });
   } catch (err) {
     next(err);

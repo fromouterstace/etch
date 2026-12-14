@@ -80,16 +80,77 @@ export function parseQualifiedTable(qualified: string): { schema: string; table:
   return { schema: schema!, table: table! };
 }
 
+function hasExpectedTenantPolicy(
+  qual: string | null | undefined,
+  withCheck: string | null | undefined,
+): boolean {
+  if (!qual || !withCheck) return false;
+  return (
+    qual.includes("app.tenant_rls_bypass") &&
+    qual.includes("app.current_organization_id") &&
+    qual.includes("organization_id") &&
+    withCheck.includes("app.tenant_rls_bypass") &&
+    withCheck.includes("app.current_organization_id") &&
+    withCheck.includes("organization_id")
+  );
+}
+
+type RlsCatalogRow = {
+  qualified_name: string;
+  rls_enabled: boolean;
+  rls_forced: boolean;
+  policy_qual: string | null;
+  policy_with_check: string | null;
+};
+
 export async function ensureTenantRlsPolicies(): Promise<void> {
-  for (const qualified of TENANT_RLS_TABLES) {
+  const tableLiterals = TENANT_RLS_TABLES.map((t) => `'${t.replace(/'/g, "''")}'`).join(", ");
+  const catalogResult = await db.execute(
+    sql.raw(`
+      SELECT
+        n.nspname || '.' || c.relname AS qualified_name,
+        c.relrowsecurity AS rls_enabled,
+        c.relforcerowsecurity AS rls_forced,
+        p.qual AS policy_qual,
+        p.with_check AS policy_with_check
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      LEFT JOIN pg_policies p
+        ON p.schemaname = n.nspname
+       AND p.tablename = c.relname
+       AND p.policyname = 'tenant_isolation_policy'
+      WHERE (n.nspname || '.' || c.relname) = ANY(ARRAY[${tableLiterals}])
+    `),
+  );
+
+  const byTable = new Map<string, RlsCatalogRow>();
+  for (const row of catalogResult.rows as unknown as RlsCatalogRow[]) {
+    byTable.set(row.qualified_name, row);
+  }
+
+  const tablesToFix = TENANT_RLS_TABLES.filter((qualified) => {
+    const row = byTable.get(qualified);
+    return (
+      !row ||
+      !row.rls_enabled ||
+      !row.rls_forced ||
+      !hasExpectedTenantPolicy(row.policy_qual, row.policy_with_check)
+    );
+  });
+
+  if (tablesToFix.length === 0) {
+    return;
+  }
+
+  const statements: string[] = [];
+  for (const qualified of tablesToFix) {
     const { schema, table } = parseQualifiedTable(qualified);
     const target = `"${schema}"."${table}"`;
-    await db.execute(sql.raw(`ALTER TABLE ${target} ENABLE ROW LEVEL SECURITY`));
-    await db.execute(sql.raw(`ALTER TABLE ${target} FORCE ROW LEVEL SECURITY`));
-    await db.execute(sql.raw(`DROP POLICY IF EXISTS tenant_isolation_policy ON ${target}`));
-    await db.execute(
-      sql.raw(`
-        CREATE POLICY tenant_isolation_policy ON ${target}
+    statements.push(
+      `ALTER TABLE ${target} ENABLE ROW LEVEL SECURITY;`,
+      `ALTER TABLE ${target} FORCE ROW LEVEL SECURITY;`,
+      `DROP POLICY IF EXISTS tenant_isolation_policy ON ${target};`,
+      `CREATE POLICY tenant_isolation_policy ON ${target}
         USING (
           COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
           OR organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
@@ -97,8 +158,9 @@ export async function ensureTenantRlsPolicies(): Promise<void> {
         WITH CHECK (
           COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
           OR organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
-        )
-      `),
+        );`,
     );
   }
+
+  await db.execute(sql.raw(`DO $rls$ BEGIN\n${statements.join("\n")}\nEND $rls$;`));
 }

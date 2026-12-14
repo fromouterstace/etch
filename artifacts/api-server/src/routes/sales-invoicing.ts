@@ -42,10 +42,11 @@ import { computeQuotePricing } from "./sales-quote-builder";
 import { getOrCreateAppSettings } from "./settings";
 import { getFacilityZoneCounts } from "../lib/facilities";
 import {
-  createSalesInvoiceSnapshot,
+  createSalesInvoiceSnapshotWithItems,
   ensureQuoteClientLink,
   type FrozenInvoiceLine,
 } from "../lib/sales-invoice-ledger";
+import { commitRequestRlsTransaction } from "../middlewares/rlsContextMiddleware";
 
 const router: IRouter = Router();
 
@@ -153,6 +154,46 @@ function formatInvoiceSnapshot(invoice: typeof salesInvoicesTable.$inferSelect |
   };
 }
 
+function formatInvoiceQuoteDetail(
+  quote: typeof salesQuotesTable.$inferSelect,
+  invoice: typeof salesInvoicesTable.$inferSelect | undefined,
+  rawItems: Array<{
+    id: number;
+    quoteId: number;
+    lineNumber: number;
+    lineType: string;
+    slabId: number | null;
+    description: string;
+    amount: number;
+  }>,
+  slabs: Array<typeof slabsTable.$inferSelect>,
+) {
+  const items = [...rawItems].sort((a, b) => a.lineNumber - b.lineNumber);
+  const slabIds = items.map((i) => i.slabId).filter((id): id is number => id != null);
+  const slabMap = new Map(slabs.map((s) => [s.id, s]));
+
+  return {
+    quote: formatQuoteDetailHeader(quote, slabIds.length),
+    invoice: formatInvoiceSnapshot(invoice),
+    lineItems: items.map((i) => {
+      const s = i.slabId ? slabMap.get(i.slabId) : undefined;
+      return {
+        id: i.id,
+        quoteId: i.quoteId,
+        lineNumber: i.lineNumber,
+        lineType: i.lineType as "inventory" | "sales_metadata",
+        slabId: i.slabId ?? null,
+        qbrSlabId: s?.qbrSlabId ?? null,
+        denCode: s?.denCode ?? null,
+        originalDenCode: s?.originalDenCode ?? null,
+        sqFt: s?.sqFt ?? null,
+        description: i.description,
+        amount: i.amount,
+      };
+    }),
+  };
+}
+
 async function buildInvoiceQuoteDetail(quoteId: number, organizationId: number) {
   const [quote] = await db
     .select()
@@ -199,11 +240,8 @@ async function buildInvoiceQuoteDetail(quoteId: number, organizationId: number) 
         slabId: item.slabId,
         description: item.description,
         amount: item.amount,
-        qbrSlabId: item.slabQbrId,
-        sqFt: item.slabSqFt,
       }))
     : quoteItems;
-  items.sort((a, b) => a.lineNumber - b.lineNumber);
 
   const slabIds = items.map((i) => i.slabId).filter((id): id is number => id != null);
   const slabs =
@@ -218,28 +256,8 @@ async function buildInvoiceQuoteDetail(quoteId: number, organizationId: number) 
             ),
           )
       : [];
-  const slabMap = new Map(slabs.map((s) => [s.id, s]));
 
-  return {
-    quote: formatQuoteDetailHeader(quote, slabIds.length),
-    invoice: formatInvoiceSnapshot(invoice),
-    lineItems: items.map((i) => {
-      const s = i.slabId ? slabMap.get(i.slabId) : undefined;
-      return {
-        id: i.id,
-        quoteId: i.quoteId,
-        lineNumber: i.lineNumber,
-        lineType: i.lineType as "inventory" | "sales_metadata",
-        slabId: i.slabId ?? null,
-        qbrSlabId: s?.qbrSlabId ?? null,
-        denCode: s?.denCode ?? null,
-        originalDenCode: s?.originalDenCode ?? null,
-        sqFt: s?.sqFt ?? null,
-        description: i.description,
-        amount: i.amount,
-      };
-    }),
-  };
+  return formatInvoiceQuoteDetail(quote, invoice, items, slabs);
 }
 
 async function fetchPagedSalesInvoices(
@@ -1075,6 +1093,38 @@ function parseDepositPercent(raw: unknown, fallback: number | null | undefined):
   return Number.isFinite(num) ? Math.min(100, Math.max(0, num)) : 50;
 }
 
+function parseInvoiceFinalizeDiscount(
+  body: { discountMode?: unknown; discountValue?: unknown; discountDescription?: unknown },
+  fallbackDiscount: number,
+) {
+  const discountMode: "amount" | "percent" = body.discountMode === "percent" ? "percent" : "amount";
+  const discountValue = body.discountValue !== undefined ? Number(body.discountValue) : fallbackDiscount;
+  const discountDescription =
+    typeof body.discountDescription === "string" && body.discountDescription.trim()
+      ? body.discountDescription.trim()
+      : "Sales Courtesy Discount";
+  return { discountMode, discountValue, discountDescription };
+}
+
+function buildFinalizedInvoiceDetail(
+  quote: typeof salesQuotesTable.$inferSelect,
+  invoice: typeof salesInvoicesTable.$inferSelect,
+  invoiceItems: Array<typeof salesInvoiceItemsTable.$inferSelect>,
+  attachedSlabs: Array<typeof slabsTable.$inferSelect>,
+) {
+  const finalizedSlabs = attachedSlabs.map((slab) => ({ ...slab, movementStage: 17 }));
+  const items = invoiceItems.map((item) => ({
+    id: item.id,
+    quoteId: quote.id,
+    lineNumber: item.lineNumber,
+    lineType: item.lineType,
+    slabId: item.slabId,
+    description: item.description,
+    amount: item.amount,
+  }));
+  return formatInvoiceQuoteDetail(quote, invoice, items, finalizedSlabs);
+}
+
 router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
   try {
     const quoteId = Number(req.params.quoteId);
@@ -1145,13 +1195,10 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
     const inventorySubtotal = inventoryItems.reduce((sum, i) => sum + i.amount, 0);
 
     const settings = await getOrCreateAppSettings(req.tenant!.organizationId);
-    const discountMode = body.discountMode === "percent" ? "percent" : "amount";
-    const discountValue =
-      body.discountValue !== undefined ? Number(body.discountValue) : quote.discountTotal;
-    const discountDescription =
-      typeof body.discountDescription === "string" && body.discountDescription.trim()
-        ? body.discountDescription.trim()
-        : "Sales Courtesy Discount";
+    const { discountMode, discountValue, discountDescription } = parseInvoiceFinalizeDiscount(
+      body,
+      quote.discountTotal,
+    );
 
     const pricing = computeQuotePricing({
       subtotal: inventorySubtotal,
@@ -1168,7 +1215,7 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
       return;
     }
     const depositPercent = parseDepositPercent(body.depositPercent, quote.depositPercent);
-    await createSalesInvoiceSnapshot({
+    const { invoice, items: invoiceItems } = await createSalesInvoiceSnapshotWithItems({
       quote,
       clientId,
       invoiceCode,
@@ -1177,6 +1224,7 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
       refundWindowHours: settings.refundWindowHours,
       refundWindowConfigured: settings.refundWindowConfigured,
       lines: invoiceLines,
+      preloadedSlabs: attachedSlabs,
     });
 
     const { wh2ZoneCount } = await getFacilityZoneCounts(
@@ -1199,7 +1247,7 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
       performedBy,
     });
 
-    await db
+    const [updatedQuote] = await db
       .update(salesQuotesTable)
       .set({
         invoiceCode,
@@ -1212,15 +1260,20 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
           eq(salesQuotesTable.id, quote.id),
           eq(salesQuotesTable.organizationId, quote.organizationId),
         ),
-      );
+      )
+      .returning();
 
+    const finalizedQuote = updatedQuote ?? quote;
     const paymentLink = null;
-    const detail = (await buildInvoiceQuoteDetail(quote.id, quote.organizationId))!;
+    const detail = buildFinalizedInvoiceDetail(finalizedQuote, invoice, invoiceItems, attachedSlabs);
+
+    // Commit DB transaction and release connection/locks before external email I/O.
+    await commitRequestRlsTransaction(req);
 
     const emailResult = await deliverFinalizedInvoiceEmail({
       sendEmail: body.sendEmail,
       tenant: req.tenant!,
-      quote,
+      quote: finalizedQuote,
       invoiceCode,
       invoiceDen,
       rep,

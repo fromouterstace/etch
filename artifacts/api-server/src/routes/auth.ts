@@ -30,8 +30,7 @@ import {
 import {
   ACTIVE_ORG_COOKIE,
   getPreferredOrgIdFromRequest,
-  listUserOrganizations,
-  resolveTenantContextForUser,
+  resolveUserAuthTenantState,
 } from '../middlewares/tenantMiddleware';
 import {
   getPlatformAdminRole,
@@ -170,9 +169,8 @@ router.get('/auth/user', async (req: Request, res: Response, next) => {
       return;
     }
 
-    const [tenant, organizations, platformAdminRole, accountControl] = await Promise.all([
-      resolveTenantContextForUser(req.user.id, getPreferredOrgIdFromRequest(req)),
-      listUserOrganizations(req.user.id),
+    const [{ tenant, organizations }, platformAdminRole, accountControl] = await Promise.all([
+      resolveUserAuthTenantState(req.user.id, getPreferredOrgIdFromRequest(req)),
       req.supportImpersonation ? Promise.resolve(null) : getPlatformAdminRole(req.user.id, req.user.email),
       db
         .select({ emailVerifiedOverrideAt: platformAdminAccountControlsTable.emailVerifiedOverrideAt })
@@ -230,13 +228,12 @@ router.post('/auth/switch-organization', async (req: Request, res: Response, nex
       return;
     }
 
-    const orgs = await listUserOrganizations(req.user.id);
+    const { tenant, organizations: orgs } = await resolveUserAuthTenantState(req.user.id, targetOrgId);
     if (!orgs.some((o) => o.id === targetOrgId)) {
       res.status(403).json({ error: 'You do not have active membership in that organization.' });
       return;
     }
 
-    const tenant = await resolveTenantContextForUser(req.user.id, targetOrgId);
     if (!tenant || tenant.organizationId !== targetOrgId) {
       res.status(403).json({ error: 'Organization is not active.' });
       return;

@@ -1,8 +1,21 @@
 import type { NextFunction, Request, Response } from "express";
-import { withTenantTransaction, withTrustedRlsTransaction } from "@workspace/db";
+import {
+  getCurrentRlsOrganizationId,
+  withTenantTransaction,
+  withTrustedRlsTransaction,
+} from "@workspace/db";
 import { getTenantOrgId } from "./tenantMiddleware";
 
-function holdRequestInTransaction(
+const earlyCommitters = new WeakMap<Request, () => Promise<void>>();
+
+export async function commitRequestRlsTransaction(req: Request): Promise<void> {
+  const commit = earlyCommitters.get(req);
+  if (!commit) return;
+  earlyCommitters.delete(req);
+  await commit();
+}
+
+export function holdRequestInTransaction(
   req: Request,
   res: Response,
   next: NextFunction,
@@ -13,15 +26,25 @@ function holdRequestInTransaction(
   let rollbackWork: ((error: Error) => void) | undefined;
   let transactionStarted = false;
   let endQueued = false;
+  let settled = false;
   let transactionPromise: Promise<unknown> = Promise.resolve();
+
+  earlyCommitters.set(req, async () => {
+    if (settled || !transactionStarted || !releaseWork) return;
+    settled = true;
+    releaseWork();
+    await transactionPromise;
+  });
 
   res.end = ((...args: unknown[]) => {
     if (endQueued) return res;
     endQueued = true;
-    if (!transactionStarted || !releaseWork || !rollbackWork) {
+    earlyCommitters.delete(req);
+    if (settled || !transactionStarted || !releaseWork || !rollbackWork) {
       originalEnd(...args as Parameters<Response["end"]>);
       return res;
     }
+    settled = true;
     if (res.statusCode >= 500) {
       rollbackWork(new Error(`Request returned HTTP ${res.statusCode}; rolling back its tenant transaction.`));
     } else {
@@ -50,7 +73,11 @@ function holdRequestInTransaction(
         releaseWork = resolve;
         rollbackWork = reject;
         res.once("close", () => {
-          if (!endQueued) rollbackWork?.(new Error("Client disconnected before the tenant transaction completed."));
+          if (!endQueued && !settled) {
+            settled = true;
+            earlyCommitters.delete(req);
+            rollbackWork?.(new Error("Client disconnected before the tenant transaction completed."));
+          }
         });
         try {
           next();
@@ -61,6 +88,7 @@ function holdRequestInTransaction(
   );
   void transactionPromise.catch((error: unknown) => {
     if (endQueued || res.headersSent) return;
+    earlyCommitters.delete(req);
     req.log?.error({ err: error }, "RLS request transaction failed before response");
     res.statusCode = 500;
     res.json({ error: "Tenant transaction failed." });
@@ -73,6 +101,10 @@ export function tenantRlsContextMiddleware(
   next: NextFunction,
 ): void {
   const organizationId = getTenantOrgId(req);
+  if (getCurrentRlsOrganizationId() === organizationId) {
+    next();
+    return;
+  }
   holdRequestInTransaction(req, res, next, (work) =>
     withTenantTransaction(organizationId, async () => work()),
   );

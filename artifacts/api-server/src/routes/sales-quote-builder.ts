@@ -9,6 +9,7 @@ import {
   salesQuotesTable,
   slabsTable,
   systemUsersTable,
+  withTenantTransaction,
 } from "@workspace/db";
 import {
   loadSlabMaterialDetails,
@@ -35,6 +36,7 @@ import { assertSalesObjectOwner, resolveAuthenticatedSeat } from "../lib/sales-o
 import { getOrCreateAppSettings, loadDecryptedPaymentProvider } from "./settings";
 import { PAYMENT_PROVIDER_REGISTRY } from "../lib/payment-providers";
 import { getFacilityZoneCounts } from "../lib/facilities";
+import { commitRequestRlsTransaction } from "../middlewares/rlsContextMiddleware";
 
 const router: IRouter = Router();
 
@@ -177,32 +179,13 @@ function formatBuilderQuoteShipToAndDeposit(quote: typeof salesQuotesTable.$infe
   };
 }
 
-async function buildBuilderDetail(quoteId: number, organizationId: number) {
-  const [quote] = await db
-    .select()
-    .from(salesQuotesTable)
-    .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, organizationId)));
-  if (!quote) return null;
-
-  const items = await db
-    .select()
-    .from(quoteLineItemsTable)
-    .where(
-      and(
-        eq(quoteLineItemsTable.quoteId, quoteId),
-        eq(quoteLineItemsTable.organizationId, organizationId),
-      ),
-    );
-  items.sort((a, b) => a.lineNumber - b.lineNumber);
-
-  const slabIds = items.map((i) => i.slabId).filter((id): id is number => id != null);
-  const slabs =
-    slabIds.length > 0
-      ? await db
-          .select()
-          .from(slabsTable)
-          .where(and(eq(slabsTable.organizationId, organizationId), inArray(slabsTable.id, slabIds)))
-      : [];
+function formatBuilderDetail(
+  quote: typeof salesQuotesTable.$inferSelect,
+  items: Array<typeof quoteLineItemsTable.$inferSelect>,
+  slabs: Array<typeof slabsTable.$inferSelect>,
+) {
+  const sortedItems = [...items].sort((a, b) => a.lineNumber - b.lineNumber);
+  const slabIds = sortedItems.map((i) => i.slabId).filter((id): id is number => id != null);
   const slabMap = new Map(slabs.map((s) => [s.id, s]));
 
   return {
@@ -231,7 +214,7 @@ async function buildBuilderDetail(quoteId: number, organizationId: number) {
       paidAt: quote.paidAt ? quote.paidAt.toISOString() : null,
       createdAt: quote.createdAt.toISOString(),
     },
-    lineItems: items.map((i) => {
+    lineItems: sortedItems.map((i) => {
       const s = i.slabId ? slabMap.get(i.slabId) : undefined;
       return {
         id: i.id,
@@ -248,6 +231,35 @@ async function buildBuilderDetail(quoteId: number, organizationId: number) {
       };
     }),
   };
+}
+
+async function buildBuilderDetail(quoteId: number, organizationId: number) {
+  const [quote] = await db
+    .select()
+    .from(salesQuotesTable)
+    .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, organizationId)));
+  if (!quote) return null;
+
+  const items = await db
+    .select()
+    .from(quoteLineItemsTable)
+    .where(
+      and(
+        eq(quoteLineItemsTable.quoteId, quoteId),
+        eq(quoteLineItemsTable.organizationId, organizationId),
+      ),
+    );
+
+  const slabIds = items.map((i) => i.slabId).filter((id): id is number => id != null);
+  const slabs =
+    slabIds.length > 0
+      ? await db
+          .select()
+          .from(slabsTable)
+          .where(and(eq(slabsTable.organizationId, organizationId), inArray(slabsTable.id, slabIds)))
+      : [];
+
+  return formatBuilderDetail(quote, items, slabs);
 }
 
 router.post("/quotes/draft", async (req, res, next) => {
@@ -737,7 +749,7 @@ async function replaceQuoteSalesMetadata(input: {
   quoteId: number;
   discountDescription: string;
   pricing: ReturnType<typeof computeQuotePricing>;
-}): Promise<void> {
+}): Promise<Array<typeof quoteLineItemsTable.$inferSelect>> {
   await db
     .delete(quoteLineItemsTable)
     .where(
@@ -787,8 +799,9 @@ async function replaceQuoteSalesMetadata(input: {
     });
   }
   if (rows.length > 0) {
-    await db.insert(quoteLineItemsTable).values(rows);
+    return db.insert(quoteLineItemsTable).values(rows).returning();
   }
+  return [];
 }
 
 async function moveHeldSlabsToQuoteDen(input: {
@@ -836,9 +849,8 @@ async function attachQuotePaymentLink(input: {
   performedBy: string;
   pricing: ReturnType<typeof computeQuotePricing>;
 }) {
-  const providerConfig = await loadDecryptedPaymentProvider(
-    input.organizationSlug,
-    input.organizationId,
+  const providerConfig = await withTenantTransaction(input.organizationId, () =>
+    loadDecryptedPaymentProvider(input.organizationSlug, input.organizationId),
   );
   if (!providerConfig.enabled) return null;
 
@@ -854,27 +866,29 @@ async function attachQuotePaymentLink(input: {
   });
 
   if (paymentLink?.paymentUrl) {
-    await db
-      .update(salesQuotesTable)
-      .set({
-        paymentUrl: paymentLink.paymentUrl,
-        paymentProviderName: paymentLink.providerName,
-      })
-      .where(
-        and(
-          eq(salesQuotesTable.id, input.quote.id),
-          eq(salesQuotesTable.organizationId, input.organizationId),
-        ),
-      );
-    await db.insert(paymentTransactionsTable).values({
-      organizationId: input.organizationId,
-      salesQuoteId: input.quote.id,
-      provider: providerConfig.provider,
-      paymentMethod: "card",
-      status: "pending",
-      amount: input.pricing.totalAmount,
-      currency: "USD",
-      recordedBy: input.performedBy,
+    await withTenantTransaction(input.organizationId, async () => {
+      await db
+        .update(salesQuotesTable)
+        .set({
+          paymentUrl: paymentLink.paymentUrl,
+          paymentProviderName: paymentLink.providerName,
+        })
+        .where(
+          and(
+            eq(salesQuotesTable.id, input.quote.id),
+            eq(salesQuotesTable.organizationId, input.organizationId),
+          ),
+        );
+      await db.insert(paymentTransactionsTable).values({
+        organizationId: input.organizationId,
+        salesQuoteId: input.quote.id,
+        provider: providerConfig.provider,
+        paymentMethod: "card",
+        status: "pending",
+        amount: input.pricing.totalAmount,
+        currency: "USD",
+        recordedBy: input.performedBy,
+      });
     });
   }
   return paymentLink;
@@ -1023,7 +1037,7 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
       paymentProcessingFeePercent: settings.paymentProcessingFeePercent,
     });
 
-    await replaceQuoteSalesMetadata({
+    const metadataItems = await replaceQuoteSalesMetadata({
       organizationId: quote.organizationId,
       quoteId: quote.id,
       discountDescription,
@@ -1032,21 +1046,6 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
 
     const rawDeposit = body.depositPercent !== undefined ? Number(body.depositPercent) : (quote.depositPercent ?? 50);
     const depositPercent = Number.isFinite(rawDeposit) ? Math.min(100, Math.max(0, rawDeposit)) : 50;
-
-    await db
-      .update(salesQuotesTable)
-      .set({
-        subtotal: pricing.subtotal,
-        discountTotal: pricing.discountAmount,
-        depositPercent,
-        totalAmount: pricing.totalAmount,
-      })
-      .where(
-        and(
-          eq(salesQuotesTable.id, quote.id),
-          eq(salesQuotesTable.organizationId, quote.organizationId),
-        ),
-      );
 
     const { wh2ZoneCount } = await getFacilityZoneCounts(
       req.tenant!.organizationId,
@@ -1067,22 +1066,39 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
       resolvedQuoteDen,
     });
 
-    await db
+    const [updatedQuote] = await db
       .update(salesQuotesTable)
-      .set({ stage: 1, quotedAt: new Date() })
+      .set({
+        subtotal: pricing.subtotal,
+        discountTotal: pricing.discountAmount,
+        depositPercent,
+        totalAmount: pricing.totalAmount,
+        stage: 1,
+        quotedAt: new Date(),
+      })
       .where(
         and(
           eq(salesQuotesTable.id, quote.id),
           eq(salesQuotesTable.organizationId, quote.organizationId),
         ),
-      );
+      )
+      .returning();
 
-    const detail = (await buildBuilderDetail(quote.id, quote.organizationId))!;
     const rep = await resolveRepProfile(quote.salesRepUserId, quote.organizationId);
+    const finalizedSlabs = heldSlabs.map((slab) => ({ ...slab, movementStage: 16 }));
+    const detail = formatBuilderDetail(
+      updatedQuote ?? quote,
+      [...inventoryItems, ...metadataItems],
+      finalizedSlabs,
+    );
+
+    // Commit DB transaction and release connection/locks before external payment & email I/O.
+    await commitRequestRlsTransaction(req);
+
     const paymentLink = await attachQuotePaymentLink({
       organizationId: quote.organizationId,
       organizationSlug: req.tenant!.organizationSlug,
-      quote,
+      quote: updatedQuote ?? quote,
       heldSlabCount: heldSlabs.length,
       quoteDen,
       performedBy,
@@ -1092,7 +1108,7 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
     const emailResult = await deliverFinalizedQuoteEmail({
       sendEmail: body.sendEmail,
       tenant: req.tenant!,
-      quote,
+      quote: updatedQuote ?? quote,
       quoteDen,
       rep,
       pricing,

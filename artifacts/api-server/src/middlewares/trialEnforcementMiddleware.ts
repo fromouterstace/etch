@@ -37,15 +37,24 @@ export async function requireActiveTrialForWrites(
       return;
     }
 
-    const [org] = await db
-      .select({
-        planTier: organizationsTable.planTier,
-        stripeSubscriptionId: organizationsTable.stripeSubscriptionId,
-        trialEndsAt: organizationsTable.trialEndsAt,
-      })
-      .from(organizationsTable)
-      .where(eq(organizationsTable.id, req.tenant.organizationId))
-      .limit(1);
+    const org =
+      req.tenant.planTier !== undefined
+        ? {
+            planTier: req.tenant.planTier,
+            stripeSubscriptionId: req.tenant.stripeSubscriptionId,
+            trialEndsAt: req.tenant.trialEndsAt,
+          }
+        : (
+            await db
+              .select({
+                planTier: organizationsTable.planTier,
+                stripeSubscriptionId: organizationsTable.stripeSubscriptionId,
+                trialEndsAt: organizationsTable.trialEndsAt,
+              })
+              .from(organizationsTable)
+              .where(eq(organizationsTable.id, req.tenant.organizationId))
+              .limit(1)
+          )[0];
 
     if (org && isTrialExpired(org)) {
       res.status(402).json({

@@ -47,13 +47,14 @@ router.use((req, res, next) => {
   next();
 });
 
-// Pre-tenant routes that validate their own public token/state use a trusted RLS transaction.
+// Pre-tenant onboarding routes that validate their own public token/state use a trusted RLS transaction.
+// Auth routes manage their own narrow RLS transactions only when authenticated and touching RLS-protected tables.
 router.use((req, res, next) => {
   const authenticatedOnboardingRoute =
     req.path === "/onboarding/audit-public-inventory" ||
     req.path === "/onboarding/seed-inventory" ||
     req.path === "/onboarding/status";
-  if (req.path.startsWith("/auth") || (req.path.startsWith("/onboarding") && !authenticatedOnboardingRoute)) {
+  if (req.path.startsWith("/onboarding") && !authenticatedOnboardingRoute) {
     trustedRlsContextMiddleware(req, res, next);
     return;
   }

@@ -12,24 +12,73 @@ if (!process.env.DATABASE_URL) {
   );
 }
 
-export const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+export const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: 30,
+  idleTimeoutMillis: 30_000,
+});
 const rootDb = drizzle(pool, { schema });
 type TenantTransaction = Parameters<Parameters<typeof rootDb.transaction>[0]>[0];
 type DbContext = {
   transaction: TenantTransaction;
   organizationId: number | null;
   bypass: boolean;
+  released: boolean;
 };
 
 const dbContext = new AsyncLocalStorage<DbContext>();
 
 export const db = new Proxy(rootDb, {
   get(target, property) {
-    const activeDb = dbContext.getStore()?.transaction ?? target;
+    const store = dbContext.getStore();
+    const activeDb = store && !store.released ? store.transaction : target;
     const value = Reflect.get(activeDb, property, activeDb);
     return typeof value === "function" ? value.bind(activeDb) : value;
   },
 });
+
+function serializeClientQueries(tx: TenantTransaction): () => void {
+  const txLike = tx as unknown as {
+    session?: { client?: { query?: (...args: unknown[]) => unknown } };
+    $client?: { query?: (...args: unknown[]) => unknown };
+  };
+  const client = txLike.session?.client ?? txLike.$client;
+  if (!client || typeof client.query !== "function") {
+    return () => {};
+  }
+  const hadOwnQuery = Object.prototype.hasOwnProperty.call(client, "query");
+  const rawQuery = client.query;
+  let tail: Promise<unknown> = Promise.resolve();
+  client.query = ((...args: unknown[]) => {
+    const hasCallback = typeof args[args.length - 1] === "function";
+    if (hasCallback) {
+      return rawQuery.apply(client, args);
+    }
+    const run = tail.then(
+      () => rawQuery.apply(client, args),
+      () => rawQuery.apply(client, args),
+    );
+    tail = run.catch(() => {});
+    return run;
+  }) as typeof client.query;
+  return () => {
+    if (hadOwnQuery) {
+      client.query = rawQuery;
+    } else {
+      delete client.query;
+    }
+  };
+}
+
+async function applyRlsConfig(
+  tx: TenantTransaction,
+  organizationId: number | null,
+  bypass: boolean,
+): Promise<void> {
+  await tx.execute(
+    sql`SELECT set_config('app.current_organization_id', ${organizationId === null ? "" : String(organizationId)}, true), set_config('app.tenant_rls_bypass', ${bypass ? "true" : "false"}, true)`,
+  );
+}
 
 async function runRlsTransaction<T>(
   organizationId: number | null,
@@ -37,50 +86,64 @@ async function runRlsTransaction<T>(
   fn: (tx: TenantTransaction) => Promise<T>,
 ): Promise<T> {
   const current = dbContext.getStore();
-  if (current) {
+  if (current && !current.released) {
     if (current.organizationId === organizationId && current.bypass === bypass) {
       return dbContext.run(current, () => fn(current.transaction));
     }
     const setContext = async (tx: TenantTransaction) => {
-      await tx.execute(
-        sql`SELECT set_config('app.current_organization_id', ${organizationId === null ? "" : String(organizationId)}, true)`,
-      );
-      await tx.execute(
-        sql`SELECT set_config('app.tenant_rls_bypass', ${bypass ? "true" : "false"}, true)`,
-      );
-      return dbContext.run(
-        { transaction: tx, organizationId, bypass },
-        () => fn(tx),
-      );
+      await applyRlsConfig(tx, organizationId, bypass);
+      const nestedCtx: DbContext = {
+        transaction: tx,
+        organizationId,
+        bypass,
+        released: false,
+      };
+      try {
+        return await dbContext.run(nestedCtx, () => fn(tx));
+      } finally {
+        nestedCtx.released = true;
+      }
     };
     try {
       return await current.transaction.transaction(setContext);
     } finally {
       await current.transaction.execute(
-        sql`SELECT set_config('app.current_organization_id', ${current.organizationId === null ? "" : String(current.organizationId)}, true)`,
-      );
-      await current.transaction.execute(
-        sql`SELECT set_config('app.tenant_rls_bypass', ${current.bypass ? "true" : "false"}, true)`,
+        sql`SELECT set_config('app.current_organization_id', ${current.organizationId === null ? "" : String(current.organizationId)}, true), set_config('app.tenant_rls_bypass', ${current.bypass ? "true" : "false"}, true)`,
       );
     }
   }
 
   return rootDb.transaction(async (tx) => {
-    await tx.execute(
-      sql`SELECT set_config('app.current_organization_id', ${organizationId === null ? "" : String(organizationId)}, true)`,
-    );
-    await tx.execute(
-      sql`SELECT set_config('app.tenant_rls_bypass', ${bypass ? "true" : "false"}, true)`,
-    );
-    return dbContext.run(
-      { transaction: tx, organizationId, bypass },
-      () => fn(tx),
-    );
+    const restoreClientQuery = serializeClientQueries(tx);
+    const ctx: DbContext = {
+      transaction: tx,
+      organizationId,
+      bypass,
+      released: false,
+    };
+    try {
+      await applyRlsConfig(tx, organizationId, bypass);
+      return await dbContext.run(ctx, () => fn(tx));
+    } finally {
+      ctx.released = true;
+      restoreClientQuery();
+    }
   });
 }
 
 export function getCurrentRlsOrganizationId(): number | null {
-  return dbContext.getStore()?.organizationId ?? null;
+  const store = dbContext.getStore();
+  return store && !store.released ? store.organizationId : null;
+}
+
+export function getCurrentRlsContext(): { organizationId: number | null; bypass: boolean } | null {
+  const store = dbContext.getStore();
+  if (!store || store.released) return null;
+  return { organizationId: store.organizationId, bypass: store.bypass };
+}
+
+export function runOutsideDbContext<T>(fn: () => T): T {
+  return dbContext.exit(fn);
 }
 
 export function withTenantTransaction<T>(

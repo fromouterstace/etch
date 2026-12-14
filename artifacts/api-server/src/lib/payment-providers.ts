@@ -65,13 +65,22 @@ export interface PaymentProviderAdapter {
 }
 
 const SALT = "etch-payment-provider-v1";
+const DERIVED_KEY_CACHE_MAX = 16;
+const derivedKeyCache = new Map<string, Buffer>();
 
 function deriveKey(secret?: string): Buffer {
   const raw = secret ?? process.env.SESSION_SECRET;
   if (!raw) {
     throw new Error("SESSION_SECRET is required to encrypt payment processor credentials.");
   }
-  return scryptSync(raw, SALT, 32);
+  const cached = derivedKeyCache.get(raw);
+  if (cached) return cached;
+  const derived = scryptSync(raw, SALT, 32);
+  if (derivedKeyCache.size >= DERIVED_KEY_CACHE_MAX) {
+    derivedKeyCache.clear();
+  }
+  derivedKeyCache.set(raw, derived);
+  return derived;
 }
 
 export function encryptCredentials(

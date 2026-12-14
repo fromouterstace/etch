@@ -1,6 +1,11 @@
 import { eq } from "drizzle-orm";
 import { ReplitConnectors } from "@replit/connectors-sdk";
-import { db, emailProviderConfigsTable, organizationsTable } from "@workspace/db";
+import {
+  db,
+  emailProviderConfigsTable,
+  organizationsTable,
+  withTenantTransaction,
+} from "@workspace/db";
 import { decryptCredentials } from "./payment-providers";
 
 export type QuoteEmailPayload = {
@@ -461,11 +466,13 @@ async function sendWithTenantProvider(
   rawBase64Url: string,
 ): Promise<QuoteEmailResult | null> {
   if (organizationId == null) return null;
-  const [config] = await db
-    .select()
-    .from(emailProviderConfigsTable)
-    .where(eq(emailProviderConfigsTable.organizationId, organizationId))
-    .limit(1);
+  const [config] = await withTenantTransaction(organizationId, async () =>
+    db
+      .select()
+      .from(emailProviderConfigsTable)
+      .where(eq(emailProviderConfigsTable.organizationId, organizationId))
+      .limit(1),
+  );
   if (!config || !config.enabled || config.provider === "workspace_gmail") return null;
 
   const credentials = config.encryptedCredentials
