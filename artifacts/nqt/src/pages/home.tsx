@@ -63,10 +63,7 @@ function FooterCtaPattern() {
 export function EtchLandingSurface({ mode = "home" }: { mode?: EtchLandingMode }) {
   const auth = useAuth();
   const isAuthPage = mode === "login";
-  const [providers, setProviders] = useState<{ google: boolean; microsoft: boolean }>({
-    google: false,
-    microsoft: false,
-  });
+  const [providers, setProviders] = useState<{ google: boolean; microsoft: boolean } | null>(null);
   const [socialNotice, setSocialNotice] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
     const err = new URLSearchParams(window.location.search).get("auth_error");
@@ -76,7 +73,8 @@ export function EtchLandingSurface({ mode = "home" }: { mode?: EtchLandingMode }
 
   useEffect(() => {
     if (!isAuthPage) return;
-    fetch(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/api/auth/providers`)
+    const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+    fetch(`${base}/api/auth/providers`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data && typeof data.google === "boolean" && typeof data.microsoft === "boolean") {
@@ -101,16 +99,17 @@ export function EtchLandingSurface({ mode = "home" }: { mode?: EtchLandingMode }
 
   const triggerSocialLogin = (provider: "google" | "microsoft") => {
     setSocialNotice(null);
-    if (!providers[provider]) {
+    if (providers !== null && !providers[provider]) {
       setSocialNotice(
-        `${provider === "google" ? "Google" : "Microsoft"} sign-in is ready once its OAuth Client ID and Secret are added in project Secrets.`,
+        `${provider === "google" ? "Google" : "Microsoft"} sign-in is currently unavailable. Please try again or contact support.`,
       );
       return;
     }
+    const base = import.meta.env.BASE_URL.replace(/\/$/, "");
     const returnTo =
       (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("returnTo")) ||
       "/inventory";
-    navigateAuthUrl(`/api/auth/${provider}?returnTo=${encodeURIComponent(returnTo)}`);
+    navigateAuthUrl(`${base}/api/auth/${provider}?returnTo=${encodeURIComponent(returnTo)}`);
   };
 
   return (
