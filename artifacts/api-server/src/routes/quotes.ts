@@ -150,6 +150,8 @@ function formatQuoteDetailHeader(
     stageLabel: QUOTE_STAGE_LABELS[quote.stage] ?? `Stage ${quote.stage}`,
     subtotal: quote.subtotal,
     discountTotal: quote.discountTotal,
+    depositPercent: quote.depositPercent ?? 50,
+    depositAmount: Math.round(quote.totalAmount * ((quote.depositPercent ?? 50) / 100) * 100) / 100,
     totalAmount: quote.totalAmount,
     slabCount,
     status: quote.status,

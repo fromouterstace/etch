@@ -242,6 +242,8 @@ async function buildBuilderDetail(quoteId: number, organizationId: number) {
       stageLabel: QUOTE_STAGE_LABELS[quote.stage] ?? `Stage ${quote.stage}`,
       subtotal: quote.subtotal,
       discountTotal: quote.discountTotal,
+      depositPercent: quote.depositPercent ?? 50,
+      depositAmount: Math.round(quote.totalAmount * ((quote.depositPercent ?? 50) / 100) * 100) / 100,
       totalAmount: quote.totalAmount,
       slabCount: slabIds.length,
       status: quote.status,
@@ -886,6 +888,7 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
       discountMode?: unknown;
       discountValue?: unknown;
       discountAmount?: unknown;
+      depositPercent?: unknown;
       sendEmail?: unknown;
     };
     const performedBy = parseNonEmptyTrimmed(body.performedBy);
@@ -954,11 +957,15 @@ router.post("/quotes/:id/finalize", async (req, res, next) => {
       pricing,
     });
 
+    const rawDeposit = body.depositPercent !== undefined ? Number(body.depositPercent) : (quote.depositPercent ?? 50);
+    const depositPercent = Number.isFinite(rawDeposit) ? Math.min(100, Math.max(0, rawDeposit)) : 50;
+
     await db
       .update(salesQuotesTable)
       .set({
         subtotal: pricing.subtotal,
         discountTotal: pricing.discountAmount,
+        depositPercent,
         totalAmount: pricing.totalAmount,
       })
       .where(

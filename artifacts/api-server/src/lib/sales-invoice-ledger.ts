@@ -69,6 +69,7 @@ export async function createSalesInvoiceSnapshot(input: {
   clientId: number;
   invoiceCode: string;
   pricing: FrozenInvoicePricing;
+  depositPercent?: number;
   refundWindowHours: number | null;
   refundWindowConfigured: boolean;
   issuedAt?: Date;
@@ -102,6 +103,10 @@ export async function createSalesInvoiceSnapshot(input: {
       : [];
   const slabMap = new Map(slabs.map((slab) => [slab.id, slab]));
 
+  const rawDeposit = input.depositPercent ?? input.quote.depositPercent ?? 50;
+  const depositPercent = Number.isFinite(rawDeposit) ? Math.min(100, Math.max(0, rawDeposit)) : 50;
+  const depositAmount = Math.round(input.pricing.totalAmount * (depositPercent / 100) * 100) / 100;
+
   return db.transaction(async (tx) => {
     const [invoice] = await tx
       .insert(salesInvoicesTable)
@@ -126,6 +131,8 @@ export async function createSalesInvoiceSnapshot(input: {
         refundWindowHours: input.refundWindowHours,
         refundWindowConfigured: input.refundWindowConfigured,
         cashTotal: input.pricing.cashTotal,
+        depositPercent,
+        depositAmount,
         totalAmount: input.pricing.totalAmount,
         pricingSnapshotVersion: input.pricingSnapshotVersion ?? 1,
         issuedAt: input.issuedAt ?? new Date(),

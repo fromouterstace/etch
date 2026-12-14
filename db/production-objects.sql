@@ -3095,3 +3095,12 @@ ALTER TABLE tenants.organizations
 -- =============================================================================
 ALTER TABLE sales.sales_goals
   ADD COLUMN IF NOT EXISTS kpi_targets JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+-- =============================================================================
+-- 0022: Configurable Deposit Percent (default 50%) on Sales Quotes & Invoices
+-- =============================================================================
+ALTER TABLE sales.sales_quotes
+  ADD COLUMN IF NOT EXISTS deposit_percent double precision NOT NULL DEFAULT 50;
+ALTER TABLE sales.sales_invoices
+  ADD COLUMN IF NOT EXISTS deposit_percent double precision NOT NULL DEFAULT 50,
+  ADD COLUMN IF NOT EXISTS deposit_amount double precision NOT NULL DEFAULT 0;

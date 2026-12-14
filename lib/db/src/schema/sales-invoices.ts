@@ -48,6 +48,8 @@ export const salesInvoicesTable = salesSchema.table(
     refundWindowHours: integer("refund_window_hours"),
     refundWindowConfigured: boolean("refund_window_configured").notNull().default(false),
     cashTotal: doublePrecision("cash_total").notNull().default(0),
+    depositPercent: doublePrecision("deposit_percent").notNull().default(50),
+    depositAmount: doublePrecision("deposit_amount").notNull().default(0),
     totalAmount: doublePrecision("total_amount").notNull().default(0),
     pricingSnapshotVersion: integer("pricing_snapshot_version").notNull().default(1),
     paymentUrl: text("payment_url"),

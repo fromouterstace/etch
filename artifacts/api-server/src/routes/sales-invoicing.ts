@@ -143,6 +143,8 @@ function formatQuoteDetailHeader(
     stageLabel: QUOTE_STAGE_LABELS[quote.stage] ?? `Stage ${quote.stage}`,
     subtotal: quote.subtotal,
     discountTotal: quote.discountTotal,
+    depositPercent: quote.depositPercent ?? 50,
+    depositAmount: Math.round(quote.totalAmount * ((quote.depositPercent ?? 50) / 100) * 100) / 100,
     totalAmount: quote.totalAmount,
     slabCount,
     status: quote.status,
@@ -167,6 +169,8 @@ function formatInvoiceSnapshot(invoice: typeof salesInvoicesTable.$inferSelect |
     processingFeeRatePercent: invoice.processingFeeRatePercent,
     processingFeeAmount: invoice.processingFeeAmount,
     cashTotal: invoice.cashTotal,
+    depositPercent: invoice.depositPercent ?? 50,
+    depositAmount: invoice.depositAmount ?? Math.round(invoice.totalAmount * ((invoice.depositPercent ?? 50) / 100) * 100) / 100,
     totalAmount: invoice.totalAmount,
     pricingSnapshotVersion: invoice.pricingSnapshotVersion,
     paymentUrl: invoice.paymentUrl,
@@ -1032,6 +1036,11 @@ async function deliverFinalizedInvoiceEmail(input: {
   });
 }
 
+function parseDepositPercent(raw: unknown, fallback: number | null | undefined): number {
+  const num = raw !== undefined ? Number(raw) : (fallback ?? 50);
+  return Number.isFinite(num) ? Math.min(100, Math.max(0, num)) : 50;
+}
+
 router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
   try {
     const quoteId = Number(req.params.quoteId);
@@ -1040,6 +1049,7 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
       discountDescription?: unknown;
       discountMode?: unknown;
       discountValue?: unknown;
+      depositPercent?: unknown;
       sendEmail?: unknown;
     };
     const performedBy = typeof body.performedBy === "string" ? body.performedBy.trim() : "";
@@ -1123,11 +1133,13 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
       res.status(400).json({ error: "Select a saved client before finalizing this invoice." });
       return;
     }
+    const depositPercent = parseDepositPercent(body.depositPercent, quote.depositPercent);
     const invoice = await createSalesInvoiceSnapshot({
       quote,
       clientId,
       invoiceCode,
       pricing,
+      depositPercent,
       refundWindowHours: settings.refundWindowHours,
       refundWindowConfigured: settings.refundWindowConfigured,
       lines: invoiceLines,
@@ -1157,6 +1169,7 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
       .update(salesQuotesTable)
       .set({
         invoiceCode,
+        depositPercent,
         stage: 2,
         invoicedAt: new Date(),
       })

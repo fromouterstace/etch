@@ -81,6 +81,8 @@ type BuilderDetail = {
     stageLabel: string;
     subtotal: number;
     discountTotal: number;
+    depositPercent?: number;
+    depositAmount?: number;
     totalAmount: number;
     slabCount: number;
     createdAt: string;
@@ -690,6 +692,12 @@ function BuilderStep3Confirm({
   setDiscountValue,
   discountNum,
   discountPercent,
+  depositPercent,
+  setDepositPercent,
+  depositPct,
+  depositAmount,
+  cashDepositAmount,
+  balanceDue,
   salesTaxRate,
   salesTaxAmount,
   processingFeeRate,
@@ -709,6 +717,12 @@ function BuilderStep3Confirm({
   setDiscountValue: (v: string) => void;
   discountNum: number;
   discountPercent: number | null;
+  depositPercent: string;
+  setDepositPercent: (v: string) => void;
+  depositPct: number;
+  depositAmount: number;
+  cashDepositAmount: number;
+  balanceDue: number;
   salesTaxRate: number;
   salesTaxAmount: number;
   processingFeeRate: number;
@@ -738,7 +752,7 @@ function BuilderStep3Confirm({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-lg border border-border bg-secondary/30 p-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-lg border border-border bg-secondary/30 p-4">
         <div>
           <Label className="text-[10px] font-mono uppercase">Discount Note (optional)</Label>
           <Input data-testid="input-discount-desc" value={discountDesc} onChange={(e) => setDiscountDesc(e.target.value)} placeholder="e.g. Trade Partner Courtesy Discount" className="rounded-sm bg-white" />
@@ -752,6 +766,10 @@ function BuilderStep3Confirm({
             </div>
           </div>
           <Input data-testid="input-discount" type="number" min={0} max={discountMode === "percent" ? 100 : undefined} step={discountMode === "percent" ? "0.5" : "1"} value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} placeholder={discountMode === "percent" ? "0%" : "0"} className="rounded-sm font-mono bg-white" />
+        </div>
+        <div>
+          <Label className="text-[10px] font-mono uppercase">Deposit (%)</Label>
+          <Input data-testid="input-deposit-percent" type="number" min={0} max={100} step="1" value={depositPercent} onChange={(e) => setDepositPercent(e.target.value)} placeholder="50" className="rounded-sm font-mono bg-white mt-1" />
         </div>
       </div>
 
@@ -772,6 +790,13 @@ function BuilderStep3Confirm({
             {processingFeeAmount > 0 && <div className="text-[11px] text-emerald-800">Save {usd(processingFeeAmount)} paying Cash</div>}
           </div>
           <span className="font-mono text-sm font-bold">{usd(cashTotal)}</span>
+        </div>
+        <div data-testid="text-quote-deposit-due" className="flex items-center justify-between rounded-md border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs text-blue-950 mt-1">
+          <div>
+            <div className="font-semibold">Deposit Due ({depositPct}%)</div>
+            <div className="text-[11px] text-blue-800">Cash deposit {usd(cashDepositAmount)} · Remaining balance {usd(balanceDue)}</div>
+          </div>
+          <span className="font-mono text-sm font-bold">{usd(depositAmount)}</span>
         </div>
         <div className="pt-1 text-right">
           <button type="button" onClick={onEditRates} className="text-[11px] text-primary hover:underline">Edit tax &amp; processing fee rates in /settings</button>
@@ -834,6 +859,7 @@ function computeDraftQuotePricing(input: {
   subtotal: number;
   discountMode: "amount" | "percent";
   discountValue: string;
+  depositPercent: string;
   salesTaxRate: number;
   processingFeeRate: number;
 }) {
@@ -849,7 +875,12 @@ function computeDraftQuotePricing(input: {
   const cashTotal = round2(taxableSubtotal + salesTaxAmount);
   const processingFeeAmount = round2(cashTotal * (input.processingFeeRate / 100));
   const finalTotal = round2(cashTotal + processingFeeAmount);
-  return { rawDisc, discountPercent, discountNum, salesTaxAmount, cashTotal, processingFeeAmount, finalTotal };
+  const parsedDeposit = input.depositPercent.trim() === "" ? 50 : Number(input.depositPercent);
+  const depositPct = Number.isFinite(parsedDeposit) ? Math.min(100, Math.max(0, parsedDeposit)) : 50;
+  const depositAmount = round2(finalTotal * (depositPct / 100));
+  const cashDepositAmount = round2(cashTotal * (depositPct / 100));
+  const balanceDue = round2(Math.max(0, finalTotal - depositAmount));
+  return { rawDisc, discountPercent, discountNum, salesTaxAmount, cashTotal, processingFeeAmount, finalTotal, depositPct, depositAmount, cashDepositAmount, balanceDue };
 }
 
 function BuilderSheetHeader({
@@ -916,6 +947,10 @@ function getInitialBuilderStep(clientName: string | null | undefined): 1 | 2 | 3
   return clientName && clientName !== "Pending Contact" ? 2 : 1;
 }
 
+function getInitialDepositPercent(val: number | undefined): string {
+  return String(val ?? 50);
+}
+
 function LiveQuoteBuilderSheet({
   open,
   draft,
@@ -940,6 +975,7 @@ function LiveQuoteBuilderSheet({
   const [discountDesc, setDiscountDesc] = useState("");
   const [discountMode, setDiscountMode] = useState<"amount" | "percent">("amount");
   const [discountValue, setDiscountValue] = useState("");
+  const [depositPercent, setDepositPercent] = useState(() => getInitialDepositPercent(draft.quote.depositPercent));
   const [busy, setBusy] = useState<string | null>(null);
 
   const { data: appSettings } = useQuery<{
@@ -1024,11 +1060,12 @@ function LiveQuoteBuilderSheet({
   const hasContact = Boolean(draft.quote.clientName && draft.quote.clientName !== "Pending Contact");
   const salesTaxRate = appSettings?.salesTaxRatePercent ?? 8.25;
   const processingFeeRate = appSettings?.paymentProcessingFeePercent ?? 3.0;
-  const { rawDisc, discountPercent, discountNum, salesTaxAmount, cashTotal, processingFeeAmount, finalTotal } =
+  const { rawDisc, discountPercent, discountNum, salesTaxAmount, cashTotal, processingFeeAmount, finalTotal, depositPct, depositAmount, cashDepositAmount, balanceDue } =
     computeDraftQuotePricing({
       subtotal: draft.quote.subtotal,
       discountMode,
       discountValue,
+      depositPercent,
       salesTaxRate,
       processingFeeRate,
     });
@@ -1151,6 +1188,7 @@ function LiveQuoteBuilderSheet({
           discountDescription: discountDesc.trim() || undefined,
           discountMode,
           discountValue: rawDisc > 0 ? rawDisc : undefined,
+          depositPercent: depositPct,
           sendEmail: true,
         }),
       });
@@ -1241,6 +1279,12 @@ function LiveQuoteBuilderSheet({
               setDiscountValue={setDiscountValue}
               discountNum={discountNum}
               discountPercent={discountPercent}
+              depositPercent={depositPercent}
+              setDepositPercent={setDepositPercent}
+              depositPct={depositPct}
+              depositAmount={depositAmount}
+              cashDepositAmount={cashDepositAmount}
+              balanceDue={balanceDue}
               salesTaxRate={salesTaxRate}
               salesTaxAmount={salesTaxAmount}
               processingFeeRate={processingFeeRate}

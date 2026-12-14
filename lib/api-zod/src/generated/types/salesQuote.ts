@@ -30,6 +30,8 @@ export interface SalesQuote {
   stageLabel: string;
   subtotal: number;
   discountTotal: number;
+  depositPercent?: number;
+  depositAmount?: number;
   totalAmount: number;
   slabCount: number;
   status: number;

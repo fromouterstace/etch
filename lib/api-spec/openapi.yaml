@@ -3523,6 +3523,8 @@ components:
         stageLabel: { type: string }
         subtotal: { type: number }
         discountTotal: { type: number }
+        depositPercent: { type: number }
+        depositAmount: { type: number }
         totalAmount: { type: number }
         slabCount: { type: integer }
         status: { type: integer }

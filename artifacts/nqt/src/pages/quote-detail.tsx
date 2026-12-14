@@ -193,6 +193,26 @@ function isLineItemDiscount(desc: string): boolean {
   return /line[\s-]?item|slab|per[\s-]?slab/i.test(desc);
 }
 
+function QuoteDepositSummaryRow({ q }: { q: QuoteDetailData["quote"] }) {
+  const pct = q.depositPercent ?? 50;
+  const deposit = q.depositAmount ?? Math.round(q.totalAmount * (pct / 100) * 100) / 100;
+  const remaining = Math.max(0, q.totalAmount - deposit);
+  return (
+    <div
+      className="flex items-center justify-between rounded-sm bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 px-3 py-2 text-xs text-blue-950 dark:text-blue-200"
+      data-testid="row-summary-deposit"
+    >
+      <div>
+        <div className="font-semibold">Deposit Due ({pct}%)</div>
+        <div className="text-[11px] text-blue-800 dark:text-blue-300">
+          Remaining balance {usd(remaining)}
+        </div>
+      </div>
+      <span className="font-mono text-sm font-bold">{usd(deposit)}</span>
+    </div>
+  );
+}
+
 function QuoteLineItemsPanel({
   quote: q,
   lineItems,
@@ -362,6 +382,8 @@ function QuoteLineItemsPanel({
           <span>Total</span>
           <span className="font-mono text-lg">{usd(q.totalAmount)}</span>
         </div>
+
+        <QuoteDepositSummaryRow q={q} />
       </div>
 
       {isOpen && (

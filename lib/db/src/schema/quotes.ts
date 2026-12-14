@@ -26,6 +26,7 @@ export const salesQuotesTable = salesSchema.table(
     stage: integer("stage").notNull().default(-1), // -1..5
     subtotal: doublePrecision("subtotal").notNull().default(0),
     discountTotal: doublePrecision("discount_total").notNull().default(0),
+    depositPercent: doublePrecision("deposit_percent").notNull().default(50),
     totalAmount: doublePrecision("total_amount").notNull().default(0),
     status: integer("status").notNull().default(1),
     quotedAt: timestamp("quoted_at"),
