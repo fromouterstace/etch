@@ -40,6 +40,10 @@ args = "canon-check"
 task = "workflow.run"
 args = "lint"
 
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "File & GitHub Monitor"
+
 [[workflows.workflow]]
 name = "typecheck"
 author = "agent"
@@ -105,6 +109,17 @@ isValidation = true
 [[workflows.workflow.tasks]]
 task = "shell.exec"
 args = "pnpm run lint"
+
+[[workflows.workflow]]
+name = "File & GitHub Monitor"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "pnpm run file-monitor"
+
+[workflows.workflow.metadata]
+outputType = "console"
 
 [agent]
 stack = "PNPM_WORKSPACE"
