@@ -109,6 +109,7 @@ function Router() {
       <Route path="/blog">{() => <WipPage title="Blog" />}</Route>
       <Route path="/faq" component={FaqPage} />
       <Route path="/inventory-tracking" component={InventoryTrackingPage} />
+      <Route path="/interactive-warehouse">{() => <WipPage title="Interactive Warehouse" />}</Route>
       <Route path="/byopp" component={ByoppPage} />
       <Route path="/ai-data-entry">{() => <WipPage title="AI-Powered Data Entry" />}</Route>
       <Route path="/etch-procurement" component={EtchProcurementPage} />

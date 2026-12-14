@@ -188,6 +188,12 @@ it("rejects unauthenticated access to every registered protected API operation",
   assert.deepEqual(failures, [], "Every protected route must reject requests without a session");
 });
 
+it("returns a request ID that can be correlated with server logs", async () => {
+  const response = await fetch(`${baseUrl}/api/healthz`);
+  assert.equal(response.status, 200);
+  assert.ok(response.headers.get("x-request-id"));
+});
+
 it("keeps every OpenAPI operation mapped to a registered API route", () => {
   const root = (app as unknown as { router?: RouteLayer }).router;
   assert.ok(root, "Express app must expose its registered API router");

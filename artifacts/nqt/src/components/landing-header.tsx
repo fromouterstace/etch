@@ -8,10 +8,16 @@ interface FeatureMenuItem {
   label: string;
   href: string;
   comingSoon?: boolean;
+  testId?: string;
 }
 
 const FEATURE_ITEMS: FeatureMenuItem[] = [
   { label: "End-To-End Inventory Tracking", href: "/inventory-tracking" },
+  {
+    label: "Interactive Warehouse",
+    href: "/interactive-warehouse",
+    testId: "link-feature-interactive-warehouse",
+  },
   { label: "Bring Your Own Payment Processor", href: "/byopp" },
   { label: "AI-Powered Data Entry", href: "/ai-data-entry" },
   { label: "etch. Procurement", href: "/etch-procurement" },
@@ -95,6 +101,7 @@ export function LandingHeader() {
                     <Link
                       key={item.label}
                       href={item.href}
+                      data-testid={item.testId}
                       role="menuitem"
                       onClick={() => setFeaturesOpen(false)}
                       className="flex flex-col rounded-lg px-3 py-2 text-left text-white/85 transition-colors hover:bg-white/10 hover:text-white"

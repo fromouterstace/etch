@@ -13,6 +13,8 @@
     "security-monitor": "tsx ./src/security-monitor.ts",
     "new-signups-monitor": "tsx ./src/new-signups-monitor.ts",
     "logins-monitor": "tsx ./src/logins-monitor.ts",
+    "logs-monitor": "tsx ./src/logs-monitor.ts",
+    "test": "node --import tsx --test src/*.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {

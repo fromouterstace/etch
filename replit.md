@@ -9,7 +9,9 @@ Multi-tenant SaaS natural stone inventory, warehouse Den tracking, 23-stage Move
 - `pnpm run canon-check` — automated secret hygiene, invariant/test-matrix and gate-list sync, RLS registry, tenant gate, route-module, and dynamic facility guardrail checks
 - `pnpm run lint` — ESLint checks for JavaScript/TypeScript and cyclomatic/cognitive complexity
 - `pnpm run typecheck` — full TypeScript check across libs, artifacts, and scripts
-- `pnpm run test` — run unit and in-process API contract tests (`node:test` + `tsx`)
+- `pnpm run test` — run unit, API contract, and monitor tests (`node:test` + `tsx`)
+- `pnpm run monitors` — run seven local Discord monitors, including app logs and logging documentation
+- `pnpm run logs-monitor` — run only the app logs and documentation monitor
 - `pnpm run smoke` — run live smoke checks against running API (`8080`), web (`25843`), and PostgreSQL SSOT/RLS invariants
 - `pnpm run check` — run all six gates in sequence (`canon-check`, `lint`, `typecheck`, `test`, `smoke`, `build`)
 - `PORT=25843 BASE_PATH=/ pnpm --filter @workspace/nqt run build` — production web build
@@ -45,6 +47,7 @@ Multi-tenant SaaS natural stone inventory, warehouse Den tracking, 23-stage Move
 - `artifacts/nqt/src/pages/inventory.tsx` — Natural Stone Inventory (Slabs, Bundles, Material Orders, Containers)
 - `artifacts/nqt/src/pages/supplier-detail.tsx` — Supplier detail ledger (Site breakdown, Birthstones, Containers, Invoices, Packing Lists, Slabs)
 - `scripts/src/smoke.ts` — live API + Web + SSOT invariant smoke script
+- `docs/observability-and-logging.md` — logging coverage, privacy, Discord alerts, retention, and runbook
 
 ## Architecture decisions
 

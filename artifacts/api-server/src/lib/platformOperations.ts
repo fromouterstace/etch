@@ -8,6 +8,7 @@ import {
   userActivityEventsTable,
   usersTable,
 } from "@workspace/db";
+import { logger } from "./logger";
 import { computeActiveUserMetrics, formatUtcDate } from "./superAdmin";
 
 export const PROCESS_STARTED_AT = new Date();
@@ -129,7 +130,15 @@ export async function recordApplicationError(input: {
       statusCode: input.statusCode,
     });
   } catch {
-    // Never mask the original HTTP error if metrics persistence fails.
+    logger.warn(
+      {
+        requestId: input.requestId.slice(0, 120),
+        method: input.method.slice(0, 16),
+        route: input.route.split("?")[0]!.slice(0, 200),
+        statusCode: input.statusCode,
+      },
+      "Could not persist application error telemetry",
+    );
   }
 }
 

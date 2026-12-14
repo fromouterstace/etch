@@ -5,7 +5,7 @@
   "scripts": {
     "preinstall": "sh -c 'rm -f package-lock.json yarn.lock; case \"$npm_config_user_agent\" in pnpm/*) ;; *) echo \"Use pnpm instead\" >&2; exit 1 ;; esac'",
     "build": "pnpm run typecheck && pnpm --filter @workspace/api-server run build && PORT=25843 BASE_PATH=/ pnpm --filter @workspace/nqt run build",
-    "test": "pnpm --filter @workspace/api-server run test && pnpm --filter @workspace/api-server exec node --import tsx --test ../nqt/src/lib/*.test.ts",
+    "test": "pnpm --filter @workspace/api-server run test && pnpm --filter @workspace/api-server exec node --import tsx --test ../nqt/src/lib/*.test.ts && pnpm --filter @workspace/scripts run test",
     "lint": "eslint . --max-warnings 0",
     "smoke": "pnpm --filter @workspace/scripts run smoke",
     "canon-check": "pnpm --filter @workspace/scripts run canon-check",
@@ -15,7 +15,8 @@
     "security-monitor": "pnpm --filter @workspace/scripts run security-monitor",
     "new-signups-monitor": "pnpm --filter @workspace/scripts run new-signups-monitor",
     "logins-monitor": "pnpm --filter @workspace/scripts run logins-monitor",
-    "monitors": "sh -c 'trap \"kill 0\" INT TERM; pnpm --filter @workspace/scripts run file-monitor & pnpm --filter @workspace/scripts run db-monitor & pnpm --filter @workspace/scripts run perf-monitor & pnpm --filter @workspace/scripts run security-monitor & pnpm --filter @workspace/scripts run new-signups-monitor & pnpm --filter @workspace/scripts run logins-monitor & wait'",
+    "logs-monitor": "pnpm --filter @workspace/scripts run logs-monitor",
+    "monitors": "sh -c 'trap \"kill 0\" INT TERM; pnpm --filter @workspace/scripts run file-monitor & pnpm --filter @workspace/scripts run db-monitor & pnpm --filter @workspace/scripts run perf-monitor & pnpm --filter @workspace/scripts run security-monitor & pnpm --filter @workspace/scripts run new-signups-monitor & pnpm --filter @workspace/scripts run logins-monitor & pnpm --filter @workspace/scripts run logs-monitor & wait'",
     "check": "pnpm run canon-check && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run smoke && pnpm run build",
     "typecheck:libs": "tsc --build",
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck"

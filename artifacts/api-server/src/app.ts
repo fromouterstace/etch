@@ -48,12 +48,17 @@ app.post(
 app.use(
   pinoHttp({
     logger,
+    customLogLevel(_req, res, err) {
+      return err || res.statusCode >= 500 ? "error" : "info";
+    },
     serializers: {
       req(req) {
         return {
           id: req.id,
           method: req.method,
-          url: req.url?.split("?")[0],
+          url: req.url
+            ?.split("?")[0]
+            .replace(/\b[\w.+-]+@[\w.-]+\.[A-Z]{2,}\b/gi, "[email]"),
         };
       },
       res(res) {
@@ -64,7 +69,11 @@ app.use(
     },
   }),
 );
-app.use(cors({ credentials: true, origin: true }));
+app.use((req, res, next) => {
+  res.setHeader("X-Request-Id", String(req.id ?? "unknown"));
+  next();
+});
+app.use(cors({ credentials: true, origin: true, exposedHeaders: ["X-Request-Id"] }));
 app.use(cookieParser());
 app.use(securityTelemetryMiddleware);
 const standardJsonParser = express.json({ limit: "30mb" });

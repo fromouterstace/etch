@@ -33,6 +33,7 @@ db/
 docs/
   domain-canon.md      # Authoritative QBR taxonomy, 23-stage Den lifecycle, SSOT & security guardrails
   testing-canon.md     # Testing standards, size limits, and invariant checklist
+  observability-and-logging.md # Log coverage, sources, privacy, alerts, and runbook
 scripts/
   src/canon-check.ts   # Static canon, secret hygiene, RLS registry, and schema guardrails
   src/smoke.ts         # Live API, web, and PostgreSQL SSOT/RLS invariant smoke suite
@@ -95,13 +96,19 @@ pnpm run check
 pnpm run canon-check    # Static canon, secret hygiene, RLS & schema guardrails
 pnpm run lint           # ESLint (--max-warnings 0)
 pnpm run typecheck      # Full workspace TypeScript check
-pnpm run test           # Unit + in-process API contract tests (node:test)
+pnpm run test           # Unit, API contract, and monitor tests (node:test)
 pnpm run smoke          # Live API + Web + PostgreSQL SSOT/RLS/TCF invariants
 pnpm run build          # Production API bundle + Vite web bundle
+
+# Discord monitor workflows
+pnpm run monitors       # Run all seven local monitors
+pnpm run logs-monitor   # Run app-log and documentation monitoring only
 
 # Regenerate OpenAPI Zod schemas & React Query hooks after editing openapi.yaml
 pnpm --filter @workspace/api-spec run codegen
 ```
+
+See [Observability and Logging](docs/observability-and-logging.md) for the coverage assessment, privacy boundaries, alert sources, and runbook.
 
 ### Production Database Sync
 Before publishing changes that add or alter non-`public` schemas (`tenants`, `users`, `tcf`, `reports`, `finance`, `inventory`, etc.), run `db/production-objects.sql` in the Production SQL Console. It is fully idempotent and safe to re-run.
