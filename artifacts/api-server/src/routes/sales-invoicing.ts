@@ -124,6 +124,20 @@ async function recordSlabMemo(input: {
   });
 }
 
+function formatQuoteShipToAndDeposit(quote: typeof salesQuotesTable.$inferSelect) {
+  const depositPercent = quote.depositPercent ?? 50;
+  return {
+    shipToContactId: quote.shipToContactId ?? null,
+    shipToName: quote.shipToName ?? null,
+    shipToCompany: quote.shipToCompany ?? null,
+    shipToEmail: quote.shipToEmail ?? null,
+    shipToPhone: quote.shipToPhone ?? null,
+    shipToAddress: quote.shipToAddress ?? null,
+    depositPercent,
+    depositAmount: Math.round(quote.totalAmount * (depositPercent / 100) * 100) / 100,
+  };
+}
+
 function formatQuoteDetailHeader(
   quote: typeof salesQuotesTable.$inferSelect,
   slabCount: number,
@@ -143,9 +157,8 @@ function formatQuoteDetailHeader(
     stageLabel: QUOTE_STAGE_LABELS[quote.stage] ?? `Stage ${quote.stage}`,
     subtotal: quote.subtotal,
     discountTotal: quote.discountTotal,
-    depositPercent: quote.depositPercent ?? 50,
-    depositAmount: Math.round(quote.totalAmount * ((quote.depositPercent ?? 50) / 100) * 100) / 100,
     totalAmount: quote.totalAmount,
+    ...formatQuoteShipToAndDeposit(quote),
     slabCount,
     status: quote.status,
     quotedAt: quote.quotedAt ? quote.quotedAt.toISOString() : null,

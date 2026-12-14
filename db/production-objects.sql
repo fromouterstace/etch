@@ -3104,3 +3104,54 @@ ALTER TABLE sales.sales_quotes
 ALTER TABLE sales.sales_invoices
   ADD COLUMN IF NOT EXISTS deposit_percent double precision NOT NULL DEFAULT 50,
   ADD COLUMN IF NOT EXISTS deposit_amount double precision NOT NULL DEFAULT 0;
+
+-- =============================================================================
+-- 0023: community.ship_to_contacts & Ship To snapshot columns on quotes/invoices
+-- =============================================================================
+CREATE TABLE IF NOT EXISTS community.ship_to_contacts (
+  id serial PRIMARY KEY,
+  organization_id integer NOT NULL DEFAULT 1 REFERENCES tenants.organizations(id),
+  client_id integer REFERENCES community.clients(id),
+  name text NOT NULL,
+  company text NOT NULL,
+  email text NOT NULL,
+  phone text NOT NULL,
+  address text,
+  status integer NOT NULL DEFAULT 1,
+  created_at timestamp NOT NULL DEFAULT now(),
+  updated_at timestamp NOT NULL DEFAULT now(),
+  CONSTRAINT ship_to_contacts_org_id_uq UNIQUE (organization_id, id),
+  CONSTRAINT ship_to_contacts_org_client_fk FOREIGN KEY (organization_id, client_id) REFERENCES community.clients(organization_id, id)
+);
+CREATE INDEX IF NOT EXISTS ship_to_contacts_org_client_idx ON community.ship_to_contacts (organization_id, client_id);
+ALTER TABLE community.ship_to_contacts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE community.ship_to_contacts FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON community.ship_to_contacts;
+CREATE POLICY tenant_isolation ON community.ship_to_contacts
+  USING (
+    current_setting('app.rls_bypass', true) = 'on'
+    OR (
+      NULLIF(current_setting('app.current_organization_id', true), '') IS NOT NULL
+      AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+    )
+  ) WITH CHECK (
+    current_setting('app.rls_bypass', true) = 'on'
+    OR (
+      NULLIF(current_setting('app.current_organization_id', true), '') IS NOT NULL
+      AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+    )
+  );
+ALTER TABLE sales.sales_quotes
+  ADD COLUMN IF NOT EXISTS ship_to_contact_id integer REFERENCES community.ship_to_contacts(id),
+  ADD COLUMN IF NOT EXISTS ship_to_name text,
+  ADD COLUMN IF NOT EXISTS ship_to_company text,
+  ADD COLUMN IF NOT EXISTS ship_to_email text,
+  ADD COLUMN IF NOT EXISTS ship_to_phone text,
+  ADD COLUMN IF NOT EXISTS ship_to_address text;
+ALTER TABLE sales.sales_invoices
+  ADD COLUMN IF NOT EXISTS ship_to_contact_id integer REFERENCES community.ship_to_contacts(id),
+  ADD COLUMN IF NOT EXISTS ship_to_name text,
+  ADD COLUMN IF NOT EXISTS ship_to_company text,
+  ADD COLUMN IF NOT EXISTS ship_to_email text,
+  ADD COLUMN IF NOT EXISTS ship_to_phone text,
+  ADD COLUMN IF NOT EXISTS ship_to_address text;

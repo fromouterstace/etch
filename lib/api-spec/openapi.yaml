@@ -3517,6 +3517,12 @@ components:
         clientName: { type: string }
         clientEmail: { type: ["string", "null"] }
         clientPhone: { type: ["string", "null"] }
+        shipToContactId: { type: ["integer", "null"] }
+        shipToName: { type: ["string", "null"] }
+        shipToCompany: { type: ["string", "null"] }
+        shipToEmail: { type: ["string", "null"] }
+        shipToPhone: { type: ["string", "null"] }
+        shipToAddress: { type: ["string", "null"] }
         employeeInitials: { type: string }
         salesRepUserId: { type: string }
         stage: { type: integer }

@@ -3,6 +3,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import {
   db,
   clientsTable,
+  shipToContactsTable,
   movementMemosTable,
   paymentTransactionsTable,
   quoteLineItemsTable,
@@ -198,6 +199,20 @@ async function recalculateTotals(quoteId: number, organizationId: number) {
     .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, organizationId)));
 }
 
+function formatBuilderQuoteShipToAndDeposit(quote: typeof salesQuotesTable.$inferSelect) {
+  const depositPercent = quote.depositPercent ?? 50;
+  return {
+    shipToContactId: quote.shipToContactId ?? null,
+    shipToName: quote.shipToName ?? null,
+    shipToCompany: quote.shipToCompany ?? null,
+    shipToEmail: quote.shipToEmail ?? null,
+    shipToPhone: quote.shipToPhone ?? null,
+    shipToAddress: quote.shipToAddress ?? null,
+    depositPercent,
+    depositAmount: Math.round(quote.totalAmount * (depositPercent / 100) * 100) / 100,
+  };
+}
+
 async function buildBuilderDetail(quoteId: number, organizationId: number) {
   const [quote] = await db
     .select()
@@ -242,9 +257,8 @@ async function buildBuilderDetail(quoteId: number, organizationId: number) {
       stageLabel: QUOTE_STAGE_LABELS[quote.stage] ?? `Stage ${quote.stage}`,
       subtotal: quote.subtotal,
       discountTotal: quote.discountTotal,
-      depositPercent: quote.depositPercent ?? 50,
-      depositAmount: Math.round(quote.totalAmount * ((quote.depositPercent ?? 50) / 100) * 100) / 100,
       totalAmount: quote.totalAmount,
+      ...formatBuilderQuoteShipToAndDeposit(quote),
       slabCount: slabIds.length,
       status: quote.status,
       quotedAt: quote.quotedAt ? quote.quotedAt.toISOString() : null,
@@ -388,6 +402,86 @@ router.patch("/quotes/:id/contact", async (req, res, next) => {
       );
 
     res.json(await buildBuilderDetail(quoteId, req.tenant!.organizationId));
+  } catch (err) {
+    next(err);
+  }
+});
+
+async function resolveShipToPayload(
+  organizationId: number,
+  quoteClientId: number | null,
+  body: {
+    shipToContactId?: unknown;
+    name?: unknown;
+    company?: unknown;
+    email?: unknown;
+    phone?: unknown;
+    address?: unknown;
+  },
+) {
+  const existingId = body.shipToContactId != null ? Number(body.shipToContactId) : null;
+  if (existingId != null && isPositiveInt(existingId)) {
+    const [row] = await db
+      .select()
+      .from(shipToContactsTable)
+      .where(and(eq(shipToContactsTable.id, existingId), eq(shipToContactsTable.organizationId, organizationId)));
+    if (!row) return { error: "Selected Ship To contact was not found." as const };
+    return { row };
+  }
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  const company = typeof body.company === "string" ? body.company.trim() : "";
+  const email = typeof body.email === "string" ? body.email.trim() : "";
+  const phone = typeof body.phone === "string" ? body.phone.trim() : "";
+  const address = typeof body.address === "string" && body.address.trim() ? body.address.trim() : null;
+  if (!name || !company || !email || !phone) {
+    return { error: "Ship To name, company, email, and phone are required." as const };
+  }
+  const [created] = await db
+    .insert(shipToContactsTable)
+    .values({ organizationId, clientId: quoteClientId, name, company, email, phone, address, status: 1 })
+    .returning();
+  return { row: created! };
+}
+
+router.patch("/quotes/:id/ship-to", async (req, res, next) => {
+  try {
+    const quoteId = Number(req.params.id);
+    if (!isPositiveInt(quoteId)) {
+      res.status(400).json({ error: "Invalid quote ID." });
+      return;
+    }
+    const orgId = req.tenant!.organizationId;
+    const [quote] = await db
+      .select()
+      .from(salesQuotesTable)
+      .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, orgId)));
+    if (!quote || quote.status !== 1) {
+      res.status(404).json({ error: "Draft quote not found." });
+      return;
+    }
+    const ownerCheck = await assertSalesObjectOwner(req, quote.salesRepUserId, "sales quote");
+    if (!ownerCheck.ok) {
+      res.status(ownerCheck.status).json({ error: ownerCheck.error });
+      return;
+    }
+    const resolved = await resolveShipToPayload(orgId, quote.clientId ?? null, req.body ?? {});
+    if ("error" in resolved) {
+      res.status(400).json({ error: resolved.error });
+      return;
+    }
+    const { row } = resolved;
+    await db
+      .update(salesQuotesTable)
+      .set({
+        shipToContactId: row.id,
+        shipToName: row.name,
+        shipToCompany: row.company,
+        shipToEmail: row.email,
+        shipToPhone: row.phone,
+        shipToAddress: row.address ?? null,
+      })
+      .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, orgId)));
+    res.json(await buildBuilderDetail(quoteId, orgId));
   } catch (err) {
     next(err);
   }

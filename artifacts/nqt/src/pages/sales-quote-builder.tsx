@@ -75,6 +75,13 @@ type BuilderDetail = {
     clientName: string;
     clientEmail: string | null;
     clientPhone: string | null;
+    clientId?: number | null;
+    shipToContactId?: number | null;
+    shipToName?: string | null;
+    shipToCompany?: string | null;
+    shipToEmail?: string | null;
+    shipToPhone?: string | null;
+    shipToAddress?: string | null;
     employeeInitials: string;
     salesRepUserId: string;
     stage: number;
@@ -476,6 +483,139 @@ export default function SalesQuoteBuilder() {
   );
 }
 
+type ShipToContactRecord = {
+  id: number;
+  clientId: number | null;
+  name: string;
+  company: string;
+  email: string;
+  phone: string;
+  address: string | null;
+};
+
+function BuilderStep2ShipTo({
+  draft,
+  hasShipTo,
+  shipToSearch,
+  setShipToSearch,
+  showCreateShipTo,
+  setShowCreateShipTo,
+  newShipTo,
+  setNewShipTo,
+  busy,
+  filteredShipTo,
+  onSelectShipTo,
+  onCreateShipTo,
+  onNextStep,
+}: {
+  draft: BuilderDetail;
+  hasShipTo: boolean;
+  shipToSearch: string;
+  setShipToSearch: (v: string) => void;
+  showCreateShipTo: boolean;
+  setShowCreateShipTo: React.Dispatch<React.SetStateAction<boolean>>;
+  newShipTo: { name: string; company: string; email: string; phone: string; address: string };
+  setNewShipTo: (v: { name: string; company: string; email: string; phone: string; address: string }) => void;
+  busy: string | null;
+  filteredShipTo: ShipToContactRecord[];
+  onSelectShipTo: (id: number) => void;
+  onCreateShipTo: () => void;
+  onNextStep: () => void;
+}) {
+  const canSaveNew = Boolean(
+    newShipTo.name.trim() && newShipTo.company.trim() && newShipTo.email.trim() && newShipTo.phone.trim(),
+  );
+  return (
+    <div className="space-y-4">
+      {hasShipTo && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 flex items-center justify-between gap-2 text-xs">
+          <div>
+            <div className="font-semibold text-emerald-950 flex items-center gap-1.5">
+              <User className="h-3.5 w-3.5" />Ship To: {draft.quote.shipToName} · {draft.quote.shipToCompany}
+            </div>
+            <div className="text-emerald-800 mt-0.5">
+              {draft.quote.shipToEmail} · {draft.quote.shipToPhone}
+              {draft.quote.shipToAddress ? ` · ${draft.quote.shipToAddress}` : ""}
+            </div>
+          </div>
+          <Button size="sm" onClick={onNextStep}>Next: Select Slabs<ArrowRight className="w-3.5 h-3.5" /></Button>
+        </div>
+      )}
+
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+          <Input data-testid="input-search-ship-to" value={shipToSearch} onChange={(e) => setShipToSearch(e.target.value)} placeholder="Search Ship To contacts by name, company, email, or phone…" className="pl-9 rounded-sm" />
+        </div>
+        <Button data-testid="button-toggle-create-ship-to" variant="outline" size="sm" onClick={() => setShowCreateShipTo((v) => !v)}>
+          <UserPlus className="w-4 h-4" />New Ship To
+        </Button>
+      </div>
+
+      {showCreateShipTo && (
+        <div className="rounded-lg border border-border bg-secondary/40 p-4 space-y-3">
+          <div className="text-xs font-semibold">Create &amp; Select Ship To Contact</div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <Label className="text-[10px] font-mono uppercase">Name *</Label>
+              <Input data-testid="input-ship-to-name" value={newShipTo.name} onChange={(e) => setNewShipTo({ ...newShipTo, name: e.target.value })} placeholder="e.g. Jordan Reyes" className="rounded-sm bg-white" />
+            </div>
+            <div>
+              <Label className="text-[10px] font-mono uppercase">Company *</Label>
+              <Input data-testid="input-ship-to-company" value={newShipTo.company} onChange={(e) => setNewShipTo({ ...newShipTo, company: e.target.value })} placeholder="e.g. Lone Star Fabrication" className="rounded-sm bg-white" />
+            </div>
+            <div>
+              <Label className="text-[10px] font-mono uppercase">Email *</Label>
+              <Input data-testid="input-ship-to-email" type="email" value={newShipTo.email} onChange={(e) => setNewShipTo({ ...newShipTo, email: e.target.value })} placeholder="receiving@company.com" className="rounded-sm bg-white" />
+            </div>
+            <div>
+              <Label className="text-[10px] font-mono uppercase">Phone *</Label>
+              <Input data-testid="input-ship-to-phone" value={newShipTo.phone} onChange={(e) => setNewShipTo({ ...newShipTo, phone: e.target.value })} placeholder="(214) 555-0148" className="rounded-sm bg-white" />
+            </div>
+            <div className="sm:col-span-2">
+              <Label className="text-[10px] font-mono uppercase">Address (optional)</Label>
+              <Input data-testid="input-ship-to-address" value={newShipTo.address} onChange={(e) => setNewShipTo({ ...newShipTo, address: e.target.value })} placeholder="Street, City, State, ZIP" className="rounded-sm bg-white" />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" size="sm" onClick={() => setShowCreateShipTo(false)}>Cancel</Button>
+            <Button data-testid="button-save-ship-to" size="sm" disabled={!canSaveNew || busy === "ship-to"} onClick={onCreateShipTo}>Save &amp; Select Ship To</Button>
+          </div>
+        </div>
+      )}
+
+      <div className="space-y-2">
+        <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Saved Ship To Contacts ({filteredShipTo.length})</div>
+        {filteredShipTo.length === 0 ? (
+          <Empty title="No Ship To contacts yet" hint="Click New Ship To above to add a Ship To contact (name, company, email, phone required; address optional)." />
+        ) : (
+          <div className="grid sm:grid-cols-2 gap-2">
+            {filteredShipTo.map((st) => {
+              const selected = draft.quote.shipToContactId === st.id;
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  data-testid={`select-ship-to-${st.id}`}
+                  disabled={busy === "ship-to"}
+                  onClick={() => onSelectShipTo(st.id)}
+                  className={cn("text-left rounded-lg border p-3 transition-colors", selected ? "border-primary bg-primary/[0.06] ring-1 ring-primary" : "border-card-border bg-card hover:border-foreground/40")}
+                >
+                  <div className="font-medium text-sm">{st.name}</div>
+                  <div className="text-xs font-medium text-foreground/80 truncate">{st.company}</div>
+                  <div className="text-xs text-muted-foreground truncate mt-0.5">{st.email}</div>
+                  <div className="text-[11px] font-mono text-muted-foreground mt-0.5">{st.phone}</div>
+                  {st.address && <div className="text-[11px] text-muted-foreground truncate mt-0.5">{st.address}</div>}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function BuilderStep1Contact({
   draft,
   hasContact,
@@ -509,30 +649,30 @@ function BuilderStep1Contact({
         <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 flex items-center justify-between gap-2 text-xs">
           <div>
             <div className="font-semibold text-emerald-950 flex items-center gap-1.5">
-              <User className="h-3.5 w-3.5" />Selected Contact: {draft.quote.clientName}
+              <User className="h-3.5 w-3.5" />Selected Client: {draft.quote.clientName}
             </div>
             <div className="text-emerald-800 mt-0.5">{draft.quote.clientEmail ?? "No email"} · {draft.quote.clientPhone ?? "No phone"}</div>
           </div>
-          <Button size="sm" onClick={onNextStep}>Next: Select Slabs<ArrowRight className="w-3.5 h-3.5" /></Button>
+          <Button size="sm" onClick={onNextStep}>Next: Ship To<ArrowRight className="w-3.5 h-3.5" /></Button>
         </div>
       )}
 
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
           <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-          <Input data-testid="input-search-contacts" value={contactSearch} onChange={(e) => setContactSearch(e.target.value)} placeholder="Search contacts by name, email, or phone…" className="pl-9 rounded-sm" />
+          <Input data-testid="input-search-contacts" value={contactSearch} onChange={(e) => setContactSearch(e.target.value)} placeholder="Search clients by name, email, or phone…" className="pl-9 rounded-sm" />
         </div>
         <Button data-testid="button-toggle-create-contact" variant="outline" size="sm" onClick={() => setShowCreateContact((v) => !v)}>
-          <UserPlus className="w-4 h-4" />New Contact
+          <UserPlus className="w-4 h-4" />New Client
         </Button>
       </div>
 
       {showCreateContact && (
         <div className="rounded-lg border border-border bg-secondary/40 p-4 space-y-3">
-          <div className="text-xs font-semibold">Create &amp; Select New Contact</div>
+          <div className="text-xs font-semibold">Create &amp; Select New Client</div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="sm:col-span-2">
-              <Label className="text-[10px] font-mono uppercase">Contact Name *</Label>
+              <Label className="text-[10px] font-mono uppercase">Client Name *</Label>
               <Input data-testid="input-client-name" value={newContact.name} onChange={(e) => setNewContact({ ...newContact, name: e.target.value })} placeholder="e.g. Highland Park Custom Homes" className="rounded-sm bg-white" />
             </div>
             <div>
@@ -546,15 +686,15 @@ function BuilderStep1Contact({
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={() => setShowCreateContact(false)}>Cancel</Button>
-            <Button data-testid="button-save-contact" size="sm" disabled={!newContact.name.trim() || busy === "contact"} onClick={() => onBindContact(newContact)}>Save &amp; Select Contact</Button>
+            <Button data-testid="button-save-contact" size="sm" disabled={!newContact.name.trim() || busy === "contact"} onClick={() => onBindContact(newContact)}>Save &amp; Select Client</Button>
           </div>
         </div>
       )}
 
       <div className="space-y-2">
-        <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Existing Contacts ({filteredClients.length})</div>
+        <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Existing Clients ({filteredClients.length})</div>
         {filteredClients.length === 0 ? (
-          <Empty title="No matching contacts" hint="Click New Contact above to create and attach a client." />
+          <Empty title="No matching clients" hint="Click New Client above to create and attach a client." />
         ) : (
           <div className="grid sm:grid-cols-2 gap-2">
             {filteredClients.map((c) => {
@@ -736,8 +876,17 @@ function BuilderStep3Confirm({
       <div className="rounded-lg border border-border bg-card p-4 space-y-2 text-xs">
         <div className="flex items-center justify-between"><span className="text-muted-foreground">Sales Quote ID</span><span className="font-mono font-bold text-sm">{draft.quote.quoteCode}</span></div>
         <div className="flex items-center justify-between"><span className="text-muted-foreground">Destination Quote Den</span><span className="font-mono font-semibold text-primary">2.{quoteDenLoc}.{draft.quote.quoteCode}</span></div>
-        <div className="flex items-center justify-between"><span className="text-muted-foreground">Contact</span><span className="font-medium">{draft.quote.clientName}</span></div>
-        <div className="flex items-center justify-between"><span className="text-muted-foreground">Email (via Gmail)</span><span className="font-mono">{draft.quote.clientEmail ?? "No email on contact (quote will save without emailing)"}</span></div>
+        <div className="flex items-center justify-between"><span className="text-muted-foreground">Client</span><span className="font-medium">{draft.quote.clientName}</span></div>
+        {draft.quote.shipToName && (
+          <div className="flex items-center justify-between">
+            <span className="text-muted-foreground">Ship To</span>
+            <span className="font-medium text-right">
+              {draft.quote.shipToName} ({draft.quote.shipToCompany})
+              {draft.quote.shipToAddress ? ` · ${draft.quote.shipToAddress}` : ""}
+            </span>
+          </div>
+        )}
+        <div className="flex items-center justify-between"><span className="text-muted-foreground">Email (via Gmail)</span><span className="font-mono">{draft.quote.clientEmail ?? "No email on client (quote will save without emailing)"}</span></div>
       </div>
 
       <div className="rounded-lg border border-border overflow-hidden">
@@ -810,22 +959,28 @@ function BuilderSheetFooter({
   step,
   setStep,
   hasContact,
+  hasShipTo,
   attachedCount,
   busy,
   onFinalize,
 }: {
-  step: 1 | 2 | 3;
-  setStep: React.Dispatch<React.SetStateAction<1 | 2 | 3>>;
+  step: 1 | 2 | 3 | 4;
+  setStep: React.Dispatch<React.SetStateAction<1 | 2 | 3 | 4>>;
   hasContact: boolean;
+  hasShipTo: boolean;
   attachedCount: number;
   busy: string | null;
   onFinalize: () => void;
 }) {
+  const nextLabel = step === 1 ? "Next: Ship To" : step === 2 ? "Next: Search Inventory" : "Next: Confirm Quote";
+  const nextDisabled = (step === 1 && !hasContact) || (step === 2 && !hasShipTo) || (step === 3 && attachedCount === 0);
+  const prevStep = (s: 1 | 2 | 3 | 4): 1 | 2 | 3 | 4 => (s === 4 ? 3 : s === 3 ? 2 : 1);
+  const nextStep = (s: 1 | 2 | 3 | 4): 1 | 2 | 3 | 4 => (s === 1 ? 2 : s === 2 ? 3 : 4);
   return (
     <div className="border-t border-border p-4 flex items-center justify-between gap-3 bg-card">
       <div>
         {step > 1 ? (
-          <Button variant="outline" size="sm" onClick={() => setStep((s) => (s === 3 ? 2 : 1))}>
+          <Button variant="outline" size="sm" onClick={() => setStep(prevStep)}>
             <ArrowLeft className="w-3.5 h-3.5" />Back
           </Button>
         ) : (
@@ -834,14 +989,14 @@ function BuilderSheetFooter({
       </div>
 
       <div className="flex items-center gap-2">
-        {step < 3 ? (
+        {step < 4 ? (
           <Button
             data-testid="button-builder-next"
             size="sm"
-            disabled={(step === 1 && !hasContact) || (step === 2 && attachedCount === 0)}
-            onClick={() => setStep((s) => (s === 1 ? 2 : 3))}
+            disabled={nextDisabled}
+            onClick={() => setStep(nextStep)}
           >
-            {step === 1 ? "Next: Search Inventory" : "Next: Confirm Quote"}
+            {nextLabel}
             <ArrowRight className="w-3.5 h-3.5" />
           </Button>
         ) : (
@@ -889,15 +1044,17 @@ function BuilderSheetHeader({
   step,
   setStep,
   hasContact,
+  hasShipTo,
   attachedCount,
   busy,
   onCancelDraft,
 }: {
   quoteCode: string;
   quoteDenLoc: number;
-  step: 1 | 2 | 3;
-  setStep: (s: 1 | 2 | 3) => void;
+  step: 1 | 2 | 3 | 4;
+  setStep: (s: 1 | 2 | 3 | 4) => void;
   hasContact: boolean;
+  hasShipTo: boolean;
   attachedCount: number;
   busy: string | null;
   onCancelDraft: () => void;
@@ -919,11 +1076,12 @@ function BuilderSheetHeader({
           <X className="w-3.5 h-3.5" />Cancel &amp; Release
         </Button>
       </div>
-      <div className="grid grid-cols-3 gap-1.5 pt-1">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
         {[
-          { id: 1 as const, label: "1. Contact", done: hasContact },
-          { id: 2 as const, label: `2. Slabs (${attachedCount})`, done: attachedCount > 0 },
-          { id: 3 as const, label: "3. Confirm & Email", done: false },
+          { id: 1 as const, label: "1. Client", done: hasContact },
+          { id: 2 as const, label: "2. Ship To", done: hasShipTo },
+          { id: 3 as const, label: `3. Slabs (${attachedCount})`, done: attachedCount > 0 },
+          { id: 4 as const, label: "4. Confirm & Email", done: false },
         ].map((s) => (
           <button
             key={s.id}
@@ -934,8 +1092,8 @@ function BuilderSheetHeader({
               step === s.id ? "bg-foreground text-background border-foreground" : "bg-card text-muted-foreground border-border hover:text-foreground",
             )}
           >
-            <span>{s.label}</span>
-            {s.done && <Check className="h-3.5 w-3.5 text-emerald-500" />}
+            <span className="truncate">{s.label}</span>
+            {s.done && <Check className="h-3.5 w-3.5 text-emerald-500 shrink-0" />}
           </button>
         ))}
       </div>
@@ -943,8 +1101,42 @@ function BuilderSheetHeader({
   );
 }
 
-function getInitialBuilderStep(clientName: string | null | undefined): 1 | 2 | 3 {
-  return clientName && clientName !== "Pending Contact" ? 2 : 1;
+function getInitialBuilderStep(clientName: string | null | undefined, shipToName: string | null | undefined): 1 | 2 | 3 | 4 {
+  if (!clientName || clientName === "Pending Contact") return 1;
+  return shipToName ? 3 : 2;
+}
+
+function filterShipToContacts(list: ShipToContactRecord[] | undefined, search: string): ShipToContactRecord[] {
+  const items = list ?? [];
+  const q = search.trim().toLowerCase();
+  if (!q) return items;
+  return items.filter((s) => `${s.name} ${s.company} ${s.email} ${s.phone} ${s.address ?? ""}`.toLowerCase().includes(q));
+}
+
+async function patchQuoteShipToRequest(
+  quoteId: number,
+  payload: { shipToContactId?: number; name?: string; company?: string; email?: string; phone?: string; address?: string },
+): Promise<BuilderDetail> {
+  const res = await fetch(apiUrl(`/api/quotes/${quoteId}/ship-to`), {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const json = (await res.json()) as BuilderDetail & { error?: string };
+  if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+  return json;
+}
+
+function resolveBuilderRates(appSettings: { salesTaxRatePercent: number; paymentProcessingFeePercent: number } | undefined) {
+  return {
+    salesTaxRate: appSettings?.salesTaxRatePercent ?? 8.25,
+    processingFeeRate: appSettings?.paymentProcessingFeePercent ?? 3.0,
+  };
+}
+
+function buildShipToQueryUrl(clientId: number | null | undefined): string {
+  return apiUrl(clientId ? `/api/ship-to-contacts?clientId=${clientId}` : "/api/ship-to-contacts");
 }
 
 function getInitialDepositPercent(val: number | undefined): string {
@@ -967,10 +1159,15 @@ function LiveQuoteBuilderSheet({
   const inv = useInvalidateAll();
   const [, nav] = useLocation();
 
-  const [step, setStep] = useState<1 | 2 | 3>(getInitialBuilderStep(draft.quote.clientName));
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(() =>
+    getInitialBuilderStep(draft.quote.clientName, draft.quote.shipToName),
+  );
   const [contactSearch, setContactSearch] = useState("");
   const [showCreateContact, setShowCreateContact] = useState(false);
   const [newContact, setNewContact] = useState({ name: "", email: "", phone: "" });
+  const [shipToSearch, setShipToSearch] = useState("");
+  const [showCreateShipTo, setShowCreateShipTo] = useState(false);
+  const [newShipTo, setNewShipTo] = useState({ name: "", company: "", email: "", phone: "", address: "" });
   const [slabSearch, setSlabSearch] = useState("");
   const [discountDesc, setDiscountDesc] = useState("");
   const [discountMode, setDiscountMode] = useState<"amount" | "percent">("amount");
@@ -1011,8 +1208,18 @@ function LiveQuoteBuilderSheet({
     queryKey: ["builder-clients"],
     queryFn: async () => {
       const res = await fetch(apiUrl("/api/clients"), { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to load contacts");
+      if (!res.ok) throw new Error("Failed to load clients");
       return (await res.json()) as { clients: ClientRecord[] };
+    },
+    enabled: open,
+  });
+
+  const { data: shipToPayload, refetch: refetchShipTo } = useQuery<{ shipToContacts: ShipToContactRecord[] }>({
+    queryKey: ["builder-ship-to", draft.quote.clientId],
+    queryFn: async () => {
+      const res = await fetch(buildShipToQueryUrl(draft.quote.clientId), { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load Ship To contacts");
+      return (await res.json()) as { shipToContacts: ShipToContactRecord[] };
     },
     enabled: open,
   });
@@ -1058,8 +1265,29 @@ function LiveQuoteBuilderSheet({
 
   const attachedItems = draft.lineItems.filter((i) => i.lineType === "inventory");
   const hasContact = Boolean(draft.quote.clientName && draft.quote.clientName !== "Pending Contact");
-  const salesTaxRate = appSettings?.salesTaxRatePercent ?? 8.25;
-  const processingFeeRate = appSettings?.paymentProcessingFeePercent ?? 3.0;
+  const hasShipTo = Boolean(draft.quote.shipToName);
+  const filteredShipTo = useMemo(
+    () => filterShipToContacts(shipToPayload?.shipToContacts, shipToSearch),
+    [shipToPayload, shipToSearch],
+  );
+  const { salesTaxRate, processingFeeRate } = resolveBuilderRates(appSettings);
+
+  const bindShipTo = async (payload: { shipToContactId?: number; name?: string; company?: string; email?: string; phone?: string; address?: string }) => {
+    setBusy("ship-to");
+    try {
+      const json = await patchQuoteShipToRequest(draft.quote.id, payload);
+      onDraftChange(json);
+      setShowCreateShipTo(false);
+      setNewShipTo({ name: "", company: "", email: "", phone: "", address: "" });
+      void refetchShipTo();
+      toast({ title: "Ship To saved", description: `${json.quote.shipToName} (${json.quote.shipToCompany}) attached.` });
+      setStep(3);
+    } catch (e) {
+      toast({ title: "Could not save Ship To", description: errMsg(e), variant: "destructive" });
+    } finally {
+      setBusy(null);
+    }
+  };
   const { rawDisc, discountPercent, discountNum, salesTaxAmount, cashTotal, processingFeeAmount, finalTotal, depositPct, depositAmount, cashDepositAmount, balanceDue } =
     computeDraftQuotePricing({
       subtotal: draft.quote.subtotal,
@@ -1229,6 +1457,7 @@ function LiveQuoteBuilderSheet({
           step={step}
           setStep={setStep}
           hasContact={hasContact}
+          hasShipTo={hasShipTo}
           attachedCount={attachedItems.length}
           busy={busy}
           onCancelDraft={() => void cancelDraft()}
@@ -1253,6 +1482,24 @@ function LiveQuoteBuilderSheet({
           )}
 
           {step === 2 && (
+            <BuilderStep2ShipTo
+              draft={draft}
+              hasShipTo={hasShipTo}
+              shipToSearch={shipToSearch}
+              setShipToSearch={setShipToSearch}
+              showCreateShipTo={showCreateShipTo}
+              setShowCreateShipTo={setShowCreateShipTo}
+              newShipTo={newShipTo}
+              setNewShipTo={setNewShipTo}
+              busy={busy}
+              filteredShipTo={filteredShipTo}
+              onSelectShipTo={(id) => void bindShipTo({ shipToContactId: id })}
+              onCreateShipTo={() => void bindShipTo(newShipTo)}
+              onNextStep={() => setStep(3)}
+            />
+          )}
+
+          {step === 3 && (
             <BuilderStep2Slabs
               draft={draft}
               attachedItems={attachedItems}
@@ -1266,7 +1513,7 @@ function LiveQuoteBuilderSheet({
             />
           )}
 
-          {step === 3 && (
+          {step === 4 && (
             <BuilderStep3Confirm
               draft={draft}
               quoteDenLoc={quoteDenLoc}
@@ -1300,6 +1547,7 @@ function LiveQuoteBuilderSheet({
           step={step}
           setStep={setStep}
           hasContact={hasContact}
+          hasShipTo={hasShipTo}
           attachedCount={attachedItems.length}
           busy={busy}
           onFinalize={() => void finalizeAndEmail()}

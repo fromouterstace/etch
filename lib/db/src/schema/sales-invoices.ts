@@ -13,7 +13,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { organizationsTable } from "./organizations";
-import { clientsTable } from "./clients";
+import { clientsTable, shipToContactsTable } from "./clients";
 import { salesSchema } from "./schemas";
 import { salesQuotesTable, quoteLineItemsTable } from "./quotes";
 import { slabsTable } from "./inventory";
@@ -35,6 +35,12 @@ export const salesInvoicesTable = salesSchema.table(
     clientName: text("client_name").notNull(),
     clientEmail: text("client_email"),
     clientPhone: text("client_phone"),
+    shipToContactId: integer("ship_to_contact_id").references(() => shipToContactsTable.id),
+    shipToName: text("ship_to_name"),
+    shipToCompany: text("ship_to_company"),
+    shipToEmail: text("ship_to_email"),
+    shipToPhone: text("ship_to_phone"),
+    shipToAddress: text("ship_to_address"),
     employeeInitials: text("employee_initials").notNull(),
     salesRepUserId: text("sales_rep_user_id").notNull(),
     status: text("status").notNull().default("issued"),
@@ -75,6 +81,11 @@ export const salesInvoicesTable = salesSchema.table(
       columns: [table.organizationId, table.clientId],
       foreignColumns: [clientsTable.organizationId, clientsTable.id],
       name: "sales_invoices_org_client_fk",
+    }),
+    foreignKey({
+      columns: [table.organizationId, table.shipToContactId],
+      foreignColumns: [shipToContactsTable.organizationId, shipToContactsTable.id],
+      name: "sales_invoices_org_ship_to_fk",
     }),
   ],
 );

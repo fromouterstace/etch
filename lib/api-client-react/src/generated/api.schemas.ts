@@ -1089,6 +1089,18 @@ export interface SalesQuote {
   clientEmail?: string | null;
   /** @nullable */
   clientPhone?: string | null;
+  /** @nullable */
+  shipToContactId?: number | null;
+  /** @nullable */
+  shipToName?: string | null;
+  /** @nullable */
+  shipToCompany?: string | null;
+  /** @nullable */
+  shipToEmail?: string | null;
+  /** @nullable */
+  shipToPhone?: string | null;
+  /** @nullable */
+  shipToAddress?: string | null;
   employeeInitials: string;
   salesRepUserId: string;
   stage: number;

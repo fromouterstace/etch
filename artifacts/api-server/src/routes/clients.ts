@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { and, eq, ne } from "drizzle-orm";
-import { db, clientsTable, salesQuotesTable, CLIENT_TAGS, type ClientTag } from "@workspace/db";
+import { db, clientsTable, shipToContactsTable, salesQuotesTable, CLIENT_TAGS, type ClientTag } from "@workspace/db";
 import {
   ArchiveClientBody,
   ArchiveClientResponse,
@@ -270,6 +270,71 @@ router.post("/clients/archive", async (req, res, next) => {
       .returning();
 
     res.json(ArchiveClientResponse.parse(clientResponse(row!)));
+  } catch (err) {
+    next(err);
+  }
+});
+
+function formatShipToContact(row: typeof shipToContactsTable.$inferSelect) {
+  return {
+    id: row.id,
+    clientId: row.clientId ?? null,
+    name: row.name,
+    company: row.company,
+    email: row.email,
+    phone: row.phone,
+    address: row.address ?? null,
+    status: row.status,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+router.get("/ship-to-contacts", async (req, res, next) => {
+  try {
+    const organizationId = getTenantOrgId(req);
+    const clientIdParam = req.query["clientId"] != null ? Number(req.query["clientId"]) : null;
+    const rows = await db
+      .select()
+      .from(shipToContactsTable)
+      .where(and(eq(shipToContactsTable.organizationId, organizationId), eq(shipToContactsTable.status, 1)));
+    const filtered =
+      clientIdParam != null && Number.isInteger(clientIdParam) && clientIdParam > 0
+        ? rows.filter((r) => r.clientId === clientIdParam || r.clientId == null)
+        : rows;
+    filtered.sort((a, b) => a.name.localeCompare(b.name));
+    res.json({ shipToContacts: filtered.map(formatShipToContact) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+function parseShipToInput(body: Record<string, unknown>) {
+  const str = (k: string) => (typeof body[k] === "string" ? (body[k] as string).trim() : "");
+  const name = str("name");
+  const company = str("company");
+  const email = str("email");
+  const phone = str("phone");
+  const address = str("address") || null;
+  const rawClientId = body["clientId"] != null ? Number(body["clientId"]) : null;
+  const clientId = rawClientId != null && Number.isInteger(rawClientId) && rawClientId > 0 ? rawClientId : null;
+  return { name, company, email, phone, address, clientId };
+}
+
+router.post("/ship-to-contacts", async (req, res, next) => {
+  try {
+    const organizationId = getTenantOrgId(req);
+    const { name, company, email, phone, address, clientId } = parseShipToInput(
+      (req.body ?? {}) as Record<string, unknown>,
+    );
+    if (!name || !company || !email || !phone) {
+      res.status(400).json({ error: "Name, company, email, and phone are required for a Ship To contact." });
+      return;
+    }
+    const [row] = await db
+      .insert(shipToContactsTable)
+      .values({ organizationId, clientId, name, company, email, phone, address, status: 1 })
+      .returning();
+    res.status(201).json({ shipToContact: formatShipToContact(row!) });
   } catch (err) {
     next(err);
   }

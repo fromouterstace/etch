@@ -27,6 +27,7 @@ export const TENANT_RLS_TABLES = [
   "tcf.stone_suppliers",
   "tcf.material_order_codes",
   "community.clients",
+  "community.ship_to_contacts",
   // procurement
   "procurement.orders",
   "procurement.supplier_invoices",
