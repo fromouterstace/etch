@@ -275,9 +275,34 @@ function formatSize(sizeBytes: number | null): string {
   return `${(sizeBytes / 1024).toFixed(1)} KB`;
 }
 
+export interface FileAlertOptions {
+  environment: string;
+  host: string;
+  nowIso: string;
+  replitAccount?: string;
+  ipv4?: string;
+  ipv6?: string;
+}
+
+function buildActorFields(
+  options: FileAlertOptions,
+): Array<{ name: string; value: string; inline?: boolean }> {
+  const fields: Array<{ name: string; value: string; inline?: boolean }> = [];
+  if (options.replitAccount) {
+    fields.push({ name: "Replit Account", value: options.replitAccount, inline: true });
+  }
+  if (options.ipv4) {
+    fields.push({ name: "IPv4", value: options.ipv4, inline: true });
+  }
+  if (options.ipv6) {
+    fields.push({ name: "IPv6", value: options.ipv6, inline: true });
+  }
+  return fields;
+}
+
 export function buildDiscordAlertPayload(
   events: FileChangeEvent[],
-  options: { environment: string; host: string; nowIso: string },
+  options: FileAlertOptions,
 ): DiscordEmbedPayload {
   const merged = coalesceEvents(events);
   const highestSeverity = merged.reduce<AlertSeverity>(
@@ -314,6 +339,7 @@ export function buildDiscordAlertPayload(
           { name: "Environment", value: options.environment, inline: true },
           { name: "Host", value: options.host, inline: true },
           { name: "Files", value: String(merged.length), inline: true },
+          ...buildActorFields(options),
         ],
         footer: { text: "etch. realtime file monitor -> #alerts" },
         timestamp: options.nowIso,
@@ -324,7 +350,7 @@ export function buildDiscordAlertPayload(
 
 export function buildDiscordGitAlertPayload(
   event: GitActivityEvent,
-  options: { environment: string; host: string; nowIso: string },
+  options: FileAlertOptions,
 ): DiscordEmbedPayload {
   const shortOld = event.oldSha.slice(0, 7);
   const shortNew = event.newSha.slice(0, 7);
@@ -360,6 +386,7 @@ export function buildDiscordGitAlertPayload(
           { name: "Source", value: event.source, inline: true },
           { name: "Author", value: event.author, inline: true },
           { name: "Environment", value: options.environment, inline: true },
+          ...buildActorFields(options),
         ],
         footer: { text: "etch. realtime file & GitHub monitor -> #alerts" },
         timestamp: options.nowIso,

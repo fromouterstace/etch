@@ -18,6 +18,7 @@ import {
   type FileChangeEvent,
   type FileChangeKind,
 } from "./file-monitor-core.js";
+import { resolveMonitorActorContext } from "./monitor-context.js";
 
 const execFileAsync = promisify(execFile);
 const __filename = fileURLToPath(import.meta.url);
@@ -250,13 +251,16 @@ function attachGitReflogWatcher(
     for (const line of buf.toString("utf8").split("\n")) {
       const parsed = parseGitReflogLine(refName, line.trim(), repoSlug);
       if (!parsed || parsed.kind === "other") continue;
-      onGitEvent(
-        buildDiscordGitAlertPayload(parsed, {
-          environment: ENVIRONMENT,
-          host: HOST_LABEL,
-          nowIso: new Date().toISOString(),
-        }),
-      );
+      void resolveMonitorActorContext().then((actor) => {
+        onGitEvent(
+          buildDiscordGitAlertPayload(parsed, {
+            environment: ENVIRONMENT,
+            host: HOST_LABEL,
+            nowIso: new Date().toISOString(),
+            ...actor,
+          }),
+        );
+      });
     }
   });
 }
@@ -277,14 +281,18 @@ function startGitHubRemotePoller(
       warnedAuth = false;
       if (prevRefs !== null) {
         const changes = diffRemoteRefs(prevRefs, nextRefs, repoSlug);
-        for (const change of changes) {
-          onGitEvent(
-            buildDiscordGitAlertPayload(change, {
-              environment: ENVIRONMENT,
-              host: HOST_LABEL,
-              nowIso: new Date().toISOString(),
-            }),
-          );
+        if (changes.length > 0) {
+          const actor = await resolveMonitorActorContext();
+          for (const change of changes) {
+            onGitEvent(
+              buildDiscordGitAlertPayload(change, {
+                environment: ENVIRONMENT,
+                host: HOST_LABEL,
+                nowIso: new Date().toISOString(),
+                ...actor,
+              }),
+            );
+          }
         }
       }
       prevRefs = nextRefs;
@@ -309,7 +317,10 @@ function startGitHubRemotePoller(
 
 async function sendTestAlert(): Promise<void> {
   const nowIso = new Date().toISOString();
-  const repoSlug = await getOriginRepoSlug();
+  const [repoSlug, actor] = await Promise.all([
+    getOriginRepoSlug(),
+    resolveMonitorActorContext(),
+  ]);
   const payload = buildDiscordAlertPayload(
     [
       {
@@ -320,7 +331,7 @@ async function sendTestAlert(): Promise<void> {
         severity: "info",
       },
     ],
-    { environment: ENVIRONMENT, host: HOST_LABEL, nowIso },
+    { environment: ENVIRONMENT, host: HOST_LABEL, nowIso, ...actor },
   );
   payload.embeds[0].title = "[TEST] etch. file & GitHub monitor connected to #alerts";
   payload.embeds[0].description = [
@@ -363,10 +374,12 @@ async function runWatcher(): Promise<void> {
     flushing = true;
     const batch = pending.splice(0, pending.length);
     try {
+      const actor = await resolveMonitorActorContext();
       const payload = buildDiscordAlertPayload(batch, {
         environment: ENVIRONMENT,
         host: HOST_LABEL,
         nowIso: new Date().toISOString(),
+        ...actor,
       });
       await postToDiscord(payload);
       console.log(

@@ -114,12 +114,12 @@ args = "pnpm run lint"
 name = "File & GitHub Monitor"
 author = "agent"
 
-[[workflows.workflow.tasks]]
-task = "shell.exec"
-args = "pnpm run file-monitor"
-
 [workflows.workflow.metadata]
 outputType = "console"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "pnpm run monitors"
 
 [agent]
 stack = "PNPM_WORKSPACE"
