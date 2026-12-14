@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -1071,6 +1071,9 @@ function BuilderSheetHeader({
             Live Draft · Attached slabs held in <span className="font-mono font-semibold">2.0.2</span> until finalized to{" "}
             <span className="font-mono font-semibold">2.{quoteDenLoc}.{quoteCode}</span>
           </p>
+          <p className="text-[11px] text-muted-foreground mt-1">
+            Leaving the builder automatically cancels this unfinished draft and releases held slabs.
+          </p>
         </div>
         <Button data-testid="button-cancel-draft" size="sm" variant="outline" className="text-destructive border-destructive/30 hover:bg-destructive/10 shrink-0" disabled={busy !== null} onClick={onCancelDraft}>
           <X className="w-3.5 h-3.5" />Cancel &amp; Release
@@ -1158,6 +1161,39 @@ function LiveQuoteBuilderSheet({
   const { toast } = useToast();
   const inv = useInvalidateAll();
   const [, nav] = useLocation();
+  const performedByRef = useRef(code);
+  performedByRef.current = code;
+  const exitCleanupRef = useRef({
+    quoteId: draft.quote.id,
+    enabled: true,
+    sent: false,
+  });
+  const cancelInFlightRef = useRef(false);
+  if (exitCleanupRef.current.quoteId !== draft.quote.id) {
+    exitCleanupRef.current = { quoteId: draft.quote.id, enabled: true, sent: false };
+  }
+
+  useEffect(() => {
+    const cleanup = exitCleanupRef.current;
+    const cancelIfAbandoned = () => {
+      if (!cleanup.enabled || cleanup.sent) return;
+      cleanup.enabled = false;
+      cleanup.sent = true;
+      void fetch(apiUrl(`/api/quotes/${cleanup.quoteId}/cancel-draft`), {
+        method: "POST",
+        credentials: "include",
+        keepalive: true,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ performedBy: performedByRef.current }),
+      }).catch(() => undefined);
+    };
+
+    window.addEventListener("pagehide", cancelIfAbandoned);
+    return () => {
+      window.removeEventListener("pagehide", cancelIfAbandoned);
+      cancelIfAbandoned();
+    };
+  }, [draft.quote.id]);
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(() =>
     getInitialBuilderStep(draft.quote.clientName, draft.quote.shipToName),
@@ -1375,11 +1411,16 @@ function LiveQuoteBuilderSheet({
   };
 
   const cancelDraft = async () => {
+    if (cancelInFlightRef.current) return;
+    cancelInFlightRef.current = true;
+    exitCleanupRef.current.enabled = false;
+    exitCleanupRef.current.sent = true;
     setBusy("cancel");
     try {
       const res = await fetch(apiUrl(`/api/quotes/${draft.quote.id}/cancel-draft`), {
         method: "POST",
         credentials: "include",
+        keepalive: true,
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ performedBy: code }),
       });
@@ -1398,18 +1439,24 @@ function LiveQuoteBuilderSheet({
       });
       onClose();
     } catch (e) {
+      exitCleanupRef.current.enabled = true;
+      exitCleanupRef.current.sent = false;
       toast({ title: "Could not cancel draft", description: errMsg(e), variant: "destructive" });
     } finally {
+      cancelInFlightRef.current = false;
       setBusy(null);
     }
   };
 
   const finalizeAndEmail = async () => {
+    exitCleanupRef.current.enabled = false;
+    exitCleanupRef.current.sent = true;
     setBusy("finalize");
     try {
       const res = await fetch(apiUrl(`/api/quotes/${draft.quote.id}/finalize`), {
         method: "POST",
         credentials: "include",
+        keepalive: true,
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           performedBy: code,
@@ -1442,6 +1489,8 @@ function LiveQuoteBuilderSheet({
       onClose();
       nav("/quotes/" + json.quote.id);
     } catch (e) {
+      exitCleanupRef.current.enabled = true;
+      exitCleanupRef.current.sent = false;
       toast({ title: "Could not finalize quote", description: errMsg(e), variant: "destructive" });
     } finally {
       setBusy(null);

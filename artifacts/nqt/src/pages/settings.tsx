@@ -969,6 +969,7 @@ type OrgBrandingPayload = {
   name: string;
   logoUrl: string | null;
   websiteUrl: string | null;
+  timeZone: string;
   googleTagId: string | null;
   equipmentWearCostPerSqft: number;
   employmentCostPerSqft: number;
@@ -990,6 +991,7 @@ function OrganizationBrandingSection() {
 
   const [name, setName] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("");
+  const [timeZone, setTimeZone] = useState("America/Chicago");
   const [logoUrl, setLogoUrl] = useState("");
   const [googleTagId, setGoogleTagId] = useState("");
   const [saving, setSaving] = useState(false);
@@ -998,6 +1000,7 @@ function OrganizationBrandingSection() {
     if (data) {
       setName(data.name ?? "");
       setWebsiteUrl(data.websiteUrl ?? "");
+      setTimeZone(data.timeZone ?? "America/Chicago");
       setLogoUrl(data.logoUrl ?? "");
       setGoogleTagId(data.googleTagId ?? "");
     }
@@ -1013,6 +1016,7 @@ function OrganizationBrandingSection() {
         body: JSON.stringify({
           name: name.trim(),
           websiteUrl: websiteUrl.trim() || null,
+          timeZone: timeZone.trim(),
           logoUrl: logoUrl.trim() || null,
           googleTagId: googleTagId.trim() || null,
         }),
@@ -1021,10 +1025,11 @@ function OrganizationBrandingSection() {
       if (!res.ok) throw new Error(json.error || `Failed to save organization (HTTP ${res.status})`);
       qc.setQueryData(["org-branding"], json);
       setGoogleTagId(json.googleTagId ?? "");
+      setTimeZone(json.timeZone);
       await qc.invalidateQueries();
       toast({
         title: "Organization profile saved",
-        description: `${json.name} branding updated for sidebar, emails, and public showroom.`,
+        description: `${json.name} profile saved. Quote IDs use ${json.timeZone}.`,
       });
     } catch (e) {
       toast({ title: "Could not save organization", description: errMsg(e), variant: "destructive" });
@@ -1086,6 +1091,24 @@ function OrganizationBrandingSection() {
             placeholder="https://yourcompany.com"
             className="rounded-sm font-mono text-xs"
           />
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="input-org-time-zone" className="text-xs font-medium flex items-center gap-1.5">
+            <Globe className="h-3.5 w-3.5 text-muted-foreground" />
+            Organization Time Zone
+          </Label>
+          <Input
+            id="input-org-time-zone"
+            data-testid="input-org-time-zone"
+            value={timeZone}
+            onChange={(e) => setTimeZone(e.target.value)}
+            placeholder="America/Chicago"
+            className="rounded-sm font-mono text-xs"
+          />
+          <p className="text-[11px] text-muted-foreground">
+            Use an IANA name, such as America/Chicago. Quote IDs use this to choose their date.
+          </p>
         </div>
 
         <div className="space-y-1.5">

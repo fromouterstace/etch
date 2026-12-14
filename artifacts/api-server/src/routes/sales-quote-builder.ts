@@ -21,10 +21,11 @@ import {
 } from "../lib/slab-reservation";
 import {
   QUOTE_STAGE_LABELS,
+  SALES_QUOTE_TIME_ZONE,
   buildQuoteCode,
   deriveThreeLetterInitials,
   extractInitialsFromUserCode,
-  formatMmDdYyyy,
+  formatMmDdYyyyInTimeZone,
   resolveDenForStage,
 } from "../lib/nqt-standards";
 import { sendSalesQuoteEmail, type QuoteEmailResult } from "../lib/gmail-sender";
@@ -95,8 +96,9 @@ export function nextQuoteSequenceForRepDate(
   existingQuoteCodes: string[],
   initials: string,
   date = new Date(),
+  timeZone = SALES_QUOTE_TIME_ZONE,
 ): number {
-  const prefix = `${deriveThreeLetterInitials(initials)}${formatMmDdYyyy(date)}`;
+  const prefix = `${deriveThreeLetterInitials(initials)}${formatMmDdYyyyInTimeZone(date, timeZone)}`;
   let maxSeq = 0;
   for (const code of existingQuoteCodes) {
     if (code.startsWith(prefix)) {
@@ -309,11 +311,15 @@ router.post("/quotes/draft", async (req, res, next) => {
       .select({ quoteCode: salesQuotesTable.quoteCode })
       .from(salesQuotesTable)
       .where(eq(salesQuotesTable.organizationId, req.tenant!.organizationId));
+    const now = new Date();
+    const timeZone = req.tenant!.organizationTimeZone;
     const seq = nextQuoteSequenceForRepDate(
       existing.map((q) => q.quoteCode),
       rep.initials,
+      now,
+      timeZone,
     );
-    const quoteCode = buildQuoteCode(rep.initials, seq);
+    const quoteCode = buildQuoteCode(rep.initials, seq, now, timeZone);
 
     const [created] = await db
       .insert(salesQuotesTable)
@@ -327,6 +333,7 @@ router.post("/quotes/draft", async (req, res, next) => {
         salesRepUserId,
         stage: -1,
         status: 1,
+        createdAt: now,
       })
       .returning();
 

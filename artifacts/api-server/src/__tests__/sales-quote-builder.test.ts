@@ -33,6 +33,32 @@ describe("Sales Quote Builder — Canonical IDs, Hold Rollback & Gmail Payload",
     assert.equal(next, 3);
   });
 
+  it("uses Texas local date when UTC has already crossed into the next day", () => {
+    const utcAfterMidnight = new Date("2026-12-14T00:30:00.000Z");
+
+    assert.equal(buildQuoteCode("TCO", 1, utcAfterMidnight), "TCO121320261");
+    assert.equal(
+      nextQuoteSequenceForRepDate(["TCO121320261"], "TCO", utcAfterMidnight),
+      2,
+    );
+  });
+
+  it("uses the configured tenant time zone instead of the server time zone", () => {
+    const instant = new Date("2026-12-14T07:30:00.000Z");
+
+    assert.equal(buildQuoteCode("TCO", 1, instant, "America/Chicago"), "TCO121420261");
+    assert.equal(buildQuoteCode("TCO", 1, instant, "America/Los_Angeles"), "TCO121320261");
+    assert.equal(
+      nextQuoteSequenceForRepDate(
+        ["TCO121320261"],
+        "TCO",
+        instant,
+        "America/Los_Angeles",
+      ),
+      2,
+    );
+  });
+
   it("parses saved originalDenCode for clean rollback from 2.0.2 to 2.(1-10).(0-9)", () => {
     const restored = parseShowroomDen("2.1.5");
 

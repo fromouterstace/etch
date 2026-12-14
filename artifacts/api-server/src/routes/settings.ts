@@ -111,6 +111,7 @@ router.get("/settings/organization", async (req, res, next) => {
       employeeCount: org.employeeCount ?? null,
       companyAddress: org.companyAddress ?? null,
       phoneNumber: org.phoneNumber ?? null,
+      timeZone: org.timeZone,
       equipmentWearCostPerSqft: Number(org.equipmentWearCostPerSqft ?? 0.33),
       employmentCostPerSqft: Number(org.employmentCostPerSqft ?? 0.33),
       updatedAt: org.updatedAt.toISOString(),
@@ -145,6 +146,23 @@ function parseEmployeeCountPatch(
     return { ok: false, error: "Employee count must be a whole number between 1 and 1,000,000." };
   }
   return { ok: true, value: num };
+}
+
+function parseOrganizationTimeZonePatch(
+  raw: unknown,
+  fallback: string,
+): { ok: true; value: string } | { ok: false; error: string } {
+  if (raw === undefined) return { ok: true, value: fallback };
+  if (typeof raw !== "string" || !raw.trim() || raw.trim().length > 100) {
+    return { ok: false, error: "Organization time zone must be a valid IANA time zone." };
+  }
+  const value = raw.trim();
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+    return { ok: true, value };
+  } catch {
+    return { ok: false, error: "Organization time zone must be a valid IANA time zone." };
+  }
 }
 
 const GOOGLE_TAG_ID_RE = /^(GTM-[A-Z0-9]{4,12}|G-[A-Z0-9]{4,14}|AW-[0-9]{6,14})$/i;
@@ -217,6 +235,7 @@ function parseOrganizationPatchFields(
     employeeCount?: unknown;
     companyAddress?: unknown;
     phoneNumber?: unknown;
+    timeZone?: unknown;
     equipmentWearCostPerSqft?: unknown;
     employmentCostPerSqft?: unknown;
   },
@@ -254,6 +273,8 @@ function parseOrganizationPatchFields(
     "Phone number must be 60 characters or fewer.",
   );
   if (!phone.ok) return phone;
+  const timeZone = parseOrganizationTimeZonePatch(body.timeZone, current.timeZone);
+  if (!timeZone.ok) return timeZone;
 
   const overhead = parseOverheadRatesPatch(body, current);
   if (!overhead.ok) return overhead;
@@ -268,6 +289,7 @@ function parseOrganizationPatchFields(
       employeeCount: employeeCount.value,
       companyAddress: address.value,
       phoneNumber: phone.value,
+      timeZone: timeZone.value,
       equipmentWearCostPerSqft: overhead.equipmentWearCostPerSqft,
       employmentCostPerSqft: overhead.employmentCostPerSqft,
     },
@@ -326,6 +348,7 @@ router.patch("/settings/organization", async (req, res, next) => {
       employeeCount?: unknown;
       companyAddress?: unknown;
       phoneNumber?: unknown;
+      timeZone?: unknown;
       equipmentWearCostPerSqft?: unknown;
       employmentCostPerSqft?: unknown;
     };
@@ -379,6 +402,7 @@ router.patch("/settings/organization", async (req, res, next) => {
       employeeCount: updated!.employeeCount ?? null,
       companyAddress: updated!.companyAddress ?? null,
       phoneNumber: updated!.phoneNumber ?? null,
+      timeZone: updated!.timeZone,
       equipmentWearCostPerSqft: Number(updated!.equipmentWearCostPerSqft ?? 0.33),
       employmentCostPerSqft: Number(updated!.employmentCostPerSqft ?? 0.33),
       updatedAt: updated!.updatedAt.toISOString(),

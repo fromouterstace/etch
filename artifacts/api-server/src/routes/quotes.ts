@@ -435,7 +435,13 @@ router.post("/quotes", async (req, res, next) => {
       .from(salesQuotesTable)
       .where(eq(salesQuotesTable.organizationId, organizationId));
     const dailySeq = existingQuotes.length + 1;
-    const quoteCode = buildQuoteCode(initials, dailySeq);
+    const now = new Date();
+    const quoteCode = buildQuoteCode(
+      initials,
+      dailySeq,
+      now,
+      req.tenant!.organizationTimeZone,
+    );
     const clientId = await upsertQuoteClientRecord(organizationId, d);
 
     const [created] = await db
@@ -451,6 +457,7 @@ router.post("/quotes", async (req, res, next) => {
         salesRepUserId: d.salesRepUserId,
         stage: -1, // Open Sales Draft
         status: 1,
+        createdAt: now,
       })
       .returning();
 

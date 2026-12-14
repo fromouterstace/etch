@@ -435,6 +435,19 @@ export function formatMmDdYyyy(date = new Date()): string {
   return `${mm}${dd}${yyyy}`;
 }
 
+export const SALES_QUOTE_TIME_ZONE = "America/Chicago";
+
+export function formatMmDdYyyyInTimeZone(date: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    month: "2-digit",
+    day: "2-digit",
+    year: "numeric",
+  }).formatToParts(date);
+  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${value("month")}${value("day")}${value("year")}`;
+}
+
 export function deriveThreeLetterInitials(initialsOrCode: string, fullName?: string | null): string {
   const cleanInitials = initialsOrCode.replace(/[^A-Za-z]/g, "").toUpperCase();
   if (cleanInitials.length >= 3) {
@@ -461,9 +474,14 @@ export function deriveThreeLetterInitials(initialsOrCode: string, fullName?: str
   return cleanInitials.padEnd(3, "X").slice(0, 3);
 }
 
-export function buildQuoteCode(initials: string, dailySeq: number, date = new Date()): string {
+export function buildQuoteCode(
+  initials: string,
+  dailySeq: number,
+  date = new Date(),
+  timeZone = SALES_QUOTE_TIME_ZONE,
+): string {
   const abc = deriveThreeLetterInitials(initials);
-  return `${abc}${formatMmDdYyyy(date)}${dailySeq}`;
+  return `${abc}${formatMmDdYyyyInTimeZone(date, timeZone)}${dailySeq}`;
 }
 
 export function buildInvoiceCode(initials: string, dailySeq: number, date = new Date()): string {

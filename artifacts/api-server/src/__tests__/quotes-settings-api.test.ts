@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
+import { and, eq } from "drizzle-orm";
 import { after, before, describe, it } from "node:test";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { db, quoteLineItemsTable, salesQuotesTable } from "@workspace/db";
 import app from "../app.js";
+import { buildQuoteCode } from "../lib/nqt-standards.js";
+import { resolveTenantContextForUser } from "../middlewares/tenantMiddleware.js";
 import { computeQuotePricing } from "../routes/sales-quote-builder.js";
 import {
   createTestOrganization,
@@ -63,6 +67,82 @@ describe("Quote Pricing Regression — Post-Discount Tax & Fee Math", () => {
 });
 
 describe("API Contract — Quotes, Settings, Secret Masking & Observability", () => {
+  it("saves and resolves each tenant's IANA time zone", async () => {
+    const { org, cleanup } = await createTestOrganization("Tenant Time Zone");
+    const tenant = await createTestSession({ organizationId: org.id, role: "admin" });
+    try {
+      const res = await fetch(`${baseUrl}/api/settings/organization`, {
+        method: "PATCH",
+        headers: { ...tenant.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ timeZone: "America/Los_Angeles" }),
+      });
+      const body = (await res.json()) as { timeZone: string };
+      assert.equal(res.status, 200);
+      assert.equal(body.timeZone, "America/Los_Angeles");
+      assert.equal(
+        (await resolveTenantContextForUser(tenant.userId))?.organizationTimeZone,
+        "America/Los_Angeles",
+      );
+    } finally {
+      await tenant.cleanup();
+      await cleanup();
+    }
+  });
+
+  it("rejects invalid tenant time zones", async () => {
+    const res = await fetch(`${baseUrl}/api/settings/organization`, {
+      method: "PATCH",
+      headers: { ...session.headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ timeZone: "Mars/Olympus_Mons" }),
+    });
+    assert.equal(res.status, 400);
+  });
+
+  it("generates a draft quote code using the selected tenant's time zone", async () => {
+    const { org, cleanup } = await createTestOrganization("Tenant Quote Time Zone");
+    const tenant = await createTestSession({ organizationId: org.id, role: "admin" });
+    let quoteId: number | null = null;
+    try {
+      const settingsRes = await fetch(`${baseUrl}/api/settings/organization`, {
+        method: "PATCH",
+        headers: { ...tenant.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ timeZone: "America/Los_Angeles" }),
+      });
+      const settings = (await settingsRes.json()) as { timeZone: string };
+      assert.equal(settingsRes.status, 200);
+      assert.equal(settings.timeZone, "America/Los_Angeles");
+      const context = await resolveTenantContextForUser(tenant.userId);
+      const res = await fetch(`${baseUrl}/api/quotes/draft`, {
+        method: "POST",
+        headers: { ...tenant.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ salesRepUserId: context!.userCode }),
+      });
+      const body = (await res.json()) as {
+        quote: { id: number; quoteCode: string; employeeInitials: string; createdAt: string };
+      };
+      assert.equal(res.status, 201);
+      quoteId = body.quote.id;
+      assert.equal(
+        body.quote.quoteCode,
+        buildQuoteCode(body.quote.employeeInitials, 1, new Date(body.quote.createdAt), "America/Los_Angeles"),
+      );
+      const cancelled = await fetch(`${baseUrl}/api/quotes/${quoteId}/cancel-draft`, {
+        method: "POST",
+        headers: { ...tenant.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ performedBy: context!.userCode }),
+      });
+      assert.equal(cancelled.status, 200);
+      assert.equal(((await cancelled.json()) as { cancelled: boolean }).cancelled, true);
+    } finally {
+      if (quoteId !== null) {
+        await db.delete(quoteLineItemsTable).where(eq(quoteLineItemsTable.quoteId, quoteId));
+        await db.delete(salesQuotesTable).where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, org.id)));
+      }
+      await tenant.cleanup();
+      await cleanup();
+    }
+  });
+
   it("rejects invalid quote IDs with 400 and missing quotes with 404 on POST /api/quotes/:id/payment-link", async () => {
     const badRes = await fetch(`${baseUrl}/api/quotes/abc/payment-link`, {
       method: "POST",

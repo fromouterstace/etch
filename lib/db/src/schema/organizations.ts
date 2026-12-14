@@ -30,6 +30,7 @@ export const organizationsTable = tenantsSchema.table("organizations", {
   employeeCount: integer("employee_count"),
   companyAddress: text("company_address"),
   phoneNumber: text("phone_number"),
+  timeZone: text("time_zone").notNull().default("America/Chicago"),
   stripeCustomerId: text("stripe_customer_id"),
   stripeSubscriptionId: text("stripe_subscription_id"),
   planTier: text("plan_tier").notNull().default("trial"), // trial | starter | pro | enterprise

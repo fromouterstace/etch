@@ -3155,3 +3155,9 @@ ALTER TABLE sales.sales_invoices
   ADD COLUMN IF NOT EXISTS ship_to_email text,
   ADD COLUMN IF NOT EXISTS ship_to_phone text,
   ADD COLUMN IF NOT EXISTS ship_to_address text;
+
+-- =============================================================================
+-- 0024: Tenant time zone for date-based sales quote identifiers
+-- =============================================================================
+ALTER TABLE tenants.organizations
+  ADD COLUMN IF NOT EXISTS time_zone text NOT NULL DEFAULT 'America/Chicago';
