@@ -803,18 +803,30 @@ export default function OnboardingPage() {
     <main className="etch-onboarding min-h-[100dvh] bg-[#f4f2ed] px-3 py-4 sm:px-6 sm:py-8">
       <div className="mx-auto grid min-h-[calc(100dvh-2rem)] max-w-6xl overflow-hidden rounded-[28px] border border-[#d9d8ce] bg-[#fbfaf6] shadow-[0_28px_80px_rgba(31,55,49,.12)] lg:min-h-[min(850px,calc(100dvh-4rem))] lg:grid-cols-[.84fr_1.16fr]">
         <aside className="onboarding-ink relative flex min-h-[250px] flex-col justify-between overflow-hidden bg-[#171716] px-7 py-7 text-[#f5f1e8] sm:px-10 sm:py-10 lg:min-h-full lg:px-12 lg:py-12">
-          <svg aria-hidden="true" className="onboarding-squiggle pointer-events-none absolute -right-10 top-28 h-52 w-64 opacity-80" viewBox="0 0 260 180" fill="none">
-            <path d="M-8 82C22 19 55 25 71 70s19 77 49 70c31-7 27-92 62-108 21-10 38 1 48 24" />
-            <path d="M54 184c17-35 44-59 71-42s34 49 63 39 32-43 59-61" />
+          <svg
+            aria-hidden="true"
+            className="onboarding-squiggle pointer-events-none absolute inset-0 h-full w-full opacity-90"
+            viewBox="0 0 420 760"
+            preserveAspectRatio="xMidYMid slice"
+            fill="none"
+          >
+            <path d="M210 112C242 54 274 60 290 106s20 78 52 70c32-8 28-92 64-108 20-9 36 2 46 22" />
+            <path d="M254 218c18-34 46-58 74-42s34 48 64 38 32-42 58-58" />
+            <path d="M-24 196c28-26 62-20 82 14s42 40 72 14" opacity="0.45" />
+            <path d="M-30 520c36-38 78-34 104 8s46 66 90 42c34-18 38-72 78-84 32-10 56 18 78 46" opacity="0.55" />
+            <path d="M236 618c26-34 62-42 92-18s44 58 88 44" opacity="0.65" />
+            <path d="M18 666c28-28 66-26 94 4s54 36 86 8" opacity="0.4" />
+            <path d="M312 372c24-22 52-18 72 10s38 30 62 12" opacity="0.4" />
           </svg>
           <div aria-hidden="true" className="pointer-events-none absolute -bottom-32 -left-28 h-80 w-80 rounded-full border border-white/10" />
           <div className="relative z-10 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <span className="grid h-9 w-9 place-items-center rounded-full bg-[#e84635] text-white font-display text-2xl font-bold leading-none">
-                e
-              </span>
-              <span className="text-[21px] font-bold tracking-[-.06em]">tch</span>
-            </div>
+            <span
+              className="text-[22px] font-bold tracking-[-0.04em] leading-none"
+              style={{ fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif" }}
+            >
+              <span className="text-[#E13D2A]">e</span>
+              <span className="text-white">tch.</span>
+            </span>
             {auth.isAuthenticated && (
               <Button
                 variant="ghost"

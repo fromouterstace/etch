@@ -56,19 +56,19 @@ function WorkspaceRoutes() {
     if (!authLoading && !isAuthenticated) {
       const returnTo = encodeURIComponent(location || '/inventory');
       setLocation(`/login?returnTo=${returnTo}`);
+      return;
     }
-  }, [authLoading, isAuthenticated, location, setLocation]);
+    if (!authLoading && isAuthenticated && !hasTenantAccess) {
+      setLocation('/onboarding');
+    }
+  }, [authLoading, isAuthenticated, hasTenantAccess, location, setLocation]);
 
-  if (authLoading || !isAuthenticated) {
+  if (authLoading || !isAuthenticated || !hasTenantAccess) {
     return (
       <div className="min-h-[100dvh] grid place-items-center bg-background text-sm text-muted-foreground">
-        Verifying session…
+        {!authLoading && isAuthenticated && !hasTenantAccess ? 'Opening onboarding…' : 'Verifying session…'}
       </div>
     );
-  }
-
-  if (!hasTenantAccess) {
-    return <OnboardingPage />;
   }
 
   return (
