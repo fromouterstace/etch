@@ -1,0 +1,55 @@
+# App Test and Canon Coverage Audit
+
+This map connects the 24 mandatory rules in `docs/testing-canon.md` to current automated evidence. “Covered” means a focused test or gate exists for the core rule; it does not claim exhaustive combinations or live-provider testing. “Partial” identifies a specific boundary that still lacks direct verification.
+
+At this audit snapshot, Express registers 220 unique API method/path operations. The runtime route test checks all 201 session-protected operations, with 19 explicit public, mobile-token, or webhook exceptions. The same test verifies all 97 operations currently listed in `openapi.yaml` are mounted.
+
+## Canon-to-Test Traceability
+
+| # | Rule | Current evidence | Status |
+| --- | --- | --- | --- |
+| 1 | No active parent without active children | `api-contract.test.ts`, `inventory-rollups.test.ts`, `canon-check`, `smoke` | Covered |
+| 2 | Warehouse ID matches the leading Den segment | `api-contract.test.ts`, `nqt-boundaries.test.ts`, `smoke` | Covered |
+| 3 | OTW + Site 1 + Site 2 intake/storefront + SOLD equals total slabs | `inventory-rollups.test.ts`, `smoke` | Covered |
+| 4 | Supplier invoice and packing-list IDs are deterministic and paired | `procurement.test.ts`, `slab-packing-list-contract.test.ts`, `canon-check` | Covered |
+| 5 | Packing-list ordering, exact slab mapping, and commit revalidation | `packing-list-validation.test.ts`, `slab-packing-list-contract.test.ts`, `bundle-confirm.test.ts`, `canon-check` | Covered |
+| 6 | Den stage-to-location mapping is deterministic | `nqt-standards.test.ts`, `nqt-boundaries.test.ts`, `smoke` | Covered |
+| 7 | Tenant isolation, RLS, composite constraints, and session route protection | `tenant-isolation.test.ts`, `rls-and-composite-uniques.test.ts`, `rls-context.test.ts`, `tenant-secondary-ssot.test.ts`, `api-route-auth.test.ts`, `smoke` | Covered |
+| 8 | Organization switching checks active membership and suspension | `multi-org-switcher.test.ts`, `tenant-membership-guardrails.test.ts`, `smoke` | Covered |
+| 9 | Quotas and expired-trial write restrictions | `usage-quotas.test.ts`, `saas-unit-boundaries.test.ts`, `smoke` | Covered |
+| 10 | Super-admin access and deterministic operational metrics | `super-admin.test.ts`, `platform-operations.test.ts`, `platform-account-support.test.ts` | Covered |
+| 11 | Per-supplier yearly order ordinals and material-order IDs | `procurement.test.ts`, `organization-identity.test.ts`, `nqt-standards.test.ts` | Covered |
+| 12 | Tenant-scoped reporting uses the correct sales/payment sources | `reporting.test.ts`, `reporting-api.test.ts`, `reports-schema.test.ts`, `smoke` | Covered |
+| 13 | Material orders and child bundles retain physical-order parentage | `procurement.test.ts`, `container-plan-api.test.ts`, `api-contract.test.ts` | Covered |
+| 14 | Supplier contacts inherit their parent supplier's tenant | `tenant-secondary-ssot.test.ts`, `tenant-isolation.test.ts` | Covered |
+| 15 | Paid-invoice refund-window transition and inventory closure | `refund-window-transitions.test.ts`, `sales-invoicing.test.ts` | Covered |
+| 16 | Test activity and audit records do not pollute operational metrics | `security-and-db-contracts.test.ts`, `smoke` | Covered |
+| 17 | Master-admin routes enforce role, trusted context, reasons, and mutation limits | `platform-operations.test.ts`, `super-admin.test.ts`, `platform-account-support.test.ts`, `smoke` | Covered |
+| 18 | Identity schemas, non-null tenant columns, and composite tenant FKs | `organization-identity.test.ts`, `rls-and-composite-uniques.test.ts`, `canon-check`, `smoke` | Covered |
+| 19 | Reports views use `security_invoker`; saved reports enforce RLS | `reports-schema.test.ts`, `reporting-api.test.ts`, `canon-check`, `smoke` | Covered |
+| 20 | COGS, landed-cost allocations, and remnants conserve cents and tenant ownership | `finance-cogs.test.ts`, `finance-cogs.unit.test.ts`, `finance-costing.test.ts`, `line-item-costing.unit.test.ts`, `order-cost-basis.test.ts`, `order-cost-basis-api.test.ts` | Covered |
+| 21 | Ship To required fields, optional address, and same-tenant client ownership | `ship-to-contact-contract.test.ts`, `clients-api.test.ts`, `api-route-auth.test.ts`, `smoke` | Covered for API; UI is not covered |
+| 22 | Sales quote IDs use tenant-local dates | `quotes-settings-api.test.ts`, `nqt-standards.test.ts` | Covered |
+| 23 | Leaving the builder cancels the draft and releases held slabs | `quotes-settings-api.test.ts` checks cancellation status; `slab-reservation.test.ts` checks release through a different close-draft route | Partial |
+| 24 | Invoice step order, edit audit, and payment/refund protections | `sales-invoicing.test.ts`, `rls-and-composite-uniques.test.ts`, `payment-providers.test.ts`, `quotes-settings-api.test.ts` | Partial |
+
+## Verified Gaps
+
+1. **Frontend interaction coverage:** the web app has three utility tests and no React component or browser interaction suite. The expanded-client Ship To section, invoice-builder step order, disabled-state behavior, and the three-action invoice detail UI are therefore not regression-tested.
+2. **Draft exit/cancellation boundary:** the builder sends a `pagehide`/unmount cancellation request with `keepalive`, and the API cancellation test confirms the quote becomes inactive. No browser test verifies page exit, and no test proves that this exact cancellation endpoint releases a held slab and writes its movement memo. Existing release coverage exercises the separate quote-transition endpoint.
+3. **OpenAPI/runtime parity:** all 97 operations currently declared in `openapi.yaml` map to mounted runtime operations. Another 123 runtime operations are not in OpenAPI, so generated client contracts do not cover the full API surface. The spec also has no explicit `security` declarations. No policy identifies which omissions are intentional.
+4. **Test-structure enforcement:** `docs/testing-canon.md` sets unit-test purity, line-count, and focused-case limits, but the current gates do not automatically enforce those limits. ESLint checks code quality and complexity, not test-body size or I/O.
+5. **Manual smoke coverage:** `scripts/src/smoke.ts` intentionally probes a curated sample of protected routes and core web pages rather than every route. The runtime route-auth test now checks every discovered session-protected API operation, but role-specific authorization and tenant data isolation still rely on focused contract suites.
+6. **External-provider paths:** AI ingestion, OAuth, and payment integrations have deterministic contract/unit coverage, but this suite does not perform real Claude, OAuth-provider, hosted-checkout, refund, or dispute transactions. Such live tests require separate test accounts and must not run in the normal `check` gate.
+7. **Non-blocking build/test warnings:** the production web build emits a 2.3 MB JavaScript chunk warning (about 648 KB gzip) and Zod annotation warnings. The API test suite also emits a PostgreSQL client-query deprecation warning. All gates pass; these warnings have no owner or budget gate yet.
+
+## Gate Alignment
+
+`pnpm run check` is the canonical serial gate: `canon-check`, `lint`, `typecheck`, `test`, `smoke`, and `build`. The Replit Project workflow must invoke the same six named checks. `smoke` verifies live service readiness and selected SSOT/RLS rules; contract tests provide deterministic route and domain coverage.
+
+## Recommended Follow-Up Order
+
+1. Add a browser test harness for the invoice and Ship To workflows; cover the expanded client row, required Ship To confirmation before slabs, and the three-action detail view.
+2. Extend the quote-cancellation regression to seed a held slab, call `/api/quotes/:id/cancel-draft`, and assert restored bay, cleared reservation, inactive quote, and Movement Memo.
+3. Expand OpenAPI coverage to the remaining runtime operations, or document which route groups are intentionally excluded from generated client contracts.
+4. Decide whether test-body purity and size limits should become enforceable lint rules or remain reviewed standards; implement the chosen policy in `canon-check`.

@@ -229,6 +229,40 @@ for (const file of sourceFiles) {
   }
 }
 
+// Guardrail: the invariant checklist, coverage map, and runnable test files must stay in sync.
+const testingCanonContent = readFileSync(join(ROOT, "docs/testing-canon.md"), "utf8");
+const coverageAuditContent = readFileSync(join(ROOT, "docs/test-coverage-audit.md"), "utf8");
+const invariantSection =
+  testingCanonContent.match(/## Mandatory etch Invariants Under Test([\s\S]*?)(?=\n## )/)?.[1] ?? "";
+const invariantNumbers = [...invariantSection.matchAll(/^\s*(\d+)\.\s+\*\*/gm)].map((match) => Number(match[1]));
+const coverageNumbers = [...coverageAuditContent.matchAll(/^\|\s*(\d+)\s*\|/gm)].map((match) => Number(match[1]));
+if (invariantNumbers.length === 0 || invariantNumbers.join(",") !== coverageNumbers.join(",")) {
+  failures.push("Testing canon / coverage audit drift: invariant numbers must match in order");
+}
+for (const [, testFile] of coverageAuditContent.matchAll(/`([A-Za-z0-9.-]+\.test\.ts)`/g)) {
+  if (!sourceFiles.some((file) => file.endsWith(`/${testFile}`))) {
+    failures.push(`Coverage audit references a missing test file: ${testFile}`);
+  }
+}
+
+// Guardrail: the root gate sequence and Replit Project workflow must run the same checks.
+const rootPackage = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
+  scripts?: Record<string, string>;
+};
+const expectedGates = ["canon-check", "lint", "typecheck", "test", "smoke", "build"];
+const expectedCheckScript = expectedGates.map((gate) => `pnpm run ${gate}`).join(" && ");
+if (rootPackage.scripts?.check !== expectedCheckScript) {
+  failures.push(`Gate drift: package.json check must run ${expectedCheckScript}`);
+}
+const replitConfig = readFileSync(join(ROOT, ".replit"), "utf8");
+const projectWorkflow =
+  replitConfig.match(/\[\[workflows\.workflow\]\]\s*\nname = "Project"([\s\S]*?)(?=\n\[\[workflows\.workflow\]\]|\s*$)/)?.[1] ?? "";
+for (const gate of expectedGates) {
+  if (!projectWorkflow.includes(`args = "${gate}"`)) {
+    failures.push(`Gate drift: Replit Project workflow is missing "${gate}"`);
+  }
+}
+
 // Guardrail: operational API router must bind the authenticated tenant to a request-local DB transaction.
 const routesIndexPath = join(ROOT, "artifacts/api-server/src/routes/index.ts");
 const routesIndexContent = readFileSync(routesIndexPath, "utf8");

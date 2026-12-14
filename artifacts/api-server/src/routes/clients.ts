@@ -357,20 +357,42 @@ function parseShipToInput(body: Record<string, unknown>) {
   const email = str("email");
   const phone = str("phone");
   const address = str("address") || null;
-  const rawClientId = body["clientId"] != null ? Number(body["clientId"]) : null;
+  const hasClientId = body["clientId"] != null;
+  const rawClientId = hasClientId ? Number(body["clientId"]) : null;
   const clientId = rawClientId != null && Number.isInteger(rawClientId) && rawClientId > 0 ? rawClientId : null;
-  return { name, company, email, phone, address, clientId };
+  return { name, company, email, phone, address, clientId, invalidClientId: hasClientId && clientId === null };
 }
 
 router.post("/ship-to-contacts", async (req, res, next) => {
   try {
     const organizationId = getTenantOrgId(req);
-    const { name, company, email, phone, address, clientId } = parseShipToInput(
+    const { name, company, email, phone, address, clientId, invalidClientId } = parseShipToInput(
       (req.body ?? {}) as Record<string, unknown>,
     );
     if (!name || !company || !email || !phone) {
       res.status(400).json({ error: "Name, company, email, and phone are required for a Ship To contact." });
       return;
+    }
+    if (invalidClientId) {
+      res.status(400).json({ error: "Ship To client ID must be a positive integer." });
+      return;
+    }
+    if (clientId !== null) {
+      const [client] = await db
+        .select({ id: clientsTable.id })
+        .from(clientsTable)
+        .where(
+          and(
+            eq(clientsTable.id, clientId),
+            eq(clientsTable.organizationId, organizationId),
+            eq(clientsTable.status, 1),
+          ),
+        )
+        .limit(1);
+      if (!client) {
+        res.status(404).json({ error: "Client not found." });
+        return;
+      }
     }
     const [row] = await db
       .insert(shipToContactsTable)

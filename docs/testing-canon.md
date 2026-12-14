@@ -7,7 +7,7 @@ Distilled standards for writing meaningful, fast, deterministic tests across the
 1. **Test intent -> business truth** — Name each test after the business rule it proves (one sentence). Prefer user-visible outcomes and domain invariants over implementation details.
 2. **Arrange-Act-Assert with invariants** — Use minimal, canonical etch fixtures (valid QBR strings like `126.3.THRQTETAJPOL.2.1`, realistic container/invoice IDs like `FCIU 638409-5` / `TH-0236/25`). Assert both the outcome and the invariants (SSOT preserved, deterministic IDs, no orphan rows, Den/warehouse parity).
 3. **FAST & reliable** — Fast, Autonomous, Stable/Deterministic, Traceable. Zero network calls in unit tests; always pass seeded dates/clocks instead of relying on wall-clock time.
-4. **Risk-weighted pyramid** — Many pure unit tests -> fewer integration/contract tests -> focused smoke checks. Test the high-risk paths first.
+4. **Risk-weighted pyramid** — Many pure unit tests -> fewer integration/contract tests -> focused smoke checks. Test the high-risk paths first, and keep a traceability map from each domain invariant to at least one direct test or gate.
 5. **Regression harness** — Every production bug gets a failing regression test first and stays in the suite permanently.
 
 ## Size & Single-Issue Guardrails
@@ -30,7 +30,7 @@ Distilled standards for writing meaningful, fast, deterministic tests across the
 
 ## Mandatory etch Invariants Under Test
 
-Every contract test, regression test, and smoke run must protect these codified invariants (see `docs/domain-canon.md`):
+Every invariant below must have at least one direct test or gate mapped in `docs/test-coverage-audit.md`. Each individual test should assert only the business rule it names and the invariants relevant to that flow; do not copy the full checklist into unrelated tests.
 
 1. **No Orphaned Active Parents:** Zero active (`status = 1`) bundles with `0` active slabs.
 2. **Warehouse / Den Parity:** Every active slab satisfies `whId === Number(denCode.split(".")[0])`.
@@ -52,12 +52,19 @@ Every contract test, regression test, and smoke run must protect these codified 
 18. **Dedicated Identity Schemas, Non-Null Tenant Columns & Composite Foreign Keys:** `tenants.*` and `users.*` house tenant and user identity tables; zero nullable `organization_id` columns may exist anywhere in PostgreSQL (`canon-check`, `smoke`, and contract tests all enforce this); and composite `(organization_id, <fk>)` foreign keys must reject cross-tenant parent references even outside RLS.
 19. **Reports Schema `security_invoker` Views & Saved Reports:** All five views in the `reports` schema must declare `security_invoker = true` in PostgreSQL catalog metadata so RLS is never bypassed, and `reports.saved_reports` must enforce forced RLS and cross-tenant isolation.
 20. **Finance COGS, Landed Cost & Area-Proportional Remnants:** Landed-cost allocations across slabs and remnant cost splits must conserve exact integer cents (zero cent drift), append immutable cost layers/COGS/variance entries with currency, and enforce forced RLS and composite tenant FKs.
+21. **Client Ship To Contacts:** Name, company, email, and phone are required; address may be omitted; a supplied client must be active and belong to the selected tenant. Invalid or cross-tenant client IDs must not create unlinked contacts.
+22. **Tenant-Local Sales Quote IDs:** Quote ID calendar dates use the tenant's configured IANA timezone, not server or browser time.
+23. **Open Sales Draft Cleanup:** Leaving the quote builder requests cancellation; cancellation marks the draft inactive and releases every held slab to its original bay with Movement Memo history. Browser page-exit cleanup must have an interaction-level regression test.
+24. **Invoice Flow, Edit History & Payments:** The builder requires Client -> Quote -> Confirm Ship To -> Slabs -> Finalize. Quote and unpaid-invoice amount/slab edits require a reason and immutable audit history; payment flows must reject overpayment, prevent cash while hosted checkout is pending, and cap externally-issued refunds to collected funds.
 
 ## Commands & Validation Gates
 
 - `pnpm run canon-check` — automated secret hygiene, test focus/skip, tenant gate, schema-to-RLS coverage, startup fail-closed, and dynamic facility/prompt guardrail check
+- `pnpm run lint` — ESLint rules for JavaScript/TypeScript, including complexity limits
 - `pnpm run typecheck` — full workspace TypeScript project check
 - `pnpm run test` — unit and API contract test suite (`node:test` + `tsx`)
 - `pnpm run smoke` — live API (`8080`), Web (`25843`), and PostgreSQL SSOT + forced-RLS invariant smoke check
 - `pnpm run build` — production build check for API server and web app
-- `pnpm run check` — runs all five gates in sequence (`canon-check`, `typecheck`, `test`, `smoke`, `build`)
+- `pnpm run check` — runs all six gates in sequence (`canon-check`, `lint`, `typecheck`, `test`, `smoke`, `build`)
+
+The Replit Project workflow must run the same six named gates. The API contract suite also discovers registered Express operations, verifies session-protected routes reject unauthenticated requests, and checks that OpenAPI operations are mounted; public and token/webhook routes are explicit exceptions. `canon-check` keeps the invariant matrix, referenced test files, and gate list synchronized.

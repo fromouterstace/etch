@@ -19,6 +19,7 @@ const PROTECTED_API_ROUTES = [
   "/api/procurement/plans",
   "/api/dashboard/summary",
   "/api/clients",
+  "/api/ship-to-contacts?clientId=1",
   "/api/quotes",
   "/api/invoices",
   "/api/sales/stacy/dashboard",

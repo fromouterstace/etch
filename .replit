@@ -36,6 +36,10 @@ args = "build"
 task = "workflow.run"
 args = "canon-check"
 
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "lint"
+
 [[workflows.workflow]]
 name = "typecheck"
 author = "agent"
@@ -90,6 +94,17 @@ args = "pnpm run canon-check"
 
 [workflows.workflow.metadata]
 isValidation = true
+
+[[workflows.workflow]]
+name = "lint"
+author = "agent"
+
+[workflows.workflow.metadata]
+isValidation = true
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "pnpm run lint"
 
 [agent]
 stack = "PNPM_WORKSPACE"

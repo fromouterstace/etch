@@ -133,6 +133,12 @@ describe("API Contract — Quotes, Settings, Secret Masking & Observability", ()
       });
       assert.equal(cancelled.status, 200);
       assert.equal(((await cancelled.json()) as { cancelled: boolean }).cancelled, true);
+      const [cancelledQuote] = await db
+        .select({ stage: salesQuotesTable.stage, status: salesQuotesTable.status })
+        .from(salesQuotesTable)
+        .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, org.id)));
+      assert.equal(cancelledQuote?.stage, 0);
+      assert.equal(cancelledQuote?.status, -1);
     } finally {
       if (quoteId !== null) {
         await db.delete(quoteLineItemsTable).where(eq(quoteLineItemsTable.quoteId, quoteId));
