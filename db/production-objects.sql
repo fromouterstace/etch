@@ -197,9 +197,7 @@ CREATE INDEX IF NOT EXISTS slabs_physical_container_row_idx
   ON inventory.slabs (organization_id, physical_container_row_id);
 
 ALTER TABLE procurement.supplier_invoice_items
-  RENAME COLUMN material_order_id TO legacy_material_order_row_id;
-
-ALTER TABLE procurement.supplier_invoice_items
+  ADD COLUMN IF NOT EXISTS legacy_material_order_row_id integer,
   ADD COLUMN IF NOT EXISTS material_order_row_id integer REFERENCES procurement.material_orders(id);
 CREATE INDEX IF NOT EXISTS supplier_invoice_items_material_order_row_idx
   ON procurement.supplier_invoice_items (organization_id, material_order_row_id);
@@ -210,7 +208,7 @@ ALTER TABLE sales.sales_invoices
 
 -- 4. Tenant-scoped feature flag & SEO audit tables (strictly NOT NULL organization_id)
 CREATE TABLE IF NOT EXISTS tenants.tenant_feature_flag_overrides (
-  id integer PRIMARY KEY DEFAULT nextval('public.platform_feature_flags_id_seq'::regclass),
+  id serial PRIMARY KEY,
   organization_id integer NOT NULL REFERENCES tenants.organizations(id) ON DELETE CASCADE,
   flag_key text NOT NULL,
   scope_key text NOT NULL,
@@ -230,7 +228,7 @@ CREATE INDEX IF NOT EXISTS tenant_feature_flag_overrides_org_idx
   ON tenants.tenant_feature_flag_overrides (organization_id, flag_key);
 
 CREATE TABLE IF NOT EXISTS tenants.tenant_seo_audits (
-  id integer PRIMARY KEY DEFAULT nextval('public.super_admin_seo_audits_id_seq'::regclass),
+  id serial PRIMARY KEY,
   organization_id integer NOT NULL REFERENCES tenants.organizations(id) ON DELETE CASCADE,
   target_url text NOT NULL,
   seo_score integer NOT NULL,
@@ -243,18 +241,6 @@ CREATE TABLE IF NOT EXISTS tenants.tenant_seo_audits (
 );
 CREATE INDEX IF NOT EXISTS tenant_seo_audits_org_audited_idx
   ON tenants.tenant_seo_audits (organization_id, audited_at);
-
-DROP POLICY IF EXISTS tenant_isolation_policy ON public.platform_feature_flags;
-ALTER TABLE IF EXISTS public.platform_feature_flags DISABLE ROW LEVEL SECURITY;
-ALTER TABLE IF EXISTS public.platform_feature_flags DROP CONSTRAINT IF EXISTS platform_feature_flags_scope_check;
-ALTER TABLE IF EXISTS public.platform_feature_flags DROP COLUMN IF EXISTS organization_id;
-ALTER TABLE IF EXISTS public.platform_feature_flags ADD CONSTRAINT platform_feature_flags_scope_check CHECK (
-  (scope_type = 'global' AND scope_key = 'global' AND user_id IS NULL)
-  OR (scope_type = 'user' AND user_id IS NOT NULL)
-);
-DROP INDEX IF EXISTS public.platform_feature_flags_scope_idx;
-CREATE INDEX IF NOT EXISTS platform_feature_flags_scope_idx
-  ON public.platform_feature_flags (scope_type, user_id);
 
 DROP INDEX IF EXISTS public.super_admin_seo_audits_org_audited_idx;
 ALTER TABLE IF EXISTS public.super_admin_seo_audits DROP COLUMN IF EXISTS organization_id;
@@ -2886,11 +2872,8 @@ ALTER TABLE procurement.supplier_invoice_items
   ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(14,2) NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS raw_description TEXT;
 
-DO $$ BEGIN
-  ALTER TABLE procurement.supplier_invoice_items
-    ADD CONSTRAINT supplier_invoice_items_org_id_uq UNIQUE (organization_id, id);
-EXCEPTION WHEN duplicate_table OR duplicate_object THEN NULL;
-END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS supplier_invoice_items_org_id_uq
+  ON procurement.supplier_invoice_items (organization_id, id);
 
 -- 3. Enrich procurement.supplier_packing_lists
 ALTER TABLE procurement.supplier_packing_lists
@@ -2913,17 +2896,12 @@ ALTER TABLE procurement.supplier_packing_lists
   ADD COLUMN IF NOT EXISTS port_of_discharge TEXT,
   ADD COLUMN IF NOT EXISTS form_code TEXT;
 
-DO $$ BEGIN
-  ALTER TABLE procurement.supplier_packing_lists
-    ADD CONSTRAINT supplier_packing_lists_list_type_chk CHECK (list_type IN ('PRE', 'FINAL'));
-EXCEPTION WHEN duplicate_object THEN NULL;
-END $$;
+ALTER TABLE procurement.supplier_packing_lists
+  DROP CONSTRAINT IF EXISTS supplier_packing_lists_list_type_chk,
+  ADD CONSTRAINT supplier_packing_lists_list_type_chk CHECK (list_type IN ('PRE', 'FINAL'));
 
-DO $$ BEGIN
-  ALTER TABLE procurement.supplier_packing_lists
-    ADD CONSTRAINT supplier_packing_lists_org_id_uq UNIQUE (organization_id, id);
-EXCEPTION WHEN duplicate_table OR duplicate_object THEN NULL;
-END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS supplier_packing_lists_org_id_uq
+  ON procurement.supplier_packing_lists (organization_id, id);
 
 -- 4. New procurement.supplier_packing_list_bundles (reuses tcf.stone_species, tcf.stone_classes, tcf.stone_finishes)
 CREATE TABLE IF NOT EXISTS procurement.supplier_packing_list_bundles (
@@ -2958,11 +2936,8 @@ ALTER TABLE procurement.supplier_packing_list_items
   ADD COLUMN IF NOT EXISTS length_m NUMERIC(6,2),
   ADD COLUMN IF NOT EXISTS height_m NUMERIC(6,2);
 
-DO $$ BEGIN
-  ALTER TABLE procurement.supplier_packing_list_items
-    ADD CONSTRAINT supplier_packing_list_items_org_id_uq UNIQUE (organization_id, id);
-EXCEPTION WHEN duplicate_table OR duplicate_object THEN NULL;
-END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS supplier_packing_list_items_org_id_uq
+  ON procurement.supplier_packing_list_items (organization_id, id);
 
 -- 5. New finance.standard_costs (reuses tcf.stone_species + tcf.stone_finishes)
 CREATE TABLE IF NOT EXISTS finance.standard_costs (
@@ -3049,39 +3024,95 @@ CREATE INDEX IF NOT EXISTS inventory_issues_org_slab_date_idx
   ON finance.inventory_issues (organization_id, slab_id, issue_date DESC);
 
 -- 9. Enable and FORCE fail-closed Row-Level Security on all 5 new tenant-scoped tables
-DO $$
-DECLARE
-  tbl TEXT;
-BEGIN
-  FOREACH tbl IN ARRAY ARRAY[
-    'procurement.supplier_packing_list_bundles',
-    'finance.standard_costs',
-    'finance.cost_allocations',
-    'finance.inventory_receipts',
-    'finance.inventory_issues'
-  ]
-  LOOP
-    EXECUTE format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY', tbl);
-    EXECUTE format('ALTER TABLE %s FORCE ROW LEVEL SECURITY', tbl);
-    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation_policy ON %s', tbl);
-    EXECUTE format(
-      'CREATE POLICY tenant_isolation_policy ON %s USING (
-        current_setting(''app.rls_bypass'', true) = ''on''
-        OR (
-          NULLIF(current_setting(''app.current_organization_id'', true), '''') IS NOT NULL
-          AND organization_id = NULLIF(current_setting(''app.current_organization_id'', true), '''')::integer
-        )
-      ) WITH CHECK (
-        current_setting(''app.rls_bypass'', true) = ''on''
-        OR (
-          NULLIF(current_setting(''app.current_organization_id'', true), '''') IS NOT NULL
-          AND organization_id = NULLIF(current_setting(''app.current_organization_id'', true), '''')::integer
-        )
-      )',
-      tbl
-    );
-  END LOOP;
-END $$;
+ALTER TABLE procurement.supplier_packing_list_bundles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE procurement.supplier_packing_list_bundles FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON procurement.supplier_packing_list_bundles;
+CREATE POLICY tenant_isolation_policy ON procurement.supplier_packing_list_bundles
+  USING (
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+    OR (
+      NULLIF(current_setting('app.current_organization_id', true), '') IS NOT NULL
+      AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+    )
+  ) WITH CHECK (
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+    OR (
+      NULLIF(current_setting('app.current_organization_id', true), '') IS NOT NULL
+      AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+    )
+  );
+
+ALTER TABLE finance.standard_costs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE finance.standard_costs FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON finance.standard_costs;
+CREATE POLICY tenant_isolation_policy ON finance.standard_costs
+  USING (
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+    OR (
+      NULLIF(current_setting('app.current_organization_id', true), '') IS NOT NULL
+      AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+    )
+  ) WITH CHECK (
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+    OR (
+      NULLIF(current_setting('app.current_organization_id', true), '') IS NOT NULL
+      AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+    )
+  );
+
+ALTER TABLE finance.cost_allocations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE finance.cost_allocations FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON finance.cost_allocations;
+CREATE POLICY tenant_isolation_policy ON finance.cost_allocations
+  USING (
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+    OR (
+      NULLIF(current_setting('app.current_organization_id', true), '') IS NOT NULL
+      AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+    )
+  ) WITH CHECK (
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+    OR (
+      NULLIF(current_setting('app.current_organization_id', true), '') IS NOT NULL
+      AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+    )
+  );
+
+ALTER TABLE finance.inventory_receipts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE finance.inventory_receipts FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON finance.inventory_receipts;
+CREATE POLICY tenant_isolation_policy ON finance.inventory_receipts
+  USING (
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+    OR (
+      NULLIF(current_setting('app.current_organization_id', true), '') IS NOT NULL
+      AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+    )
+  ) WITH CHECK (
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+    OR (
+      NULLIF(current_setting('app.current_organization_id', true), '') IS NOT NULL
+      AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+    )
+  );
+
+ALTER TABLE finance.inventory_issues ENABLE ROW LEVEL SECURITY;
+ALTER TABLE finance.inventory_issues FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON finance.inventory_issues;
+CREATE POLICY tenant_isolation_policy ON finance.inventory_issues
+  USING (
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+    OR (
+      NULLIF(current_setting('app.current_organization_id', true), '') IS NOT NULL
+      AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+    )
+  ) WITH CHECK (
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+    OR (
+      NULLIF(current_setting('app.current_organization_id', true), '') IS NOT NULL
+      AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+    )
+  );
 
 -- =============================================================================
 -- 0020: Organization COGS Overhead Rates (Equipment Wear & Tear + Employment $/ft²)
