@@ -4194,3 +4194,187 @@ export const ApproveDeletionKeyResponse = zod.object({
 })
 
 
+/**
+ * @summary List active Ship To contacts for the current tenant
+ */
+export const ListShipToContactsQueryParams = zod.object({
+  "clientId": zod.coerce.number().int().optional(),
+  "q": zod.coerce.string().optional()
+})
+
+export const ListShipToContactsResponseItem = zod.looseObject({
+
+})
+export const ListShipToContactsResponse = zod.array(ListShipToContactsResponseItem)
+
+
+/**
+ * @summary Create a Ship To contact (name, company, email, phone required; address optional)
+ */
+export const CreateShipToContactBody = zod.object({
+  "clientId": zod.int().optional(),
+  "name": zod.string(),
+  "company": zod.string(),
+  "email": zod.string(),
+  "phone": zod.string(),
+  "address": zod.string().optional()
+})
+
+export const CreateShipToContactResponse = zod.looseObject({
+
+})
+
+
+/**
+ * @summary Create an Open Sales Draft quote in the tenant timezone
+ */
+export const CreateSalesQuoteDraftBody = zod.object({
+  "salesRepUserId": zod.string().optional()
+})
+
+export const CreateSalesQuoteDraftResponse = zod.looseObject({
+
+})
+
+
+/**
+ * @summary Assign or update the client on an Open Sales Draft
+ */
+export const UpdateSalesQuoteClientParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const UpdateSalesQuoteClientBody = zod.record(zod.string(), zod.unknown())
+
+export const UpdateSalesQuoteClientResponse = zod.looseObject({
+
+})
+
+
+/**
+ * @summary Assign or update the Ship To contact on an Open Sales Draft
+ */
+export const UpdateSalesQuoteShipToParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const UpdateSalesQuoteShipToBody = zod.record(zod.string(), zod.unknown())
+
+export const UpdateSalesQuoteShipToResponse = zod.looseObject({
+
+})
+
+
+/**
+ * @summary Hold a showroom slab on an Open Sales Draft
+ */
+export const AttachSlabToDraftQuoteParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const AttachSlabToDraftQuoteBody = zod.object({
+  "slabId": zod.int(),
+  "performedBy": zod.string()
+})
+
+export const AttachSlabToDraftQuoteResponse = zod.looseObject({
+
+})
+
+
+/**
+ * @summary Release a single held slab from an Open Sales Draft
+ */
+export const DetachSlabFromDraftQuoteParams = zod.object({
+  "id": zod.coerce.number().int(),
+  "slabId": zod.coerce.number().int()
+})
+
+export const DetachSlabFromDraftQuoteResponse = zod.looseObject({
+
+})
+
+
+/**
+ * @summary Cancel an Open Sales Draft and release all held slabs to their original bays
+ */
+export const CancelSalesQuoteDraftParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const CancelSalesQuoteDraftBody = zod.object({
+  "performedBy": zod.string().optional()
+})
+
+export const CancelSalesQuoteDraftResponse = zod.looseObject({
+
+})
+
+
+/**
+ * @summary Finalize an Open Sales Draft into a Sales Quote and optionally send email
+ */
+export const FinalizeSalesQuoteDraftParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const FinalizeSalesQuoteDraftBody = zod.record(zod.string(), zod.unknown())
+
+export const FinalizeSalesQuoteDraftResponse = zod.looseObject({
+
+})
+
+
+/**
+ * @summary Resend a finalized Sales Quote email to the client
+ */
+export const ResendSalesQuoteEmailParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const ResendSalesQuoteEmailResponse = zod.looseObject({
+
+})
+
+
+/**
+ * @summary Attach an additional showroom slab to an open quote during invoicing
+ */
+export const AddSlabToInvoiceBuilderParams = zod.object({
+  "quoteId": zod.coerce.number().int()
+})
+
+export const AddSlabToInvoiceBuilderBody = zod.record(zod.string(), zod.unknown())
+
+export const AddSlabToInvoiceBuilderResponse = zod.looseObject({
+
+})
+
+
+/**
+ * @summary Remove a showroom slab from an open quote during invoicing
+ */
+export const RemoveSlabFromInvoiceBuilderParams = zod.object({
+  "quoteId": zod.coerce.number().int(),
+  "slabId": zod.coerce.number().int()
+})
+
+export const RemoveSlabFromInvoiceBuilderResponse = zod.looseObject({
+
+})
+
+
+/**
+ * @summary Finalize a Sales Invoice after Client, Quote, Ship To, and Slab confirmation
+ */
+export const FinalizeSalesInvoiceParams = zod.object({
+  "quoteId": zod.coerce.number().int()
+})
+
+export const FinalizeSalesInvoiceBody = zod.record(zod.string(), zod.unknown())
+
+export const FinalizeSalesInvoiceResponse = zod.looseObject({
+
+})
+
+

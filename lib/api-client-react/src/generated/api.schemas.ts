@@ -5,6 +5,30 @@
  * etch API specification for natural stone inventory and sales operations
  * OpenAPI spec version: 0.1.0
  */
+export interface CreateShipToContactRequest {
+  clientId?: number;
+  name: string;
+  company: string;
+  email: string;
+  phone: string;
+  address?: string;
+}
+
+export interface CreateSalesQuoteDraftRequest {
+  salesRepUserId?: string;
+}
+
+export interface AttachSlabDraftRequest {
+  slabId: number;
+  performedBy: string;
+}
+
+export interface CancelDraftRequest {
+  performedBy?: string;
+}
+
+export interface QuoteMutationPayload { [key: string]: unknown }
+
 export type PlatformOrganizationPlanInputPlanTier = typeof PlatformOrganizationPlanInputPlanTier[keyof typeof PlatformOrganizationPlanInputPlanTier];
 
 
@@ -2411,4 +2435,35 @@ export const GetSalesRepDashboardRange = {
 export type ListSalesQuoteEditHistory200 = {
   events: SalesQuoteEditEvent[];
 };
+
+export type ListShipToContactsParams = {
+  clientId?: number;
+  q?: string;
+};
+
+export type ListShipToContacts200Item = { [key: string]: unknown };
+
+export type CreateShipToContact201 = { [key: string]: unknown };
+
+export type CreateSalesQuoteDraft201 = { [key: string]: unknown };
+
+export type UpdateSalesQuoteClient200 = { [key: string]: unknown };
+
+export type UpdateSalesQuoteShipTo200 = { [key: string]: unknown };
+
+export type AttachSlabToDraftQuote200 = { [key: string]: unknown };
+
+export type DetachSlabFromDraftQuote200 = { [key: string]: unknown };
+
+export type CancelSalesQuoteDraft200 = { [key: string]: unknown };
+
+export type FinalizeSalesQuoteDraft200 = { [key: string]: unknown };
+
+export type ResendSalesQuoteEmail200 = { [key: string]: unknown };
+
+export type AddSlabToInvoiceBuilder200 = { [key: string]: unknown };
+
+export type RemoveSlabFromInvoiceBuilder200 = { [key: string]: unknown };
+
+export type FinalizeSalesInvoice200 = { [key: string]: unknown };
 

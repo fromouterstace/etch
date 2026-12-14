@@ -439,18 +439,18 @@ function InvoiceStep1Client({
 }) {
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1">
+      <div className="flex items-center gap-2 min-w-0">
+        <div className="relative flex-1 min-w-0">
           <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
           <Input
             data-testid="input-invoice-search-client"
             value={clientSearch}
             onChange={(e) => setClientSearch(e.target.value)}
             placeholder="Search client by name, email, or phone…"
-            className="pl-9 rounded-sm"
+            className="pl-9 rounded-sm w-full"
           />
         </div>
-        <Button variant="outline" size="sm" onClick={() => setShowCreateClient((v) => !v)}>
+        <Button variant="outline" size="sm" className="shrink-0 whitespace-nowrap" onClick={() => setShowCreateClient((v) => !v)}>
           <UserPlus className="w-4 h-4" />
           New Client
         </Button>

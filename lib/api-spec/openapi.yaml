@@ -7,6 +7,9 @@ info:
 servers:
   - url: /api
     description: Base API path
+security:
+  - sessionCookie: []
+  - bearerAuth: []
 tags:
   - name: health
     description: Health operations
@@ -36,6 +39,7 @@ paths:
       operationId: healthCheck
       tags: [health]
       summary: Health check
+      security: []
       responses:
         "200":
           description: Healthy
@@ -790,6 +794,7 @@ paths:
       operationId: getCurrentAuthUser
       tags: [auth]
       summary: Get current authentication state
+      security: []
       parameters:
         - $ref: "#/components/parameters/AuthorizationSessionHeader"
         - $ref: "#/components/parameters/SessionCookie"
@@ -806,6 +811,7 @@ paths:
       operationId: beginBrowserLogin
       tags: [auth]
       summary: Start browser login
+      security: []
       parameters:
         - name: returnTo
           in: query
@@ -821,6 +827,7 @@ paths:
       operationId: handleBrowserLoginCallback
       tags: [auth]
       summary: Complete browser login
+      security: []
       responses:
         "302":
           description: Redirect to validated return path
@@ -830,6 +837,7 @@ paths:
       operationId: logoutBrowserSession
       tags: [auth]
       summary: End browser session
+      security: []
       parameters:
         - $ref: "#/components/parameters/AuthorizationSessionHeader"
         - $ref: "#/components/parameters/SessionCookie"
@@ -847,6 +855,7 @@ paths:
       operationId: exchangeMobileAuthorizationCode
       tags: [auth]
       summary: Exchange mobile authorization code
+      security: []
       requestBody:
         required: true
         content:
@@ -866,6 +875,7 @@ paths:
       operationId: logoutMobileSession
       tags: [auth]
       summary: End mobile session
+      security: []
       parameters:
         - $ref: "#/components/parameters/AuthorizationSessionHeader"
       responses:
@@ -2393,7 +2403,297 @@ paths:
               schema:
                 $ref: "#/components/schemas/DeletionRequest"
 
+  /ship-to-contacts:
+    get:
+      operationId: listShipToContacts
+      tags: [quotes]
+      summary: List active Ship To contacts for the current tenant
+      parameters:
+        - name: clientId
+          in: query
+          required: false
+          schema: { type: integer }
+        - name: q
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Active Ship To contacts
+          content:
+            application/json:
+              schema: { type: array, items: { type: object } }
+    post:
+      operationId: createShipToContact
+      tags: [quotes]
+      summary: Create a Ship To contact (name, company, email, phone required; address optional)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateShipToContactRequest"
+      responses:
+        "201":
+          description: Created Ship To contact
+          content:
+            application/json:
+              schema: { type: object }
+
+  /quotes/draft:
+    post:
+      operationId: createSalesQuoteDraft
+      tags: [quotes]
+      summary: Create an Open Sales Draft quote in the tenant timezone
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSalesQuoteDraftRequest"
+      responses:
+        "201":
+          description: Created draft quote
+          content:
+            application/json:
+              schema: { type: object }
+
+  /quotes/{id}/contact:
+    patch:
+      operationId: updateSalesQuoteClient
+      tags: [quotes]
+      summary: Assign or update the client on an Open Sales Draft
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuoteMutationPayload"
+      responses:
+        "200":
+          description: Updated draft quote
+          content:
+            application/json:
+              schema: { type: object }
+
+  /quotes/{id}/ship-to:
+    patch:
+      operationId: updateSalesQuoteShipTo
+      tags: [quotes]
+      summary: Assign or update the Ship To contact on an Open Sales Draft
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuoteMutationPayload"
+      responses:
+        "200":
+          description: Updated draft quote with Ship To snapshot
+          content:
+            application/json:
+              schema: { type: object }
+
+  /quotes/{id}/attach-slab:
+    post:
+      operationId: attachSlabToDraftQuote
+      tags: [quotes]
+      summary: Hold a showroom slab on an Open Sales Draft
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AttachSlabDraftRequest"
+      responses:
+        "200":
+          description: Updated draft quote with held slab
+          content:
+            application/json:
+              schema: { type: object }
+
+  /quotes/{id}/attach-slab/{slabId}:
+    delete:
+      operationId: detachSlabFromDraftQuote
+      tags: [quotes]
+      summary: Release a single held slab from an Open Sales Draft
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+        - name: slabId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Updated draft quote with slab released
+          content:
+            application/json:
+              schema: { type: object }
+
+  /quotes/{id}/cancel-draft:
+    post:
+      operationId: cancelSalesQuoteDraft
+      tags: [quotes]
+      summary: Cancel an Open Sales Draft and release all held slabs to their original bays
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelDraftRequest"
+      responses:
+        "200":
+          description: Cancelled draft summary and released slabs
+          content:
+            application/json:
+              schema: { type: object }
+
+  /quotes/{id}/finalize:
+    post:
+      operationId: finalizeSalesQuoteDraft
+      tags: [quotes]
+      summary: Finalize an Open Sales Draft into a Sales Quote and optionally send email
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuoteMutationPayload"
+      responses:
+        "200":
+          description: Finalized Sales Quote
+          content:
+            application/json:
+              schema: { type: object }
+
+  /quotes/{id}/resend-email:
+    post:
+      operationId: resendSalesQuoteEmail
+      tags: [quotes]
+      summary: Resend a finalized Sales Quote email to the client
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Email send result
+          content:
+            application/json:
+              schema: { type: object }
+
+  /invoices/{quoteId}/add-slab:
+    post:
+      operationId: addSlabToInvoiceBuilder
+      tags: [quotes]
+      summary: Attach an additional showroom slab to an open quote during invoicing
+      parameters:
+        - name: quoteId
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuoteMutationPayload"
+      responses:
+        "200":
+          description: Updated invoice builder quote
+          content:
+            application/json:
+              schema: { type: object }
+
+  /invoices/{quoteId}/remove-slab/{slabId}:
+    delete:
+      operationId: removeSlabFromInvoiceBuilder
+      tags: [quotes]
+      summary: Remove a showroom slab from an open quote during invoicing
+      parameters:
+        - name: quoteId
+          in: path
+          required: true
+          schema: { type: integer }
+        - name: slabId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Updated invoice builder quote
+          content:
+            application/json:
+              schema: { type: object }
+
+  /invoices/{quoteId}/finalize:
+    post:
+      operationId: finalizeSalesInvoice
+      tags: [quotes]
+      summary: Finalize a Sales Invoice after Client, Quote, Ship To, and Slab confirmation
+      parameters:
+        - name: quoteId
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuoteMutationPayload"
+      responses:
+        "200":
+          description: Finalized Sales Invoice
+          content:
+            application/json:
+              schema: { type: object }
+
 components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: sid
+      description: Signed browser session cookie issued after OIDC or social sign-in.
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Mobile bearer token issued via POST /api/mobile-auth/token-exchange.
+    webhookSignature:
+      type: apiKey
+      in: header
+      name: stripe-signature
+      description: Provider HMAC webhook signature verified on raw request bodies.
   parameters:
     AuthorizationSessionHeader:
       name: Authorization
@@ -2408,6 +2708,33 @@ components:
       schema:
         type: string
   schemas:
+    CreateShipToContactRequest:
+      type: object
+      required: [name, company, email, phone]
+      properties:
+        clientId: { type: integer }
+        name: { type: string }
+        company: { type: string }
+        email: { type: string }
+        phone: { type: string }
+        address: { type: string }
+    CreateSalesQuoteDraftRequest:
+      type: object
+      properties:
+        salesRepUserId: { type: string }
+    AttachSlabDraftRequest:
+      type: object
+      required: [slabId, performedBy]
+      properties:
+        slabId: { type: integer }
+        performedBy: { type: string }
+    CancelDraftRequest:
+      type: object
+      properties:
+        performedBy: { type: string }
+    QuoteMutationPayload:
+      type: object
+      additionalProperties: true
     PlatformOrganizationPlanInput:
       type: object
       required: [planTier, reason]

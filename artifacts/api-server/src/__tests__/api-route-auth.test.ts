@@ -15,6 +15,30 @@ type RouteLayer = {
 };
 
 type RegisteredRoute = { method: string; path: string };
+type OpenApiOperation = RegisteredRoute & { explicitlyPublic: boolean };
+
+// Route groups intentionally excluded from Orval-generated OpenAPI client contracts.
+// Every mounted API route must either appear in lib/api-spec/openapi.yaml or match one
+// of these documented groups so new undocumented endpoints cannot slip in silently.
+const OPENAPI_EXCLUDED_PREFIXES = [
+  "/oauth/",              // Browser OAuth redirect flows (Stripe, Square, Gmail, Microsoft)
+  "/auth/",               // Social OAuth redirects & provider discovery
+  "/stripe/webhook",      // Raw-body Stripe HMAC webhook
+  "/webhooks/",           // Raw-body payment provider webhooks
+  "/files",               // Binary tenant file upload/download & listing streams
+  "/storage/",            // Presigned object-storage upload/download streams
+  "/shipment-documents",  // Binary supplier invoice/packing-list document streams
+  "/public/",             // Unauthenticated public showroom & onsite-inventory feeds
+  "/announcements/",      // Public active platform announcement banner
+  "/super-admin/",        // Internal platform-admin console operations
+  "/settings",            // Tenant settings & encrypted provider credential management
+  "/finance/",            // Internal COGS, landed-cost, and remnant accounting endpoints
+  "/reporting/",          // Internal reporting aggregation & CSV export endpoints
+  "/onboarding/",         // Guided trial onboarding & invitation acceptance flows
+  "/billing/",            // Stripe SaaS subscription checkout & portal endpoints
+  "/invitations",         // Tenant member invitation lifecycle
+  "/bundles/",            // Bundle photo & packing-list confirmation helper endpoints
+] as const;
 
 const PUBLIC_ROUTES = new Set([
   "GET /api/healthz",
@@ -71,32 +95,56 @@ function samplePath(path: string): string {
     .replace(/\*([A-Za-z0-9_]+)?/g, "sample");
 }
 
-function collectOpenApiOperations(): RegisteredRoute[] {
+function readOpenApiSpec(): {
+  operations: OpenApiOperation[];
+  hasRootSecurity: boolean;
+  hasSessionCookieScheme: boolean;
+  hasBearerAuthScheme: boolean;
+} {
   const openApiPath = resolve(process.cwd(), "../../lib/api-spec/openapi.yaml");
-  const lines = readFileSync(openApiPath, "utf8").split("\n");
-  const operations: RegisteredRoute[] = [];
+  const text = readFileSync(openApiPath, "utf8");
+  const lines = text.split("\n");
+  const operations: OpenApiOperation[] = [];
   let path = "";
   let inPaths = false;
+  let current: OpenApiOperation | null = null;
   for (const line of lines) {
     if (line === "paths:") {
       inPaths = true;
+      continue;
+    }
+    if (line === "components:") {
+      inPaths = false;
+      current = null;
       continue;
     }
     if (!inPaths) continue;
     const pathMatch = line.match(/^ {2}(\/[^:]+):$/);
     if (pathMatch) {
       path = pathMatch[1]!;
+      current = null;
       continue;
     }
     const methodMatch = line.match(/^ {4}(get|post|put|patch|delete|options|head):$/);
     if (methodMatch && path) {
-      operations.push({
+      current = {
         method: methodMatch[1]!.toUpperCase(),
         path: path.replace(/\{([^}]+)\}/g, ":$1"),
-      });
+        explicitlyPublic: false,
+      };
+      operations.push(current);
+      continue;
+    }
+    if (current && line.trim() === "security: []") {
+      current.explicitlyPublic = true;
     }
   }
-  return operations;
+  return {
+    operations,
+    hasRootSecurity: /^security:\n {2}- sessionCookie: \[\]/m.test(text),
+    hasSessionCookieScheme: /^ {2}securitySchemes:\n {4}sessionCookie:/m.test(text),
+    hasBearerAuthScheme: /^ {4}bearerAuth:/m.test(text),
+  };
 }
 
 function normalizeExpressPath(path: string): string {
@@ -146,8 +194,48 @@ it("keeps every OpenAPI operation mapped to a registered API route", () => {
   const runtimeOperations = new Set(
     collectRegisteredRoutes(root).map((route) => `${route.method} ${normalizeExpressPath(route.path)}`),
   );
-  const missing = collectOpenApiOperations()
-    .map((operation) => `${operation.method} ${operation.path}`)
+  const missing = readOpenApiSpec()
+    .operations.map((operation) => `${operation.method} ${operation.path}`)
     .filter((operation) => !runtimeOperations.has(operation));
   assert.deepEqual(missing, [], "OpenAPI must not advertise unmounted operations");
+});
+
+it("aligns every OpenAPI operation's security declaration with runtime authentication rules", () => {
+  const spec = readOpenApiSpec();
+  assert.equal(spec.hasRootSecurity, true, "OpenAPI must declare default sessionCookie security at root");
+  assert.equal(spec.hasSessionCookieScheme, true, "OpenAPI must declare components.securitySchemes.sessionCookie");
+  assert.equal(spec.hasBearerAuthScheme, true, "OpenAPI must declare components.securitySchemes.bearerAuth");
+
+  const mismatches: string[] = [];
+  for (const op of spec.operations) {
+    const isRuntimePublic = PUBLIC_ROUTES.has(`${op.method} /api${op.path}`);
+    if (isRuntimePublic && !op.explicitlyPublic) {
+      mismatches.push(`${op.method} ${op.path}: runtime-public route must declare security: [] in OpenAPI`);
+    }
+    if (!isRuntimePublic && op.explicitlyPublic) {
+      mismatches.push(`${op.method} ${op.path}: protected route must not declare security: [] in OpenAPI`);
+    }
+  }
+  assert.deepEqual(mismatches, [], "OpenAPI security declarations must match runtime auth enforcement");
+});
+
+it("accounts for every mounted runtime API route in OpenAPI or the explicit exclusion policy", () => {
+  const root = (app as unknown as { router?: RouteLayer }).router;
+  assert.ok(root, "Express app must expose its registered API router");
+  const specOps = new Set(
+    readOpenApiSpec().operations.map((op) => `${op.method} ${op.path}`),
+  );
+  const unaccounted = collectRegisteredRoutes(root)
+    .map((route) => ({ method: route.method, path: normalizeExpressPath(route.path) }))
+    .filter((route) => {
+      if (specOps.has(`${route.method} ${route.path}`)) return false;
+      return !OPENAPI_EXCLUDED_PREFIXES.some((prefix) => route.path.startsWith(prefix));
+    })
+    .map((route) => `${route.method} ${route.path}`);
+
+  assert.deepEqual(
+    unaccounted,
+    [],
+    "Every mounted API route must be documented in openapi.yaml or explicitly categorized in OPENAPI_EXCLUDED_PREFIXES",
+  );
 });

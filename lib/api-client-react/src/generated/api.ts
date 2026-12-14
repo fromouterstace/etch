@@ -25,6 +25,9 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AddSlabToInvoiceBuilder200,
+  AttachSlabDraftRequest,
+  AttachSlabToDraftQuote200,
   AuthUserEnvelope,
   BeginBrowserLoginParams,
   Birthstone,
@@ -34,17 +37,26 @@ import type {
   BundlePhoto,
   BundlePhotoDeletion,
   BundlePhotoInput,
+  CancelDraftRequest,
+  CancelSalesQuoteDraft200,
   ClientArchiveInput,
   ClientDirectoryEntry,
   ClientDirectoryResponse,
   ClientInput,
   Container,
   ContainerInput,
+  CreateSalesQuoteDraft201,
+  CreateSalesQuoteDraftRequest,
+  CreateShipToContact201,
+  CreateShipToContactRequest,
   DashboardSummary,
   DeletionApprovalInput,
   DeletionRequest,
   DenMapResponse,
+  DetachSlabFromDraftQuote200,
   ErrorEnvelope,
+  FinalizeSalesInvoice200,
+  FinalizeSalesQuoteDraft200,
   GetDenMapParams,
   GetInventoryRollupsParams,
   GetPlatformOrganizationBillingParams,
@@ -69,6 +81,8 @@ import type {
   ListQuotesParams,
   ListSalesInvoices200,
   ListSalesQuoteEditHistory200,
+  ListShipToContacts200Item,
+  ListShipToContactsParams,
   ListSlabsParams,
   LogoutBrowserSessionParams,
   LogoutSuccess,
@@ -105,8 +119,11 @@ import type {
   ProcurementPlanRejection,
   ProcurementPlanUpdate,
   QuoteLineItemInput,
+  QuoteMutationPayload,
   QuotePaymentLinkResponse,
   QuoteTransitionInput,
+  RemoveSlabFromInvoiceBuilder200,
+  ResendSalesQuoteEmail200,
   SalesGoal,
   SalesGoalInput,
   SalesQuote,
@@ -133,6 +150,8 @@ import type {
   SystemUserInput,
   SystemUserStatusInput,
   SystemUserUpdate,
+  UpdateSalesQuoteClient200,
+  UpdateSalesQuoteShipTo200,
   UploadUrlRequest,
   UploadUrlResponse
 } from './api.schemas';
@@ -8419,5 +8438,988 @@ export const useApproveDeletionKey = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getApproveDeletionKeyMutationOptions(options), queryClient);
+    }
+
+export const getListShipToContactsUrl = (params?: ListShipToContactsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/ship-to-contacts?${stringifiedParams}` : `/api/ship-to-contacts`
+}
+
+/**
+ * @summary List active Ship To contacts for the current tenant
+ */
+export const listShipToContacts = async (params?: ListShipToContactsParams, options?: Parameters<typeof customFetch>[1]): Promise<ListShipToContacts200Item[]> => {
+
+  return customFetch<ListShipToContacts200Item[]>(getListShipToContactsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListShipToContactsQueryKey = (params?: ListShipToContactsParams,) => {
+    return [
+    `/api/ship-to-contacts`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListShipToContactsQueryOptions = <TData = Awaited<ReturnType<typeof listShipToContacts>>, TError = ErrorType<unknown>>(params?: ListShipToContactsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShipToContacts>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListShipToContactsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listShipToContacts>>> = ({ signal }) => listShipToContacts(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listShipToContacts>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListShipToContactsQueryResult = NonNullable<Awaited<ReturnType<typeof listShipToContacts>>>
+export type ListShipToContactsQueryError = ErrorType<unknown>
+
+
+/** @summary List active Ship To contacts for the current tenant */
+export function useListShipToContacts<TData = Awaited<ReturnType<typeof listShipToContacts>>, TError = ErrorType<unknown>>(
+ params: undefined |  ListShipToContactsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShipToContacts>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listShipToContacts>>,
+          TError,
+          Awaited<ReturnType<typeof listShipToContacts>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List active Ship To contacts for the current tenant */
+export function useListShipToContacts<TData = Awaited<ReturnType<typeof listShipToContacts>>, TError = ErrorType<unknown>>(
+ params?: ListShipToContactsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShipToContacts>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listShipToContacts>>,
+          TError,
+          Awaited<ReturnType<typeof listShipToContacts>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List active Ship To contacts for the current tenant */
+export function useListShipToContacts<TData = Awaited<ReturnType<typeof listShipToContacts>>, TError = ErrorType<unknown>>(
+ params?: ListShipToContactsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShipToContacts>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List active Ship To contacts for the current tenant */
+export function useListShipToContacts<TData = Awaited<ReturnType<typeof listShipToContacts>>, TError = ErrorType<unknown>>(
+ params?: ListShipToContactsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShipToContacts>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListShipToContactsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateShipToContactUrl = () => {
+
+
+
+
+  return `/api/ship-to-contacts`
+}
+
+/**
+ * @summary Create a Ship To contact (name, company, email, phone required; address optional)
+ */
+export const createShipToContact = async (createShipToContactRequest: CreateShipToContactRequest, options?: Parameters<typeof customFetch>[1]): Promise<CreateShipToContact201> => {
+
+  return customFetch<CreateShipToContact201>(getCreateShipToContactUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createShipToContactRequest)
+  }
+);}
+
+
+
+
+
+export const getCreateShipToContactMutationKey = () => ['createShipToContact'] as const;
+
+export const getCreateShipToContactMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createShipToContact>>, TError,CreateShipToContactMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createShipToContact>>, TError,CreateShipToContactMutationVariables, TContext> => {
+
+const mutationKey = getCreateShipToContactMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createShipToContact>>, CreateShipToContactMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createShipToContact(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateShipToContactMutationResult = NonNullable<Awaited<ReturnType<typeof createShipToContact>>>
+    export type CreateShipToContactMutationBody = BodyType<CreateShipToContactRequest>
+    export type CreateShipToContactMutationError = ErrorType<unknown>
+    export type CreateShipToContactMutationVariables = {data: BodyType<CreateShipToContactRequest>}
+
+    /** @summary Create a Ship To contact (name, company, email, phone required; address optional) */
+export const useCreateShipToContact = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createShipToContact>>, TError,CreateShipToContactMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createShipToContact>>,
+        TError,
+        CreateShipToContactMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateShipToContactMutationOptions(options), queryClient);
+    }
+
+export const getCreateSalesQuoteDraftUrl = () => {
+
+
+
+
+  return `/api/quotes/draft`
+}
+
+/**
+ * @summary Create an Open Sales Draft quote in the tenant timezone
+ */
+export const createSalesQuoteDraft = async (createSalesQuoteDraftRequest: CreateSalesQuoteDraftRequest, options?: Parameters<typeof customFetch>[1]): Promise<CreateSalesQuoteDraft201> => {
+
+  return customFetch<CreateSalesQuoteDraft201>(getCreateSalesQuoteDraftUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createSalesQuoteDraftRequest)
+  }
+);}
+
+
+
+
+
+export const getCreateSalesQuoteDraftMutationKey = () => ['createSalesQuoteDraft'] as const;
+
+export const getCreateSalesQuoteDraftMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSalesQuoteDraft>>, TError,CreateSalesQuoteDraftMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createSalesQuoteDraft>>, TError,CreateSalesQuoteDraftMutationVariables, TContext> => {
+
+const mutationKey = getCreateSalesQuoteDraftMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createSalesQuoteDraft>>, CreateSalesQuoteDraftMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createSalesQuoteDraft(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateSalesQuoteDraftMutationResult = NonNullable<Awaited<ReturnType<typeof createSalesQuoteDraft>>>
+    export type CreateSalesQuoteDraftMutationBody = BodyType<CreateSalesQuoteDraftRequest>
+    export type CreateSalesQuoteDraftMutationError = ErrorType<unknown>
+    export type CreateSalesQuoteDraftMutationVariables = {data: BodyType<CreateSalesQuoteDraftRequest>}
+
+    /** @summary Create an Open Sales Draft quote in the tenant timezone */
+export const useCreateSalesQuoteDraft = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSalesQuoteDraft>>, TError,CreateSalesQuoteDraftMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createSalesQuoteDraft>>,
+        TError,
+        CreateSalesQuoteDraftMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateSalesQuoteDraftMutationOptions(options), queryClient);
+    }
+
+export const getUpdateSalesQuoteClientUrl = (id: number,) => {
+
+
+
+
+  return `/api/quotes/${id}/contact`
+}
+
+/**
+ * @summary Assign or update the client on an Open Sales Draft
+ */
+export const updateSalesQuoteClient = async (id: number,
+    quoteMutationPayload: QuoteMutationPayload, options?: Parameters<typeof customFetch>[1]): Promise<UpdateSalesQuoteClient200> => {
+
+  return customFetch<UpdateSalesQuoteClient200>(getUpdateSalesQuoteClientUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(quoteMutationPayload)
+  }
+);}
+
+
+
+
+
+export const getUpdateSalesQuoteClientMutationKey = () => ['updateSalesQuoteClient'] as const;
+
+export const getUpdateSalesQuoteClientMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateSalesQuoteClient>>, TError,UpdateSalesQuoteClientMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateSalesQuoteClient>>, TError,UpdateSalesQuoteClientMutationVariables, TContext> => {
+
+const mutationKey = getUpdateSalesQuoteClientMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateSalesQuoteClient>>, UpdateSalesQuoteClientMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateSalesQuoteClient(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateSalesQuoteClientMutationResult = NonNullable<Awaited<ReturnType<typeof updateSalesQuoteClient>>>
+    export type UpdateSalesQuoteClientMutationBody = BodyType<QuoteMutationPayload>
+    export type UpdateSalesQuoteClientMutationError = ErrorType<unknown>
+    export type UpdateSalesQuoteClientMutationVariables = {id: number;data: BodyType<QuoteMutationPayload>}
+
+    /** @summary Assign or update the client on an Open Sales Draft */
+export const useUpdateSalesQuoteClient = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateSalesQuoteClient>>, TError,UpdateSalesQuoteClientMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateSalesQuoteClient>>,
+        TError,
+        UpdateSalesQuoteClientMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateSalesQuoteClientMutationOptions(options), queryClient);
+    }
+
+export const getUpdateSalesQuoteShipToUrl = (id: number,) => {
+
+
+
+
+  return `/api/quotes/${id}/ship-to`
+}
+
+/**
+ * @summary Assign or update the Ship To contact on an Open Sales Draft
+ */
+export const updateSalesQuoteShipTo = async (id: number,
+    quoteMutationPayload: QuoteMutationPayload, options?: Parameters<typeof customFetch>[1]): Promise<UpdateSalesQuoteShipTo200> => {
+
+  return customFetch<UpdateSalesQuoteShipTo200>(getUpdateSalesQuoteShipToUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(quoteMutationPayload)
+  }
+);}
+
+
+
+
+
+export const getUpdateSalesQuoteShipToMutationKey = () => ['updateSalesQuoteShipTo'] as const;
+
+export const getUpdateSalesQuoteShipToMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateSalesQuoteShipTo>>, TError,UpdateSalesQuoteShipToMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateSalesQuoteShipTo>>, TError,UpdateSalesQuoteShipToMutationVariables, TContext> => {
+
+const mutationKey = getUpdateSalesQuoteShipToMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateSalesQuoteShipTo>>, UpdateSalesQuoteShipToMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateSalesQuoteShipTo(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateSalesQuoteShipToMutationResult = NonNullable<Awaited<ReturnType<typeof updateSalesQuoteShipTo>>>
+    export type UpdateSalesQuoteShipToMutationBody = BodyType<QuoteMutationPayload>
+    export type UpdateSalesQuoteShipToMutationError = ErrorType<unknown>
+    export type UpdateSalesQuoteShipToMutationVariables = {id: number;data: BodyType<QuoteMutationPayload>}
+
+    /** @summary Assign or update the Ship To contact on an Open Sales Draft */
+export const useUpdateSalesQuoteShipTo = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateSalesQuoteShipTo>>, TError,UpdateSalesQuoteShipToMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateSalesQuoteShipTo>>,
+        TError,
+        UpdateSalesQuoteShipToMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateSalesQuoteShipToMutationOptions(options), queryClient);
+    }
+
+export const getAttachSlabToDraftQuoteUrl = (id: number,) => {
+
+
+
+
+  return `/api/quotes/${id}/attach-slab`
+}
+
+/**
+ * @summary Hold a showroom slab on an Open Sales Draft
+ */
+export const attachSlabToDraftQuote = async (id: number,
+    attachSlabDraftRequest: AttachSlabDraftRequest, options?: Parameters<typeof customFetch>[1]): Promise<AttachSlabToDraftQuote200> => {
+
+  return customFetch<AttachSlabToDraftQuote200>(getAttachSlabToDraftQuoteUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(attachSlabDraftRequest)
+  }
+);}
+
+
+
+
+
+export const getAttachSlabToDraftQuoteMutationKey = () => ['attachSlabToDraftQuote'] as const;
+
+export const getAttachSlabToDraftQuoteMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof attachSlabToDraftQuote>>, TError,AttachSlabToDraftQuoteMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof attachSlabToDraftQuote>>, TError,AttachSlabToDraftQuoteMutationVariables, TContext> => {
+
+const mutationKey = getAttachSlabToDraftQuoteMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof attachSlabToDraftQuote>>, AttachSlabToDraftQuoteMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  attachSlabToDraftQuote(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AttachSlabToDraftQuoteMutationResult = NonNullable<Awaited<ReturnType<typeof attachSlabToDraftQuote>>>
+    export type AttachSlabToDraftQuoteMutationBody = BodyType<AttachSlabDraftRequest>
+    export type AttachSlabToDraftQuoteMutationError = ErrorType<unknown>
+    export type AttachSlabToDraftQuoteMutationVariables = {id: number;data: BodyType<AttachSlabDraftRequest>}
+
+    /** @summary Hold a showroom slab on an Open Sales Draft */
+export const useAttachSlabToDraftQuote = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof attachSlabToDraftQuote>>, TError,AttachSlabToDraftQuoteMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof attachSlabToDraftQuote>>,
+        TError,
+        AttachSlabToDraftQuoteMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAttachSlabToDraftQuoteMutationOptions(options), queryClient);
+    }
+
+export const getDetachSlabFromDraftQuoteUrl = (id: number,
+    slabId: number,) => {
+
+
+
+
+  return `/api/quotes/${id}/attach-slab/${slabId}`
+}
+
+/**
+ * @summary Release a single held slab from an Open Sales Draft
+ */
+export const detachSlabFromDraftQuote = async (id: number,
+    slabId: number, options?: Parameters<typeof customFetch>[1]): Promise<DetachSlabFromDraftQuote200> => {
+
+  return customFetch<DetachSlabFromDraftQuote200>(getDetachSlabFromDraftQuoteUrl(id,slabId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDetachSlabFromDraftQuoteMutationKey = () => ['detachSlabFromDraftQuote'] as const;
+
+export const getDetachSlabFromDraftQuoteMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof detachSlabFromDraftQuote>>, TError,DetachSlabFromDraftQuoteMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof detachSlabFromDraftQuote>>, TError,DetachSlabFromDraftQuoteMutationVariables, TContext> => {
+
+const mutationKey = getDetachSlabFromDraftQuoteMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof detachSlabFromDraftQuote>>, DetachSlabFromDraftQuoteMutationVariables> = (props) => {
+          const {id,slabId} = props ?? {};
+
+          return  detachSlabFromDraftQuote(id,slabId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DetachSlabFromDraftQuoteMutationResult = NonNullable<Awaited<ReturnType<typeof detachSlabFromDraftQuote>>>
+
+    export type DetachSlabFromDraftQuoteMutationError = ErrorType<unknown>
+    export type DetachSlabFromDraftQuoteMutationVariables = {id: number;slabId: number}
+
+    /** @summary Release a single held slab from an Open Sales Draft */
+export const useDetachSlabFromDraftQuote = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof detachSlabFromDraftQuote>>, TError,DetachSlabFromDraftQuoteMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof detachSlabFromDraftQuote>>,
+        TError,
+        DetachSlabFromDraftQuoteMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDetachSlabFromDraftQuoteMutationOptions(options), queryClient);
+    }
+
+export const getCancelSalesQuoteDraftUrl = (id: number,) => {
+
+
+
+
+  return `/api/quotes/${id}/cancel-draft`
+}
+
+/**
+ * @summary Cancel an Open Sales Draft and release all held slabs to their original bays
+ */
+export const cancelSalesQuoteDraft = async (id: number,
+    cancelDraftRequest?: CancelDraftRequest, options?: Parameters<typeof customFetch>[1]): Promise<CancelSalesQuoteDraft200> => {
+
+  return customFetch<CancelSalesQuoteDraft200>(getCancelSalesQuoteDraftUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(cancelDraftRequest)
+  }
+);}
+
+
+
+
+
+export const getCancelSalesQuoteDraftMutationKey = () => ['cancelSalesQuoteDraft'] as const;
+
+export const getCancelSalesQuoteDraftMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelSalesQuoteDraft>>, TError,CancelSalesQuoteDraftMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelSalesQuoteDraft>>, TError,CancelSalesQuoteDraftMutationVariables, TContext> => {
+
+const mutationKey = getCancelSalesQuoteDraftMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelSalesQuoteDraft>>, CancelSalesQuoteDraftMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  cancelSalesQuoteDraft(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelSalesQuoteDraftMutationResult = NonNullable<Awaited<ReturnType<typeof cancelSalesQuoteDraft>>>
+    export type CancelSalesQuoteDraftMutationBody = BodyType<CancelDraftRequest> | undefined
+    export type CancelSalesQuoteDraftMutationError = ErrorType<unknown>
+    export type CancelSalesQuoteDraftMutationVariables = {id: number;data?: BodyType<CancelDraftRequest>}
+
+    /** @summary Cancel an Open Sales Draft and release all held slabs to their original bays */
+export const useCancelSalesQuoteDraft = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelSalesQuoteDraft>>, TError,CancelSalesQuoteDraftMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof cancelSalesQuoteDraft>>,
+        TError,
+        CancelSalesQuoteDraftMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCancelSalesQuoteDraftMutationOptions(options), queryClient);
+    }
+
+export const getFinalizeSalesQuoteDraftUrl = (id: number,) => {
+
+
+
+
+  return `/api/quotes/${id}/finalize`
+}
+
+/**
+ * @summary Finalize an Open Sales Draft into a Sales Quote and optionally send email
+ */
+export const finalizeSalesQuoteDraft = async (id: number,
+    quoteMutationPayload: QuoteMutationPayload, options?: Parameters<typeof customFetch>[1]): Promise<FinalizeSalesQuoteDraft200> => {
+
+  return customFetch<FinalizeSalesQuoteDraft200>(getFinalizeSalesQuoteDraftUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(quoteMutationPayload)
+  }
+);}
+
+
+
+
+
+export const getFinalizeSalesQuoteDraftMutationKey = () => ['finalizeSalesQuoteDraft'] as const;
+
+export const getFinalizeSalesQuoteDraftMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof finalizeSalesQuoteDraft>>, TError,FinalizeSalesQuoteDraftMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof finalizeSalesQuoteDraft>>, TError,FinalizeSalesQuoteDraftMutationVariables, TContext> => {
+
+const mutationKey = getFinalizeSalesQuoteDraftMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof finalizeSalesQuoteDraft>>, FinalizeSalesQuoteDraftMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  finalizeSalesQuoteDraft(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type FinalizeSalesQuoteDraftMutationResult = NonNullable<Awaited<ReturnType<typeof finalizeSalesQuoteDraft>>>
+    export type FinalizeSalesQuoteDraftMutationBody = BodyType<QuoteMutationPayload>
+    export type FinalizeSalesQuoteDraftMutationError = ErrorType<unknown>
+    export type FinalizeSalesQuoteDraftMutationVariables = {id: number;data: BodyType<QuoteMutationPayload>}
+
+    /** @summary Finalize an Open Sales Draft into a Sales Quote and optionally send email */
+export const useFinalizeSalesQuoteDraft = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof finalizeSalesQuoteDraft>>, TError,FinalizeSalesQuoteDraftMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof finalizeSalesQuoteDraft>>,
+        TError,
+        FinalizeSalesQuoteDraftMutationVariables,
+        TContext
+      > => {
+      return useMutation(getFinalizeSalesQuoteDraftMutationOptions(options), queryClient);
+    }
+
+export const getResendSalesQuoteEmailUrl = (id: number,) => {
+
+
+
+
+  return `/api/quotes/${id}/resend-email`
+}
+
+/**
+ * @summary Resend a finalized Sales Quote email to the client
+ */
+export const resendSalesQuoteEmail = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<ResendSalesQuoteEmail200> => {
+
+  return customFetch<ResendSalesQuoteEmail200>(getResendSalesQuoteEmailUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getResendSalesQuoteEmailMutationKey = () => ['resendSalesQuoteEmail'] as const;
+
+export const getResendSalesQuoteEmailMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resendSalesQuoteEmail>>, TError,ResendSalesQuoteEmailMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof resendSalesQuoteEmail>>, TError,ResendSalesQuoteEmailMutationVariables, TContext> => {
+
+const mutationKey = getResendSalesQuoteEmailMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resendSalesQuoteEmail>>, ResendSalesQuoteEmailMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  resendSalesQuoteEmail(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResendSalesQuoteEmailMutationResult = NonNullable<Awaited<ReturnType<typeof resendSalesQuoteEmail>>>
+
+    export type ResendSalesQuoteEmailMutationError = ErrorType<unknown>
+    export type ResendSalesQuoteEmailMutationVariables = {id: number}
+
+    /** @summary Resend a finalized Sales Quote email to the client */
+export const useResendSalesQuoteEmail = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resendSalesQuoteEmail>>, TError,ResendSalesQuoteEmailMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof resendSalesQuoteEmail>>,
+        TError,
+        ResendSalesQuoteEmailMutationVariables,
+        TContext
+      > => {
+      return useMutation(getResendSalesQuoteEmailMutationOptions(options), queryClient);
+    }
+
+export const getAddSlabToInvoiceBuilderUrl = (quoteId: number,) => {
+
+
+
+
+  return `/api/invoices/${quoteId}/add-slab`
+}
+
+/**
+ * @summary Attach an additional showroom slab to an open quote during invoicing
+ */
+export const addSlabToInvoiceBuilder = async (quoteId: number,
+    quoteMutationPayload: QuoteMutationPayload, options?: Parameters<typeof customFetch>[1]): Promise<AddSlabToInvoiceBuilder200> => {
+
+  return customFetch<AddSlabToInvoiceBuilder200>(getAddSlabToInvoiceBuilderUrl(quoteId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(quoteMutationPayload)
+  }
+);}
+
+
+
+
+
+export const getAddSlabToInvoiceBuilderMutationKey = () => ['addSlabToInvoiceBuilder'] as const;
+
+export const getAddSlabToInvoiceBuilderMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addSlabToInvoiceBuilder>>, TError,AddSlabToInvoiceBuilderMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof addSlabToInvoiceBuilder>>, TError,AddSlabToInvoiceBuilderMutationVariables, TContext> => {
+
+const mutationKey = getAddSlabToInvoiceBuilderMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof addSlabToInvoiceBuilder>>, AddSlabToInvoiceBuilderMutationVariables> = (props) => {
+          const {quoteId,data} = props ?? {};
+
+          return  addSlabToInvoiceBuilder(quoteId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AddSlabToInvoiceBuilderMutationResult = NonNullable<Awaited<ReturnType<typeof addSlabToInvoiceBuilder>>>
+    export type AddSlabToInvoiceBuilderMutationBody = BodyType<QuoteMutationPayload>
+    export type AddSlabToInvoiceBuilderMutationError = ErrorType<unknown>
+    export type AddSlabToInvoiceBuilderMutationVariables = {quoteId: number;data: BodyType<QuoteMutationPayload>}
+
+    /** @summary Attach an additional showroom slab to an open quote during invoicing */
+export const useAddSlabToInvoiceBuilder = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addSlabToInvoiceBuilder>>, TError,AddSlabToInvoiceBuilderMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof addSlabToInvoiceBuilder>>,
+        TError,
+        AddSlabToInvoiceBuilderMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAddSlabToInvoiceBuilderMutationOptions(options), queryClient);
+    }
+
+export const getRemoveSlabFromInvoiceBuilderUrl = (quoteId: number,
+    slabId: number,) => {
+
+
+
+
+  return `/api/invoices/${quoteId}/remove-slab/${slabId}`
+}
+
+/**
+ * @summary Remove a showroom slab from an open quote during invoicing
+ */
+export const removeSlabFromInvoiceBuilder = async (quoteId: number,
+    slabId: number, options?: Parameters<typeof customFetch>[1]): Promise<RemoveSlabFromInvoiceBuilder200> => {
+
+  return customFetch<RemoveSlabFromInvoiceBuilder200>(getRemoveSlabFromInvoiceBuilderUrl(quoteId,slabId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getRemoveSlabFromInvoiceBuilderMutationKey = () => ['removeSlabFromInvoiceBuilder'] as const;
+
+export const getRemoveSlabFromInvoiceBuilderMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removeSlabFromInvoiceBuilder>>, TError,RemoveSlabFromInvoiceBuilderMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof removeSlabFromInvoiceBuilder>>, TError,RemoveSlabFromInvoiceBuilderMutationVariables, TContext> => {
+
+const mutationKey = getRemoveSlabFromInvoiceBuilderMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof removeSlabFromInvoiceBuilder>>, RemoveSlabFromInvoiceBuilderMutationVariables> = (props) => {
+          const {quoteId,slabId} = props ?? {};
+
+          return  removeSlabFromInvoiceBuilder(quoteId,slabId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RemoveSlabFromInvoiceBuilderMutationResult = NonNullable<Awaited<ReturnType<typeof removeSlabFromInvoiceBuilder>>>
+
+    export type RemoveSlabFromInvoiceBuilderMutationError = ErrorType<unknown>
+    export type RemoveSlabFromInvoiceBuilderMutationVariables = {quoteId: number;slabId: number}
+
+    /** @summary Remove a showroom slab from an open quote during invoicing */
+export const useRemoveSlabFromInvoiceBuilder = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removeSlabFromInvoiceBuilder>>, TError,RemoveSlabFromInvoiceBuilderMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof removeSlabFromInvoiceBuilder>>,
+        TError,
+        RemoveSlabFromInvoiceBuilderMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRemoveSlabFromInvoiceBuilderMutationOptions(options), queryClient);
+    }
+
+export const getFinalizeSalesInvoiceUrl = (quoteId: number,) => {
+
+
+
+
+  return `/api/invoices/${quoteId}/finalize`
+}
+
+/**
+ * @summary Finalize a Sales Invoice after Client, Quote, Ship To, and Slab confirmation
+ */
+export const finalizeSalesInvoice = async (quoteId: number,
+    quoteMutationPayload: QuoteMutationPayload, options?: Parameters<typeof customFetch>[1]): Promise<FinalizeSalesInvoice200> => {
+
+  return customFetch<FinalizeSalesInvoice200>(getFinalizeSalesInvoiceUrl(quoteId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(quoteMutationPayload)
+  }
+);}
+
+
+
+
+
+export const getFinalizeSalesInvoiceMutationKey = () => ['finalizeSalesInvoice'] as const;
+
+export const getFinalizeSalesInvoiceMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof finalizeSalesInvoice>>, TError,FinalizeSalesInvoiceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof finalizeSalesInvoice>>, TError,FinalizeSalesInvoiceMutationVariables, TContext> => {
+
+const mutationKey = getFinalizeSalesInvoiceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof finalizeSalesInvoice>>, FinalizeSalesInvoiceMutationVariables> = (props) => {
+          const {quoteId,data} = props ?? {};
+
+          return  finalizeSalesInvoice(quoteId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type FinalizeSalesInvoiceMutationResult = NonNullable<Awaited<ReturnType<typeof finalizeSalesInvoice>>>
+    export type FinalizeSalesInvoiceMutationBody = BodyType<QuoteMutationPayload>
+    export type FinalizeSalesInvoiceMutationError = ErrorType<unknown>
+    export type FinalizeSalesInvoiceMutationVariables = {quoteId: number;data: BodyType<QuoteMutationPayload>}
+
+    /** @summary Finalize a Sales Invoice after Client, Quote, Ship To, and Slab confirmation */
+export const useFinalizeSalesInvoice = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof finalizeSalesInvoice>>, TError,FinalizeSalesInvoiceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof finalizeSalesInvoice>>,
+        TError,
+        FinalizeSalesInvoiceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getFinalizeSalesInvoiceMutationOptions(options), queryClient);
     }
 
