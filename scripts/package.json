@@ -9,6 +9,8 @@
     "canon-check": "tsx ./src/canon-check.ts",
     "file-monitor": "tsx ./src/file-monitor.ts",
     "db-monitor": "tsx ./src/db-monitor.ts",
+    "perf-monitor": "tsx ./src/perf-monitor.ts",
+    "security-monitor": "tsx ./src/security-monitor.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {

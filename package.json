@@ -11,7 +11,9 @@
     "canon-check": "pnpm --filter @workspace/scripts run canon-check",
     "file-monitor": "pnpm --filter @workspace/scripts run file-monitor",
     "db-monitor": "pnpm --filter @workspace/scripts run db-monitor",
-    "monitors": "sh -c 'trap \"kill 0\" INT TERM; pnpm --filter @workspace/scripts run file-monitor & pnpm --filter @workspace/scripts run db-monitor & wait'",
+    "perf-monitor": "pnpm --filter @workspace/scripts run perf-monitor",
+    "security-monitor": "pnpm --filter @workspace/scripts run security-monitor",
+    "monitors": "sh -c 'trap \"kill 0\" INT TERM; pnpm --filter @workspace/scripts run file-monitor & pnpm --filter @workspace/scripts run db-monitor & pnpm --filter @workspace/scripts run perf-monitor & pnpm --filter @workspace/scripts run security-monitor & wait'",
     "check": "pnpm run canon-check && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run smoke && pnpm run build",
     "typecheck:libs": "tsc --build",
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck"

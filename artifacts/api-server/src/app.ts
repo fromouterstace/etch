@@ -6,6 +6,7 @@ import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
 import { authMiddleware, supportImpersonationReadOnlyGuard } from "./middlewares/authMiddleware";
+import { securityTelemetryMiddleware } from "./middlewares/securityTelemetryMiddleware";
 import { WebhookHandlers } from "./lib/webhookHandlers";
 import { handleMerchantPaymentWebhook } from "./lib/payment-webhooks";
 import { recordApplicationError } from "./lib/platformOperations";
@@ -65,6 +66,7 @@ app.use(
 );
 app.use(cors({ credentials: true, origin: true }));
 app.use(cookieParser());
+app.use(securityTelemetryMiddleware);
 const standardJsonParser = express.json({ limit: "30mb" });
 const inventoryImportJsonParser = express.json({ limit: "210mb" });
 app.use((req, res, next) => {
