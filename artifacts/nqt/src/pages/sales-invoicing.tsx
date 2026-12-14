@@ -71,9 +71,16 @@ type InvoiceQuoteDetail = {
     id: number;
     quoteCode: string;
     invoiceCode: string | null;
+    clientId: number | null;
     clientName: string;
     clientEmail: string | null;
     clientPhone: string | null;
+    shipToContactId: number | null;
+    shipToName: string | null;
+    shipToCompany: string | null;
+    shipToEmail: string | null;
+    shipToPhone: string | null;
+    shipToAddress: string | null;
     employeeInitials: string;
     salesRepUserId: string;
     stage: number;
@@ -88,6 +95,15 @@ type InvoiceQuoteDetail = {
   };
   lineItems: InvoiceLineItem[];
 };
+
+function hasCompleteShipTo(quote: InvoiceQuoteDetail["quote"] | null | undefined): boolean {
+  return Boolean(
+    quote?.shipToName?.trim() &&
+      quote.shipToCompany?.trim() &&
+      quote.shipToEmail?.trim() &&
+      quote.shipToPhone?.trim(),
+  );
+}
 
 type SalesInvoiceRow = SalesInvoiceSummary[][number];
 
@@ -499,7 +515,79 @@ function InvoiceStep1Client({
   );
 }
 
-function InvoiceStep3Slabs({
+function InvoiceStep3ShipTo({ selectedDetail }: { selectedDetail: InvoiceQuoteDetail }) {
+  const { quote } = selectedDetail;
+  const complete = hasCompleteShipTo(quote);
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-lg border border-border bg-card p-4 space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-semibold">Confirm Ship To</div>
+            <div className="text-[11px] text-muted-foreground">
+              Verify the destination saved on {quote.quoteCode} before selecting slabs.
+            </div>
+          </div>
+          <span
+            data-testid="status-invoice-ship-to"
+            className={cn(
+              "rounded-full px-2 py-1 text-[10px] font-mono font-semibold uppercase",
+              complete
+                ? "bg-emerald-100 text-emerald-800"
+                : "bg-amber-100 text-amber-900",
+            )}
+          >
+            {complete ? "Ready to confirm" : "Incomplete"}
+          </span>
+        </div>
+
+        {complete ? (
+          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-md border border-border bg-secondary/30 p-3 text-sm">
+            <div>
+              <dt className="text-[10px] font-mono uppercase text-muted-foreground">Contact</dt>
+              <dd data-testid="text-invoice-ship-to-name" className="font-medium">
+                {quote.shipToName}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-mono uppercase text-muted-foreground">Company</dt>
+              <dd data-testid="text-invoice-ship-to-company" className="font-medium">
+                {quote.shipToCompany}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-mono uppercase text-muted-foreground">Email</dt>
+              <dd data-testid="text-invoice-ship-to-email" className="break-all">
+                {quote.shipToEmail}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-mono uppercase text-muted-foreground">Phone</dt>
+              <dd data-testid="text-invoice-ship-to-phone">{quote.shipToPhone}</dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-[10px] font-mono uppercase text-muted-foreground">Address</dt>
+              <dd data-testid="text-invoice-ship-to-address">
+                {quote.shipToAddress || "No address saved"}
+              </dd>
+            </div>
+          </dl>
+        ) : (
+          <div
+            data-testid="notice-invoice-ship-to-incomplete"
+            className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950"
+          >
+            This quote does not have a complete Ship To contact. Return to the quote step and choose a quote with
+            Ship To details, or update this quote in the Sales Quote Builder before invoicing.
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function InvoiceStep4Slabs({
   selectedDetail,
   attachedItems,
   inventorySubtotal,
@@ -580,7 +668,7 @@ function InvoiceStep3Slabs({
   );
 }
 
-function InvoiceStep4Finalize({
+function InvoiceStep5Finalize({
   selectedDetail,
   invoiceDenLoc,
   attachedCount,
@@ -696,38 +784,70 @@ function InvoiceSheetFooter({
   setStep,
   selectedDetail,
   attachedCount,
+  shipToConfirmed,
   busy,
+  onConfirmShipTo,
   onFinalize,
 }: {
-  step: 1 | 2 | 3 | 4;
-  setStep: React.Dispatch<React.SetStateAction<1 | 2 | 3 | 4>>;
+  step: 1 | 2 | 3 | 4 | 5;
+  setStep: React.Dispatch<React.SetStateAction<1 | 2 | 3 | 4 | 5>>;
   selectedDetail: InvoiceQuoteDetail | null;
   attachedCount: number;
+  shipToConfirmed: boolean;
   busy: string | null;
+  onConfirmShipTo: () => void;
   onFinalize: () => void;
 }) {
+  const previousStep = ({ 1: 1, 2: 1, 3: 2, 4: 3, 5: 4 } as const)[step];
+  const actions: Record<3 | 4 | 5, React.ReactNode> = {
+    3: (
+      <Button
+        data-testid="button-confirm-invoice-ship-to"
+        size="sm"
+        disabled={!hasCompleteShipTo(selectedDetail?.quote)}
+        onClick={onConfirmShipTo}
+      >
+        Confirm Ship To &amp; Continue<ArrowRight className="w-3.5 h-3.5" />
+      </Button>
+    ),
+    4: (
+      <Button
+        data-testid="button-invoice-next-finalize"
+        size="sm"
+        disabled={!selectedDetail || !shipToConfirmed || attachedCount === 0}
+        onClick={() => setStep(5)}
+      >
+        Next: Review &amp; Finalize<ArrowRight className="w-3.5 h-3.5" />
+      </Button>
+    ),
+    5: (
+      <Button
+        data-testid="button-finalize-sales-invoice"
+        disabled={!selectedDetail || attachedCount === 0 || busy !== null}
+        onClick={onFinalize}
+      >
+        {busy === "finalize" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
+        {busy === "finalize" ? "Finalizing & Emailing…" : "Finalize Invoice & Email via Gmail"}
+      </Button>
+    ),
+  };
+  const primaryAction = step >= 3 ? actions[step as 3 | 4 | 5] : null;
+
   return (
     <div className="border-t border-border p-4 flex items-center justify-between gap-3 bg-card">
       <div>
-        {step > 1 && (
-          <Button variant="outline" size="sm" onClick={() => setStep((s) => (s === 4 ? 3 : s === 3 ? 2 : 1))}>
-            <ArrowLeft className="w-3.5 h-3.5" />Back
-          </Button>
-        )}
+        <Button
+          data-testid="button-invoice-back"
+          variant="outline"
+          size="sm"
+          disabled={step === 1}
+          className={step === 1 ? "invisible" : undefined}
+          onClick={() => setStep(previousStep)}
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />Back
+        </Button>
       </div>
-      <div>
-        {step === 3 && (
-          <Button data-testid="button-invoice-next-finalize" size="sm" disabled={!selectedDetail || attachedCount === 0} onClick={() => setStep(4)}>
-            Next: Review &amp; Finalize<ArrowRight className="w-3.5 h-3.5" />
-          </Button>
-        )}
-        {step === 4 && (
-          <Button data-testid="button-finalize-sales-invoice" disabled={!selectedDetail || attachedCount === 0 || busy !== null} onClick={onFinalize}>
-            {busy === "finalize" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
-            {busy === "finalize" ? "Finalizing & Emailing…" : "Finalize Invoice & Email via Gmail"}
-          </Button>
-        )}
-      </div>
+      <div>{primaryAction}</div>
     </div>
   );
 }
@@ -819,19 +939,22 @@ function InvoiceSheetHeader({
   selectedClient,
   selectedDetail,
   attachedCount,
+  shipToConfirmed,
 }: {
-  step: 1 | 2 | 3 | 4;
-  setStep: (s: 1 | 2 | 3 | 4) => void;
+  step: 1 | 2 | 3 | 4 | 5;
+  setStep: (s: 1 | 2 | 3 | 4 | 5) => void;
   invoiceDenLoc: number;
   selectedClient: ClientRecord | null;
   selectedDetail: InvoiceQuoteDetail | null;
   attachedCount: number;
+  shipToConfirmed: boolean;
 }) {
   const steps = [
     { id: 1 as const, label: "1. Client", done: Boolean(selectedClient) },
     { id: 2 as const, label: "2. Quote", done: Boolean(selectedDetail) },
-    { id: 3 as const, label: `3. Slabs (${attachedCount})`, done: attachedCount > 0 && step > 3 },
-    { id: 4 as const, label: "4. Finalize", done: false },
+    { id: 3 as const, label: "3. Ship To", done: shipToConfirmed },
+    { id: 4 as const, label: `4. Slabs (${attachedCount})`, done: attachedCount > 0 && step > 4 },
+    { id: 5 as const, label: "5. Finalize", done: false },
   ];
   return (
     <SheetHeader className="p-5 border-b border-border space-y-2">
@@ -840,16 +963,21 @@ function InvoiceSheetHeader({
         Create a Sales Invoice
       </SheetTitle>
       <p className="text-xs text-muted-foreground">
-        Select client → pick open Sales Quote → optionally add slabs → finalize &amp; move all slabs to{" "}
+        Select client → pick quote → confirm Ship To → select slabs → finalize and move all slabs to{" "}
         <span className="font-mono font-semibold">2.{invoiceDenLoc}.&lt;NMMDDYYYYABC&gt;</span>
       </p>
 
-      <div className="grid grid-cols-4 gap-1.5 pt-1">
+      <div className="grid grid-cols-5 gap-1.5 pt-1">
         {steps.map((s) => (
           <button
             key={s.id}
             type="button"
-            disabled={(s.id >= 2 && !selectedClient) || (s.id >= 3 && !selectedDetail)}
+            data-testid={`button-invoice-step-${s.id}`}
+            disabled={
+              (s.id >= 2 && !selectedClient) ||
+              (s.id >= 3 && !selectedDetail) ||
+              (s.id >= 4 && !shipToConfirmed)
+            }
             onClick={() => setStep(s.id)}
             className={cn(
               "px-2 py-1.5 rounded-md text-[11px] font-medium border text-left flex items-center justify-between transition-colors disabled:opacity-40",
@@ -897,7 +1025,7 @@ function getClientOpenQuotes<T extends { clientName: string; clientEmail?: strin
 }
 
 function InvoiceSheetStepContent(props: {
-  step: 1 | 2 | 3 | 4;
+  step: 1 | 2 | 3 | 4 | 5;
   clientSearch: string;
   setClientSearch: (v: string) => void;
   showCreateClient: boolean;
@@ -974,8 +1102,11 @@ function InvoiceSheetStepContent(props: {
     );
   }
   if (props.step === 3 && props.selectedDetail) {
+    return <InvoiceStep3ShipTo selectedDetail={props.selectedDetail} />;
+  }
+  if (props.step === 4 && props.selectedDetail) {
     return (
-      <InvoiceStep3Slabs
+      <InvoiceStep4Slabs
         selectedDetail={props.selectedDetail}
         attachedItems={props.attachedItems}
         inventorySubtotal={props.inventorySubtotal}
@@ -989,9 +1120,9 @@ function InvoiceSheetStepContent(props: {
       />
     );
   }
-  if (props.step === 4 && props.selectedDetail) {
+  if (props.step === 5 && props.selectedDetail) {
     return (
-      <InvoiceStep4Finalize
+      <InvoiceStep5Finalize
         selectedDetail={props.selectedDetail}
         invoiceDenLoc={props.invoiceDenLoc}
         attachedCount={props.attachedItems.length}
@@ -1046,12 +1177,13 @@ function CreateSalesInvoiceSheet({
   const inv = useInvalidateAll();
   const [, nav] = useLocation();
 
-  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [clientSearch, setClientSearch] = useState("");
   const [showCreateClient, setShowCreateClient] = useState(false);
   const [newClient, setNewClient] = useState({ name: "", email: "", phone: "" });
   const [selectedClient, setSelectedClient] = useState<ClientRecord | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<InvoiceQuoteDetail | null>(null);
+  const [shipToConfirmed, setShipToConfirmed] = useState(false);
   const [slabSearch, setSlabSearch] = useState("");
   const [discountDesc, setDiscountDesc] = useState("");
   const [discountMode, setDiscountMode] = useState<"amount" | "percent">("amount");
@@ -1066,6 +1198,7 @@ function CreateSalesInvoiceSheet({
     setNewClient({ name: "", email: "", phone: "" });
     setSelectedClient(null);
     setSelectedDetail(null);
+    setShipToConfirmed(false);
     setSlabSearch("");
     setDiscountDesc("");
     setDiscountMode("amount");
@@ -1119,7 +1252,7 @@ function CreateSalesInvoiceSheet({
     isLoading: loadingSlabs,
     refetch: refetchSlabs,
   } = useListSlabs(slabParams, {
-    query: { enabled: open && step === 3, queryKey: getListSlabsQueryKey(slabParams) },
+    query: { enabled: open && step === 4, queryKey: getListSlabsQueryKey(slabParams) },
   });
 
   const clients = clientsPayload?.clients ?? [];
@@ -1173,6 +1306,8 @@ function CreateSalesInvoiceSheet({
       if (!res.ok) throw new Error(created.error || `Failed to create client (HTTP ${res.status})`);
       void refetchClients();
       setSelectedClient(created);
+      setSelectedDetail(null);
+      setShipToConfirmed(false);
       setShowCreateClient(false);
       setNewClient({ name: "", email: "", phone: "" });
       setStep(2);
@@ -1190,6 +1325,7 @@ function CreateSalesInvoiceSheet({
       const json = (await res.json()) as InvoiceQuoteDetail & { error?: string };
       if (!res.ok) throw new Error(json.error || `Failed to load quote (HTTP ${res.status})`);
       setSelectedDetail(json);
+      setShipToConfirmed(false);
       setDiscountMode("amount");
       setDiscountValue(json.quote.discountTotal > 0 ? String(json.quote.discountTotal) : "");
       setDepositPercent(String(json.quote.depositPercent ?? 50));
@@ -1245,6 +1381,20 @@ function CreateSalesInvoiceSheet({
     } finally {
       setBusy(null);
     }
+  };
+
+  const confirmShipTo = () => {
+    if (!selectedDetail) return;
+    if (!hasCompleteShipTo(selectedDetail.quote)) {
+      toast({
+        title: "Ship To details are incomplete",
+        description: "Return to the quote step and select a quote with a complete Ship To contact.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setShipToConfirmed(true);
+    setStep(4);
   };
 
   const finalizeInvoice = async () => {
@@ -1306,6 +1456,7 @@ function CreateSalesInvoiceSheet({
           selectedClient={selectedClient}
           selectedDetail={selectedDetail}
           attachedCount={attachedItems.length}
+          shipToConfirmed={shipToConfirmed}
         />
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
@@ -1322,7 +1473,12 @@ function CreateSalesInvoiceSheet({
             filteredClients={filteredClients}
             openQuotes={openQuotes}
             selectedClient={selectedClient}
-            onSelectClient={(c) => { setSelectedClient(c); setSelectedDetail(null); setStep(2); }}
+            onSelectClient={(c) => {
+              setSelectedClient(c);
+              setSelectedDetail(null);
+              setShipToConfirmed(false);
+              setStep(2);
+            }}
             clientOpenQuotes={clientOpenQuotes}
             onSelectQuote={(id) => void selectQuote(id)}
             onGoToBuilder={() => { onOpenChange(false); nav("/sales-quote-builder"); }}
@@ -1364,7 +1520,9 @@ function CreateSalesInvoiceSheet({
           setStep={setStep}
           selectedDetail={selectedDetail}
           attachedCount={attachedItems.length}
+          shipToConfirmed={shipToConfirmed}
           busy={busy}
+          onConfirmShipTo={confirmShipTo}
           onFinalize={() => void finalizeInvoice()}
         />
       </SheetContent>
