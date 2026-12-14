@@ -21,6 +21,7 @@ const FEATURE_ITEMS: FeatureMenuItem[] = [
   { label: "Bring Your Own Payment Processor", href: "/byopp" },
   { label: "AI-Powered Data Entry", href: "/ai-data-entry" },
   { label: "etch. Procurement", href: "/etch-procurement" },
+  { label: "Movement Memos", href: "/movement-memos", testId: "link-feature-movement-memos" },
   { label: "Public Showrooms", href: "/etch-public-showrooms" },
   { label: "Sales CRM", href: "/sales-crm" },
   { label: "Fraud Prevention Measures", href: "/fraud-prevention-measures" },
