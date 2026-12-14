@@ -3,7 +3,16 @@ import { and, eq } from "drizzle-orm";
 import { after, before, describe, it } from "node:test";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { db, quoteLineItemsTable, salesQuotesTable } from "@workspace/db";
+import {
+  birthstonesTable,
+  bundlesTable,
+  containersTable,
+  db,
+  movementMemosTable,
+  quoteLineItemsTable,
+  salesQuotesTable,
+  slabsTable,
+} from "@workspace/db";
 import app from "../app.js";
 import { buildQuoteCode } from "../lib/nqt-standards.js";
 import { resolveTenantContextForUser } from "../middlewares/tenantMiddleware.js";
@@ -143,6 +152,187 @@ describe("API Contract — Quotes, Settings, Secret Masking & Observability", ()
       if (quoteId !== null) {
         await db.delete(quoteLineItemsTable).where(eq(quoteLineItemsTable.quoteId, quoteId));
         await db.delete(salesQuotesTable).where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, org.id)));
+      }
+      await tenant.cleanup();
+      await cleanup();
+    }
+  });
+
+  it("releases held showroom slabs to their original bay and writes a Movement Memo on POST /api/quotes/:id/cancel-draft", async () => {
+    const { org, cleanup } = await createTestOrganization("Draft Cancel Release");
+    const tenant = await createTestSession({ organizationId: org.id, role: "admin" });
+    let quoteId: number | null = null;
+    let slabId: number | null = null;
+    let bundleId: number | null = null;
+    let containerId: number | null = null;
+    let birthstoneId: number | null = null;
+    try {
+      const context = await resolveTenantContextForUser(tenant.userId);
+      const repCode = context!.userCode;
+      const [bs] = await db
+        .insert(birthstonesTable)
+        .values({
+          organizationId: org.id,
+          supplierId: "THR",
+          supplierName: "Thor Granitos",
+          stoneClassId: "QTE",
+          stoneClassName: "Quartzite",
+          stoneSpeciesId: "TAJ",
+          stoneSpeciesName: "Taj Mahal",
+          stoneFinishId: "POL",
+          stoneFinishName: "Polished",
+          birthstoneCode: "THRQTETAJPOL",
+          defaultPricePerSqFt: 45,
+        })
+        .returning();
+      birthstoneId = bs!.id;
+      const [container] = await db
+        .insert(containersTable)
+        .values({
+          organizationId: org.id,
+          containerNumber: "FCIU6384095",
+          vendorInvoiceNumber: "TH-0236/25",
+          birthstoneId,
+          qbrContainerId: "126.1.THRQTETAJPOL",
+          whId: 2,
+          denCode: "2.1.4",
+          movementStage: 15,
+          status: 1,
+        })
+        .returning();
+      containerId = container!.id;
+      const [bundle] = await db
+        .insert(bundlesTable)
+        .values({
+          organizationId: org.id,
+          containerId,
+          bundleSeq: 1,
+          qbrBundleId: "126.1.THRQTETAJPOL.1",
+          qbrLeftRef: "126.1.THRQTETAJPOL.1",
+          whId: 2,
+          denCode: "2.1.4",
+          movementStage: 15,
+          status: 1,
+        })
+        .returning();
+      bundleId = bundle!.id;
+      const [slab] = await db
+        .insert(slabsTable)
+        .values({
+          organizationId: org.id,
+          bundleId,
+          containerId,
+          birthstoneId,
+          slabSeq: 1,
+          qbrSlabId: "126.1.THRQTETAJPOL.1.1",
+          qbrRightRef: "126.1.THRQTETAJPOL.1.1",
+          slabWidth: 120,
+          slabHeight: 72,
+          slabSqft: 60,
+          slabSetRetailPrice: 2700,
+          whId: 2,
+          whLocationId: 1,
+          whSlot: 4,
+          denCode: "2.1.4",
+          originalDenCode: "2.1.4",
+          movementStage: 15,
+          status: 1,
+        })
+        .returning();
+      slabId = slab!.id;
+
+      const draftRes = await fetch(`${baseUrl}/api/quotes/draft`, {
+        method: "POST",
+        headers: { ...tenant.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ salesRepUserId: repCode }),
+      });
+      const draftBody = (await draftRes.json()) as { quote: { id: number; quoteCode: string } };
+      assert.equal(draftRes.status, 201);
+      quoteId = draftBody.quote.id;
+
+      const attachRes = await fetch(`${baseUrl}/api/quotes/${quoteId}/attach-slab`, {
+        method: "POST",
+        headers: { ...tenant.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ slabId, performedBy: repCode }),
+      });
+      assert.equal(attachRes.status, 200);
+
+      const cancelRes = await fetch(`${baseUrl}/api/quotes/${quoteId}/cancel-draft`, {
+        method: "POST",
+        headers: { ...tenant.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ performedBy: repCode }),
+      });
+      const cancelBody = (await cancelRes.json()) as {
+        cancelled: boolean;
+        releasedSlabs: Array<{ slabId: number; qbrSlabId: string; restoredDen: string }>;
+      };
+      assert.equal(cancelRes.status, 200);
+      assert.equal(cancelBody.cancelled, true);
+      assert.deepEqual(cancelBody.releasedSlabs, [
+        { slabId, qbrSlabId: "126.1.THRQTETAJPOL.1.1", restoredDen: "2.1.4" },
+      ]);
+
+      const [releasedSlab] = await db
+        .select({
+          activeQuoteId: slabsTable.activeQuoteId,
+          denCode: slabsTable.denCode,
+          whId: slabsTable.whId,
+          movementStage: slabsTable.movementStage,
+        })
+        .from(slabsTable)
+        .where(and(eq(slabsTable.id, slabId), eq(slabsTable.organizationId, org.id)));
+      assert.deepEqual(releasedSlab, {
+        activeQuoteId: null,
+        denCode: "2.1.4",
+        whId: 2,
+        movementStage: 15,
+      });
+
+      const [cancelledQuote] = await db
+        .select({ stage: salesQuotesTable.stage, status: salesQuotesTable.status })
+        .from(salesQuotesTable)
+        .where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, org.id)));
+      assert.deepEqual(cancelledQuote, { stage: 0, status: -1 });
+
+      const memos = await db
+        .select({
+          toDen: movementMemosTable.toDen,
+          toStage: movementMemosTable.toStage,
+          eventLabel: movementMemosTable.eventLabel,
+          performedBy: movementMemosTable.performedBy,
+        })
+        .from(movementMemosTable)
+        .where(
+          and(
+            eq(movementMemosTable.organizationId, org.id),
+            eq(movementMemosTable.entityType, "slab"),
+            eq(movementMemosTable.entityId, slabId),
+          ),
+        );
+      const releaseMemo = memos.find((m) => m.eventLabel.includes(`Cancelled Draft Sales Quote ${draftBody.quote.quoteCode}`));
+      assert.ok(releaseMemo, "Cancelling a draft with a held slab must record a release Movement Memo");
+      assert.equal(releaseMemo.toDen, "2.1.4");
+      assert.equal(releaseMemo.toStage, 15);
+      assert.equal(releaseMemo.performedBy, repCode);
+    } finally {
+      if (slabId !== null) {
+        await db.delete(movementMemosTable).where(and(eq(movementMemosTable.organizationId, org.id), eq(movementMemosTable.entityId, slabId)));
+      }
+      if (quoteId !== null) {
+        await db.delete(quoteLineItemsTable).where(eq(quoteLineItemsTable.quoteId, quoteId));
+        await db.delete(salesQuotesTable).where(and(eq(salesQuotesTable.id, quoteId), eq(salesQuotesTable.organizationId, org.id)));
+      }
+      if (slabId !== null) {
+        await db.delete(slabsTable).where(and(eq(slabsTable.id, slabId), eq(slabsTable.organizationId, org.id)));
+      }
+      if (bundleId !== null) {
+        await db.delete(bundlesTable).where(and(eq(bundlesTable.id, bundleId), eq(bundlesTable.organizationId, org.id)));
+      }
+      if (containerId !== null) {
+        await db.delete(containersTable).where(and(eq(containersTable.id, containerId), eq(containersTable.organizationId, org.id)));
+      }
+      if (birthstoneId !== null) {
+        await db.delete(birthstonesTable).where(and(eq(birthstonesTable.id, birthstoneId), eq(birthstonesTable.organizationId, org.id)));
       }
       await tenant.cleanup();
       await cleanup();

@@ -2,6 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import {
+  attachDraftExitCleanup,
+  createDraftExitController,
+  type DraftExitController,
+} from "@/lib/quote-draft-exit";
+import {
   Plus,
   Search,
   UserPlus,
@@ -1163,37 +1168,20 @@ function LiveQuoteBuilderSheet({
   const [, nav] = useLocation();
   const performedByRef = useRef(code);
   performedByRef.current = code;
-  const exitCleanupRef = useRef({
-    quoteId: draft.quote.id,
-    enabled: true,
-    sent: false,
-  });
+  const makeExitController = (quoteId: number): DraftExitController =>
+    createDraftExitController({
+      quoteId,
+      buildUrl: apiUrl,
+      getPerformedBy: () => performedByRef.current,
+      fetchImpl: (url, init) => fetch(url, init),
+    });
+  const exitCleanupRef = useRef<DraftExitController>(makeExitController(draft.quote.id));
   const cancelInFlightRef = useRef(false);
   if (exitCleanupRef.current.quoteId !== draft.quote.id) {
-    exitCleanupRef.current = { quoteId: draft.quote.id, enabled: true, sent: false };
+    exitCleanupRef.current = makeExitController(draft.quote.id);
   }
 
-  useEffect(() => {
-    const cleanup = exitCleanupRef.current;
-    const cancelIfAbandoned = () => {
-      if (!cleanup.enabled || cleanup.sent) return;
-      cleanup.enabled = false;
-      cleanup.sent = true;
-      void fetch(apiUrl(`/api/quotes/${cleanup.quoteId}/cancel-draft`), {
-        method: "POST",
-        credentials: "include",
-        keepalive: true,
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ performedBy: performedByRef.current }),
-      }).catch(() => undefined);
-    };
-
-    window.addEventListener("pagehide", cancelIfAbandoned);
-    return () => {
-      window.removeEventListener("pagehide", cancelIfAbandoned);
-      cancelIfAbandoned();
-    };
-  }, [draft.quote.id]);
+  useEffect(() => attachDraftExitCleanup(window, exitCleanupRef.current), [draft.quote.id]);
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(() =>
     getInitialBuilderStep(draft.quote.clientName, draft.quote.shipToName),
@@ -1413,8 +1401,7 @@ function LiveQuoteBuilderSheet({
   const cancelDraft = async () => {
     if (cancelInFlightRef.current) return;
     cancelInFlightRef.current = true;
-    exitCleanupRef.current.enabled = false;
-    exitCleanupRef.current.sent = true;
+    exitCleanupRef.current.suppress();
     setBusy("cancel");
     try {
       const res = await fetch(apiUrl(`/api/quotes/${draft.quote.id}/cancel-draft`), {
@@ -1439,8 +1426,7 @@ function LiveQuoteBuilderSheet({
       });
       onClose();
     } catch (e) {
-      exitCleanupRef.current.enabled = true;
-      exitCleanupRef.current.sent = false;
+      exitCleanupRef.current.restore();
       toast({ title: "Could not cancel draft", description: errMsg(e), variant: "destructive" });
     } finally {
       cancelInFlightRef.current = false;
@@ -1449,8 +1435,7 @@ function LiveQuoteBuilderSheet({
   };
 
   const finalizeAndEmail = async () => {
-    exitCleanupRef.current.enabled = false;
-    exitCleanupRef.current.sent = true;
+    exitCleanupRef.current.suppress();
     setBusy("finalize");
     try {
       const res = await fetch(apiUrl(`/api/quotes/${draft.quote.id}/finalize`), {
@@ -1489,8 +1474,7 @@ function LiveQuoteBuilderSheet({
       onClose();
       nav("/quotes/" + json.quote.id);
     } catch (e) {
-      exitCleanupRef.current.enabled = true;
-      exitCleanupRef.current.sent = false;
+      exitCleanupRef.current.restore();
       toast({ title: "Could not finalize quote", description: errMsg(e), variant: "destructive" });
     } finally {
       setBusy(null);
