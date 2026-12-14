@@ -26,6 +26,104 @@ ALTER TABLE IF EXISTS public.platform_admin_account_controls SET SCHEMA users;
 ALTER TABLE IF EXISTS public.platform_admin_account_merges SET SCHEMA users;
 ALTER TABLE IF EXISTS public.platform_admin_impersonation_sessions SET SCHEMA users;
 
+ALTER TABLE users.system_users
+  ADD COLUMN IF NOT EXISTS phone_number text;
+
+CREATE TABLE IF NOT EXISTS users.platform_admin_roles (
+  id serial PRIMARY KEY,
+  user_id varchar NOT NULL REFERENCES users.users(id) ON DELETE CASCADE,
+  email text NOT NULL,
+  role text NOT NULL,
+  assigned_by text NOT NULL,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT platform_admin_roles_user_unique UNIQUE (user_id),
+  CONSTRAINT platform_admin_roles_email_unique UNIQUE (email),
+  CONSTRAINT platform_admin_roles_role_check CHECK (role IN ('master_admin', 'support', 'read_only'))
+);
+CREATE INDEX IF NOT EXISTS platform_admin_roles_role_idx
+  ON users.platform_admin_roles (role);
+
+CREATE TABLE IF NOT EXISTS users.platform_admin_audit_events (
+  id serial PRIMARY KEY,
+  actor_id varchar NOT NULL,
+  actor_email text NOT NULL,
+  actor_role text NOT NULL,
+  action text NOT NULL,
+  target_type text NOT NULL,
+  target_id text,
+  reason text NOT NULL,
+  changes jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT platform_admin_audit_events_reason_check CHECK (length(trim(reason)) >= 5)
+);
+CREATE INDEX IF NOT EXISTS platform_admin_audit_created_idx
+  ON users.platform_admin_audit_events (created_at);
+CREATE INDEX IF NOT EXISTS platform_admin_audit_actor_idx
+  ON users.platform_admin_audit_events (actor_id, created_at);
+CREATE INDEX IF NOT EXISTS platform_admin_audit_target_idx
+  ON users.platform_admin_audit_events (target_type, target_id, created_at);
+
+CREATE TABLE IF NOT EXISTS users.platform_admin_account_controls (
+  user_id varchar PRIMARY KEY REFERENCES users.users(id) ON DELETE CASCADE,
+  status text NOT NULL DEFAULT 'active',
+  status_reason text,
+  email_verified_override_at timestamp with time zone,
+  email_verified_override_by text,
+  deleted_at timestamp with time zone,
+  recover_until timestamp with time zone,
+  merged_into_user_id varchar REFERENCES users.users(id) ON DELETE SET NULL,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT platform_admin_account_status_check CHECK (status IN ('active', 'suspended', 'banned', 'deleted', 'merged')),
+  CONSTRAINT platform_admin_account_merge_target_check CHECK (merged_into_user_id IS NULL OR status = 'merged'),
+  CONSTRAINT platform_admin_account_recovery_window_check CHECK (recover_until IS NULL OR (deleted_at IS NOT NULL AND recover_until >= deleted_at))
+);
+CREATE INDEX IF NOT EXISTS platform_admin_account_status_idx
+  ON users.platform_admin_account_controls (status, updated_at);
+
+CREATE TABLE IF NOT EXISTS users.platform_admin_account_merges (
+  id serial PRIMARY KEY,
+  source_user_id varchar NOT NULL,
+  source_email text NOT NULL,
+  target_user_id varchar NOT NULL,
+  target_email text NOT NULL,
+  performed_by text NOT NULL,
+  reason text NOT NULL,
+  membership_snapshot jsonb NOT NULL DEFAULT '[]'::jsonb,
+  merged_at timestamp with time zone NOT NULL DEFAULT now(),
+  recover_until timestamp with time zone NOT NULL,
+  restored_at timestamp with time zone,
+  CONSTRAINT platform_admin_account_merge_not_self_check CHECK (source_user_id <> target_user_id),
+  CONSTRAINT platform_admin_account_merge_reason_check CHECK (length(trim(reason)) >= 5)
+);
+CREATE INDEX IF NOT EXISTS platform_admin_account_merge_source_idx
+  ON users.platform_admin_account_merges (source_user_id, merged_at);
+CREATE INDEX IF NOT EXISTS platform_admin_account_merge_target_idx
+  ON users.platform_admin_account_merges (target_user_id, merged_at);
+
+CREATE TABLE IF NOT EXISTS users.platform_admin_impersonation_sessions (
+  id serial PRIMARY KEY,
+  actor_user_id varchar NOT NULL,
+  actor_email text NOT NULL,
+  actor_role text NOT NULL,
+  target_user_id varchar NOT NULL,
+  target_organization_id integer REFERENCES tenants.organizations(id) ON DELETE SET NULL,
+  reason text NOT NULL,
+  started_at timestamp with time zone NOT NULL DEFAULT now(),
+  ended_at timestamp with time zone,
+  ended_reason text,
+  CONSTRAINT platform_admin_impersonation_actor_role_check CHECK (actor_role IN ('master_admin', 'support')),
+  CONSTRAINT platform_admin_impersonation_reason_check CHECK (length(trim(reason)) >= 5)
+);
+CREATE INDEX IF NOT EXISTS platform_admin_impersonation_actor_idx
+  ON users.platform_admin_impersonation_sessions (actor_user_id, started_at);
+CREATE INDEX IF NOT EXISTS platform_admin_impersonation_target_idx
+  ON users.platform_admin_impersonation_sessions (target_user_id, started_at);
+CREATE UNIQUE INDEX IF NOT EXISTS platform_admin_impersonation_one_active_actor_idx
+  ON users.platform_admin_impersonation_sessions (actor_user_id)
+  WHERE ended_at IS NULL;
+
 -- 1. Create the normalized TCF catalog schema and tables
 CREATE SCHEMA IF NOT EXISTS tcf;
 
