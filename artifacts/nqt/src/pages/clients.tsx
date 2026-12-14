@@ -1,9 +1,10 @@
 import { Fragment, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Users, Search, Plus, ChevronDown, Mail, Phone, Trash2, Pencil, Tag, Loader2, Check } from "lucide-react";
+import { Users, Search, Plus, ChevronDown, Mail, Phone, Trash2, Pencil, Tag, Loader2, Check, Building2, MapPin } from "lucide-react";
 import {
   useListQuotes,
   useListClients,
@@ -64,6 +65,25 @@ type ClientRow = {
   paid: number;
   last: string;
 };
+
+type ShipToContact = {
+  id: number;
+  clientId: number | null;
+  name: string;
+  company: string;
+  email: string;
+  phone: string;
+  address: string | null;
+};
+
+const apiUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
+
+async function fetchShipToContacts(): Promise<ShipToContact[]> {
+  const response = await fetch(apiUrl("/api/ship-to-contacts"), { credentials: "include" });
+  if (!response.ok) throw new Error("Could not load Ship To contacts.");
+  const payload = (await response.json()) as { shipToContacts: ShipToContact[] };
+  return payload.shipToContacts;
+}
 
 function clientNameKey(name: string): string {
   return name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
@@ -176,14 +196,119 @@ function buildMergedClientRows(
   return Array.from(map.values()).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
 }
 
+function ShipToContactsSection({
+  clientId,
+  clientNameKeyValue,
+  contacts,
+  isLoading,
+  isError,
+  onRetry,
+}: {
+  clientId: number | null;
+  clientNameKeyValue: string;
+  contacts: ShipToContact[];
+  isLoading: boolean;
+  isError: boolean;
+  onRetry: () => void;
+}) {
+  const linkedContacts = clientId === null ? [] : contacts.filter((contact) => contact.clientId === clientId);
+  return (
+    <section aria-label="Ship To contacts">
+      <div className="mb-2 flex items-center gap-2 text-xs font-semibold">
+        <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
+        Ship To Contacts
+        {!isLoading && !isError && (
+          <span className="font-mono text-muted-foreground">({linkedContacts.length})</span>
+        )}
+      </div>
+      {isLoading ? (
+        <p className="text-xs text-muted-foreground">Loading Ship To contacts…</p>
+      ) : isError ? (
+        <div className="flex items-center gap-2 text-xs text-destructive">
+          <span>Ship To contacts could not be loaded.</span>
+          <button
+            type="button"
+            data-testid={`button-retry-ship-to-${clientId ?? clientNameKeyValue}`}
+            className="underline underline-offset-2"
+            onClick={onRetry}
+          >
+            Retry
+          </button>
+        </div>
+      ) : linkedContacts.length ? (
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {linkedContacts.map((contact) => (
+            <article
+              key={contact.id}
+              data-testid={`card-ship-to-contact-${contact.id}`}
+              className="rounded-lg border border-border bg-card p-3 text-xs"
+            >
+              <div className="font-semibold">{contact.name}</div>
+              <div className="mt-0.5 flex items-center gap-1 text-muted-foreground">
+                <Building2 className="h-3 w-3 shrink-0" />{contact.company}
+              </div>
+              <div className="mt-2 flex items-center gap-1 text-muted-foreground">
+                <Mail className="h-3 w-3 shrink-0" />{contact.email}
+              </div>
+              <div className="mt-1 flex items-center gap-1 text-muted-foreground">
+                <Phone className="h-3 w-3 shrink-0" />{contact.phone}
+              </div>
+              {contact.address && (
+                <div className="mt-1 flex items-start gap-1 text-muted-foreground">
+                  <MapPin className="mt-0.5 h-3 w-3 shrink-0" />
+                  <span>{contact.address}</span>
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          {clientId === null
+            ? "Save this client to the directory before linking Ship To contacts."
+            : "No Ship To contacts are linked to this client yet."}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function QuoteHistorySection({ quotes }: { quotes: SalesQuote[] }) {
+  return (
+    <section aria-label="Quote history">
+      <div className="mb-2 text-xs font-semibold">Quote History</div>
+      {quotes.length ? (
+        <div className="flex flex-wrap gap-2">
+          {quotes.map((quote) => (
+            <Link key={quote.id} href={"/quotes/" + quote.id} className="bg-card border border-border rounded-lg px-3 py-2 text-xs hover:border-foreground/30">
+              <div className="font-mono font-semibold">{quote.quoteCode}</div>
+              <div className="text-muted-foreground">{quote.stageLabel} · {usd(quote.totalAmount)}</div>
+            </Link>
+          ))}
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">No quotes have been created for this client yet.</p>
+      )}
+    </section>
+  );
+}
+
 function ClientDirectoryRow({
   client,
+  shipToContacts,
+  shipToLoading,
+  shipToError,
+  onRetryShipTo,
   isOpen,
   onToggle,
   onEdit,
   onRemove,
 }: {
   client: ClientRow;
+  shipToContacts: ShipToContact[];
+  shipToLoading: boolean;
+  shipToError: boolean;
+  onRetryShipTo: () => void;
   isOpen: boolean;
   onToggle: () => void;
   onEdit: () => void;
@@ -264,18 +389,17 @@ function ClientDirectoryRow({
       {isOpen && (
         <tr>
           <td colSpan={8} className="bg-secondary/50 px-4 py-3">
-            {client.quotes.length ? (
-              <div className="flex flex-wrap gap-2">
-                {client.quotes.map((quote) => (
-                  <Link key={quote.id} href={"/quotes/" + quote.id} className="bg-card border border-border rounded-lg px-3 py-2 text-xs hover:border-foreground/30">
-                    <div className="font-mono font-semibold">{quote.quoteCode}</div>
-                    <div className="text-muted-foreground">{quote.stageLabel} · {usd(quote.totalAmount)}</div>
-                  </Link>
-                ))}
-              </div>
-            ) : (
-              <p className="text-xs text-muted-foreground">No quotes have been created for this client yet.</p>
-            )}
+            <div className="space-y-4">
+              <ShipToContactsSection
+                clientId={client.id}
+                clientNameKeyValue={client.nameKey}
+                contacts={shipToContacts}
+                isLoading={shipToLoading}
+                isError={shipToError}
+                onRetry={onRetryShipTo}
+              />
+              <QuoteHistorySection quotes={client.quotes} />
+            </div>
           </td>
         </tr>
       )}
@@ -289,6 +413,10 @@ function ClientsDirectoryTable({
   isLoading,
   clientsCount,
   list,
+  shipToContacts,
+  shipToLoading,
+  shipToError,
+  onRetryShipTo,
   openKey,
   onRetry,
   onClearFilters,
@@ -302,6 +430,10 @@ function ClientsDirectoryTable({
   isLoading: boolean;
   clientsCount: number;
   list: ClientRow[];
+  shipToContacts: ShipToContact[];
+  shipToLoading: boolean;
+  shipToError: boolean;
+  onRetryShipTo: () => void;
   openKey: string | null;
   onRetry: () => void;
   onClearFilters: () => void;
@@ -348,6 +480,10 @@ function ClientsDirectoryTable({
             <ClientDirectoryRow
               key={client.nameKey}
               client={client}
+              shipToContacts={shipToContacts}
+              shipToLoading={shipToLoading}
+              shipToError={shipToError}
+              onRetryShipTo={onRetryShipTo}
               isOpen={openKey === client.nameKey}
               onToggle={() => onToggleRow(client.nameKey)}
               onEdit={() => onEdit(client)}
@@ -371,6 +507,11 @@ export default function Clients() {
   const [q, setQ] = useState("");
   const [tagFilter, setTagFilter] = useState<ClientTag | "all">("all");
   const [open, setOpen] = useState<string | null>(null);
+  const shipToQuery = useQuery({
+    queryKey: ["clients-directory-ship-to-contacts"],
+    queryFn: fetchShipToContacts,
+    enabled: Boolean(open),
+  });
   const [addOpen, setAddOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<ClientRow | null>(null);
   const [clientToRemove, setClientToRemove] = useState<string | null>(null);
@@ -558,6 +699,10 @@ export default function Clients() {
         isLoading={isLoading}
         clientsCount={clients.length}
         list={list}
+        shipToContacts={shipToQuery.data ?? []}
+        shipToLoading={shipToQuery.isLoading}
+        shipToError={shipToQuery.isError}
+        onRetryShipTo={() => { void shipToQuery.refetch(); }}
         openKey={open}
         onRetry={() => { void quotesQuery.refetch(); void directoryQuery.refetch(); }}
         onClearFilters={() => { setQ(""); setTagFilter("all"); }}
