@@ -1,3 +1,4 @@
+import "./instrument";
 import { runMigrations } from "stripe-replit-sync";
 import { ensureTenantRlsPolicies } from "@workspace/db";
 import app from "./app";

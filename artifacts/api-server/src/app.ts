@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/node";
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -78,6 +79,8 @@ app.use(authMiddleware);
 app.use(supportImpersonationReadOnlyGuard);
 
 app.use("/api", router);
+
+Sentry.setupExpressErrorHandler(app);
 
 app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
   const e = err as { status?: number; statusCode?: number; message?: string; type?: string };

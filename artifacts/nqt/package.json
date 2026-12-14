@@ -75,6 +75,7 @@
     "zod": "catalog:"
   },
   "dependencies": {
+    "@sentry/react": "^11.27.0",
     "@workspace/replit-auth-web": "workspace:*",
     "posthog-js": "^1.458.7"
   }

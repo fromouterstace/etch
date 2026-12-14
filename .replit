@@ -123,6 +123,8 @@ packages = ["freetype", "gumbo", "harfbuzz", "jbig2dec", "libjpeg_turbo", "mupdf
 [userenv.shared]
 VITE_POSTHOG_KEY = "phc_wYpprEiVSpGZeshQU4ERnmLxrAKzMTDFPrqUAfujxxf8"
 VITE_POSTHOG_HOST = "https://us.i.posthog.com"
+SENTRY_DSN = "https://9561cbbea9bafb50f3127804dbfe42c2@o4512597955313664.ingest.us.sentry.io/4512598034612224"
+VITE_SENTRY_DSN = "https://64378977a204de5236fd7c5f4a8ed3e7@o4512597955313664.ingest.us.sentry.io/4512598034743296"
 
 [objectStorage]
 defaultBucketID = "replit-objstore-88c40601-5f0b-4227-b4a5-32fc3c09c9aa"
