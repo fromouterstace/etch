@@ -167,6 +167,17 @@ export const slabsTable = inventorySchema.table(
     unique("slabs_org_id_uq").on(table.organizationId, table.id),
     index("slabs_org_bundle_idx").on(table.organizationId, table.bundleId),
     index("slabs_org_den_code_idx").on(table.organizationId, table.denCode),
+    index("slabs_org_active_quote_idx")
+      .on(table.organizationId, table.activeQuoteId)
+      .where(sql`${table.activeQuoteId} IS NOT NULL`),
+    index("slabs_org_status_wh_stage_idx").on(
+      table.organizationId,
+      table.status,
+      table.whId,
+      table.movementStage,
+    ),
+    index("slabs_org_container_idx").on(table.organizationId, table.containerId),
+    index("slabs_org_material_order_idx").on(table.organizationId, table.materialOrderRowId),
     foreignKey({
       columns: [table.organizationId, table.bundleId],
       foreignColumns: [bundlesTable.organizationId, bundlesTable.id],

@@ -1,4 +1,4 @@
-import { check, doublePrecision, integer, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { check, doublePrecision, index, integer, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { organizationsTable } from "./organizations";
 import { salesQuotesTable } from "./quotes";
@@ -37,6 +37,8 @@ export const paymentTransactionsTable = paymentsSchema.table(
     uniqueIndex("payment_transactions_org_provider_external_ref_uidx")
       .on(table.organizationId, table.provider, table.externalReference)
       .where(sql`${table.externalReference} IS NOT NULL`),
+    index("payment_transactions_org_invoice_idx").on(table.organizationId, table.salesInvoiceId),
+    index("payment_transactions_org_quote_idx").on(table.organizationId, table.salesQuoteId),
   ],
 );
 

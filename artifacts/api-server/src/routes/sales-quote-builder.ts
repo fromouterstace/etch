@@ -4,7 +4,6 @@ import {
   db,
   clientsTable,
   shipToContactsTable,
-  movementMemosTable,
   paymentTransactionsTable,
   quoteLineItemsTable,
   salesQuotesTable,
@@ -17,7 +16,10 @@ import {
 import {
   claimReservedSlabRow,
   lockAvailableShowroomSlabs,
+  recordSlabMemo,
+  recordSlabMemosBatch,
   releaseReservedSlabRow,
+  releaseReservedSlabRowsBatch,
 } from "../lib/slab-reservation";
 import {
   QUOTE_STAGE_LABELS,
@@ -126,46 +128,6 @@ async function resolveRepProfile(salesRepUserId: string, organizationId: number)
     ? deriveThreeLetterInitials(user.initials, user.fullName)
     : extractInitialsFromUserCode(salesRepUserId);
   return { fullName, initials };
-}
-
-async function recordSlabMemo(input: {
-  organizationId: number;
-  slabId: number;
-  slabRef: string;
-  fromDen: string;
-  toDen: string;
-  fromStage: number;
-  toStage: number;
-  eventLabel: string;
-  performedBy: string;
-  notes?: string | null;
-}) {
-  const existing = await db
-    .select({ id: movementMemosTable.id })
-    .from(movementMemosTable)
-    .where(
-      and(
-        eq(movementMemosTable.organizationId, input.organizationId),
-        eq(movementMemosTable.entityType, "slab"),
-        eq(movementMemosTable.entityId, input.slabId),
-      ),
-    );
-  await db.insert(movementMemosTable).values({
-    organizationId: input.organizationId,
-    entityType: "slab",
-    entityId: input.slabId,
-    entityRef: input.slabRef,
-    version: existing.length + 1,
-    fromDen: input.fromDen,
-    toDen: input.toDen,
-    fromStage: input.fromStage,
-    toStage: input.toStage,
-    eventLabel: input.eventLabel,
-    performedBy: input.performedBy,
-    isRollback: false,
-    qaConfirmed: true,
-    notes: input.notes ?? null,
-  });
 }
 
 async function recalculateTotals(quoteId: number, organizationId: number) {
@@ -722,28 +684,32 @@ router.post("/quotes/:id/cancel-draft", async (req, res, next) => {
         ),
       );
 
-    const releasedSlabs: Array<{ slabId: number; qbrSlabId: string; restoredDen: string }> = [];
-    for (const slab of heldSlabs) {
-      const releasedDen = await releaseReservedSlabRow({
-        organizationId: quote.organizationId,
-        slab,
-      });
-
-      await recordSlabMemo({
-        organizationId: quote.organizationId,
-        slabId: slab.id,
-        slabRef: slab.qbrSlabId,
-        fromDen: slab.denCode,
-        toDen: releasedDen,
-        fromStage: slab.movementStage,
-        toStage: 15,
-        eventLabel: `Cancelled Draft Sales Quote ${quote.quoteCode} — Released at Bay ${releasedDen}`,
-        performedBy,
-        notes: "Sales rep cancelled unfinalized draft; slab restored to showroom availability.",
-      });
-
-      releasedSlabs.push({ slabId: slab.id, qbrSlabId: slab.qbrSlabId, restoredDen: releasedDen });
-    }
+    const releasedDenBySlabId = await releaseReservedSlabRowsBatch(
+      quote.organizationId,
+      heldSlabs,
+    );
+    await recordSlabMemosBatch(
+      quote.organizationId,
+      heldSlabs.map((slab) => {
+        const releasedDen = releasedDenBySlabId.get(slab.id) ?? slab.denCode;
+        return {
+          slabId: slab.id,
+          slabRef: slab.qbrSlabId,
+          fromDen: slab.denCode,
+          toDen: releasedDen,
+          fromStage: slab.movementStage,
+          toStage: 15,
+          eventLabel: `Cancelled Draft Sales Quote ${quote.quoteCode} — Released at Bay ${releasedDen}`,
+          performedBy,
+          notes: "Sales rep cancelled unfinalized draft; slab restored to showroom availability.",
+        };
+      }),
+    );
+    const releasedSlabs = heldSlabs.map((slab) => ({
+      slabId: slab.id,
+      qbrSlabId: slab.qbrSlabId,
+      restoredDen: releasedDenBySlabId.get(slab.id) ?? slab.denCode,
+    }));
 
     await db
       .update(salesQuotesTable)
@@ -833,15 +799,21 @@ async function moveHeldSlabsToQuoteDen(input: {
   heldSlabs: Array<typeof slabsTable.$inferSelect>;
   resolvedQuoteDen: ReturnType<typeof resolveDenForStage>;
 }): Promise<void> {
+  if (input.heldSlabs.length === 0) return;
   const quoteDen = input.resolvedQuoteDen.denCode;
-  for (const slab of input.heldSlabs) {
-    await db
-      .update(slabsTable)
-      .set({ movementStage: 16 })
-      .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.organizationId, input.organizationId)));
-
-    await recordSlabMemo({
-      organizationId: input.organizationId,
+  const slabIds = input.heldSlabs.map((slab) => slab.id);
+  await db
+    .update(slabsTable)
+    .set({ movementStage: 16 })
+    .where(
+      and(
+        eq(slabsTable.organizationId, input.organizationId),
+        inArray(slabsTable.id, slabIds),
+      ),
+    );
+  await recordSlabMemosBatch(
+    input.organizationId,
+    input.heldSlabs.map((slab) => ({
       slabId: slab.id,
       slabRef: slab.qbrSlabId,
       fromDen: slab.denCode,
@@ -851,8 +823,8 @@ async function moveHeldSlabsToQuoteDen(input: {
       eventLabel: `Finalized Sales Quote ${input.quoteCode} — Reserved at Bay ${slab.denCode} (${quoteDen})`,
       performedBy: input.performedBy,
       notes: `Bundled with ${input.heldSlabs.length} slab(s) for ${input.clientName}.`,
-    });
-  }
+    })),
+  );
 }
 
 async function attachQuotePaymentLink(input: {

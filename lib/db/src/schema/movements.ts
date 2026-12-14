@@ -28,6 +28,7 @@ export const movementMemosTable = operationsSchema.table(
   },
   (table) => [
     index("movement_memos_org_entity_idx").on(table.organizationId, table.entityType, table.entityId),
+    index("movement_memos_org_created_idx").on(table.organizationId, table.createdAt),
   ],
 );
 

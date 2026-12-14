@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import {
   db,
   birthstonesTable,
@@ -93,8 +93,10 @@ async function recordMemo(input: {
   if (organizationId == null) {
     throw new Error("Movement memos require an active tenant RLS context.");
   }
-  const existing = await db
-    .select()
+  const [versionRow] = await db
+    .select({
+      maxVersion: sql<number>`coalesce(max(${movementMemosTable.version}), 0)::int`,
+    })
     .from(movementMemosTable)
     .where(
       and(
@@ -103,7 +105,7 @@ async function recordMemo(input: {
         eq(movementMemosTable.entityId, input.entityId),
       ),
     );
-  const version = existing.length + 1;
+  const version = (versionRow?.maxVersion ?? 0) + 1;
   const [row] = await db
     .insert(movementMemosTable)
     .values({
@@ -755,7 +757,7 @@ router.get("/containers", async (req, res, next) => {
     }
 
     const orgId = getTenantOrgId(req);
-    const [containers, birthstones, bundles, slabs, materialOrders, physicalContainers] = await Promise.all([
+    const [containers, bundleCountRows, slabCountRows, materialOrders, physicalContainers] = await Promise.all([
       parsed.data.includeDeleted
         ? db.select().from(containersTable)
             .where(eq(containersTable.organizationId, orgId))
@@ -768,18 +770,42 @@ router.get("/containers", async (req, res, next) => {
               eq(containersTable.status, 1),
             ))
             .orderBy(desc(containersTable.createdAt)),
-      db.select().from(birthstonesTable).where(eq(birthstonesTable.organizationId, orgId)),
-      db.select().from(bundlesTable).where(and(
-        eq(bundlesTable.organizationId, orgId),
-        eq(bundlesTable.status, 1),
-      )),
-      db.select().from(slabsTable).where(and(
-        eq(slabsTable.organizationId, orgId),
-        eq(slabsTable.status, 1),
-      )),
+      db
+        .select({
+          containerId: bundlesTable.containerId,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(bundlesTable)
+        .where(and(
+          eq(bundlesTable.organizationId, orgId),
+          eq(bundlesTable.status, 1),
+        ))
+        .groupBy(bundlesTable.containerId),
+      db
+        .select({
+          containerId: slabsTable.containerId,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(slabsTable)
+        .where(and(
+          eq(slabsTable.organizationId, orgId),
+          eq(slabsTable.status, 1),
+        ))
+        .groupBy(slabsTable.containerId),
       db.select().from(materialOrdersTable).where(eq(materialOrdersTable.organizationId, orgId)),
       db.select().from(physicalContainersTable).where(eq(physicalContainersTable.organizationId, orgId)),
     ]);
+
+    const birthstoneIds = [...new Set(containers.map((container) => container.birthstoneId))];
+    const birthstones = birthstoneIds.length
+      ? await db
+          .select()
+          .from(birthstonesTable)
+          .where(and(
+            eq(birthstonesTable.organizationId, orgId),
+            inArray(birthstonesTable.id, birthstoneIds),
+          ))
+      : [];
 
     const bsMap = new Map(birthstones.map((b) => [b.id, b]));
     const materialOrderByLegacyRow = new Map(
@@ -788,14 +814,12 @@ router.get("/containers", async (req, res, next) => {
         .map((row) => [row.legacyContainerRowId!, row]),
     );
     const physicalContainerById = new Map(physicalContainers.map((row) => [row.id, row]));
-    const bundleCounts = new Map<number, number>();
-    for (const b of bundles) {
-      bundleCounts.set(b.containerId, (bundleCounts.get(b.containerId) ?? 0) + 1);
-    }
-    const slabCounts = new Map<number, number>();
-    for (const s of slabs) {
-      slabCounts.set(s.containerId, (slabCounts.get(s.containerId) ?? 0) + 1);
-    }
+    const bundleCounts = new Map<number, number>(
+      bundleCountRows.map((row) => [row.containerId, Number(row.count ?? 0)]),
+    );
+    const slabCounts = new Map<number, number>(
+      slabCountRows.map((row) => [row.containerId, Number(row.count ?? 0)]),
+    );
 
     res.json(containers.map((container) => {
       const materialOrder = materialOrderByLegacyRow.get(container.id);
@@ -1537,6 +1561,121 @@ router.post("/containers/:id/advance", async (req, res, next) => {
 
 // --- BUNDLES ---
 
+function parseOptionalPagination(query: Record<string, unknown>): {
+  limit?: number;
+  offset?: number;
+} {
+  const rawLimit = query.limit !== undefined ? Number(query.limit) : NaN;
+  const rawOffset = query.offset !== undefined ? Number(query.offset) : NaN;
+  return {
+    limit: Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 1000) : undefined,
+    offset: Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : undefined,
+  };
+}
+
+function applyOptionalPagination<
+  TQuery extends { limit: (n: number) => TQuery; offset: (n: number) => TQuery },
+>(query: TQuery, pagination: { limit?: number; offset?: number }): TQuery {
+  let next = query;
+  if (pagination.limit !== undefined) next = next.limit(pagination.limit);
+  if (pagination.offset !== undefined) next = next.offset(pagination.offset);
+  return next;
+}
+
+async function fetchBundleRelations(
+  orgId: number,
+  bundles: Array<typeof bundlesTable.$inferSelect>,
+) {
+  const bundleIds = bundles.map((b) => b.id);
+  const containerIds = [...new Set(bundles.map((b) => b.containerId))];
+  const materialOrderRowIds = [
+    ...new Set(bundles.flatMap((b) => (b.materialOrderRowId == null ? [] : [b.materialOrderRowId]))),
+  ];
+  const physicalContainerRowIds = [
+    ...new Set(
+      bundles.flatMap((b) => (b.physicalContainerRowId == null ? [] : [b.physicalContainerRowId])),
+    ),
+  ];
+
+  const [containers, slabAggRows, packingListItems, materialOrders, physicalContainers] =
+    await Promise.all([
+      db
+        .select({ id: containersTable.id, birthstoneId: containersTable.birthstoneId })
+        .from(containersTable)
+        .where(
+          and(
+            eq(containersTable.organizationId, orgId),
+            inArray(containersTable.id, containerIds),
+          ),
+        ),
+      db
+        .select({
+          bundleId: slabsTable.bundleId,
+          count: sql<number>`count(*)::int`,
+          sqFt: sql<number>`coalesce(sum(coalesce(${slabsTable.slabSqft}, ${slabsTable.sqFt}, 0)), 0)::double precision`,
+          netKg: sql<number>`coalesce(sum(${slabsTable.slabNetKg}), 0)::double precision`,
+          netKgCount: sql<number>`count(${slabsTable.slabNetKg})::int`,
+          grossKg: sql<number>`coalesce(sum(${slabsTable.slabGrossKg}), 0)::double precision`,
+          grossKgCount: sql<number>`count(${slabsTable.slabGrossKg})::int`,
+        })
+        .from(slabsTable)
+        .where(
+          and(
+            eq(slabsTable.organizationId, orgId),
+            eq(slabsTable.status, 1),
+            inArray(slabsTable.bundleId, bundleIds),
+          ),
+        )
+        .groupBy(slabsTable.bundleId),
+      db
+        .select()
+        .from(supplierPackingListItemsTable)
+        .where(
+          and(
+            eq(supplierPackingListItemsTable.organizationId, orgId),
+            inArray(supplierPackingListItemsTable.bundleId, bundleIds),
+          ),
+        ),
+      materialOrderRowIds.length
+        ? db
+            .select()
+            .from(materialOrdersTable)
+            .where(
+              and(
+                eq(materialOrdersTable.organizationId, orgId),
+                inArray(materialOrdersTable.id, materialOrderRowIds),
+              ),
+            )
+        : Promise.resolve([]),
+      physicalContainerRowIds.length
+        ? db
+            .select()
+            .from(physicalContainersTable)
+            .where(
+              and(
+                eq(physicalContainersTable.organizationId, orgId),
+                inArray(physicalContainersTable.id, physicalContainerRowIds),
+              ),
+            )
+        : Promise.resolve([]),
+    ]);
+
+  const birthstoneIds = [...new Set(containers.map((c) => c.birthstoneId))];
+  const birthstones = birthstoneIds.length
+    ? await db
+        .select()
+        .from(birthstonesTable)
+        .where(
+          and(
+            eq(birthstonesTable.organizationId, orgId),
+            inArray(birthstonesTable.id, birthstoneIds),
+          ),
+        )
+    : [];
+
+  return { containers, slabAggRows, packingListItems, materialOrders, physicalContainers, birthstones };
+}
+
 router.get("/bundles", async (req, res, next) => {
   try {
     const parsed = ListBundlesQueryParams.safeParse(req.query);
@@ -1546,45 +1685,52 @@ router.get("/bundles", async (req, res, next) => {
     }
 
     const orgId = getTenantOrgId(req);
-    const [bundles, containers, birthstones, slabs, packingListItems, materialOrders, physicalContainers] = await Promise.all([
-      db.select().from(bundlesTable).where(eq(bundlesTable.status, 1)),
-      db.select().from(containersTable),
-      db.select().from(birthstonesTable),
-      db.select().from(slabsTable).where(eq(slabsTable.status, 1)),
-      db.select().from(supplierPackingListItemsTable),
-      db.select().from(materialOrdersTable).where(eq(materialOrdersTable.organizationId, orgId)),
-      db.select().from(physicalContainersTable).where(eq(physicalContainersTable.organizationId, orgId)),
-    ]);
+    const pagination = parseOptionalPagination(req.query as Record<string, unknown>);
+    const bundleWhereClauses = [
+      eq(bundlesTable.organizationId, orgId),
+      eq(bundlesTable.status, 1),
+    ];
+    if (parsed.data.containerId !== undefined) {
+      bundleWhereClauses.push(eq(bundlesTable.containerId, parsed.data.containerId));
+    }
+    if (parsed.data.warehouseId !== undefined) {
+      bundleWhereClauses.push(eq(bundlesTable.whId, parsed.data.warehouseId));
+    }
+
+    const bundles = await applyOptionalPagination(
+      db
+        .select()
+        .from(bundlesTable)
+        .where(and(...bundleWhereClauses))
+        .$dynamic(),
+      pagination,
+    );
+
+    if (bundles.length === 0) {
+      res.json([]);
+      return;
+    }
+
+    const { containers, slabAggRows, packingListItems, materialOrders, physicalContainers, birthstones } =
+      await fetchBundleRelations(orgId, bundles);
 
     const cMap = new Map(containers.map((c) => [c.id, c]));
     const bsMap = new Map(birthstones.map((b) => [b.id, b]));
     const materialOrderMap = new Map(materialOrders.map((row) => [row.id, row]));
     const physicalContainerMap = new Map(physicalContainers.map((row) => [row.id, row]));
-    const slabMetricsByBundle = new Map<
-      number,
-      { count: number; sqFt: number; netKg: number; hasNetKg: boolean; grossKg: number; hasGrossKg: boolean }
-    >();
-    for (const s of slabs) {
-      const m = slabMetricsByBundle.get(s.bundleId) ?? {
-        count: 0,
-        sqFt: 0,
-        netKg: 0,
-        hasNetKg: false,
-        grossKg: 0,
-        hasGrossKg: false,
-      };
-      m.count += 1;
-      m.sqFt += Number(s.slabSqft ?? s.sqFt ?? 0);
-      if (s.slabNetKg != null) {
-        m.netKg += Number(s.slabNetKg);
-        m.hasNetKg = true;
-      }
-      if (s.slabGrossKg != null) {
-        m.grossKg += Number(s.slabGrossKg);
-        m.hasGrossKg = true;
-      }
-      slabMetricsByBundle.set(s.bundleId, m);
-    }
+    const slabMetricsByBundle = new Map(
+      slabAggRows.map((row) => [
+        row.bundleId,
+        {
+          count: Number(row.count ?? 0),
+          sqFt: Number(row.sqFt ?? 0),
+          netKg: Number(row.netKg ?? 0),
+          hasNetKg: Number(row.netKgCount ?? 0) > 0,
+          grossKg: Number(row.grossKg ?? 0),
+          hasGrossKg: Number(row.grossKgCount ?? 0) > 0,
+        },
+      ]),
+    );
     const assignmentsByBundle = new Map<number, typeof packingListItems>();
     for (const item of packingListItems) {
       const list = assignmentsByBundle.get(item.bundleId) ?? [];
@@ -1592,7 +1738,7 @@ router.get("/bundles", async (req, res, next) => {
       assignmentsByBundle.set(item.bundleId, list);
     }
 
-    let result = bundles.map((bundle) => {
+    const result = bundles.map((bundle) => {
       const container = cMap.get(bundle.containerId);
       const metrics = slabMetricsByBundle.get(bundle.id);
       const assignments = (assignmentsByBundle.get(bundle.id) ?? [])
@@ -1615,13 +1761,6 @@ router.get("/bundles", async (req, res, next) => {
         totalGrossKg: metrics?.hasGrossKg ? metrics.grossKg : null,
       });
     });
-
-    if (parsed.data.containerId !== undefined) {
-      result = result.filter((b) => b.containerId === parsed.data.containerId);
-    }
-    if (parsed.data.warehouseId !== undefined) {
-      result = result.filter((b) => b.whId === parsed.data.warehouseId);
-    }
 
     res.json(result);
   } catch (err) {
@@ -2029,6 +2168,129 @@ router.post("/bundles/:id/advance", async (req, res, next) => {
 
 // --- SLABS ---
 
+async function buildSlabSearchPredicate(orgId: number, searchTerm: string) {
+  const pattern = `%${searchTerm}%`;
+  const [matchingBirthstones, matchingCatalog] = await Promise.all([
+    db
+      .select({ id: birthstonesTable.id })
+      .from(birthstonesTable)
+      .where(
+        and(
+          eq(birthstonesTable.organizationId, orgId),
+          or(
+            ilike(birthstonesTable.birthstoneCode, pattern),
+            ilike(birthstonesTable.stoneSpeciesName, pattern),
+          ),
+        ),
+      ),
+    listMaterialCatalog(orgId).then((entries) => {
+      const needle = searchTerm.toLowerCase();
+      return entries
+        .filter(
+          (entry) =>
+            entry.materialOrderCode.toLowerCase().includes(needle) ||
+            entry.stoneSpeciesName.toLowerCase().includes(needle),
+        )
+        .map((entry) => entry.materialOrderCode);
+    }),
+  ]);
+  const matchingMaterialOrderRows = matchingCatalog.length
+    ? await db
+        .select({ id: materialOrdersTable.id })
+        .from(materialOrdersTable)
+        .where(
+          and(
+            eq(materialOrdersTable.organizationId, orgId),
+            inArray(materialOrdersTable.materialOrderCode, matchingCatalog),
+          ),
+        )
+    : [];
+  const searchPredicates = [
+    ilike(slabsTable.qbrSlabId, pattern),
+    ilike(slabsTable.qbrRightRef, pattern),
+    ilike(slabsTable.denCode, pattern),
+  ];
+  if (matchingBirthstones.length > 0) {
+    searchPredicates.push(
+      inArray(
+        slabsTable.birthstoneId,
+        matchingBirthstones.map((b) => b.id),
+      ),
+    );
+  }
+  if (matchingMaterialOrderRows.length > 0) {
+    searchPredicates.push(
+      inArray(
+        slabsTable.materialOrderRowId,
+        matchingMaterialOrderRows.map((m) => m.id),
+      ),
+    );
+  }
+  return or(...searchPredicates)!;
+}
+
+async function fetchSlabListRelations(
+  orgId: number,
+  slabs: Array<typeof slabsTable.$inferSelect>,
+) {
+  const bundleIds = [...new Set(slabs.map((slab) => slab.bundleId))];
+  const activeQuoteIds = [
+    ...new Set(slabs.flatMap((slab) => (slab.activeQuoteId == null ? [] : [slab.activeQuoteId]))),
+  ];
+  const birthstoneIds = [...new Set(slabs.map((slab) => slab.birthstoneId))];
+  const materialOrderRowIds = [
+    ...new Set(
+      slabs.flatMap((slab) => (slab.materialOrderRowId == null ? [] : [slab.materialOrderRowId])),
+    ),
+  ];
+
+  const [birthstones, quotes, suppliers, bundles, materialMap] = await Promise.all([
+    birthstoneIds.length
+      ? db
+          .select()
+          .from(birthstonesTable)
+          .where(
+            and(
+              eq(birthstonesTable.organizationId, orgId),
+              inArray(birthstonesTable.id, birthstoneIds),
+            ),
+          )
+      : Promise.resolve([]),
+    activeQuoteIds.length
+      ? db
+          .select()
+          .from(salesQuotesTable)
+          .where(
+            and(
+              eq(salesQuotesTable.organizationId, orgId),
+              inArray(salesQuotesTable.id, activeQuoteIds),
+            ),
+          )
+      : Promise.resolve([]),
+    db
+      .select({ supplierCode: suppliersTable.supplierCode, country: suppliersTable.country })
+      .from(suppliersTable)
+      .where(eq(suppliersTable.organizationId, orgId)),
+    bundleIds.length
+      ? db
+          .select()
+          .from(bundlesTable)
+          .where(and(eq(bundlesTable.organizationId, orgId), inArray(bundlesTable.id, bundleIds)))
+      : Promise.resolve([]),
+    listMaterialCatalogByOrderRowIds(orgId, materialOrderRowIds),
+  ]);
+
+  return {
+    supplierOriginMap: new Map(
+      suppliers.map((sup) => [sup.supplierCode.toUpperCase(), sup.country ?? null]),
+    ),
+    bsMap: new Map(birthstones.map((b) => [b.id, b])),
+    quoteMap: new Map(quotes.map((q) => [q.id, q])),
+    bundleMap: new Map(bundles.map((bundle) => [bundle.id, bundle])),
+    materialMap,
+  };
+}
+
 router.get("/slabs", async (req, res, next) => {
   try {
     const parsed = ListSlabsQueryParams.safeParse(req.query);
@@ -2038,36 +2300,45 @@ router.get("/slabs", async (req, res, next) => {
     }
 
     const orgId = req.tenant!.organizationId;
-    const [slabs, birthstones, quotes, suppliers] = await Promise.all([
+    const pagination = parseOptionalPagination(req.query as Record<string, unknown>);
+    const slabWhereClauses = [
+      eq(slabsTable.organizationId, orgId),
+      eq(slabsTable.status, 1),
+    ];
+    if (parsed.data.warehouseId !== undefined) {
+      slabWhereClauses.push(eq(slabsTable.whId, parsed.data.warehouseId));
+    }
+    if (parsed.data.bundleId !== undefined) {
+      slabWhereClauses.push(eq(slabsTable.bundleId, parsed.data.bundleId));
+    }
+    if (parsed.data.availableForQuote) {
+      slabWhereClauses.push(eq(slabsTable.movementStage, 15));
+      slabWhereClauses.push(isNull(slabsTable.activeQuoteId));
+    }
+
+    const searchTerm = parsed.data.search?.trim();
+    if (searchTerm) {
+      slabWhereClauses.push(await buildSlabSearchPredicate(orgId, searchTerm));
+    }
+
+    const slabs = await applyOptionalPagination(
       db
         .select()
         .from(slabsTable)
-        .where(and(eq(slabsTable.organizationId, orgId), eq(slabsTable.status, 1))),
-      db.select().from(birthstonesTable).where(eq(birthstonesTable.organizationId, orgId)),
-      db.select().from(salesQuotesTable).where(eq(salesQuotesTable.organizationId, orgId)),
-      db
-        .select({ supplierCode: suppliersTable.supplierCode, country: suppliersTable.country })
-        .from(suppliersTable)
-        .where(eq(suppliersTable.organizationId, orgId)),
-    ]);
-
-    const supplierOriginMap = new Map(
-      suppliers.map((sup) => [sup.supplierCode.toUpperCase(), sup.country ?? null]),
-    );
-    const bsMap = new Map(birthstones.map((b) => [b.id, b]));
-    const quoteMap = new Map(quotes.map((q) => [q.id, q]));
-    const bundleIds = [...new Set(slabs.map((slab) => slab.bundleId))];
-    const bundles =
-      bundleIds.length > 0
-        ? await db.select().from(bundlesTable).where(inArray(bundlesTable.id, bundleIds))
-        : [];
-    const bundleMap = new Map(bundles.map((bundle) => [bundle.id, bundle]));
-    const materialMap = await listMaterialCatalogByOrderRowIds(
-      orgId,
-      slabs.flatMap((slab) => slab.materialOrderRowId == null ? [] : [slab.materialOrderRowId]),
+        .where(and(...slabWhereClauses))
+        .$dynamic(),
+      pagination,
     );
 
-    let result = await Promise.all(
+    if (slabs.length === 0) {
+      res.json([]);
+      return;
+    }
+
+    const { supplierOriginMap, bsMap, quoteMap, bundleMap, materialMap } =
+      await fetchSlabListRelations(orgId, slabs);
+
+    const result = await Promise.all(
       slabs.map(async (s) => {
         const formatted = await formatSlab(s, bsMap, quoteMap, bundleMap, materialMap);
         const bs = bsMap.get(s.birthstoneId);
@@ -2078,27 +2349,6 @@ router.get("/slabs", async (req, res, next) => {
         };
       }),
     );
-
-    if (parsed.data.warehouseId !== undefined) {
-      result = result.filter((s) => s.whId === parsed.data.warehouseId);
-    }
-    if (parsed.data.bundleId !== undefined) {
-      result = result.filter((s) => s.bundleId === parsed.data.bundleId);
-    }
-    if (parsed.data.availableForQuote) {
-      result = result.filter((s) => s.movementStage === 15 && s.activeQuoteId == null);
-    }
-    if (parsed.data.search) {
-      const q = parsed.data.search.toLowerCase();
-      result = result.filter(
-        (s) =>
-          s.qbrSlabId.toLowerCase().includes(q) ||
-          s.qbrRightRef.toLowerCase().includes(q) ||
-          s.birthstoneCode.toLowerCase().includes(q) ||
-          s.speciesName.toLowerCase().includes(q) ||
-          s.denCode.toLowerCase().includes(q),
-      );
-    }
 
     res.json(result);
   } catch (err) {

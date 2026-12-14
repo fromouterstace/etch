@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import {
   db,
   birthstonesTable,
@@ -63,9 +63,26 @@ router.get("/standards/stages", (_req, res) => {
 router.get("/dashboard/summary", async (req, res, next) => {
   try {
     const orgId = getTenantOrgId(req);
-    const [slabs, quotes, memos, deletions] = await Promise.all([
-      db.select().from(slabsTable).where(and(eq(slabsTable.organizationId, orgId), eq(slabsTable.status, 1))),
-      db.select().from(salesQuotesTable).where(and(eq(salesQuotesTable.organizationId, orgId), eq(salesQuotesTable.status, 1))),
+    const [slabs, quotes, memos, [deletionCountRow]] = await Promise.all([
+      db
+        .select({
+          id: slabsTable.id,
+          whId: slabsTable.whId,
+          movementStage: slabsTable.movementStage,
+          status: slabsTable.status,
+          activeQuoteId: slabsTable.activeQuoteId,
+          slabSqft: slabsTable.slabSqft,
+          sqFt: slabsTable.sqFt,
+        })
+        .from(slabsTable)
+        .where(and(eq(slabsTable.organizationId, orgId), eq(slabsTable.status, 1))),
+      db
+        .select({
+          stage: salesQuotesTable.stage,
+          totalAmount: salesQuotesTable.totalAmount,
+        })
+        .from(salesQuotesTable)
+        .where(and(eq(salesQuotesTable.organizationId, orgId), eq(salesQuotesTable.status, 1))),
       db
         .select()
         .from(movementMemosTable)
@@ -73,7 +90,7 @@ router.get("/dashboard/summary", async (req, res, next) => {
         .orderBy(desc(movementMemosTable.createdAt), desc(movementMemosTable.id))
         .limit(12),
       db
-        .select()
+        .select({ count: sql<number>`count(*)::int` })
         .from(deletionRequestsTable)
         .where(and(eq(deletionRequestsTable.organizationId, orgId), eq(deletionRequestsTable.status, "pending_keys"))),
     ]);
@@ -131,7 +148,7 @@ router.get("/dashboard/summary", async (req, res, next) => {
       activeQuotesCount: activeQuotes.length,
       pipelineQuoteValue: Math.round(pipelineQuoteValue * 100) / 100,
       paidRevenue: Math.round(paidRevenue * 100) / 100,
-      pendingDeletionsCount: deletions.length,
+      pendingDeletionsCount: Number(deletionCountRow?.count ?? 0),
       phaseCounts,
       stageCounts,
       recentMovements: memos.map(mapMemoRow),
@@ -267,8 +284,8 @@ function buildInvoiceOrderRows(input: {
   containers: Array<typeof containersTable.$inferSelect>;
   bsMap: Map<number, typeof birthstonesTable.$inferSelect>;
   canonical: CanonicalDenLookups;
-  bundlesByContainer: Map<number, Array<typeof bundlesTable.$inferSelect>>;
-  slabsByContainer: Map<number, Array<typeof slabsTable.$inferSelect>>;
+  bundleCountByContainer: Map<number, number>;
+  slabCountByContainer: Map<number, number>;
   packingListByInvoiceId: Map<number, typeof supplierPackingListsTable.$inferSelect>;
   mappedSlabCountByPackingListId: Map<number, number>;
 }): DenOrderRow[] {
@@ -285,8 +302,8 @@ function buildInvoiceOrderRows(input: {
         container,
         bsMap: input.bsMap,
         canonical: input.canonical,
-        crateCount: input.bundlesByContainer.get(container.id)?.length ?? 0,
-        slabCount: (input.slabsByContainer.get(container.id) ?? []).length,
+        crateCount: input.bundleCountByContainer.get(container.id) ?? 0,
+        slabCount: input.slabCountByContainer.get(container.id) ?? 0,
       }),
     );
     const physicalContainerRowId = resolveInvoicePhysicalContainerRowId(
@@ -340,8 +357,8 @@ function buildManualPhysicalContainerOrderRow(input: {
   groupContainers: Array<typeof containersTable.$inferSelect>;
   bsMap: Map<number, typeof birthstonesTable.$inferSelect>;
   canonical: CanonicalDenLookups;
-  bundlesByContainer: Map<number, Array<typeof bundlesTable.$inferSelect>>;
-  slabsByContainer: Map<number, Array<typeof slabsTable.$inferSelect>>;
+  bundleCountByContainer: Map<number, number>;
+  slabCountByContainer: Map<number, number>;
 }): DenOrderRow {
   const first = input.groupContainers[0]!;
   const firstLabels = resolveOrderMaterialLabels(first, input.bsMap, input.canonical);
@@ -350,8 +367,8 @@ function buildManualPhysicalContainerOrderRow(input: {
       container,
       bsMap: input.bsMap,
       canonical: input.canonical,
-      crateCount: input.bundlesByContainer.get(container.id)?.length ?? 0,
-      slabCount: (input.slabsByContainer.get(container.id) ?? []).length,
+      crateCount: input.bundleCountByContainer.get(container.id) ?? 0,
+      slabCount: input.slabCountByContainer.get(container.id) ?? 0,
     }),
   );
   const pc = input.physicalContainer;
@@ -380,8 +397,8 @@ function buildLegacyContainerOrderRows(input: {
   containers: Array<typeof containersTable.$inferSelect>;
   bsMap: Map<number, typeof birthstonesTable.$inferSelect>;
   canonical: CanonicalDenLookups;
-  bundlesByContainer: Map<number, Array<typeof bundlesTable.$inferSelect>>;
-  slabsByContainer: Map<number, Array<typeof slabsTable.$inferSelect>>;
+  bundleCountByContainer: Map<number, number>;
+  slabCountByContainer: Map<number, number>;
 }): DenOrderRow[] {
   const grouped = new Map<string, Array<typeof containersTable.$inferSelect>>();
   for (const container of input.containers.filter(isLegacyGroupedOrderContainer)) {
@@ -401,8 +418,8 @@ function buildLegacyContainerOrderRows(input: {
       groupContainers,
       bsMap: input.bsMap,
       canonical: input.canonical,
-      bundlesByContainer: input.bundlesByContainer,
-      slabsByContainer: input.slabsByContainer,
+      bundleCountByContainer: input.bundleCountByContainer,
+      slabCountByContainer: input.slabCountByContainer,
     });
   });
 }
@@ -465,12 +482,35 @@ function formatBirthstoneFields(bs: typeof birthstonesTable.$inferSelect | undef
   };
 }
 
+type DenMapSlabRow = Pick<
+  typeof slabsTable.$inferSelect,
+  | "id"
+  | "bundleId"
+  | "containerId"
+  | "birthstoneId"
+  | "slabSeq"
+  | "qbrSlabId"
+  | "qbrRightRef"
+  | "lengthIn"
+  | "widthIn"
+  | "sqFt"
+  | "salesQuotePrice"
+  | "whId"
+  | "whLocationId"
+  | "whSlot"
+  | "denCode"
+  | "originalDenCode"
+  | "movementStage"
+  | "activeQuoteId"
+  | "status"
+>;
+
 function formatDenMapSlab(
-  s: typeof slabsTable.$inferSelect,
+  s: DenMapSlabRow,
   bsMap: Map<number, typeof birthstonesTable.$inferSelect>,
-  quoteMap: Map<number, typeof salesQuotesTable.$inferSelect>,
+  quoteCodeById: Map<number, string>,
 ) {
-  const q = s.activeQuoteId ? quoteMap.get(s.activeQuoteId) : null;
+  const activeQuoteCode = s.activeQuoteId ? (quoteCodeById.get(s.activeQuoteId) ?? null) : null;
   return {
     id: s.id,
     bundleId: s.bundleId,
@@ -491,7 +531,7 @@ function formatDenMapSlab(
     movementStage: s.movementStage,
     stageLabel: getStageDef(s.movementStage).warehouseEvent,
     activeQuoteId: s.activeQuoteId ?? null,
-    activeQuoteCode: q?.quoteCode ?? null,
+    activeQuoteCode,
     status: s.status,
   };
 }
@@ -501,7 +541,7 @@ function isPhysicalDenStage(whId: number, stage: number): boolean {
 }
 
 function resolveSlotMetadata(
-  first: typeof slabsTable.$inferSelect | undefined,
+  first: DenMapSlabRow | undefined,
   firstOrder: DenOrderRow | undefined,
 ) {
   const stage = first?.movementStage ?? firstOrder?.stage ?? -2;
@@ -520,10 +560,10 @@ function resolveSlotMetadata(
 
 function buildDenMapSlot(
   denCode: string,
-  group: Array<typeof slabsTable.$inferSelect>,
+  group: DenMapSlabRow[],
   orders: DenOrderRow[],
   bsMap: Map<number, typeof birthstonesTable.$inferSelect>,
-  quoteMap: Map<number, typeof salesQuotesTable.$inferSelect>,
+  quoteCodeById: Map<number, string>,
 ) {
   return {
     denCode,
@@ -531,7 +571,7 @@ function buildDenMapSlot(
     slabCount: group.length,
     orderCount: orders.length,
     orders,
-    slabs: group.map((s) => formatDenMapSlab(s, bsMap, quoteMap)),
+    slabs: group.map((s) => formatDenMapSlab(s, bsMap, quoteCodeById)),
   };
 }
 
@@ -549,33 +589,100 @@ router.get("/dens/map", async (req, res, next) => {
     }
 
     const orgId = getTenantOrgId(req);
+    const slabWhereClauses = [
+      eq(slabsTable.organizationId, orgId),
+      eq(slabsTable.status, 1),
+      gte(slabsTable.movementStage, 8),
+    ];
+    if (parsed.data.warehouseId !== undefined) {
+      slabWhereClauses.push(eq(slabsTable.whId, parsed.data.warehouseId));
+    }
+
     const [
-      allSlabs,
+      filteredSlabs,
+      slabWhCountRows,
+      slabContainerCountRows,
       birthstones,
-      quotes,
       invoices,
       containers,
       materialOrders,
       physicalContainers,
       materialCatalog,
-      bundles,
+      bundleCountRows,
       packingLists,
-      packingListItems,
+      packingListCountRows,
       facilities,
       procurementPlans,
-      procurementPlanLines,
     ] = await Promise.all([
-      db.select().from(slabsTable).where(and(eq(slabsTable.organizationId, orgId), eq(slabsTable.status, 1))),
+      db
+        .select({
+          id: slabsTable.id,
+          bundleId: slabsTable.bundleId,
+          containerId: slabsTable.containerId,
+          birthstoneId: slabsTable.birthstoneId,
+          slabSeq: slabsTable.slabSeq,
+          qbrSlabId: slabsTable.qbrSlabId,
+          qbrRightRef: slabsTable.qbrRightRef,
+          lengthIn: slabsTable.lengthIn,
+          widthIn: slabsTable.widthIn,
+          sqFt: slabsTable.sqFt,
+          salesQuotePrice: slabsTable.salesQuotePrice,
+          whId: slabsTable.whId,
+          whLocationId: slabsTable.whLocationId,
+          whSlot: slabsTable.whSlot,
+          denCode: slabsTable.denCode,
+          originalDenCode: slabsTable.originalDenCode,
+          movementStage: slabsTable.movementStage,
+          activeQuoteId: slabsTable.activeQuoteId,
+          status: slabsTable.status,
+        })
+        .from(slabsTable)
+        .where(and(...slabWhereClauses)),
+      db
+        .select({
+          whId: slabsTable.whId,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(slabsTable)
+        .where(
+          and(
+            eq(slabsTable.organizationId, orgId),
+            eq(slabsTable.status, 1),
+            gte(slabsTable.movementStage, 8),
+          ),
+        )
+        .groupBy(slabsTable.whId),
+      db
+        .select({
+          containerId: slabsTable.containerId,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(slabsTable)
+        .where(and(eq(slabsTable.organizationId, orgId), eq(slabsTable.status, 1)))
+        .groupBy(slabsTable.containerId),
       db.select().from(birthstonesTable).where(eq(birthstonesTable.organizationId, orgId)),
-      db.select().from(salesQuotesTable).where(eq(salesQuotesTable.organizationId, orgId)),
       db.select().from(supplierInvoicesTable).where(eq(supplierInvoicesTable.organizationId, orgId)),
       db.select().from(containersTable).where(and(eq(containersTable.organizationId, orgId), eq(containersTable.status, 1))),
       db.select().from(materialOrdersTable).where(and(eq(materialOrdersTable.organizationId, orgId), eq(materialOrdersTable.status, 1))),
       db.select().from(physicalContainersTable).where(and(eq(physicalContainersTable.organizationId, orgId), eq(physicalContainersTable.status, 1))),
       listMaterialCatalog(orgId),
-      db.select().from(bundlesTable).where(and(eq(bundlesTable.organizationId, orgId), eq(bundlesTable.status, 1))),
+      db
+        .select({
+          containerId: bundlesTable.containerId,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(bundlesTable)
+        .where(and(eq(bundlesTable.organizationId, orgId), eq(bundlesTable.status, 1)))
+        .groupBy(bundlesTable.containerId),
       db.select().from(supplierPackingListsTable).where(eq(supplierPackingListsTable.organizationId, orgId)),
-      db.select().from(supplierPackingListItemsTable).where(eq(supplierPackingListItemsTable.organizationId, orgId)),
+      db
+        .select({
+          supplierPackingListId: supplierPackingListItemsTable.supplierPackingListId,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(supplierPackingListItemsTable)
+        .where(eq(supplierPackingListItemsTable.organizationId, orgId))
+        .groupBy(supplierPackingListItemsTable.supplierPackingListId),
       getOrCreateOrganizationFacilities(orgId, req.tenant?.organizationName),
       db
         .select()
@@ -586,12 +693,40 @@ router.get("/dens/map", async (req, res, next) => {
             inArray(procurementPlansTable.status, ["draft", "approved"]),
           ),
         ),
-      db.select().from(procurementPlanLinesTable).where(eq(procurementPlanLinesTable.organizationId, orgId)),
+    ]);
+
+    const activeQuoteIds = [
+      ...new Set(filteredSlabs.flatMap((s) => (s.activeQuoteId == null ? [] : [s.activeQuoteId]))),
+    ];
+    const planIds = procurementPlans.map((p) => p.id);
+    const [quotes, procurementPlanLines] = await Promise.all([
+      activeQuoteIds.length
+        ? db
+            .select({ id: salesQuotesTable.id, quoteCode: salesQuotesTable.quoteCode })
+            .from(salesQuotesTable)
+            .where(
+              and(
+                eq(salesQuotesTable.organizationId, orgId),
+                inArray(salesQuotesTable.id, activeQuoteIds),
+              ),
+            )
+        : Promise.resolve([]),
+      planIds.length
+        ? db
+            .select()
+            .from(procurementPlanLinesTable)
+            .where(
+              and(
+                eq(procurementPlanLinesTable.organizationId, orgId),
+                inArray(procurementPlanLinesTable.planId, planIds),
+              ),
+            )
+        : Promise.resolve([]),
     ]);
 
     const facilityByWhId = new Map(facilities.map((f) => [f.whId, f]));
     const bsMap = new Map(birthstones.map((b) => [b.id, b]));
-    const quoteMap = new Map(quotes.map((q) => [q.id, q]));
+    const quoteCodeById = new Map(quotes.map((q) => [q.id, q.quoteCode]));
     const canonical: CanonicalDenLookups = {
       materialOrderByLegacyId: new Map(
         materialOrders
@@ -608,15 +743,15 @@ router.get("/dens/map", async (req, res, next) => {
     const packingListByInvoiceId = new Map(
       packingLists.map((pl) => [pl.supplierInvoiceId, pl]),
     );
-    const mappedSlabCountByPackingListId = new Map<number, number>();
-    for (const item of packingListItems) {
-      mappedSlabCountByPackingListId.set(
-        item.supplierPackingListId,
-        (mappedSlabCountByPackingListId.get(item.supplierPackingListId) ?? 0) + 1,
-      );
-    }
-    const bundlesByContainer = groupByKey(bundles, (b) => b.containerId);
-    const slabsByContainer = groupByKey(allSlabs, (s) => s.containerId);
+    const mappedSlabCountByPackingListId = new Map<number, number>(
+      packingListCountRows.map((row) => [row.supplierPackingListId, Number(row.count ?? 0)]),
+    );
+    const bundleCountByContainer = new Map<number, number>(
+      bundleCountRows.map((row) => [row.containerId, Number(row.count ?? 0)]),
+    );
+    const slabCountByContainer = new Map<number, number>(
+      slabContainerCountRows.map((row) => [row.containerId, Number(row.count ?? 0)]),
+    );
     const linesByPlanId = groupByKey(procurementPlanLines, (l) => l.planId);
 
     const orderRows: DenOrderRow[] = [
@@ -625,8 +760,8 @@ router.get("/dens/map", async (req, res, next) => {
         containers,
         bsMap,
         canonical,
-        bundlesByContainer,
-        slabsByContainer,
+        bundleCountByContainer,
+        slabCountByContainer,
         packingListByInvoiceId,
         mappedSlabCountByPackingListId,
       }),
@@ -634,8 +769,8 @@ router.get("/dens/map", async (req, res, next) => {
         containers,
         bsMap,
         canonical,
-        bundlesByContainer,
-        slabsByContainer,
+        bundleCountByContainer,
+        slabCountByContainer,
       }),
       ...buildProcurementPlanOrderRows({
         procurementPlans,
@@ -644,35 +779,25 @@ router.get("/dens/map", async (req, res, next) => {
       }),
     ];
 
-    const inventoryRollups = buildInventoryRollups({
+    const orderRollups = buildInventoryRollups({
       orders: orderRows.map((order) => ({ id: order.id, denCode: order.denCode, status: 1 })),
-      slabs: allSlabs
-        .filter((slab) => slab.movementStage >= 8)
-        .map((slab) => ({
-          id: slab.id,
-          whId: slab.whId,
-          movementStage: slab.movementStage,
-          status: slab.status,
-          sqFt: slab.slabSqft ?? slab.sqFt,
-        })),
+      slabs: [],
     });
-    const warehouses = inventoryRollups.byWarehouse.map(({ whId, slabCount, physicalOrderCount }) => {
+    const slabCountByWhId = new Map<number, number>(
+      slabWhCountRows.map((row) => [row.whId, Number(row.count ?? 0)]),
+    );
+    const warehouses = orderRollups.byWarehouse.map(({ whId, physicalOrderCount }) => {
       const fac = facilityByWhId.get(whId);
       return {
         whId,
         name: fac ? `${fac.name} (${fac.code})` : (WAREHOUSE_NAMES[whId] ?? `Warehouse ${whId}`),
-        slabCount,
+        slabCount: slabCountByWhId.get(whId) ?? 0,
         orderCount: physicalOrderCount,
       };
     });
 
     // Supplier orders stay grouped through the HOU unpack hold at stage 7.
     // Loose slabs enter the warehouse map only after stage 8 assigns a HOU den.
-    const slabs = allSlabs.filter((slab) => slab.movementStage >= 8);
-    const filteredSlabs =
-      parsed.data.warehouseId !== undefined
-        ? slabs.filter((s) => s.whId === parsed.data.warehouseId)
-        : slabs;
     const slotGroups = groupByKey(filteredSlabs, (s) => s.denCode);
 
     const filteredOrderRows =
@@ -689,7 +814,7 @@ router.get("/dens/map", async (req, res, next) => {
           slotGroups.get(denCode) ?? [],
           filteredOrdersByDen.get(denCode) ?? [],
           bsMap,
-          quoteMap,
+          quoteCodeById,
         ),
       )
       .sort((a, b) => a.whId - b.whId || a.denCode.localeCompare(b.denCode));

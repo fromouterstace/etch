@@ -3329,3 +3329,40 @@ CREATE POLICY tenant_isolation_policy ON sales.quote_edit_events
       AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
     )
   );
+
+-- =============================================================================
+-- 0026: Composite performance indexes for hot multi-tenant queries
+-- =============================================================================
+CREATE INDEX IF NOT EXISTS org_memberships_user_active_idx
+  ON tenants.organization_memberships (user_id, is_active);
+
+CREATE INDEX IF NOT EXISTS slabs_org_active_quote_idx
+  ON inventory.slabs (organization_id, active_quote_id)
+  WHERE active_quote_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS slabs_org_status_wh_stage_idx
+  ON inventory.slabs (organization_id, status, wh_id, movement_stage);
+
+CREATE INDEX IF NOT EXISTS slabs_org_container_idx
+  ON inventory.slabs (organization_id, container_id);
+
+CREATE INDEX IF NOT EXISTS slabs_org_material_order_idx
+  ON inventory.slabs (organization_id, material_order_row_id);
+
+CREATE INDEX IF NOT EXISTS sales_quotes_org_status_created_idx
+  ON sales.sales_quotes (organization_id, status, created_at);
+
+CREATE INDEX IF NOT EXISTS sales_quotes_org_rep_idx
+  ON sales.sales_quotes (organization_id, sales_rep_user_id);
+
+CREATE INDEX IF NOT EXISTS payment_transactions_org_invoice_idx
+  ON payments.payment_transactions (organization_id, sales_invoice_id);
+
+CREATE INDEX IF NOT EXISTS payment_transactions_org_quote_idx
+  ON payments.payment_transactions (organization_id, sales_quote_id);
+
+CREATE INDEX IF NOT EXISTS movement_memos_org_created_idx
+  ON operations.movement_memos (organization_id, created_at);
+
+CREATE INDEX IF NOT EXISTS deletion_requests_org_status_idx
+  ON tenants.deletion_requests (organization_id, status);

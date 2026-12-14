@@ -1,16 +1,16 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import {
   db,
   birthstonesTable,
   bundlesTable,
   containersTable,
+  materialOrderCodesTable,
   materialOrdersTable,
   ordersTable,
   physicalContainersTable,
   slabsTable,
   supplierInvoicesTable,
 } from "@workspace/db";
-import { listMaterialCatalog } from "./material-catalog";
 
 export interface InventoryRollupOrder {
   id: number;
@@ -150,58 +150,260 @@ export function buildInventoryRollups(input: InventoryRollupInput) {
   };
 }
 
+type BundleRollupAggRow = {
+  whId: number;
+  materialOrderRowId: number | null;
+  containerId: number;
+  bundleCount: number;
+};
+
+type SlabRollupAggRow = {
+  whId: number;
+  movementStage: number;
+  materialOrderRowId: number | null;
+  containerId: number;
+  slabCount: number;
+  squareFeet: number;
+};
+
+function queryBundleRollupAggs(organizationId: number, hasSupplierFilter: boolean) {
+  if (hasSupplierFilter) {
+    return db
+      .select({
+        whId: bundlesTable.whId,
+        materialOrderRowId: bundlesTable.materialOrderRowId,
+        containerId: bundlesTable.containerId,
+        bundleCount: sql<number>`count(*)::int`,
+      })
+      .from(bundlesTable)
+      .where(and(eq(bundlesTable.organizationId, organizationId), eq(bundlesTable.status, 1)))
+      .groupBy(bundlesTable.whId, bundlesTable.materialOrderRowId, bundlesTable.containerId);
+  }
+  return db
+    .select({
+      whId: bundlesTable.whId,
+      materialOrderRowId: sql<number | null>`null`,
+      containerId: sql<number>`0`,
+      bundleCount: sql<number>`count(*)::int`,
+    })
+    .from(bundlesTable)
+    .where(and(eq(bundlesTable.organizationId, organizationId), eq(bundlesTable.status, 1)))
+    .groupBy(bundlesTable.whId);
+}
+
+function querySlabRollupAggs(organizationId: number, hasSupplierFilter: boolean) {
+  if (hasSupplierFilter) {
+    return db
+      .select({
+        whId: slabsTable.whId,
+        movementStage: slabsTable.movementStage,
+        materialOrderRowId: slabsTable.materialOrderRowId,
+        containerId: slabsTable.containerId,
+        slabCount: sql<number>`count(*)::int`,
+        squareFeet: sql<number>`coalesce(sum(coalesce(${slabsTable.slabSqft}, ${slabsTable.sqFt})), 0)::double precision`,
+      })
+      .from(slabsTable)
+      .where(and(eq(slabsTable.organizationId, organizationId), eq(slabsTable.status, 1)))
+      .groupBy(
+        slabsTable.whId,
+        slabsTable.movementStage,
+        slabsTable.materialOrderRowId,
+        slabsTable.containerId,
+      );
+  }
+  return db
+    .select({
+      whId: slabsTable.whId,
+      movementStage: slabsTable.movementStage,
+      materialOrderRowId: sql<number | null>`null`,
+      containerId: sql<number>`0`,
+      slabCount: sql<number>`count(*)::int`,
+      squareFeet: sql<number>`coalesce(sum(coalesce(${slabsTable.slabSqft}, ${slabsTable.sqFt})), 0)::double precision`,
+    })
+    .from(slabsTable)
+    .where(and(eq(slabsTable.organizationId, organizationId), eq(slabsTable.status, 1)))
+    .groupBy(slabsTable.whId, slabsTable.movementStage);
+}
+
+function resolveAggSupplier(
+  row: { materialOrderRowId: number | null; containerId: number },
+  supplierByMaterialOrderId: Map<number, string | null>,
+  supplierByLegacyRowId: Map<number, string | null>,
+): string | null {
+  return row.materialOrderRowId != null
+    ? (supplierByMaterialOrderId.get(row.materialOrderRowId) ?? null)
+    : (supplierByLegacyRowId.get(row.containerId) ?? null);
+}
+
+function mergeSqlRollupAggs(input: {
+  baseRollups: ReturnType<typeof buildInventoryRollups>;
+  bundleAggs: BundleRollupAggRow[];
+  slabAggs: SlabRollupAggRow[];
+  hasSupplierFilter: boolean;
+  matchesSupplier: (code?: string | null) => boolean;
+  supplierByMaterialOrderId: Map<number, string | null>;
+  supplierByLegacyRowId: Map<number, string | null>;
+}) {
+  const warehouseById = new Map(input.baseRollups.byWarehouse.map((row) => [row.whId, row]));
+  let totalBundles = 0;
+  for (const row of input.bundleAggs) {
+    if (
+      input.hasSupplierFilter &&
+      !input.matchesSupplier(
+        resolveAggSupplier(row, input.supplierByMaterialOrderId, input.supplierByLegacyRowId),
+      )
+    ) {
+      continue;
+    }
+    const count = Number(row.bundleCount ?? 0);
+    totalBundles += count;
+    const wh = warehouseById.get(row.whId);
+    if (wh) wh.bundleCount += count;
+  }
+
+  let totalSlabs = 0;
+  let totalSquareFeet = 0;
+  const stageCounts = new Map<number, number>();
+  for (const row of input.slabAggs) {
+    if (
+      input.hasSupplierFilter &&
+      !input.matchesSupplier(
+        resolveAggSupplier(row, input.supplierByMaterialOrderId, input.supplierByLegacyRowId),
+      )
+    ) {
+      continue;
+    }
+    const count = Number(row.slabCount ?? 0);
+    const area = Number(row.squareFeet ?? 0);
+    totalSlabs += count;
+    totalSquareFeet += area;
+    stageCounts.set(row.movementStage, (stageCounts.get(row.movementStage) ?? 0) + count);
+    const wh = warehouseById.get(row.whId);
+    if (wh) {
+      wh.slabCount += count;
+      wh.squareFeet = roundArea(wh.squareFeet + area);
+    }
+  }
+
+  return {
+    ...input.baseRollups,
+    totalBundles,
+    totalSlabs,
+    totalSquareFeet: roundArea(totalSquareFeet),
+    byStage: Array.from(stageCounts, ([stage, count]) => ({ stage, count })).sort(
+      (left, right) => left.stage - right.stage,
+    ),
+  };
+}
+
 export async function loadTenantInventoryRollups(organizationId: number, supplierCode?: string) {
+  const wantedSuppliers = new Set(
+    (supplierCode ?? "")
+      .split(",")
+      .map((code) => normalizedSupplierCode(code))
+      .filter((code): code is string => Boolean(code)),
+  );
+  const hasSupplierFilter = wantedSuppliers.size > 0;
+  const matchesSupplier = (code?: string | null) =>
+    !hasSupplierFilter || wantedSuppliers.has(normalizedSupplierCode(code) ?? "");
+
   const [
     orders,
     canonicalMaterialOrders,
     legacyMaterialOrders,
     physicalContainers,
-    bundles,
-    slabs,
+    bundleAggs,
+    slabAggs,
     birthstones,
     invoices,
-    catalog,
+    materialOrderCodes,
   ] = await Promise.all([
-    db.select().from(ordersTable).where(and(
-      eq(ordersTable.organizationId, organizationId),
-      eq(ordersTable.status, 1),
-    )),
-    db.select().from(materialOrdersTable).where(and(
-      eq(materialOrdersTable.organizationId, organizationId),
-      eq(materialOrdersTable.status, 1),
-    )),
-    db.select().from(containersTable).where(and(
-      eq(containersTable.organizationId, organizationId),
-      eq(containersTable.status, 1),
-    )),
-    db.select().from(physicalContainersTable).where(eq(physicalContainersTable.organizationId, organizationId)),
-    db.select().from(bundlesTable).where(and(
-      eq(bundlesTable.organizationId, organizationId),
-      eq(bundlesTable.status, 1),
-    )),
-    db.select().from(slabsTable).where(and(
-      eq(slabsTable.organizationId, organizationId),
-      eq(slabsTable.status, 1),
-    )),
-    db.select().from(birthstonesTable).where(eq(birthstonesTable.organizationId, organizationId)),
-    db.select({
-      id: supplierInvoicesTable.id,
-      orderId: supplierInvoicesTable.orderId,
-    }).from(supplierInvoicesTable).where(eq(supplierInvoicesTable.organizationId, organizationId)),
-    listMaterialCatalog(organizationId),
+    db
+      .select({
+        id: ordersTable.id,
+        denCode: ordersTable.denCode,
+        status: ordersTable.status,
+        supplierCode: ordersTable.supplierCode,
+      })
+      .from(ordersTable)
+      .where(and(eq(ordersTable.organizationId, organizationId), eq(ordersTable.status, 1))),
+    db
+      .select({
+        id: materialOrdersTable.id,
+        orderRowId: materialOrdersTable.orderRowId,
+        physicalContainerRowId: materialOrdersTable.physicalContainerRowId,
+        legacyContainerRowId: materialOrdersTable.legacyContainerRowId,
+        materialOrderId: materialOrdersTable.materialOrderId,
+        materialOrderCode: materialOrdersTable.materialOrderCode,
+        status: materialOrdersTable.status,
+      })
+      .from(materialOrdersTable)
+      .where(and(eq(materialOrdersTable.organizationId, organizationId), eq(materialOrdersTable.status, 1))),
+    db
+      .select({
+        id: containersTable.id,
+        orderId: containersTable.orderId,
+        supplierInvoiceId: containersTable.supplierInvoiceId,
+        containerNumber: containersTable.containerNumber,
+        vendorInvoiceNumber: containersTable.vendorInvoiceNumber,
+        denCode: containersTable.denCode,
+        whId: containersTable.whId,
+        status: containersTable.status,
+        birthstoneId: containersTable.birthstoneId,
+      })
+      .from(containersTable)
+      .where(and(eq(containersTable.organizationId, organizationId), eq(containersTable.status, 1))),
+    db
+      .select({
+        id: physicalContainersTable.id,
+        containerId: physicalContainersTable.containerId,
+        vendorInvoiceNumber: physicalContainersTable.vendorInvoiceNumber,
+        denCode: physicalContainersTable.denCode,
+      })
+      .from(physicalContainersTable)
+      .where(eq(physicalContainersTable.organizationId, organizationId)),
+    queryBundleRollupAggs(organizationId, hasSupplierFilter),
+    querySlabRollupAggs(organizationId, hasSupplierFilter),
+    db
+      .select({
+        id: birthstonesTable.id,
+        supplierId: birthstonesTable.supplierId,
+      })
+      .from(birthstonesTable)
+      .where(eq(birthstonesTable.organizationId, organizationId)),
+    db
+      .select({
+        id: supplierInvoicesTable.id,
+        orderId: supplierInvoicesTable.orderId,
+      })
+      .from(supplierInvoicesTable)
+      .where(eq(supplierInvoicesTable.organizationId, organizationId)),
+    db
+      .select({
+        materialOrderCode: materialOrderCodesTable.materialOrderCode,
+        stoneSupplierId: materialOrderCodesTable.stoneSupplierId,
+      })
+      .from(materialOrderCodesTable)
+      .where(eq(materialOrderCodesTable.organizationId, organizationId)),
   ]);
+
   const physicalContainerById = new Map(physicalContainers.map((row) => [row.id, row]));
-  const materialByCode = new Map(catalog.map((row) => [row.materialOrderCode, row]));
+  const supplierByOrderCode = new Map(
+    materialOrderCodes.map((row) => [row.materialOrderCode, row.stoneSupplierId]),
+  );
+  const birthstoneSupplierById = new Map(
+    birthstones.map((stone) => [stone.id, stone.supplierId]),
+  );
   const supplierByLegacyRowId = new Map(
     legacyMaterialOrders.map((row) => [
       row.id,
-      birthstones.find((stone) => stone.id === row.birthstoneId)?.supplierId ?? null,
+      birthstoneSupplierById.get(row.birthstoneId) ?? null,
     ]),
   );
   const supplierByMaterialOrderId = new Map(
     canonicalMaterialOrders.map((row) => [
       row.id,
-      materialByCode.get(row.materialOrderCode)?.stoneSupplierId ?? null,
+      supplierByOrderCode.get(row.materialOrderCode) ?? null,
     ]),
   );
   const canonicalByLegacyRowId = new Map(
@@ -213,13 +415,8 @@ export async function loadTenantInventoryRollups(organizationId: number, supplie
     (row) => !canonicalByLegacyRowId.has(row.id),
   );
   const orderIdByInvoiceId = new Map(invoices.map((row) => [row.id, row.orderId]));
-  const supplierByBundleId = new Map(bundles.map((row) => [
-    row.id,
-    row.materialOrderRowId != null
-      ? supplierByMaterialOrderId.get(row.materialOrderRowId) ?? null
-      : supplierByLegacyRowId.get(row.containerId) ?? null,
-  ]));
-  const materialOrderRows = [
+
+  const materialOrderRows: InventoryRollupMaterialOrder[] = [
     ...canonicalMaterialOrders.map((row) => {
       const physicalContainer = row.physicalContainerRowId == null
         ? undefined
@@ -250,32 +447,22 @@ export async function loadTenantInventoryRollups(organizationId: number, supplie
     })),
   ];
 
-  return buildInventoryRollups({
+  const baseRollups = buildInventoryRollups({
     supplierCode,
-    orders: orders.map((row) => ({
-      id: row.id,
-      denCode: row.denCode,
-      status: row.status,
-      supplierCode: row.supplierCode,
-    })),
+    orders,
     materialOrders: materialOrderRows,
-    bundles: bundles.map((row) => ({
-      id: row.id,
-      containerId: row.containerId,
-      whId: row.whId,
-      status: row.status,
-      supplierCode: supplierByBundleId.get(row.id),
-    })),
-    slabs: slabs.map((row) => ({
-      id: row.id,
-      whId: row.whId,
-      movementStage: row.movementStage,
-      status: row.status,
-      sqFt: row.slabSqft ?? row.sqFt,
-      supplierCode: row.materialOrderRowId != null
-        ? supplierByMaterialOrderId.get(row.materialOrderRowId) ?? null
-        : supplierByLegacyRowId.get(row.containerId) ?? null,
-    })),
+    bundles: [],
+    slabs: [],
+  });
+
+  return mergeSqlRollupAggs({
+    baseRollups,
+    bundleAggs,
+    slabAggs,
+    hasSupplierFilter,
+    matchesSupplier,
+    supplierByMaterialOrderId,
+    supplierByLegacyRowId,
   });
 }
 

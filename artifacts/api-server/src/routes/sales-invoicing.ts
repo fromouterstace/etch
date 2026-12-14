@@ -7,10 +7,9 @@ import {
   RecordInvoicePaymentParams,
   RecordInvoicePaymentResponse,
 } from "@workspace/api-zod";
-import { and, desc, eq, inArray, isNotNull, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import {
   db,
-  movementMemosTable,
   quoteLineItemsTable,
   salesInvoiceItemsTable,
   salesInvoicesTable,
@@ -25,6 +24,8 @@ import {
 import {
   claimReservedSlabRow,
   lockAvailableShowroomSlabs,
+  recordSlabMemo,
+  recordSlabMemosBatch,
   releaseReservedSlabRow,
 } from "../lib/slab-reservation";
 import {
@@ -81,46 +82,6 @@ async function resolveRepProfile(salesRepUserId: string, organizationId: number)
     ? deriveThreeLetterInitials(user.initials, user.fullName)
     : extractInitialsFromUserCode(salesRepUserId);
   return { fullName, initials };
-}
-
-async function recordSlabMemo(input: {
-  organizationId: number;
-  slabId: number;
-  slabRef: string;
-  fromDen: string;
-  toDen: string;
-  fromStage: number;
-  toStage: number;
-  eventLabel: string;
-  performedBy: string;
-  notes?: string | null;
-}) {
-  const existing = await db
-    .select({ id: movementMemosTable.id })
-    .from(movementMemosTable)
-    .where(
-      and(
-        eq(movementMemosTable.organizationId, input.organizationId),
-        eq(movementMemosTable.entityType, "slab"),
-        eq(movementMemosTable.entityId, input.slabId),
-      ),
-    );
-  await db.insert(movementMemosTable).values({
-    organizationId: input.organizationId,
-    entityType: "slab",
-    entityId: input.slabId,
-    entityRef: input.slabRef,
-    version: existing.length + 1,
-    fromDen: input.fromDen,
-    toDen: input.toDen,
-    fromStage: input.fromStage,
-    toStage: input.toStage,
-    eventLabel: input.eventLabel,
-    performedBy: input.performedBy,
-    isRollback: false,
-    qaConfirmed: true,
-    notes: input.notes ?? null,
-  });
 }
 
 function formatQuoteShipToAndDeposit(quote: typeof salesQuotesTable.$inferSelect) {
@@ -281,54 +242,73 @@ async function buildInvoiceQuoteDetail(quoteId: number, organizationId: number) 
   };
 }
 
+async function fetchPagedSalesInvoices(
+  organizationId: number,
+  query: Record<string, unknown>,
+) {
+  const rawLimit = query.limit !== undefined ? Number(query.limit) : NaN;
+  const rawOffset = query.offset !== undefined ? Number(query.offset) : NaN;
+  const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 1000) : undefined;
+  const offset = Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : undefined;
+  let dbQuery = db
+    .select()
+    .from(salesInvoicesTable)
+    .where(eq(salesInvoicesTable.organizationId, organizationId))
+    .orderBy(desc(salesInvoicesTable.issuedAt), desc(salesInvoicesTable.id))
+    .$dynamic();
+  if (limit !== undefined) dbQuery = dbQuery.limit(limit);
+  if (offset !== undefined) dbQuery = dbQuery.offset(offset);
+  return dbQuery;
+}
+
 router.get("/invoices", async (req, res, next): Promise<void> => {
   try {
     const organizationId = req.tenant!.organizationId;
-    const invoices = await db
-      .select()
-      .from(salesInvoicesTable)
-      .where(eq(salesInvoicesTable.organizationId, organizationId))
-      .orderBy(desc(salesInvoicesTable.issuedAt), desc(salesInvoicesTable.id));
-    const quoteIds = invoices.map((invoice) => invoice.sourceQuoteId);
-    const quotes = quoteIds.length
-      ? await db
-          .select({
-            id: salesQuotesTable.id,
-            stage: salesQuotesTable.stage,
-          })
-          .from(salesQuotesTable)
-          .where(
-            and(
-              eq(salesQuotesTable.organizationId, organizationId),
-              inArray(salesQuotesTable.id, quoteIds),
-            ),
-          )
-      : [];
+    const pagedInvoices = await fetchPagedSalesInvoices(
+      organizationId,
+      req.query as Record<string, unknown>,
+    );
+    const quoteIds = pagedInvoices.map((invoice) => invoice.sourceQuoteId);
+    const invoiceIds = pagedInvoices.map((invoice) => invoice.id);
+    const [quotes, invoiceItemCounts] = await Promise.all([
+      quoteIds.length
+        ? db
+            .select({
+              id: salesQuotesTable.id,
+              stage: salesQuotesTable.stage,
+            })
+            .from(salesQuotesTable)
+            .where(
+              and(
+                eq(salesQuotesTable.organizationId, organizationId),
+                inArray(salesQuotesTable.id, quoteIds),
+              ),
+            )
+        : Promise.resolve([]),
+      invoiceIds.length
+        ? db
+            .select({
+              invoiceId: salesInvoiceItemsTable.invoiceId,
+              slabCount: sql<number>`count(*)::int`,
+            })
+            .from(salesInvoiceItemsTable)
+            .where(
+              and(
+                eq(salesInvoiceItemsTable.organizationId, organizationId),
+                inArray(salesInvoiceItemsTable.invoiceId, invoiceIds),
+                eq(salesInvoiceItemsTable.lineType, "inventory"),
+                isNotNull(salesInvoiceItemsTable.slabId),
+              ),
+            )
+            .groupBy(salesInvoiceItemsTable.invoiceId)
+        : Promise.resolve([]),
+    ]);
     const quoteStages = new Map(quotes.map((quote) => [quote.id, quote.stage]));
-    const invoiceIds = invoices.map((invoice) => invoice.id);
-    const invoiceItems = invoiceIds.length
-      ? await db
-          .select({
-            invoiceId: salesInvoiceItemsTable.invoiceId,
-            lineType: salesInvoiceItemsTable.lineType,
-            slabId: salesInvoiceItemsTable.slabId,
-          })
-          .from(salesInvoiceItemsTable)
-          .where(
-            and(
-              eq(salesInvoiceItemsTable.organizationId, organizationId),
-              inArray(salesInvoiceItemsTable.invoiceId, invoiceIds),
-            ),
-          )
-      : [];
-    const slabCounts = new Map<number, number>();
-    for (const item of invoiceItems) {
-      if (item.lineType === "inventory" && item.slabId != null) {
-        slabCounts.set(item.invoiceId, (slabCounts.get(item.invoiceId) ?? 0) + 1);
-      }
-    }
+    const slabCounts = new Map<number, number>(
+      invoiceItemCounts.map((row) => [row.invoiceId, Number(row.slabCount ?? 0)]),
+    );
     res.json(ListSalesInvoicesResponse.parse({
-      invoices: invoices.map((invoice) => ({
+      invoices: pagedInvoices.map((invoice) => ({
         id: invoice.id,
         sourceQuoteId: invoice.sourceQuoteId,
         invoiceCode: invoice.invoiceCode,
@@ -506,18 +486,20 @@ async function transitionPaidInvoiceSlabsToSold(input: {
         inArray(slabsTable.movementStage, [17, 18]),
       ),
     );
-  for (const slab of slabsToSell) {
-    await db
-      .update(slabsTable)
-      .set({ whId: 3, whLocationId: 0, whSlot: 0, denCode: "3.0.0", movementStage: 19 })
-      .where(
-        and(
-          eq(slabsTable.id, slab.id),
-          eq(slabsTable.organizationId, input.organizationId),
-        ),
-      );
-    await recordSlabMemo({
-      organizationId: input.organizationId,
+  if (slabsToSell.length === 0) return;
+  const sellIds = slabsToSell.map((slab) => slab.id);
+  await db
+    .update(slabsTable)
+    .set({ whId: 3, whLocationId: 0, whSlot: 0, denCode: "3.0.0", movementStage: 19 })
+    .where(
+      and(
+        eq(slabsTable.organizationId, input.organizationId),
+        inArray(slabsTable.id, sellIds),
+      ),
+    );
+  await recordSlabMemosBatch(
+    input.organizationId,
+    slabsToSell.map((slab) => ({
       slabId: slab.id,
       slabRef: slab.qbrSlabId,
       fromDen: slab.denCode,
@@ -527,8 +509,8 @@ async function transitionPaidInvoiceSlabsToSold(input: {
       eventLabel: `SOLD: Sales invoice ${input.invoice.invoiceCode} paid in full`,
       performedBy: input.recordedBy,
       notes: `Invoice ${input.invoice.invoiceCode} reached its full paid amount.`,
-    });
-  }
+    })),
+  );
 }
 
 function parsePaymentInput(
@@ -1012,15 +994,21 @@ async function moveSlabsToInvoiceDen(input: {
   clientName: string;
   performedBy: string;
 }): Promise<void> {
+  if (input.attachedSlabs.length === 0) return;
   const invoiceDen = input.resolvedInvoiceDen.denCode;
-  for (const slab of input.attachedSlabs) {
-    await db
-      .update(slabsTable)
-      .set({ movementStage: 17 })
-      .where(and(eq(slabsTable.id, slab.id), eq(slabsTable.organizationId, input.organizationId)));
-
-    await recordSlabMemo({
-      organizationId: input.organizationId,
+  const slabIds = input.attachedSlabs.map((slab) => slab.id);
+  await db
+    .update(slabsTable)
+    .set({ movementStage: 17 })
+    .where(
+      and(
+        eq(slabsTable.organizationId, input.organizationId),
+        inArray(slabsTable.id, slabIds),
+      ),
+    );
+  await recordSlabMemosBatch(
+    input.organizationId,
+    input.attachedSlabs.map((slab) => ({
       slabId: slab.id,
       slabRef: slab.qbrSlabId,
       fromDen: slab.denCode,
@@ -1030,8 +1018,8 @@ async function moveSlabsToInvoiceDen(input: {
       eventLabel: `Finalized Sales Invoice ${input.invoiceCode} — Reserved at Bay ${slab.denCode} (${invoiceDen})`,
       performedBy: input.performedBy,
       notes: `Converted from Sales Quote ${input.quoteCode} (${input.attachedSlabs.length} slab(s)) for ${input.clientName}.`,
-    });
-  }
+    })),
+  );
 }
 
 async function deliverFinalizedInvoiceEmail(input: {

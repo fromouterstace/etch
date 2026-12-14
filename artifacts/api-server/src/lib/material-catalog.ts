@@ -72,7 +72,15 @@ const materialCatalogSelection = {
 export async function listMaterialCatalog(
   organizationId: number,
   executor: DatabaseExecutor = db,
+  materialOrderCodes?: string[],
 ): Promise<MaterialCatalogEntry[]> {
+  const normalizedCodes = materialOrderCodes
+    ? [...new Set(materialOrderCodes.map((code) => code.trim().toUpperCase()).filter(Boolean))]
+    : null;
+  if (normalizedCodes && normalizedCodes.length === 0) {
+    return [];
+  }
+
   return executor
     .select(materialCatalogSelection)
     .from(materialOrderCodesTable)
@@ -99,7 +107,14 @@ export async function listMaterialCatalog(
       stoneFinishesTable,
       eq(stoneFinishesTable.stoneFinishId, materialCodesTable.stoneFinishId),
     )
-    .where(eq(materialOrderCodesTable.organizationId, organizationId))
+    .where(
+      normalizedCodes
+        ? and(
+            eq(materialOrderCodesTable.organizationId, organizationId),
+            inArray(materialOrderCodesTable.materialOrderCode, normalizedCodes),
+          )
+        : eq(materialOrderCodesTable.organizationId, organizationId),
+    )
     .orderBy(materialOrderCodesTable.materialOrderCode);
 }
 
@@ -108,9 +123,10 @@ export async function getMaterialCatalogEntry(
   materialOrderCode: string,
   executor: DatabaseExecutor = db,
 ): Promise<MaterialCatalogEntry | undefined> {
-  const rows = await listMaterialCatalog(organizationId, executor);
   const normalized = materialOrderCode.trim().toUpperCase();
-  return rows.find((row) => row.materialOrderCode === normalized);
+  if (!normalized) return undefined;
+  const [entry] = await listMaterialCatalog(organizationId, executor, [normalized]);
+  return entry;
 }
 
 export async function listMaterialCatalogByOrderRowIds(
@@ -120,26 +136,49 @@ export async function listMaterialCatalogByOrderRowIds(
 ): Promise<Map<number, MaterialCatalogEntry>> {
   const ids = [...new Set(materialOrderRowIds)];
   if (ids.length === 0) return new Map();
-  const [orders, catalog] = await Promise.all([
-    executor
-      .select({
-        id: materialOrdersTable.id,
-        materialOrderCode: materialOrdersTable.materialOrderCode,
-      })
-      .from(materialOrdersTable)
-      .where(and(
+  const rows = await executor
+    .select({
+      orderRowId: materialOrdersTable.id,
+      ...materialCatalogSelection,
+    })
+    .from(materialOrdersTable)
+    .innerJoin(
+      materialOrderCodesTable,
+      and(
+        eq(materialOrderCodesTable.organizationId, materialOrdersTable.organizationId),
+        eq(materialOrderCodesTable.materialOrderCode, materialOrdersTable.materialOrderCode),
+      ),
+    )
+    .innerJoin(
+      stoneSuppliersTable,
+      and(
+        eq(stoneSuppliersTable.organizationId, materialOrderCodesTable.organizationId),
+        eq(stoneSuppliersTable.stoneSupplierId, materialOrderCodesTable.stoneSupplierId),
+      ),
+    )
+    .innerJoin(
+      materialCodesTable,
+      eq(materialCodesTable.materialCode, materialOrderCodesTable.materialCode),
+    )
+    .innerJoin(
+      stoneClassesTable,
+      eq(stoneClassesTable.stoneClassId, materialCodesTable.stoneClassId),
+    )
+    .innerJoin(
+      stoneSpeciesTable,
+      eq(stoneSpeciesTable.stoneSpeciesId, materialCodesTable.stoneSpeciesId),
+    )
+    .innerJoin(
+      stoneFinishesTable,
+      eq(stoneFinishesTable.stoneFinishId, materialCodesTable.stoneFinishId),
+    )
+    .where(
+      and(
         eq(materialOrdersTable.organizationId, organizationId),
         inArray(materialOrdersTable.id, ids),
-      )),
-    listMaterialCatalog(organizationId, executor),
-  ]);
-  const catalogByCode = new Map(catalog.map((entry) => [entry.materialOrderCode, entry]));
-  return new Map(
-    orders.flatMap((order) => {
-      const entry = catalogByCode.get(order.materialOrderCode);
-      return entry ? [[order.id, entry] as const] : [];
-    }),
-  );
+      ),
+    );
+  return new Map(rows.map(({ orderRowId, ...entry }) => [orderRowId, entry]));
 }
 
 export async function loadSlabMaterialDetails(
@@ -262,9 +301,7 @@ export async function ensureMaterialCatalogEntry(
     })
     .onConflictDoNothing();
 
-  const [entry] = await listMaterialCatalog(input.organizationId, tx).then((rows) =>
-    rows.filter((row) => row.materialOrderCode === materialOrderCode).slice(0, 1),
-  );
+  const [entry] = await listMaterialCatalog(input.organizationId, tx, [materialOrderCode]);
   if (!entry) {
     throw new Error(`Failed to resolve material_order_code ${materialOrderCode} after creation.`);
   }

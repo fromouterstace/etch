@@ -44,6 +44,12 @@ export const salesQuotesTable = salesSchema.table(
   (table) => [
     uniqueIndex("sales_quotes_org_code_uidx").on(table.organizationId, table.quoteCode),
     unique("sales_quotes_org_id_uq").on(table.organizationId, table.id),
+    index("sales_quotes_org_status_created_idx").on(
+      table.organizationId,
+      table.status,
+      table.createdAt,
+    ),
+    index("sales_quotes_org_rep_idx").on(table.organizationId, table.salesRepUserId),
     foreignKey({
       columns: [table.organizationId, table.clientId],
       foreignColumns: [clientsTable.organizationId, clientsTable.id],

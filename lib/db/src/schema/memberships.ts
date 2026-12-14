@@ -1,5 +1,6 @@
 import {
   boolean,
+  index,
   integer,
   serial,
   text,
@@ -35,6 +36,7 @@ export const organizationMembershipsTable = tenantsSchema.table(
   },
   (table) => [
     uniqueIndex("org_memberships_org_user_unique").on(table.organizationId, table.userId),
+    index("org_memberships_user_active_idx").on(table.userId, table.isActive),
   ],
 );
 

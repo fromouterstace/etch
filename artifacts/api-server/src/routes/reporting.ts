@@ -1,5 +1,5 @@
 import { Router, type IRouter, type Request } from "express";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
 import {
   db,
   slabsTable,
@@ -26,6 +26,7 @@ import { listMaterialCatalog } from "../lib/material-catalog";
 import {
   buildBusinessReport,
   buildReportingCsv,
+  resolveReportWindow,
   type ReportExportSection,
   type ReportingFilters,
 } from "../lib/reporting";
@@ -58,6 +59,15 @@ async function loadTenantReport(req: Request) {
   const orgId = getTenantOrgId(req);
   const orgName = req.tenant?.organizationName ?? "Organization";
   const filters = parseFilters(req);
+  const reportWindow = resolveReportWindow(filters);
+  const memoMinDate = reportWindow.previousFrom ?? reportWindow.from;
+  const memoWhereClauses = [
+    eq(movementMemosTable.organizationId, orgId),
+    lte(movementMemosTable.createdAt, reportWindow.to),
+  ];
+  if (memoMinDate) {
+    memoWhereClauses.push(gte(movementMemosTable.createdAt, memoMinDate));
+  }
 
   const [
     facilities,
@@ -79,48 +89,183 @@ async function loadTenantReport(req: Request) {
   ] = await Promise.all([
     getOrCreateOrganizationFacilities(orgId, orgName),
     db
-      .select()
+      .select({
+        id: slabsTable.id,
+        containerId: slabsTable.containerId,
+        birthstoneId: slabsTable.birthstoneId,
+        qbrSlabId: slabsTable.qbrSlabId,
+        slabSqft: slabsTable.slabSqft,
+        sqFt: slabsTable.sqFt,
+        salesQuotePrice: slabsTable.salesQuotePrice,
+        whId: slabsTable.whId,
+        denCode: slabsTable.denCode,
+        movementStage: slabsTable.movementStage,
+        activeQuoteId: slabsTable.activeQuoteId,
+        status: slabsTable.status,
+        createdAt: slabsTable.createdAt,
+      })
       .from(slabsTable)
       .where(and(eq(slabsTable.organizationId, orgId), eq(slabsTable.status, 1))),
     db
-      .select()
+      .select({
+        id: containersTable.id,
+        containerNumber: containersTable.containerNumber,
+        birthstoneId: containersTable.birthstoneId,
+        supplierInvoiceId: containersTable.supplierInvoiceId,
+        whId: containersTable.whId,
+        movementStage: containersTable.movementStage,
+        status: containersTable.status,
+        createdAt: containersTable.createdAt,
+      })
       .from(containersTable)
       .where(and(eq(containersTable.organizationId, orgId), eq(containersTable.status, 1))),
     db
-      .select()
+      .select({
+        legacyContainerRowId: materialOrdersTable.legacyContainerRowId,
+        physicalContainerRowId: materialOrdersTable.physicalContainerRowId,
+      })
       .from(materialOrdersTable)
       .where(and(eq(materialOrdersTable.organizationId, orgId), eq(materialOrdersTable.status, 1))),
     db
-      .select()
+      .select({
+        id: physicalContainersTable.id,
+        containerId: physicalContainersTable.containerId,
+        movementStage: physicalContainersTable.movementStage,
+      })
       .from(physicalContainersTable)
       .where(and(eq(physicalContainersTable.organizationId, orgId), eq(physicalContainersTable.status, 1))),
     listMaterialCatalog(orgId),
-    db.select().from(birthstonesTable).where(eq(birthstonesTable.organizationId, orgId)),
-    db.select().from(suppliersTable).where(eq(suppliersTable.organizationId, orgId)),
-    db.select().from(supplierInvoicesTable).where(eq(supplierInvoicesTable.organizationId, orgId)),
     db
-      .select()
+      .select({
+        id: birthstonesTable.id,
+        supplierId: birthstonesTable.supplierId,
+        supplierName: birthstonesTable.supplierName,
+        stoneClassName: birthstonesTable.stoneClassName,
+        stoneSpeciesName: birthstonesTable.stoneSpeciesName,
+        stoneFinishName: birthstonesTable.stoneFinishName,
+        birthstoneCode: birthstonesTable.birthstoneCode,
+        defaultPricePerSqFt: birthstonesTable.defaultPricePerSqFt,
+      })
+      .from(birthstonesTable)
+      .where(eq(birthstonesTable.organizationId, orgId)),
+    db
+      .select({
+        id: suppliersTable.id,
+        supplierCode: suppliersTable.supplierCode,
+        name: suppliersTable.name,
+        country: suppliersTable.country,
+      })
+      .from(suppliersTable)
+      .where(eq(suppliersTable.organizationId, orgId)),
+    db
+      .select({
+        id: supplierInvoicesTable.id,
+        supplierCode: supplierInvoicesTable.supplierCode,
+        supplierName: supplierInvoicesTable.supplierName,
+        containerNumber: supplierInvoicesTable.containerNumber,
+        totalAmount: supplierInvoicesTable.totalAmount,
+        currency: supplierInvoicesTable.currency,
+        movementStage: supplierInvoicesTable.movementStage,
+        createdAt: supplierInvoicesTable.createdAt,
+      })
+      .from(supplierInvoicesTable)
+      .where(eq(supplierInvoicesTable.organizationId, orgId)),
+    db
+      .select({
+        id: salesQuotesTable.id,
+        quoteCode: salesQuotesTable.quoteCode,
+        invoiceCode: salesQuotesTable.invoiceCode,
+        clientId: salesQuotesTable.clientId,
+        clientName: salesQuotesTable.clientName,
+        employeeInitials: salesQuotesTable.employeeInitials,
+        salesRepUserId: salesQuotesTable.salesRepUserId,
+        stage: salesQuotesTable.stage,
+        subtotal: salesQuotesTable.subtotal,
+        discountTotal: salesQuotesTable.discountTotal,
+        totalAmount: salesQuotesTable.totalAmount,
+        status: salesQuotesTable.status,
+        quotedAt: salesQuotesTable.quotedAt,
+        invoicedAt: salesQuotesTable.invoicedAt,
+        cancelledAt: salesQuotesTable.cancelledAt,
+        paidAt: salesQuotesTable.paidAt,
+        createdAt: salesQuotesTable.createdAt,
+      })
       .from(salesQuotesTable)
       .where(and(eq(salesQuotesTable.organizationId, orgId), eq(salesQuotesTable.status, 1))),
     db
-      .select()
+      .select({
+        id: salesInvoicesTable.id,
+        sourceQuoteId: salesInvoicesTable.sourceQuoteId,
+        clientId: salesInvoicesTable.clientId,
+        clientName: salesInvoicesTable.clientName,
+        employeeInitials: salesInvoicesTable.employeeInitials,
+        salesRepUserId: salesInvoicesTable.salesRepUserId,
+        status: salesInvoicesTable.status,
+        subtotal: salesInvoicesTable.subtotal,
+        discountTotal: salesInvoicesTable.discountTotal,
+        totalAmount: salesInvoicesTable.totalAmount,
+        issuedAt: salesInvoicesTable.issuedAt,
+        paidAt: salesInvoicesTable.paidAt,
+        createdAt: salesInvoicesTable.createdAt,
+      })
       .from(salesInvoicesTable)
       .where(eq(salesInvoicesTable.organizationId, orgId)),
     db
-      .select()
+      .select({
+        id: paymentTransactionsTable.id,
+        salesInvoiceId: paymentTransactionsTable.salesInvoiceId,
+        salesQuoteId: paymentTransactionsTable.salesQuoteId,
+        status: paymentTransactionsTable.status,
+        amount: paymentTransactionsTable.amount,
+        paidAt: paymentTransactionsTable.paidAt,
+        createdAt: paymentTransactionsTable.createdAt,
+      })
       .from(paymentTransactionsTable)
       .where(and(
         eq(paymentTransactionsTable.organizationId, orgId),
         eq(paymentTransactionsTable.status, "paid"),
       )),
     db
-      .select()
+      .select({
+        id: clientsTable.id,
+        nameKey: clientsTable.nameKey,
+        name: clientsTable.name,
+        tags: clientsTable.tags,
+      })
       .from(clientsTable)
       .where(and(eq(clientsTable.organizationId, orgId), eq(clientsTable.status, 1))),
-    db.select().from(movementMemosTable).where(eq(movementMemosTable.organizationId, orgId)),
-    db.select().from(systemUsersTable).where(eq(systemUsersTable.organizationId, orgId)),
     db
-      .select()
+      .select({
+        id: movementMemosTable.id,
+        entityType: movementMemosTable.entityType,
+        entityRef: movementMemosTable.entityRef,
+        fromStage: movementMemosTable.fromStage,
+        toStage: movementMemosTable.toStage,
+        eventLabel: movementMemosTable.eventLabel,
+        performedBy: movementMemosTable.performedBy,
+        isRollback: movementMemosTable.isRollback,
+        qaConfirmed: movementMemosTable.qaConfirmed,
+        createdAt: movementMemosTable.createdAt,
+      })
+      .from(movementMemosTable)
+      .where(and(...memoWhereClauses)),
+    db
+      .select({
+        userCode: systemUsersTable.userCode,
+        fullName: systemUsersTable.fullName,
+        initials: systemUsersTable.initials,
+        role: systemUsersTable.role,
+        team: systemUsersTable.team,
+        isActive: systemUsersTable.isActive,
+      })
+      .from(systemUsersTable)
+      .where(eq(systemUsersTable.organizationId, orgId)),
+    db
+      .select({
+        salesRepUserId: salesGoalsTable.salesRepUserId,
+        amount: salesGoalsTable.amount,
+        kpiTargets: salesGoalsTable.kpiTargets,
+      })
       .from(salesGoalsTable)
       .where(
         and(

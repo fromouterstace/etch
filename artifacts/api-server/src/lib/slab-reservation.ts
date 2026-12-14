@@ -1,5 +1,5 @@
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
-import { db, slabsTable } from "@workspace/db";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { db, movementMemosTable, slabsTable } from "@workspace/db";
 
 const PHYSICAL_SHOWROOM_BAY_PATTERN = /^2[A-Z]?\.[1-9]\d*\.\d+$/;
 
@@ -147,4 +147,211 @@ export async function releaseReservedSlabRow(input: {
       ),
     );
   return restored.denCode;
+}
+
+export type SlabMemoEntry = {
+  slabId: number;
+  slabRef: string;
+  fromDen: string;
+  toDen: string;
+  fromStage: number;
+  toStage: number;
+  eventLabel: string;
+  performedBy: string;
+  notes?: string | null;
+};
+
+export async function recordSlabMemo(
+  input: SlabMemoEntry & { organizationId: number },
+): Promise<void> {
+  const [versionRow] = await db
+    .select({
+      maxVersion: sql<number>`coalesce(max(${movementMemosTable.version}), 0)::int`,
+    })
+    .from(movementMemosTable)
+    .where(
+      and(
+        eq(movementMemosTable.organizationId, input.organizationId),
+        eq(movementMemosTable.entityType, "slab"),
+        eq(movementMemosTable.entityId, input.slabId),
+      ),
+    );
+  await db.insert(movementMemosTable).values({
+    organizationId: input.organizationId,
+    entityType: "slab",
+    entityId: input.slabId,
+    entityRef: input.slabRef,
+    version: (versionRow?.maxVersion ?? 0) + 1,
+    fromDen: input.fromDen,
+    toDen: input.toDen,
+    fromStage: input.fromStage,
+    toStage: input.toStage,
+    eventLabel: input.eventLabel,
+    performedBy: input.performedBy,
+    isRollback: false,
+    qaConfirmed: true,
+    notes: input.notes ?? null,
+  });
+}
+
+export async function recordSlabMemosBatch(
+  organizationId: number,
+  entries: SlabMemoEntry[],
+): Promise<void> {
+  if (entries.length === 0) return;
+  const slabIds = [...new Set(entries.map((entry) => entry.slabId))];
+  const versionRows = await db
+    .select({
+      entityId: movementMemosTable.entityId,
+      maxVersion: sql<number>`coalesce(max(${movementMemosTable.version}), 0)::int`,
+    })
+    .from(movementMemosTable)
+    .where(
+      and(
+        eq(movementMemosTable.organizationId, organizationId),
+        eq(movementMemosTable.entityType, "slab"),
+        inArray(movementMemosTable.entityId, slabIds),
+      ),
+    )
+    .groupBy(movementMemosTable.entityId);
+
+  const nextVersionBySlabId = new Map<number, number>();
+  for (const row of versionRows) {
+    nextVersionBySlabId.set(row.entityId, Number(row.maxVersion ?? 0));
+  }
+
+  const values = entries.map((entry) => {
+    const nextVersion = (nextVersionBySlabId.get(entry.slabId) ?? 0) + 1;
+    nextVersionBySlabId.set(entry.slabId, nextVersion);
+    return {
+      organizationId,
+      entityType: "slab",
+      entityId: entry.slabId,
+      entityRef: entry.slabRef,
+      version: nextVersion,
+      fromDen: entry.fromDen,
+      toDen: entry.toDen,
+      fromStage: entry.fromStage,
+      toStage: entry.toStage,
+      eventLabel: entry.eventLabel,
+      performedBy: entry.performedBy,
+      isRollback: false,
+      qaConfirmed: true,
+      notes: entry.notes ?? null,
+    };
+  });
+
+  await db.insert(movementMemosTable).values(values);
+}
+
+export async function claimReservedSlabRowsBatch(input: {
+  organizationId: number;
+  quoteId: number;
+  nextStage: 15 | 16 | 17;
+  items: Array<{
+    slab: typeof slabsTable.$inferSelect;
+    retailPrice?: number | null;
+  }>;
+}): Promise<Set<number>> {
+  if (input.items.length === 0) return new Set();
+  const ids = input.items.map((item) => item.slab.id);
+  const pricedItems = input.items.filter((item) => item.retailPrice != null);
+
+  const retailPriceExpr =
+    pricedItems.length > 0
+      ? sql<number>`CASE ${slabsTable.id} ${sql.join(
+          pricedItems.map(
+            (item) => sql`WHEN ${item.slab.id} THEN ${item.retailPrice!}::double precision`,
+          ),
+          sql` `,
+        )} ELSE ${slabsTable.slabSetRetailPrice} END`
+      : undefined;
+
+  const updated = await db
+    .update(slabsTable)
+    .set({
+      originalDenCode: sql`${slabsTable.denCode}`,
+      movementStage: input.nextStage,
+      activeQuoteId: input.quoteId,
+      ...(retailPriceExpr ? { slabSetRetailPrice: retailPriceExpr } : {}),
+    })
+    .where(
+      and(
+        eq(slabsTable.organizationId, input.organizationId),
+        inArray(slabsTable.id, ids),
+        eq(slabsTable.status, 1),
+        eq(slabsTable.movementStage, 15),
+        isNull(slabsTable.activeQuoteId),
+      ),
+    )
+    .returning({ id: slabsTable.id });
+
+  return new Set(updated.map((row) => row.id));
+}
+
+export async function releaseReservedSlabRowsBatch(
+  organizationId: number,
+  slabs: Array<typeof slabsTable.$inferSelect>,
+): Promise<Map<number, string>> {
+  const releasedDenBySlabId = new Map<number, string>();
+  if (slabs.length === 0) return releasedDenBySlabId;
+
+  const inPlaceIds: number[] = [];
+  const legacyByRestoredDen = new Map<
+    string,
+    { whLocationId: number; whSlot: number; ids: number[] }
+  >();
+
+  for (const slab of slabs) {
+    if (isPhysicalShowroomBayDen(slab.denCode)) {
+      inPlaceIds.push(slab.id);
+      releasedDenBySlabId.set(slab.id, slab.denCode);
+    } else {
+      const restored = parsePhysicalShowroomBay(slab.originalDenCode);
+      releasedDenBySlabId.set(slab.id, restored.denCode);
+      const group = legacyByRestoredDen.get(restored.denCode) ?? {
+        whLocationId: restored.whLocationId,
+        whSlot: restored.whSlot,
+        ids: [],
+      };
+      group.ids.push(slab.id);
+      legacyByRestoredDen.set(restored.denCode, group);
+    }
+  }
+
+  if (inPlaceIds.length > 0) {
+    await db
+      .update(slabsTable)
+      .set({
+        movementStage: 15,
+        activeQuoteId: null,
+      })
+      .where(
+        and(
+          eq(slabsTable.organizationId, organizationId),
+          inArray(slabsTable.id, inPlaceIds),
+        ),
+      );
+  }
+
+  for (const [denCode, group] of legacyByRestoredDen) {
+    await db
+      .update(slabsTable)
+      .set({
+        denCode,
+        whId: 2,
+        whLocationId: group.whLocationId,
+        whSlot: group.whSlot,
+        movementStage: 15,
+        activeQuoteId: null,
+      })
+      .where(
+        and(
+          eq(slabsTable.organizationId, organizationId),
+          inArray(slabsTable.id, group.ids),
+        ),
+      );
+  }
+
+  return releasedDenBySlabId;
 }

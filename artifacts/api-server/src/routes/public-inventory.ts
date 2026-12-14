@@ -116,10 +116,9 @@ async function handlePublicShowroom(
       return;
     }
 
-    const [rows, bundles, allFacilities, suppliers, bundlePhotos] = await withTenantTransaction(
-      org.id,
-      async () =>
-        Promise.all([
+    const { rows, bundles, allFacilities, suppliers, bundlePhotos, materialBySlabId } =
+      await withTenantTransaction(org.id, async () => {
+        const [rows, bundles, allFacilities, suppliers, bundlePhotos] = await Promise.all([
           db
             .select()
             .from(slabsTable)
@@ -162,12 +161,10 @@ async function handlePublicShowroom(
             .from(bundlePhotosTable)
             .where(eq(bundlePhotosTable.organizationId, org.id))
             .orderBy(asc(bundlePhotosTable.createdAt), asc(bundlePhotosTable.id)),
-        ]),
-    );
-    const materialBySlabId = await withTenantTransaction(
-      org.id,
-      async () => loadSlabMaterialDetails(org.id, rows),
-    );
+        ]);
+        const materialBySlabId = await loadSlabMaterialDetails(org.id, rows);
+        return { rows, bundles, allFacilities, suppliers, bundlePhotos, materialBySlabId };
+      });
 
     const storefronts: PublicStorefrontInfo[] =
       allFacilities.length > 0
