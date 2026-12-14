@@ -1,160 +1,21 @@
 import { useState } from "react";
 import { Link, useParams } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Plus, Printer, ChevronRight, ShieldAlert, ExternalLink, Copy, Check, Link2, RefreshCw, Settings2, Mail, Clock, Loader2 } from "lucide-react";
-import { useGetQuote, getGetQuoteQueryKey, useAddQuoteLineItem, useTransitionQuoteStage, useCreateQuotePaymentLink, useListSlabs, useListDeletionRequests, useRequestSoftDelete, type QuoteTransitionInputAction, type SalesQuoteDetail, type Slab } from "@workspace/api-client-react";
+import { ArrowLeft, Printer, ChevronRight, ShieldAlert, Clock } from "lucide-react";
+import { useGetQuote, getGetQuoteQueryKey, useTransitionQuoteStage, useListSlabs, useListDeletionRequests, useRequestSoftDelete, type QuoteTransitionInputAction, type SalesQuoteDetail } from "@workspace/api-client-react";
 import { Panel, ErrorState, TableSkeleton, Qbr, Den, Empty, th, td, rowCls } from "@/components/bits";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { useOperator } from "@/lib/operator";
 import { useInvalidateAll } from "@/lib/invalidate";
 import { usd, when, errMsg } from "@/lib/fmt";
 import { cn } from "@/lib/utils";
+import { QuoteActionsDialogs } from "@/components/quote-actions-dialogs";
 
 const apiUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
 
-const ACTIONS: { a: QuoteTransitionInputAction; label: string }[] = [
-  { a: "close_draft", label: "Close Draft" }, { a: "send_quote", label: "Send Quote" }, { a: "finalize_invoice", label: "Finalize Invoice" },
-  { a: "start_payment", label: "Start Payment" }, { a: "mark_paid", label: "Mark Paid" }, { a: "close_sale", label: "Close Sale" },
-];
-
 type QuoteDetailData = SalesQuoteDetail;
-type PaymentProviderMeta = { provider: string; displayName: string; enabled: boolean; hasCredentials: boolean } | undefined;
-
-function QuoteCheckoutLinkActions({
-  paymentUrl,
-  copiedLink,
-  isGenerating,
-  done,
-  hostedCheckoutReady,
-  onCopy,
-  onGenerate,
-}: {
-  paymentUrl: string | null | undefined;
-  copiedLink: boolean;
-  isGenerating: boolean;
-  done: boolean;
-  hostedCheckoutReady: boolean;
-  onCopy: (url: string) => void;
-  onGenerate: () => void;
-}) {
-  if (paymentUrl) {
-    return (
-      <div className="flex items-center gap-2 shrink-0">
-        <a
-          href={paymentUrl}
-          target="_blank"
-          rel="noreferrer"
-          data-testid="button-open-checkout"
-          className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-sm bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
-        >
-          <ExternalLink className="w-3.5 h-3.5" />
-          Open Checkout
-        </a>
-        <Button type="button" size="sm" variant="outline" className="rounded-sm h-8 text-xs" data-testid="button-copy-checkout" onClick={() => onCopy(paymentUrl)}>
-          {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-          {copiedLink ? "Copied" : "Copy Link"}
-        </Button>
-        <Button type="button" size="sm" variant="outline" className="rounded-sm h-8 text-xs" data-testid="button-refresh-checkout" disabled={isGenerating || done} onClick={onGenerate}>
-          <RefreshCw className={cn("w-3.5 h-3.5", isGenerating && "animate-spin")} />
-          Refresh
-        </Button>
-      </div>
-    );
-  }
-  return (
-    <div className="flex items-center gap-2 shrink-0">
-      <Button type="button" size="sm" className="rounded-sm h-8 text-xs" data-testid="button-generate-checkout" disabled={isGenerating || done} onClick={onGenerate}>
-        <Link2 className="w-3.5 h-3.5" />
-        {isGenerating ? "Generating…" : "Generate Checkout Link"}
-      </Button>
-      {!hostedCheckoutReady && (
-        <Link
-          href="/settings"
-          data-testid="link-payment-settings"
-          className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-sm border border-foreground/20 bg-background hover:bg-secondary transition-colors"
-        >
-          <Settings2 className="w-3.5 h-3.5" />
-          Payment Settings
-        </Link>
-      )}
-    </div>
-  );
-}
-
-function QuoteCheckoutLinkBanner({
-  quote: q,
-  activeProvider,
-  hostedCheckoutReady,
-  linkNotice,
-  copiedLink,
-  isGenerating,
-  done,
-  onCopy,
-  onGenerate,
-}: {
-  quote: QuoteDetailData["quote"];
-  activeProvider: PaymentProviderMeta;
-  hostedCheckoutReady: boolean;
-  linkNotice: string | null;
-  copiedLink: boolean;
-  isGenerating: boolean;
-  done: boolean;
-  onCopy: (url: string) => void;
-  onGenerate: () => void;
-}) {
-  const emptyMsg =
-    linkNotice ??
-    (hostedCheckoutReady
-      ? "No checkout link generated yet. Create one to send to the client."
-      : `Active payment provider is ${activeProvider?.displayName ?? "Cash / Check / Wire"} (no hosted checkout URL). Connect Square or Stripe in Settings to generate links.`);
-  return (
-    <div
-      data-testid="panel-checkout-link"
-      className="md:col-span-2 flex flex-wrap items-center justify-between gap-3 rounded-sm border border-foreground/15 bg-secondary/40 px-4 py-3"
-    >
-      <div className="flex items-center gap-2.5 min-w-0">
-        <Link2 className="w-4 h-4 text-primary shrink-0" />
-        <div className="min-w-0">
-          <div className="text-xs font-semibold flex items-center gap-2 flex-wrap">
-            <span>Hosted Checkout Link</span>
-            {(q.paymentProviderName || activeProvider?.displayName) && (
-              <span className="font-mono text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded-sm bg-card border border-border text-muted-foreground">
-                {q.paymentProviderName ?? activeProvider?.displayName}
-              </span>
-            )}
-          </div>
-          {q.paymentUrl ? (
-            <a
-              href={q.paymentUrl}
-              target="_blank"
-              rel="noreferrer"
-              data-testid="link-checkout-url"
-              className="block text-xs font-mono text-primary underline underline-offset-2 truncate max-w-xl mt-0.5"
-            >
-              {q.paymentUrl}
-            </a>
-          ) : (
-            <p className="text-xs text-muted-foreground mt-0.5">{emptyMsg}</p>
-          )}
-        </div>
-      </div>
-      <QuoteCheckoutLinkActions
-        paymentUrl={q.paymentUrl}
-        copiedLink={copiedLink}
-        isGenerating={isGenerating}
-        done={done}
-        hostedCheckoutReady={hostedCheckoutReady}
-        onCopy={onCopy}
-        onGenerate={onGenerate}
-      />
-    </div>
-  );
-}
 
 function computeQuoteAgeDays(createdAt: string | Date | null | undefined): number {
   if (!createdAt) return 0;
@@ -216,33 +77,9 @@ function QuoteDepositSummaryRow({ q }: { q: QuoteDetailData["quote"] }) {
 function QuoteLineItemsPanel({
   quote: q,
   lineItems,
-  isOpen,
-  mode,
-  setMode,
-  slabId,
-  setSlabId,
-  desc,
-  setDesc,
-  amt,
-  setAmt,
-  avail,
-  isPending,
-  onAddLine,
 }: {
   quote: QuoteDetailData["quote"];
   lineItems: QuoteDetailData["lineItems"];
-  isOpen: boolean;
-  mode: "inventory" | "sales_metadata";
-  setMode: (m: "inventory" | "sales_metadata") => void;
-  slabId: string;
-  setSlabId: (v: string) => void;
-  desc: string;
-  setDesc: (v: string) => void;
-  amt: string;
-  setAmt: (v: string) => void;
-  avail: Slab[];
-  isPending: boolean;
-  onAddLine: () => void;
 }) {
   const { slabLines, discountLines, taxLines, feeLines, otherMetaLines } = partitionQuoteLines(lineItems);
   const ageDays = computeQuoteAgeDays(q.createdAt);
@@ -386,18 +223,6 @@ function QuoteLineItemsPanel({
         <QuoteDepositSummaryRow q={q} />
       </div>
 
-      {isOpen && (
-        <div className="mt-4 pt-4 border-t border-dashed border-foreground/20 space-y-3">
-          <div className="flex gap-1">{(["inventory", "sales_metadata"] as const).map((m) => <button key={m} data-testid={"toggle-line-" + m} onClick={() => setMode(m)} className={cn("text-xs px-3 py-1 rounded-sm border", mode === m ? "bg-foreground text-background" : "border-foreground/20")}>{m === "inventory" ? "Slab (odd)" : "Sales meta (even)"}</button>)}</div>
-          {mode === "inventory" ? (
-            <Select value={slabId} onValueChange={setSlabId}><SelectTrigger data-testid="select-line-slab" className="rounded-sm font-mono text-xs"><SelectValue placeholder="Choose available showroom slab" /></SelectTrigger>
-              <SelectContent>{avail.map((s) => <SelectItem key={s.id} value={String(s.id)} className="font-mono text-xs">{s.qbrSlabId} · {s.denCode} · {usd(s.salesQuotePrice)}</SelectItem>)}</SelectContent></Select>
-          ) : (
-            <div className="grid grid-cols-[1fr_120px] gap-2"><div><Label className="text-[10px] font-mono uppercase">Description</Label><Input data-testid="input-line-desc" className="rounded-sm" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Edge profile, fabrication, discount" /></div><div><Label className="text-[10px] font-mono uppercase">Amount</Label><Input data-testid="input-line-amount" type="number" className="rounded-sm font-mono" value={amt} onChange={(e) => setAmt(e.target.value)} /></div></div>
-          )}
-          <Button data-testid="button-add-line" className="rounded-sm" size="sm" disabled={isPending || (mode === "inventory" ? !slabId : !desc || amt === "")} onClick={onAddLine}><Plus className="w-4 h-4" />Add line</Button>
-        </div>
-      )}
     </Panel>
   );
 }
@@ -442,55 +267,47 @@ function QuoteTotalsColumn({
 
 function QuoteActionBar({
   q,
-  paidSaleVoid,
   trPending,
-  done,
-  voidDisabled,
-  onSelectTransition,
-  onRequestVoid,
+  editDisabled,
+  onCloseLost,
+  onOpenPayments,
+  onOpenEdit,
 }: {
   q: QuoteDetailData["quote"];
-  paidSaleVoid: { status: string } | undefined;
   trPending: boolean;
-  done: boolean;
-  voidDisabled: boolean;
-  onSelectTransition: (item: { a: QuoteTransitionInputAction; label: string }) => void;
-  onRequestVoid: () => void;
+  editDisabled: boolean;
+  onCloseLost: () => void;
+  onOpenPayments: () => void;
+  onOpenEdit: () => void;
 }) {
-  const canShowVoid = q.stage === 4 && q.status === 1;
+  const closed = q.status !== 1 || q.stage === 0 || q.stage === 5;
   return (
     <div className="md:col-span-2 flex flex-wrap gap-2 pt-4 border-t border-foreground/10">
-      {ACTIONS.map((x, i) => (
-        <button
-          key={x.a}
-          data-testid={"button-" + x.a}
-          disabled={trPending || done}
-          onClick={() => onSelectTransition(x)}
-          className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 border border-foreground/20 rounded-sm bg-background hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors disabled:opacity-40 disabled:pointer-events-none"
-        >
-          <span className="font-mono opacity-50">{i + 1}</span>
-          {x.label}
-          {i < ACTIONS.length - 1 && <ChevronRight className="w-3 h-3 opacity-40" />}
-        </button>
-      ))}
-      <button
-        data-testid="button-cancel_quote"
-        disabled={trPending || done}
-        onClick={() => onSelectTransition({ a: "cancel_quote", label: "Cancel Quote" })}
-        className="ml-auto text-xs px-3 py-1.5 border border-destructive/40 text-destructive rounded-sm hover:bg-destructive hover:text-destructive-foreground transition-colors disabled:opacity-40"
+      <Button
+        type="button"
+        data-testid="button-close-lost-invoice"
+        variant="outline"
+        disabled={trPending || closed}
+        onClick={onCloseLost}
       >
-        Cancel Quote
-      </button>
-      {canShowVoid && !paidSaleVoid && (
-        <Button data-testid="button-request-paid-sale-void" variant="destructive" size="sm" className="rounded-sm" disabled={voidDisabled} onClick={onRequestVoid}>
-          <ShieldAlert className="w-4 h-4" />Request paid-sale void
-        </Button>
-      )}
-      {canShowVoid && paidSaleVoid && (
-        <div data-testid="status-paid-sale-void-request" className="ml-auto text-xs rounded-sm border border-accent/40 bg-accent/10 px-3 py-1.5">
-          Void request: {paidSaleVoid.status.replace("_", " ")} · <Link href="/governance" className="underline underline-offset-2">Governance queue</Link>
-        </div>
-      )}
+        Close/Lost Invoice
+      </Button>
+      <Button
+        type="button"
+        data-testid="button-payments"
+        variant="outline"
+        onClick={onOpenPayments}
+      >
+        Payments
+      </Button>
+      <Button
+        type="button"
+        data-testid="button-edit"
+        disabled={editDisabled}
+        onClick={onOpenEdit}
+      >
+        Edit
+      </Button>
     </div>
   );
 }
@@ -501,6 +318,9 @@ function QuoteConfirmDialogs({
   confirm,
   setConfirm,
   onRunTransition,
+  paidSaleVoid,
+  voidDisabled,
+  onRequestVoid,
   confirmVoid,
   setConfirmVoid,
   voidPending,
@@ -511,6 +331,9 @@ function QuoteConfirmDialogs({
   confirm: { a: QuoteTransitionInputAction; label: string } | null;
   setConfirm: (v: { a: QuoteTransitionInputAction; label: string } | null) => void;
   onRunTransition: (action: QuoteTransitionInputAction, label: string) => void;
+  paidSaleVoid?: { status: string };
+  voidDisabled: boolean;
+  onRequestVoid: () => void;
   confirmVoid: boolean;
   setConfirmVoid: (v: boolean) => void;
   voidPending: boolean;
@@ -529,6 +352,28 @@ function QuoteConfirmDialogs({
               Signed as {code}.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {confirm?.a === "close_sale" && (
+            <div className="rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+              <p>Closing moves paid slabs to the final Den. It does not issue a refund.</p>
+              {paidSaleVoid ? (
+                <p className="mt-2" data-testid="status-paid-sale-void-request">
+                  Void request: {paidSaleVoid.status.replace("_", " ")} · <Link href="/governance" className="underline">Governance queue</Link>
+                </p>
+              ) : (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  className="mt-2"
+                  data-testid="button-request-paid-sale-void"
+                  disabled={voidDisabled}
+                  onClick={onRequestVoid}
+                >
+                  <ShieldAlert className="mr-1 h-4 w-4" />Request paid-sale void
+                </Button>
+              )}
+            </div>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel className="rounded-sm">Back</AlertDialogCancel>
             <AlertDialogAction data-testid="button-confirm-transition" className="rounded-sm" onClick={() => { if (confirm) onRunTransition(confirm.a, confirm.label); setConfirm(null); }}>
@@ -565,20 +410,12 @@ function QuoteConfirmDialogs({
 function deriveQuoteLineMeta(
   q: QuoteDetailData["quote"],
   lineItems: QuoteDetailData["lineItems"],
-  activeProvider: PaymentProviderMeta,
 ) {
-  const isOpen = /open|draft/i.test(q.stageLabel) && !/closed/i.test(q.stageLabel);
-  const done = /paid|closed sale|cancel/i.test(q.stageLabel) && !/payment/i.test(q.stageLabel);
   const taxItem = lineItems.find((li) => li.lineType === "sales_metadata" && li.description.toLowerCase().includes("sales tax"));
   const feeItem = lineItems.find((li) => li.lineType === "sales_metadata" && li.description.toLowerCase().includes("processing fee"));
   const taxableSubtotal = Math.max(0, Math.round((q.subtotal - q.discountTotal) * 100) / 100);
   const cashPrice = feeItem && feeItem.amount > 0 ? Math.round((q.totalAmount - feeItem.amount) * 100) / 100 : null;
-  const hostedCheckoutReady =
-    Boolean(activeProvider) &&
-    Boolean(activeProvider?.enabled) &&
-    activeProvider?.provider !== "manual_cash" &&
-    Boolean(activeProvider?.hasCredentials);
-  return { taxItem, feeItem, taxableSubtotal, cashPrice, done, isOpen, hostedCheckoutReady };
+  return { taxItem, feeItem, taxableSubtotal, cashPrice };
 }
 
 function QuotePackingListPanel({
@@ -611,20 +448,11 @@ function resolveQuoteOpenClosedBadge(q: QuoteDetailData["quote"]): { isClosed: b
 function QuoteHeaderIdentity({
   quote: q,
   ageDays,
-  resendingEmail,
-  onResendEmail,
 }: {
   quote: QuoteDetailData["quote"];
   ageDays: number;
-  resendingEmail: boolean;
-  onResendEmail: () => void;
 }) {
   const ageLabel = ageDays === 0 ? "Created today (0 days)" : `Age: ${ageDays} ${ageDays === 1 ? "day" : "days"}`;
-  const resendLabel = resendingEmail
-    ? "Sending…"
-    : q.clientEmail
-      ? `Resend Email to ${q.clientEmail}`
-      : "No Client Email on File";
   const { isClosed, label: openClosedLabel } = resolveQuoteOpenClosedBadge(q);
   return (
     <div>
@@ -662,26 +490,8 @@ function QuoteHeaderIdentity({
         <span>TXN {q.transactionId ?? "—"}</span>
         <span>PAID {when(q.paidAt)}</span>
       </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="rounded-sm h-8 text-xs"
-          data-testid="button-resend-quote-email"
-          disabled={!q.clientEmail || resendingEmail}
-          onClick={onResendEmail}
-        >
-          {resendingEmail ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
-          {resendLabel}
-        </Button>
-      </div>
     </div>
   );
-}
-
-function shouldShowCheckoutBanner(q: { stage: number; paymentUrl?: string | null }): boolean {
-  return q.stage >= 1 || Boolean(q.paymentUrl);
 }
 
 export default function QuoteDetail() {
@@ -691,12 +501,10 @@ export default function QuoteDetail() {
   const { code } = useOperator();
   const { toast } = useToast();
   const inv = useInvalidateAll();
-  const add = useAddQuoteLineItem();
   const tr = useTransitionQuoteStage();
-  const createPayLink = useCreateQuotePaymentLink();
   const { data: avail = [] } = useListSlabs({ availableForQuote: true });
   const { data: providerData } = useQuery<{
-    config: { provider: string; displayName: string; enabled: boolean; hasCredentials: boolean };
+    config: { provider: string; displayName: string; enabled: boolean; hasCredentials: boolean; mode?: "sandbox" | "live" };
   }>({
     queryKey: ["payment-provider-config"],
     queryFn: async () => {
@@ -707,15 +515,11 @@ export default function QuoteDetail() {
   });
   const deletionRequests = useListDeletionRequests();
   const requestVoid = useRequestSoftDelete();
-  const [mode, setMode] = useState<"inventory" | "sales_metadata">("inventory");
-  const [slabId, setSlabId] = useState("");
-  const [desc, setDesc] = useState("");
-  const [amt, setAmt] = useState("");
   const [confirm, setConfirm] = useState<{ a: QuoteTransitionInputAction; label: string } | null>(null);
   const [confirmVoid, setConfirmVoid] = useState(false);
-  const [copiedLink, setCopiedLink] = useState(false);
-  const [linkNotice, setLinkNotice] = useState<string | null>(null);
-  const [resendingEmail, setResendingEmail] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [paymentsOpen, setPaymentsOpen] = useState(false);
+  const [, setResendingEmail] = useState(false);
 
   if (isError) return <ErrorState onRetry={() => refetch()} msg={errMsg(error)} />;
   if (isLoading || !data) return <TableSkeleton rows={10} />;
@@ -723,8 +527,7 @@ export default function QuoteDetail() {
   const ageDays = computeQuoteAgeDays(q.createdAt);
   const paidSaleVoid = (deletionRequests.data ?? []).find((request) => request.entityType === "paid_sale_void" && request.entityId === q.id && request.status !== "rejected");
   const activeProvider = providerData?.config;
-  const { isOpen, done, taxItem, feeItem, taxableSubtotal, cashPrice, hostedCheckoutReady } =
-    deriveQuoteLineMeta(q, lineItems, activeProvider);
+  const { taxItem, feeItem, taxableSubtotal, cashPrice } = deriveQuoteLineMeta(q, lineItems);
 
   const resendClientEmail = async () => {
     if (!q.clientEmail) return;
@@ -760,44 +563,15 @@ export default function QuoteDetail() {
     }
   };
 
-  const generateCheckoutLink = () => {
-    setLinkNotice(null);
-    createPayLink.mutate(
-      { id },
-      {
-        onSuccess: (res) => {
-          inv();
-          if (res.paymentUrl) {
-            toast({ title: "Checkout link ready", description: res.message });
-          } else {
-            setLinkNotice(res.message);
-            toast({ title: "Checkout link not generated", description: res.message });
-          }
-        },
-        onError: (e) => toast({ title: "Could not create checkout link", description: errMsg(e), variant: "destructive" }),
-      },
-    );
-  };
-
-  const copyCheckoutLink = async (url: string) => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 1800);
-      toast({ title: "Checkout link copied" });
-    } catch {
-      toast({ title: "Copy failed", description: "Select and copy the link manually.", variant: "destructive" });
-    }
-  };
-
   const run = (a: QuoteTransitionInputAction, label: string) => tr.mutate({ id, data: { action: a, performedBy: code } }, {
     onSuccess: (r) => { inv(); toast({ title: label, description: r.quote.quoteCode + " → " + r.quote.stageLabel }); },
     onError: (e) => toast({ title: label + " refused", description: errMsg(e), variant: "destructive" }),
   });
-  const addLine = () => add.mutate({ id, data: mode === "inventory" ? { lineType: "inventory", slabId: Number(slabId), performedBy: code } : { lineType: "sales_metadata", description: desc, amount: Number(amt), performedBy: code } }, {
-    onSuccess: () => { inv(); setSlabId(""); setDesc(""); setAmt(""); toast({ title: "Line item added" }); },
-    onError: (e) => toast({ title: "Could not add line", description: errMsg(e), variant: "destructive" }),
-  });
+  const closeLost = () => {
+    if (q.stage === -1) setConfirm({ a: "close_draft", label: "Close Draft" });
+    else if (q.stage === 4) setConfirm({ a: "close_sale", label: "Close Sale" });
+    else setConfirm({ a: "cancel_quote", label: "Mark Invoice Lost" });
+  };
   const submitVoidRequest = () => requestVoid.mutate({
     data: {
       entityType: "paid_sale_void",
@@ -819,12 +593,7 @@ export default function QuoteDetail() {
       <Link href="/quotes" data-testid="link-back-quotes" className="inline-flex items-center gap-1.5 text-xs font-mono text-muted-foreground hover:text-foreground mb-4"><ArrowLeft className="w-3.5 h-3.5" />QUOTES</Link>
       {q.status === -1 && paidSaleVoid?.status === "completed" && <div data-testid="status-paid-sale-voided" className="mb-4 rounded-sm border border-destructive/30 bg-destructive/5 p-3 text-sm"><strong>Paid sale voided and archived.</strong> The transaction and movement history remain for audit; this workflow does not issue a refund.</div>}
       <section className="bg-card border border-card-border rounded-sm p-6 mb-6 rise grid md:grid-cols-[1fr_auto] gap-6">
-        <QuoteHeaderIdentity
-          quote={q}
-          ageDays={ageDays}
-          resendingEmail={resendingEmail}
-          onResendEmail={() => void resendClientEmail()}
-        />
+        <QuoteHeaderIdentity quote={q} ageDays={ageDays} />
         <QuoteTotalsColumn
           q={q}
           taxableSubtotal={taxableSubtotal}
@@ -832,50 +601,36 @@ export default function QuoteDetail() {
           feeItem={feeItem}
           cashPrice={cashPrice}
         />
-        {shouldShowCheckoutBanner(q) && (
-          <QuoteCheckoutLinkBanner
-            quote={q}
-            activeProvider={activeProvider}
-            hostedCheckoutReady={hostedCheckoutReady}
-            linkNotice={linkNotice}
-            copiedLink={copiedLink}
-            isGenerating={createPayLink.isPending}
-            done={done}
-            onCopy={copyCheckoutLink}
-            onGenerate={generateCheckoutLink}
-          />
-        )}
         <QuoteActionBar
           q={q}
-          paidSaleVoid={paidSaleVoid}
           trPending={tr.isPending}
-          done={done}
-          voidDisabled={deletionRequests.isLoading || requestVoid.isPending}
-          onSelectTransition={setConfirm}
-          onRequestVoid={() => setConfirmVoid(true)}
+          editDisabled={q.status !== 1 || ![-1, 1, 2].includes(q.stage) || Boolean(q.paidAt)}
+          onCloseLost={closeLost}
+          onOpenPayments={() => setPaymentsOpen(true)}
+          onOpenEdit={() => setEditOpen(true)}
         />
       </section>
 
       <div className="grid xl:grid-cols-[1.4fr_1fr] gap-6">
-        <QuoteLineItemsPanel
-          quote={q}
-          lineItems={lineItems}
-          isOpen={isOpen}
-          mode={mode}
-          setMode={setMode}
-          slabId={slabId}
-          setSlabId={setSlabId}
-          desc={desc}
-          setDesc={setDesc}
-          amt={amt}
-          setAmt={setAmt}
-          avail={avail}
-          isPending={add.isPending}
-          onAddLine={addLine}
-        />
+        <QuoteLineItemsPanel quote={q} lineItems={lineItems} />
 
         <QuotePackingListPanel packingListMemos={packingListMemos} />
       </div>
+
+      <QuoteActionsDialogs
+        quote={q}
+        lineItems={lineItems}
+        availableSlabs={avail}
+        provider={activeProvider}
+        operatorCode={code}
+        editOpen={editOpen}
+        setEditOpen={setEditOpen}
+        paymentsOpen={paymentsOpen}
+        setPaymentsOpen={setPaymentsOpen}
+        onRefresh={inv}
+        onRequestTransition={(action, label) => setConfirm({ a: action, label })}
+        onResendEmail={() => void resendClientEmail()}
+      />
 
       <QuoteConfirmDialogs
         quoteCode={q.quoteCode}
@@ -883,6 +638,12 @@ export default function QuoteDetail() {
         confirm={confirm}
         setConfirm={setConfirm}
         onRunTransition={run}
+        paidSaleVoid={paidSaleVoid}
+        voidDisabled={deletionRequests.isLoading || requestVoid.isPending}
+        onRequestVoid={() => {
+          setConfirm(null);
+          setConfirmVoid(true);
+        }}
         confirmVoid={confirmVoid}
         setConfirmVoid={setConfirmVoid}
         voidPending={requestVoid.isPending}

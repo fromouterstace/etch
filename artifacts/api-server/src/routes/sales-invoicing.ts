@@ -416,6 +416,31 @@ function computeInvoiceLedgerStatus(
   return { invoiceStatus: "issued", netPaid };
 }
 
+function validatePaymentAmount(input: {
+  status: string;
+  amount: number;
+  totalAmount: number;
+  ledger: Array<{ status: string; amount: number }>;
+  externalReference: string | null;
+}): string | null {
+  const ledgerStatus = computeInvoiceLedgerStatus(input.ledger, input.totalAmount);
+  if (input.status === "paid" && input.amount > input.totalAmount - ledgerStatus.netPaid + 0.01) {
+    return "Payment exceeds the remaining invoice balance.";
+  }
+  if (input.status !== "refunded") return null;
+  if (!input.externalReference) return "Enter the processor refund reference before recording a refund.";
+  const collected = input.ledger
+    .filter((row) => row.status === "paid")
+    .reduce((sum, row) => sum + row.amount, 0);
+  const previouslyRefunded = input.ledger
+    .filter((row) => row.status === "refunded")
+    .reduce((sum, row) => sum + row.amount, 0);
+  if (input.amount > Math.max(0, collected - previouslyRefunded) + 0.01) {
+    return "Refund exceeds the amount actually collected and not already refunded.";
+  }
+  return null;
+}
+
 async function hasDuplicateExternalPayment(
   organizationId: number,
   provider: string,
@@ -545,6 +570,44 @@ function parsePaymentInput(
   };
 }
 
+async function validateInvoicePayment(input: {
+  organizationId: number;
+  invoice: typeof salesInvoicesTable.$inferSelect;
+  status: string;
+  amount: number;
+  paymentMethod: string;
+  externalReference: string | null;
+  ledger: Array<{ status: string; amount: number; paymentMethod: string }>;
+}): Promise<{ status: 400 | 409; error: string } | null> {
+  if (input.status === "paid" && input.paymentMethod === "cash") {
+    const quoteHasCheckout = input.invoice.paymentUrl
+      ? false
+      : await db.select({ paymentUrl: salesQuotesTable.paymentUrl })
+        .from(salesQuotesTable)
+        .where(and(
+          eq(salesQuotesTable.organizationId, input.organizationId),
+          eq(salesQuotesTable.id, input.invoice.sourceQuoteId),
+        ))
+        .then(([quote]) => Boolean(quote?.paymentUrl));
+    const checkoutPending = Boolean(
+      input.invoice.paymentUrl ||
+      quoteHasCheckout ||
+      input.ledger.some((row) => row.status === "pending"),
+    );
+    if (checkoutPending) {
+      return { status: 409, error: "Resolve or close the active hosted checkout before recording cash." };
+    }
+  }
+  const error = validatePaymentAmount({
+    status: input.status,
+    amount: input.amount,
+    totalAmount: input.invoice.totalAmount,
+    ledger: input.ledger,
+    externalReference: input.externalReference,
+  });
+  return error ? { status: 400, error } : null;
+}
+
 router.post("/invoices/:invoiceId/payments", async (req, res, next): Promise<void> => {
   try {
     const input = parsePaymentInput(req.params, req.body);
@@ -581,6 +644,7 @@ router.post("/invoices/:invoiceId/payments", async (req, res, next): Promise<voi
       .select({
         status: paymentTransactionsTable.status,
         amount: paymentTransactionsTable.amount,
+        paymentMethod: paymentTransactionsTable.paymentMethod,
       })
       .from(paymentTransactionsTable)
       .where(and(
@@ -588,26 +652,18 @@ router.post("/invoices/:invoiceId/payments", async (req, res, next): Promise<voi
         eq(paymentTransactionsTable.salesInvoiceId, invoice.id),
       ))
       .for("update");
-    const currentStatus = computeInvoiceLedgerStatus(currentLedger, invoice.totalAmount);
-    if (status === "paid" && amount > invoice.totalAmount - currentStatus.netPaid + 0.01) {
-      res.status(400).json({ error: "Payment exceeds the remaining invoice balance." });
+    const paymentError = await validateInvoicePayment({
+      organizationId,
+      invoice,
+      status,
+      amount,
+      ledger: currentLedger,
+      paymentMethod,
+      externalReference,
+    });
+    if (paymentError) {
+      res.status(paymentError.status).json({ error: paymentError.error });
       return;
-    }
-    if (status === "refunded") {
-      if (!externalReference) {
-        res.status(400).json({ error: "Enter the processor refund reference before recording a refund." });
-        return;
-      }
-      const refundable = currentLedger
-        .filter((row) => row.status === "paid")
-        .reduce((sum, row) => sum + row.amount, 0)
-        - currentLedger
-          .filter((row) => row.status === "refunded")
-          .reduce((sum, row) => sum + row.amount, 0);
-      if (amount > Math.max(0, refundable) + 0.01) {
-        res.status(400).json({ error: "Refund exceeds the amount actually collected and not already refunded." });
-        return;
-      }
     }
     const paidAt = status === "paid" ? new Date() : null;
     const [payment] = await db
@@ -1124,7 +1180,7 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
       return;
     }
     const depositPercent = parseDepositPercent(body.depositPercent, quote.depositPercent);
-    const invoice = await createSalesInvoiceSnapshot({
+    await createSalesInvoiceSnapshot({
       quote,
       clientId,
       invoiceCode,

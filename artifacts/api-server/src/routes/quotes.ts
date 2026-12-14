@@ -561,12 +561,15 @@ router.get("/quotes/:id/edit-history", async (req, res, next) => {
       ))
       .orderBy(desc(quoteEditEventsTable.createdAt), desc(quoteEditEventsTable.id))
       .limit(50);
-    res.json(ListSalesQuoteEditHistoryResponse.parse({ events }));
+    res.json(ListSalesQuoteEditHistoryResponse.parse({
+      events: events.map((event) => ({ ...event, createdAt: event.createdAt.toISOString() })),
+    }));
   } catch (err) {
     next(err);
   }
 });
 
+// eslint-disable-next-line complexity, sonarjs/cognitive-complexity -- keep quote, slab, invoice and audit writes in one tenant transaction.
 router.patch("/quotes/:id/edit", async (req, res, next) => {
   try {
     const params = EditSalesQuoteParams.safeParse({ id: Number(req.params.id) });
@@ -879,7 +882,7 @@ router.patch("/quotes/:id/edit", async (req, res, next) => {
       ));
       const slabRows = allSlabs;
       const slabMap = new Map(slabRows.map((slab) => [slab.id, slab]));
-      const invoiceLines = insertedItems.map((item) => ({
+      const invoiceLines: Array<typeof salesInvoiceItemsTable.$inferInsert> = insertedItems.map((item) => ({
         organizationId,
         invoiceId: invoice.id,
         sourceQuoteLineItemId: item.id,
@@ -897,7 +900,6 @@ router.patch("/quotes/:id/edit", async (req, res, next) => {
         invoiceLines.push({
           organizationId,
           invoiceId: invoice.id,
-          sourceQuoteLineItemId: null,
           lineNumber: nextExtraLine,
           lineType: "sales_metadata",
           slabId: null,
@@ -912,7 +914,6 @@ router.patch("/quotes/:id/edit", async (req, res, next) => {
         invoiceLines.push({
           organizationId,
           invoiceId: invoice.id,
-          sourceQuoteLineItemId: null,
           lineNumber: nextExtraLine,
           lineType: "sales_metadata",
           slabId: null,
@@ -1525,6 +1526,86 @@ function computeQuoteCashTotalUsd(
   return quoteTotal;
 }
 
+async function getPaymentLinkAmounts(input: {
+  invoice: typeof salesInvoicesTable.$inferSelect | undefined;
+  quote: typeof salesQuotesTable.$inferSelect;
+  items: Array<typeof quoteLineItemsTable.$inferSelect>;
+  organizationId: number;
+}): Promise<{ amountDue: number; cashTotalUsd: number; hasPendingCard: boolean }> {
+  if (!input.invoice) {
+    return {
+      amountDue: input.quote.totalAmount,
+      cashTotalUsd: computeQuoteCashTotalUsd(undefined, input.items, input.quote.totalAmount),
+      hasPendingCard: false,
+    };
+  }
+  const paymentRows = await db.select({
+    status: paymentTransactionsTable.status,
+    paymentMethod: paymentTransactionsTable.paymentMethod,
+    amount: paymentTransactionsTable.amount,
+  }).from(paymentTransactionsTable).where(and(
+    eq(paymentTransactionsTable.organizationId, input.organizationId),
+    eq(paymentTransactionsTable.salesInvoiceId, input.invoice.id),
+  ));
+  const paidTotal = paymentRows.filter((payment) => payment.status === "paid").reduce((sum, payment) => sum + payment.amount, 0);
+  const refundedTotal = paymentRows.filter((payment) => payment.status === "refunded").reduce((sum, payment) => sum + payment.amount, 0);
+  const netPaid = Math.max(0, Math.round((paidTotal - refundedTotal) * 100) / 100);
+  const amountDue = Math.max(0, Math.round((input.invoice.totalAmount - netPaid) * 100) / 100);
+  return {
+    amountDue,
+    cashTotalUsd: Math.min(amountDue, Math.max(0, Math.round((input.invoice.cashTotal - netPaid) * 100) / 100)),
+    hasPendingCard: paymentRows.some((payment) => payment.status === "pending" && payment.paymentMethod === "card"),
+  };
+}
+
+async function persistPaymentLink(input: {
+  organizationId: number;
+  provider: string;
+  quote: typeof salesQuotesTable.$inferSelect;
+  invoice: typeof salesInvoicesTable.$inferSelect | undefined;
+  amountDue: number;
+  result: Awaited<ReturnType<(typeof PAYMENT_PROVIDER_REGISTRY)[keyof typeof PAYMENT_PROVIDER_REGISTRY]["createInvoicePaymentLink"]>>;
+}): Promise<void> {
+  if (!input.result.paymentUrl) return;
+  if (input.invoice) {
+    await db.update(salesInvoicesTable).set({
+      paymentUrl: input.result.paymentUrl,
+      paymentProviderName: input.result.providerName,
+    }).where(and(
+      eq(salesInvoicesTable.id, input.invoice.id),
+      eq(salesInvoicesTable.organizationId, input.organizationId),
+    ));
+    await db.insert(paymentTransactionsTable).values({
+      organizationId: input.organizationId,
+      salesInvoiceId: input.invoice.id,
+      provider: input.provider,
+      paymentMethod: "card",
+      status: "pending",
+      amount: input.amountDue,
+      currency: input.invoice.currency,
+      recordedBy: "SALES_REP",
+    });
+    return;
+  }
+  await db.update(salesQuotesTable).set({
+    paymentUrl: input.result.paymentUrl,
+    paymentProviderName: input.result.providerName,
+  }).where(and(
+    eq(salesQuotesTable.id, input.quote.id),
+    eq(salesQuotesTable.organizationId, input.organizationId),
+  ));
+  await db.insert(paymentTransactionsTable).values({
+    organizationId: input.organizationId,
+    salesQuoteId: input.quote.id,
+    provider: input.provider,
+    paymentMethod: "card",
+    status: "pending",
+    amount: input.quote.totalAmount,
+    currency: "USD",
+    recordedBy: "SALES_REP",
+  });
+}
+
 async function generateAndPersistPaymentLink(
   quoteId: number,
   organizationId: number,
@@ -1557,10 +1638,9 @@ async function generateAndPersistPaymentLink(
       ),
     )
     .limit(1);
-  const cashTotalUsd = computeQuoteCashTotalUsd(invoice, items, quote.totalAmount);
-
   const providerConfig = await loadDecryptedPaymentProvider(organizationSlug, organizationId);
   const adapter = PAYMENT_PROVIDER_REGISTRY[providerConfig.provider];
+  const amounts = await getPaymentLinkAmounts({ invoice, quote, items, organizationId });
 
   if (!providerConfig.enabled) {
     return {
@@ -1573,6 +1653,37 @@ async function generateAndPersistPaymentLink(
     };
   }
 
+  if (amounts.amountDue <= 0) {
+    return {
+      provider: providerConfig.provider,
+      providerName: adapter.name,
+      status: "error" as const,
+      paymentUrl: null,
+      externalInvoiceId: null,
+      message: "No invoice balance remains to collect.",
+    };
+  }
+  const existingPaymentUrl = invoice?.paymentUrl ?? quote.paymentUrl;
+  if (existingPaymentUrl) {
+    return {
+      provider: providerConfig.provider,
+      providerName: adapter.name,
+      status: "created" as const,
+      paymentUrl: existingPaymentUrl,
+      externalInvoiceId: null,
+      message: "The existing hosted checkout is still active.",
+    };
+  }
+  if (amounts.hasPendingCard) {
+    return {
+      provider: providerConfig.provider,
+      providerName: adapter.name,
+      status: "error" as const,
+      paymentUrl: null,
+      externalInvoiceId: null,
+      message: "A card checkout is already pending. Resolve it before creating another link.",
+    };
+  }
   const refCode = invoice?.invoiceCode ?? quote.invoiceCode ?? quote.quoteCode;
   const docLabel = invoice || quote.invoiceCode ? "Sales Invoice" : "Sales Quote";
   const result = await adapter.createInvoicePaymentLink(providerConfig, {
@@ -1580,61 +1691,19 @@ async function generateAndPersistPaymentLink(
     quoteCode: quote.quoteCode,
     clientName: quote.clientName,
     clientEmail: quote.clientEmail ?? null,
-    totalAmountUsd: invoice?.totalAmount ?? quote.totalAmount,
-    cashTotalUsd,
+    totalAmountUsd: amounts.amountDue,
+    cashTotalUsd: amounts.cashTotalUsd,
     description: `${docLabel} ${refCode} (${slabCount} slab(s))`,
   });
 
-  if (result.paymentUrl) {
-    if (invoice) {
-      await db
-        .update(salesInvoicesTable)
-        .set({
-          paymentUrl: result.paymentUrl,
-          paymentProviderName: result.providerName,
-        })
-        .where(
-          and(
-            eq(salesInvoicesTable.id, invoice.id),
-            eq(salesInvoicesTable.organizationId, organizationId),
-          ),
-        );
-      await db.insert(paymentTransactionsTable).values({
-        organizationId,
-        salesInvoiceId: invoice.id,
-        provider: providerConfig.provider,
-        paymentMethod: "card",
-        status: "pending",
-        amount: invoice.totalAmount,
-        currency: invoice.currency,
-        recordedBy: "SALES_REP",
-      });
-    } else {
-      await db
-        .update(salesQuotesTable)
-        .set({
-          paymentUrl: result.paymentUrl,
-          paymentProviderName: result.providerName,
-        })
-        .where(
-          and(
-            eq(salesQuotesTable.id, quote.id),
-            eq(salesQuotesTable.organizationId, organizationId),
-          ),
-        );
-      await db.insert(paymentTransactionsTable).values({
-        organizationId,
-        salesQuoteId: quote.id,
-        provider: providerConfig.provider,
-        paymentMethod: "card",
-        status: "pending",
-        amount: quote.totalAmount,
-        currency: "USD",
-        recordedBy: "SALES_REP",
-      });
-    }
-  }
-
+  await persistPaymentLink({
+    organizationId,
+    provider: providerConfig.provider,
+    quote,
+    invoice,
+    amountDue: amounts.amountDue,
+    result,
+  });
   return result;
 }
 

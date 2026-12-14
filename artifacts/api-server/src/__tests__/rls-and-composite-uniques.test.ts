@@ -6,6 +6,7 @@ import { and, eq, sql } from "drizzle-orm";
 import {
   birthstonesTable,
   bundlesTable,
+  clientsTable,
   containersTable,
   db,
   ensureTenantRlsPolicies,
@@ -14,6 +15,7 @@ import {
   organizationFacilitiesTable,
   paymentTransactionsTable,
   quoteLineItemsTable,
+  quoteEditEventsTable,
   movementMemosTable,
   materialOrderCodesTable,
   stoneSuppliersTable,
@@ -346,6 +348,15 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
       .returning();
 
     try {
+      await db.insert(quoteLineItemsTable).values({
+        organizationId: org.id,
+        quoteId: quote!.id,
+        lineNumber: 1,
+        lineType: "inventory",
+        slabId: slab!.id,
+        description: "Test slab",
+        amount: 100,
+      });
       await db.insert(salesInvoiceItemsTable).values({
         organizationId: org.id,
         invoiceId: invoice!.id,
@@ -357,18 +368,78 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
         amount: 100,
       });
       await db.update(slabsTable)
-        .set({ whId: 2, whLocationId: 0, whSlot: null, denCode: `2.0.5.${invoice!.invoiceCode}`, movementStage: 17 })
+        .set({ whId: 2, whLocationId: 0, whSlot: null, denCode: `2.0.5.${invoice!.invoiceCode}`, movementStage: 17, activeQuoteId: quote!.id })
         .where(eq(slabsTable.id, slab!.id));
+      const edit = await fetch(`${baseUrl}/api/quotes/${quote!.id}/edit`, {
+        method: "PATCH",
+        headers: { ...session.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reason: "Corrected slab price",
+          clientName: "Snapshot Client",
+          clientEmail: null,
+          clientPhone: null,
+          shipToName: null,
+          shipToCompany: null,
+          shipToEmail: null,
+          shipToPhone: null,
+          shipToAddress: null,
+          items: [{ lineType: "inventory", slabId: slab!.id, description: "Test slab, corrected", amount: 120 }],
+        }),
+      });
+      assert.equal(edit.status, 200);
+      const history = await fetch(`${baseUrl}/api/quotes/${quote!.id}/edit-history`, { headers: session.headers });
+      const historyBody = await history.json() as { events: Array<{ reason: string }> };
+      assert.equal(history.status, 200);
+      assert.equal(historyBody.events[0]?.reason, "Corrected slab price");
       const list = await fetch(`${baseUrl}/api/invoices`, { headers: session.headers });
       const listBody = await list.json() as { invoices: Array<{ id: number }> };
       const detail = await fetch(`${baseUrl}/api/invoices/${invoice!.id}`, { headers: session.headers });
-      const detailBody = await detail.json() as { items: unknown[] };
+      const detailBody = await detail.json() as { invoice: { totalAmount: number }; items: Array<{ amount: number }> };
+      assert.equal(detailBody.invoice.totalAmount, 120);
+      assert.equal(detailBody.items[0]?.amount, 120);
+      const [pendingCheckout] = await db.insert(paymentTransactionsTable).values({
+        organizationId: org.id,
+        salesInvoiceId: invoice!.id,
+        provider: "stripe_connect",
+        paymentMethod: "card",
+        status: "pending",
+        amount: 120,
+        currency: "USD",
+        recordedBy: "TST",
+      }).returning();
+      await db.update(salesInvoicesTable).set({ paymentUrl: "https://checkout.example.test" }).where(eq(salesInvoicesTable.id, invoice!.id));
+      const cashWhileCheckoutIsPending = await fetch(`${baseUrl}/api/invoices/${invoice!.id}/payments`, {
+        method: "POST",
+        headers: { ...session.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ amount: 120, provider: "manual_cash", paymentMethod: "cash", status: "paid" }),
+      });
+      assert.equal(cashWhileCheckoutIsPending.status, 409);
+      await db.delete(paymentTransactionsTable).where(eq(paymentTransactionsTable.id, pendingCheckout!.id));
+      await db.update(salesInvoicesTable).set({ paymentUrl: null }).where(eq(salesInvoicesTable.id, invoice!.id));
+      const overpayment = await fetch(`${baseUrl}/api/invoices/${invoice!.id}/payments`, {
+        method: "POST",
+        headers: { ...session.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ amount: 121, provider: "manual", paymentMethod: "cash", status: "paid" }),
+      });
+      assert.equal(overpayment.status, 400);
       const payment = await fetch(`${baseUrl}/api/invoices/${invoice!.id}/payments`, {
         method: "POST",
         headers: { ...session.headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ amount: 100, provider: "manual", paymentMethod: "cash" }),
+        body: JSON.stringify({ amount: 120, provider: "manual", paymentMethod: "cash" }),
       });
       const paymentBody = await payment.json() as { invoiceStatus: string };
+      const invalidRefund = await fetch(`${baseUrl}/api/invoices/${invoice!.id}/payments`, {
+        method: "POST",
+        headers: { ...session.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ amount: 121, provider: "manual", paymentMethod: "refund", status: "refunded", externalReference: "refund-too-large" }),
+      });
+      assert.equal(invalidRefund.status, 400);
+      const refund = await fetch(`${baseUrl}/api/invoices/${invoice!.id}/payments`, {
+        method: "POST",
+        headers: { ...session.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ amount: 25, provider: "manual", paymentMethod: "refund", status: "refunded", externalReference: "refund-25" }),
+      });
+      const refundBody = await refund.json() as { invoiceStatus: string };
       const [movedSlab] = await db.select({
         denCode: slabsTable.denCode,
         movementStage: slabsTable.movementStage,
@@ -383,6 +454,8 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
           detailItemCount: detailBody.items.length,
           paymentStatus: payment.status,
           invoiceStatus: paymentBody.invoiceStatus,
+          refundStatus: refund.status,
+          invoiceStatusAfterRefund: refundBody.invoiceStatus,
           denCode: movedSlab?.denCode,
           movementStage: movedSlab?.movementStage,
           memoCount: memos.length,
@@ -392,6 +465,8 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
           detailItemCount: 1,
           paymentStatus: 201,
           invoiceStatus: "paid",
+          refundStatus: 201,
+          invoiceStatusAfterRefund: "partially_paid",
           denCode: "3.0.0",
           movementStage: 19,
           memoCount: 1,
@@ -399,12 +474,15 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
       );
     } finally {
       await session.cleanup();
+      await db.delete(quoteEditEventsTable).where(eq(quoteEditEventsTable.organizationId, org.id));
       await db.delete(paymentTransactionsTable).where(eq(paymentTransactionsTable.organizationId, org.id));
       await db.delete(movementMemosTable).where(eq(movementMemosTable.organizationId, org.id));
       await db.delete(salesInvoiceItemsTable).where(eq(salesInvoiceItemsTable.organizationId, org.id));
       await db.delete(salesInvoicesTable).where(eq(salesInvoicesTable.organizationId, org.id));
       await db.delete(quoteLineItemsTable).where(eq(quoteLineItemsTable.organizationId, org.id));
+      await db.update(slabsTable).set({ activeQuoteId: null }).where(eq(slabsTable.id, slab!.id));
       await db.delete(salesQuotesTable).where(eq(salesQuotesTable.organizationId, org.id));
+      await db.delete(clientsTable).where(eq(clientsTable.organizationId, org.id));
       await inventory.cleanup();
       await cleanup();
     }

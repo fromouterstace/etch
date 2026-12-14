@@ -3157,6 +3157,12 @@ ALTER TABLE sales.sales_invoices
   ADD COLUMN IF NOT EXISTS ship_to_address text;
 
 -- =============================================================================
+-- 0024: Tenant time zone for date-based sales quote identifiers
+-- =============================================================================
+ALTER TABLE tenants.organizations
+  ADD COLUMN IF NOT EXISTS time_zone text NOT NULL DEFAULT 'America/Chicago';
+
+-- =============================================================================
 -- 0025: Append-only tenant audit trail for quote and unpaid invoice edits
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS sales.quote_edit_events (
@@ -3181,22 +3187,16 @@ ALTER TABLE sales.quote_edit_events FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation_policy ON sales.quote_edit_events;
 CREATE POLICY tenant_isolation_policy ON sales.quote_edit_events
   USING (
-    current_setting('app.rls_bypass', true) = 'on'
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
     OR (
       NULLIF(current_setting('app.current_organization_id', true), '') IS NOT NULL
       AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
     )
   )
   WITH CHECK (
-    current_setting('app.rls_bypass', true) = 'on'
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
     OR (
       NULLIF(current_setting('app.current_organization_id', true), '') IS NOT NULL
       AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
     )
   );
-
--- =============================================================================
--- 0024: Tenant time zone for date-based sales quote identifiers
--- =============================================================================
-ALTER TABLE tenants.organizations
-  ADD COLUMN IF NOT EXISTS time_zone text NOT NULL DEFAULT 'America/Chicago';
