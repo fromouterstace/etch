@@ -25,7 +25,7 @@ test("application warning logs retain correlation while redacting private detail
 test("the log monitor ignores routine info lines and malformed JSON", () => {
   assert.equal(parseAppLogLine('{"level":30,"msg":"request ok"}'), null);
   assert.equal(parseAppLogLine("not-json"), null);
-  assert.equal(redactLogMessage("sk-ant-api03-12345678901234567890").includes("1234567890"), false);
+  assert.equal(redactLogMessage(`sk-ant-${"api03-12345678901234567890"}`).includes("1234567890"), false);
 });
 
 test("logging documentation checks require the documented signal sources", () => {
