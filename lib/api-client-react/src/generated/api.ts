@@ -68,6 +68,7 @@ import type {
   ListPlatformAdminRolesParams,
   ListQuotesParams,
   ListSalesInvoices200,
+  ListSalesQuoteEditHistory200,
   ListSlabsParams,
   LogoutBrowserSessionParams,
   LogoutSuccess,
@@ -110,6 +111,7 @@ import type {
   SalesGoalInput,
   SalesQuote,
   SalesQuoteDetail,
+  SalesQuoteEditInput,
   SalesQuoteInput,
   SalesRepDashboard,
   SearchPlatformUsersAndOrganizations200,
@@ -7203,6 +7205,180 @@ export function useGetQuote<TData = Awaited<ReturnType<typeof getQuote>>, TError
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetQuoteQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getEditSalesQuoteUrl = (id: number,) => {
+
+
+
+
+  return `/api/quotes/${id}/edit`
+}
+
+/**
+ * @summary Edit quote or unpaid invoice details with an immutable audit event
+ */
+export const editSalesQuote = async (id: number,
+    salesQuoteEditInput: SalesQuoteEditInput, options?: Parameters<typeof customFetch>[1]): Promise<SalesQuoteDetail> => {
+
+  return customFetch<SalesQuoteDetail>(getEditSalesQuoteUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(salesQuoteEditInput)
+  }
+);}
+
+
+
+
+
+export const getEditSalesQuoteMutationKey = () => ['editSalesQuote'] as const;
+
+export const getEditSalesQuoteMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof editSalesQuote>>, TError,EditSalesQuoteMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof editSalesQuote>>, TError,EditSalesQuoteMutationVariables, TContext> => {
+
+const mutationKey = getEditSalesQuoteMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof editSalesQuote>>, EditSalesQuoteMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  editSalesQuote(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EditSalesQuoteMutationResult = NonNullable<Awaited<ReturnType<typeof editSalesQuote>>>
+    export type EditSalesQuoteMutationBody = BodyType<SalesQuoteEditInput>
+    export type EditSalesQuoteMutationError = ErrorType<ErrorEnvelope>
+    export type EditSalesQuoteMutationVariables = {id: number;data: BodyType<SalesQuoteEditInput>}
+
+    /** @summary Edit quote or unpaid invoice details with an immutable audit event */
+export const useEditSalesQuote = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof editSalesQuote>>, TError,EditSalesQuoteMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof editSalesQuote>>,
+        TError,
+        EditSalesQuoteMutationVariables,
+        TContext
+      > => {
+      return useMutation(getEditSalesQuoteMutationOptions(options), queryClient);
+    }
+
+export const getListSalesQuoteEditHistoryUrl = (id: number,) => {
+
+
+
+
+  return `/api/quotes/${id}/edit-history`
+}
+
+/**
+ * @summary List append-only edit history for a quote and its invoice
+ */
+export const listSalesQuoteEditHistory = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<ListSalesQuoteEditHistory200> => {
+
+  return customFetch<ListSalesQuoteEditHistory200>(getListSalesQuoteEditHistoryUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListSalesQuoteEditHistoryQueryKey = (id: number,) => {
+    return [
+    `/api/quotes/${id}/edit-history`
+    ] as const;
+    }
+
+
+export const getListSalesQuoteEditHistoryQueryOptions = <TData = Awaited<ReturnType<typeof listSalesQuoteEditHistory>>, TError = ErrorType<ErrorEnvelope>>(id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSalesQuoteEditHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListSalesQuoteEditHistoryQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listSalesQuoteEditHistory>>> = ({ signal }) => listSalesQuoteEditHistory(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSalesQuoteEditHistory>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListSalesQuoteEditHistoryQueryResult = NonNullable<Awaited<ReturnType<typeof listSalesQuoteEditHistory>>>
+export type ListSalesQuoteEditHistoryQueryError = ErrorType<ErrorEnvelope>
+
+
+/** @summary List append-only edit history for a quote and its invoice */
+export function useListSalesQuoteEditHistory<TData = Awaited<ReturnType<typeof listSalesQuoteEditHistory>>, TError = ErrorType<ErrorEnvelope>>(
+ id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSalesQuoteEditHistory>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSalesQuoteEditHistory>>,
+          TError,
+          Awaited<ReturnType<typeof listSalesQuoteEditHistory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List append-only edit history for a quote and its invoice */
+export function useListSalesQuoteEditHistory<TData = Awaited<ReturnType<typeof listSalesQuoteEditHistory>>, TError = ErrorType<ErrorEnvelope>>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSalesQuoteEditHistory>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSalesQuoteEditHistory>>,
+          TError,
+          Awaited<ReturnType<typeof listSalesQuoteEditHistory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List append-only edit history for a quote and its invoice */
+export function useListSalesQuoteEditHistory<TData = Awaited<ReturnType<typeof listSalesQuoteEditHistory>>, TError = ErrorType<ErrorEnvelope>>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSalesQuoteEditHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List append-only edit history for a quote and its invoice */
+export function useListSalesQuoteEditHistory<TData = Awaited<ReturnType<typeof listSalesQuoteEditHistory>>, TError = ErrorType<ErrorEnvelope>>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSalesQuoteEditHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListSalesQuoteEditHistoryQueryOptions(id,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

@@ -80,7 +80,7 @@ export async function claimReservedSlabRow(input: {
   organizationId: number;
   slab: typeof slabsTable.$inferSelect;
   quoteId: number;
-  nextStage: 15 | 16;
+  nextStage: 15 | 16 | 17;
   retailPrice?: number | null;
 }): Promise<boolean> {
   const updated = await db

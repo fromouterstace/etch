@@ -8,9 +8,12 @@ import {
   clientsTable,
   quoteLineItemsTable,
   salesInvoicesTable,
+  salesInvoiceItemsTable,
   paymentTransactionsTable,
   movementMemosTable,
   deletionRequestsTable,
+  quoteEditEventsTable,
+  shipToContactsTable,
 } from "@workspace/db";
 import {
   loadSlabMaterialDetails,
@@ -31,6 +34,11 @@ import {
   TransitionQuoteStageBody,
   CreateQuotePaymentLinkParams,
   CreateQuotePaymentLinkResponse,
+  EditSalesQuoteParams,
+  EditSalesQuoteBody,
+  EditSalesQuoteResponse,
+  ListSalesQuoteEditHistoryParams,
+  ListSalesQuoteEditHistoryResponse,
 } from "@workspace/api-zod";
 import {
   QUOTE_STAGE_LABELS,
@@ -46,6 +54,7 @@ import { getTenantOrgId } from "../middlewares/tenantMiddleware";
 import { assertSalesObjectOwner } from "../lib/sales-ownership";
 import { createSalesInvoiceSnapshot, ensureQuoteClientLink } from "../lib/sales-invoice-ledger";
 import type { FrozenInvoiceLine } from "../lib/sales-invoice-ledger";
+import { computeQuotePricing } from "./sales-quote-builder";
 
 const router: IRouter = Router();
 
@@ -512,6 +521,467 @@ router.get("/quotes/:id", async (req, res, next) => {
       return;
     }
     res.json(detail);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/quotes/:id/edit-history", async (req, res, next) => {
+  try {
+    const params = ListSalesQuoteEditHistoryParams.safeParse({ id: Number(req.params.id) });
+    if (!params.success) {
+      res.status(400).json({ error: "Invalid quote ID." });
+      return;
+    }
+    const organizationId = getTenantOrgId(req);
+    const [quote] = await db
+      .select({ id: salesQuotesTable.id })
+      .from(salesQuotesTable)
+      .where(and(
+        eq(salesQuotesTable.id, params.data.id),
+        eq(salesQuotesTable.organizationId, organizationId),
+      ));
+    if (!quote) {
+      res.status(404).json({ error: "Quote not found." });
+      return;
+    }
+    const events = await db
+      .select({
+        id: quoteEditEventsTable.id,
+        actorUserCode: quoteEditEventsTable.actorUserCode,
+        reason: quoteEditEventsTable.reason,
+        beforeState: quoteEditEventsTable.beforeState,
+        afterState: quoteEditEventsTable.afterState,
+        createdAt: quoteEditEventsTable.createdAt,
+      })
+      .from(quoteEditEventsTable)
+      .where(and(
+        eq(quoteEditEventsTable.organizationId, organizationId),
+        eq(quoteEditEventsTable.quoteId, quote.id),
+      ))
+      .orderBy(desc(quoteEditEventsTable.createdAt), desc(quoteEditEventsTable.id))
+      .limit(50);
+    res.json(ListSalesQuoteEditHistoryResponse.parse({ events }));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch("/quotes/:id/edit", async (req, res, next) => {
+  try {
+    const params = EditSalesQuoteParams.safeParse({ id: Number(req.params.id) });
+    const body = EditSalesQuoteBody.safeParse(req.body);
+    if (!params.success || !body.success) {
+      res.status(400).json({ error: "Invalid quote edit." });
+      return;
+    }
+    const organizationId = getTenantOrgId(req);
+    const [quote] = await db
+      .select()
+      .from(salesQuotesTable)
+      .where(and(
+        eq(salesQuotesTable.id, params.data.id),
+        eq(salesQuotesTable.organizationId, organizationId),
+      ));
+    if (!quote) {
+      res.status(404).json({ error: "Quote not found." });
+      return;
+    }
+    const ownerCheck = await assertSalesObjectOwner(req, quote.salesRepUserId, "sales quote");
+    if (!ownerCheck.ok) {
+      res.status(ownerCheck.status).json({ error: ownerCheck.error });
+      return;
+    }
+    if (quote.status !== 1 || ![-1, 1, 2].includes(quote.stage)) {
+      res.status(409).json({ error: "Only open drafts, quotes, and unpaid invoices can be edited." });
+      return;
+    }
+
+    const [invoice] = await db
+      .select()
+      .from(salesInvoicesTable)
+      .where(and(
+        eq(salesInvoicesTable.organizationId, organizationId),
+        eq(salesInvoicesTable.sourceQuoteId, quote.id),
+      ))
+      .limit(1);
+    const payments = await db
+      .select({ status: paymentTransactionsTable.status })
+      .from(paymentTransactionsTable)
+      .where(and(
+        eq(paymentTransactionsTable.organizationId, organizationId),
+        invoice
+          ? eq(paymentTransactionsTable.salesInvoiceId, invoice.id)
+          : eq(paymentTransactionsTable.salesQuoteId, quote.id),
+      ));
+    if (
+      invoice?.paymentUrl ||
+      quote.paymentUrl ||
+      payments.some((payment) => ["pending", "paid", "refunded"].includes(payment.status))
+    ) {
+      res.status(409).json({ error: "This record has a live checkout link or payment activity. Close or complete checkout before editing." });
+      return;
+    }
+    if (invoice && invoice.status !== "issued") {
+      res.status(409).json({ error: "Only unpaid issued invoices can be edited." });
+      return;
+    }
+
+    const normalizedItems = body.data.items.map((item) => ({
+      ...item,
+      description: item.description.trim(),
+      amount: Math.round(item.amount * 100) / 100,
+      slabId: item.slabId ?? null,
+    }));
+    if (normalizedItems.some((item) =>
+      !item.description ||
+      (item.lineType === "inventory" && (!item.slabId || item.amount <= 0)) ||
+      (item.lineType === "sales_metadata" && item.slabId != null)
+    )) {
+      res.status(400).json({ error: "Slab lines need a slab and positive price; other lines cannot reference a slab." });
+      return;
+    }
+    const selectedSlabIds = normalizedItems
+      .filter((item) => item.lineType === "inventory")
+      .map((item) => item.slabId!);
+    if (selectedSlabIds.length === 0 || new Set(selectedSlabIds).size !== selectedSlabIds.length) {
+      res.status(400).json({ error: "Keep at least one slab and include each slab only once." });
+      return;
+    }
+
+    const oldItems = await db
+      .select()
+      .from(quoteLineItemsTable)
+      .where(and(
+        eq(quoteLineItemsTable.organizationId, organizationId),
+        eq(quoteLineItemsTable.quoteId, quote.id),
+      ));
+    const oldSlabIds = oldItems
+      .filter((item) => item.lineType === "inventory" && item.slabId != null)
+      .map((item) => item.slabId!);
+    const oldSet = new Set(oldSlabIds);
+    const selectedSet = new Set(selectedSlabIds);
+    const addedSlabIds = selectedSlabIds.filter((slabId) => !oldSet.has(slabId));
+    const removedSlabIds = oldSlabIds.filter((slabId) => !selectedSet.has(slabId));
+    const lockedNew = addedSlabIds.length
+      ? await lockAvailableShowroomSlabs(organizationId, addedSlabIds)
+      : { ok: true as const, slabs: [] as Array<typeof slabsTable.$inferSelect> };
+    if (!lockedNew.ok) {
+      res.status(lockedNew.status).json({ error: lockedNew.error });
+      return;
+    }
+    const allSlabs = await db
+      .select()
+      .from(slabsTable)
+      .where(and(
+        eq(slabsTable.organizationId, organizationId),
+        inArray(slabsTable.id, [...new Set([...oldSlabIds, ...addedSlabIds])]),
+      ));
+    const slabById = new Map(allSlabs.map((slab) => [slab.id, slab]));
+    if (removedSlabIds.some((slabId) => slabById.get(slabId)?.activeQuoteId !== quote.id)) {
+      res.status(409).json({ error: "A slab reservation changed. Reload the quote and try again." });
+      return;
+    }
+
+    const beforeState = {
+      client: { name: quote.clientName, email: quote.clientEmail, phone: quote.clientPhone },
+      shipTo: {
+        name: quote.shipToName,
+        company: quote.shipToCompany,
+        email: quote.shipToEmail,
+        phone: quote.shipToPhone,
+        address: quote.shipToAddress,
+      },
+      items: oldItems.map(({ lineType, slabId, description, amount }) => ({ lineType, slabId, description, amount })),
+      invoice: invoice ? {
+        invoiceCode: invoice.invoiceCode,
+        subtotal: invoice.subtotal,
+        discountTotal: invoice.discountTotal,
+        totalAmount: invoice.totalAmount,
+      } : null,
+    };
+
+    for (const slabId of removedSlabIds) {
+      const slab = slabById.get(slabId);
+      if (!slab) continue;
+      const releasedDen = await releaseReservedSlabRow({ organizationId, slab });
+      const memos = await db
+        .select({ id: movementMemosTable.id })
+        .from(movementMemosTable)
+        .where(and(
+          eq(movementMemosTable.organizationId, organizationId),
+          eq(movementMemosTable.entityType, "slab"),
+          eq(movementMemosTable.entityId, slab.id),
+        ));
+      await db.insert(movementMemosTable).values({
+        organizationId,
+        entityType: "slab",
+        entityId: slab.id,
+        entityRef: slab.qbrSlabId,
+        version: memos.length + 1,
+        fromDen: slab.denCode,
+        toDen: releasedDen,
+        fromStage: slab.movementStage,
+        toStage: 15,
+        eventLabel: `Slab removed from ${quote.quoteCode} during audited edit`,
+        performedBy: req.tenant!.userCode,
+        isRollback: false,
+        qaConfirmed: true,
+        notes: `Edit reason: ${body.data.reason.trim()}`,
+      });
+    }
+    const targetStage = quote.stage === -1 ? 15 : quote.stage === 1 ? 16 : 17;
+    for (const slab of lockedNew.slabs) {
+      const requested = normalizedItems.find((item) => item.slabId === slab.id)!;
+      const claimed = await claimReservedSlabRow({
+        organizationId,
+        slab,
+        quoteId: quote.id,
+        nextStage: targetStage,
+        retailPrice: requested.amount,
+      });
+      if (!claimed) {
+        throw new Error(`Could not reserve slab ${slab.qbrSlabId} during quote edit.`);
+      }
+      const memos = await db
+        .select({ id: movementMemosTable.id })
+        .from(movementMemosTable)
+        .where(and(
+          eq(movementMemosTable.organizationId, organizationId),
+          eq(movementMemosTable.entityType, "slab"),
+          eq(movementMemosTable.entityId, slab.id),
+        ));
+      await db.insert(movementMemosTable).values({
+        organizationId,
+        entityType: "slab",
+        entityId: slab.id,
+        entityRef: slab.qbrSlabId,
+        version: memos.length + 1,
+        fromDen: slab.denCode,
+        toDen: slab.denCode,
+        fromStage: 15,
+        toStage: targetStage,
+        eventLabel: `Slab added to ${quote.quoteCode} during audited edit`,
+        performedBy: req.tenant!.userCode,
+        isRollback: false,
+        qaConfirmed: true,
+        notes: `Edit reason: ${body.data.reason.trim()}`,
+      });
+    }
+
+    const clientId = await upsertQuoteClientRecord(organizationId, {
+      clientName: body.data.clientName,
+      clientEmail: body.data.clientEmail,
+      clientPhone: body.data.clientPhone,
+    });
+    let shipToContactId: number | null = null;
+    const shipToName = body.data.shipToName?.trim() || null;
+    const shipToCompany = body.data.shipToCompany?.trim() || null;
+    const shipToEmail = body.data.shipToEmail?.trim() || null;
+    const shipToPhone = body.data.shipToPhone?.trim() || null;
+    const shipToAddress = body.data.shipToAddress?.trim() || null;
+    if (shipToName && shipToCompany && shipToEmail && shipToPhone) {
+      const [existingShipTo] = await db
+        .select({ id: shipToContactsTable.id })
+        .from(shipToContactsTable)
+        .where(and(
+          eq(shipToContactsTable.organizationId, organizationId),
+          eq(shipToContactsTable.clientId, clientId),
+          eq(shipToContactsTable.name, shipToName),
+          eq(shipToContactsTable.email, shipToEmail),
+        ))
+        .limit(1);
+      if (existingShipTo) {
+        shipToContactId = existingShipTo.id;
+        await db.update(shipToContactsTable)
+          .set({ company: shipToCompany, phone: shipToPhone, address: shipToAddress, status: 1 })
+          .where(and(
+            eq(shipToContactsTable.id, existingShipTo.id),
+            eq(shipToContactsTable.organizationId, organizationId),
+          ));
+      } else {
+        const [createdShipTo] = await db.insert(shipToContactsTable).values({
+          organizationId,
+          clientId,
+          name: shipToName,
+          company: shipToCompany,
+          email: shipToEmail,
+          phone: shipToPhone,
+          address: shipToAddress,
+          status: 1,
+        }).returning({ id: shipToContactsTable.id });
+        shipToContactId = createdShipTo?.id ?? null;
+      }
+    }
+
+    await db.delete(quoteLineItemsTable).where(and(
+      eq(quoteLineItemsTable.organizationId, organizationId),
+      eq(quoteLineItemsTable.quoteId, quote.id),
+    ));
+    let nextInventoryLine = 1;
+    let nextMetadataLine = 2;
+    const insertedItems: Array<typeof quoteLineItemsTable.$inferSelect> = [];
+    for (const item of normalizedItems) {
+      const lineNumber = item.lineType === "inventory" ? nextInventoryLine : nextMetadataLine;
+      if (item.lineType === "inventory") nextInventoryLine += 2;
+      else nextMetadataLine += 2;
+      const [createdItem] = await db.insert(quoteLineItemsTable).values({
+        organizationId,
+        quoteId: quote.id,
+        lineNumber,
+        lineType: item.lineType,
+        slabId: item.slabId,
+        description: item.description,
+        amount: item.amount,
+      }).returning();
+      if (createdItem) insertedItems.push(createdItem);
+    }
+    const subtotal = Math.round(insertedItems
+      .filter((item) => item.amount > 0)
+      .reduce((sum, item) => sum + item.amount, 0) * 100) / 100;
+    const discountAmount = Math.round(insertedItems
+      .filter((item) => item.amount < 0)
+      .reduce((sum, item) => sum + Math.abs(item.amount), 0) * 100) / 100;
+    const quotePricing = invoice
+      ? computeQuotePricing({
+          subtotal,
+          discountMode: "amount",
+          discountValue: discountAmount,
+          salesTaxRatePercent: invoice.salesTaxRatePercent,
+          paymentProcessingFeePercent: invoice.processingFeeRatePercent,
+        })
+      : null;
+    const totalAmount = quotePricing?.totalAmount ?? Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100);
+
+    await db.update(salesQuotesTable).set({
+      clientId,
+      clientName: body.data.clientName.trim(),
+      clientEmail: body.data.clientEmail?.trim() || null,
+      clientPhone: body.data.clientPhone?.trim() || null,
+      shipToContactId,
+      shipToName,
+      shipToCompany,
+      shipToEmail,
+      shipToPhone,
+      shipToAddress,
+      subtotal,
+      discountTotal: quotePricing?.discountAmount ?? discountAmount,
+      totalAmount,
+    }).where(and(
+      eq(salesQuotesTable.id, quote.id),
+      eq(salesQuotesTable.organizationId, organizationId),
+    ));
+
+    if (invoice && quotePricing) {
+      await db.delete(salesInvoiceItemsTable).where(and(
+        eq(salesInvoiceItemsTable.organizationId, organizationId),
+        eq(salesInvoiceItemsTable.invoiceId, invoice.id),
+      ));
+      const slabRows = allSlabs;
+      const slabMap = new Map(slabRows.map((slab) => [slab.id, slab]));
+      const invoiceLines = insertedItems.map((item) => ({
+        organizationId,
+        invoiceId: invoice.id,
+        sourceQuoteLineItemId: item.id,
+        lineNumber: item.lineNumber,
+        lineType: item.lineType,
+        slabId: item.slabId,
+        slabQbrId: item.slabId == null ? null : slabMap.get(item.slabId)?.qbrSlabId ?? null,
+        slabSqFt: item.slabId == null ? null : slabMap.get(item.slabId)?.sqFt ?? null,
+        description: item.description,
+        amount: item.amount,
+      }));
+      let nextExtraLine = Math.max(0, ...invoiceLines.map((item) => item.lineNumber)) + 2;
+      if (nextExtraLine % 2 !== 0) nextExtraLine += 1;
+      if (quotePricing.salesTaxAmount > 0) {
+        invoiceLines.push({
+          organizationId,
+          invoiceId: invoice.id,
+          sourceQuoteLineItemId: null,
+          lineNumber: nextExtraLine,
+          lineType: "sales_metadata",
+          slabId: null,
+          slabQbrId: null,
+          slabSqFt: null,
+          description: `Sales Tax (${quotePricing.salesTaxRatePercent}%)`,
+          amount: quotePricing.salesTaxAmount,
+        });
+        nextExtraLine += 2;
+      }
+      if (quotePricing.processingFeeAmount > 0) {
+        invoiceLines.push({
+          organizationId,
+          invoiceId: invoice.id,
+          sourceQuoteLineItemId: null,
+          lineNumber: nextExtraLine,
+          lineType: "sales_metadata",
+          slabId: null,
+          slabQbrId: null,
+          slabSqFt: null,
+          description: `Payment Processing Fee (${quotePricing.paymentProcessingFeePercent}%)`,
+          amount: quotePricing.processingFeeAmount,
+        });
+      }
+      await db.insert(salesInvoiceItemsTable).values(invoiceLines);
+      await db.update(salesInvoicesTable).set({
+        clientId,
+        clientName: body.data.clientName.trim(),
+        clientEmail: body.data.clientEmail?.trim() || null,
+        clientPhone: body.data.clientPhone?.trim() || null,
+        shipToContactId,
+        shipToName,
+        shipToCompany,
+        shipToEmail,
+        shipToPhone,
+        shipToAddress,
+        subtotal: quotePricing.subtotal,
+        discountTotal: quotePricing.discountAmount,
+        salesTaxRatePercent: quotePricing.salesTaxRatePercent,
+        salesTaxAmount: quotePricing.salesTaxAmount,
+        processingFeeRatePercent: quotePricing.paymentProcessingFeePercent,
+        processingFeeAmount: quotePricing.processingFeeAmount,
+        cashTotal: quotePricing.cashTotal,
+        totalAmount: quotePricing.totalAmount,
+        depositAmount: Math.round(quotePricing.totalAmount * (invoice.depositPercent / 100) * 100) / 100,
+        pricingSnapshotVersion: invoice.pricingSnapshotVersion + 1,
+      }).where(and(
+        eq(salesInvoicesTable.id, invoice.id),
+        eq(salesInvoicesTable.organizationId, organizationId),
+      ));
+    }
+
+    const afterState = {
+      client: {
+        name: body.data.clientName.trim(),
+        email: body.data.clientEmail?.trim() || null,
+        phone: body.data.clientPhone?.trim() || null,
+      },
+      shipTo: {
+        name: shipToName,
+        company: shipToCompany,
+        email: shipToEmail,
+        phone: shipToPhone,
+        address: shipToAddress,
+      },
+      items: insertedItems.map(({ lineType, slabId, description, amount }) => ({ lineType, slabId, description, amount })),
+      invoice: invoice ? {
+        invoiceCode: invoice.invoiceCode,
+        subtotal: quotePricing?.subtotal ?? subtotal,
+        discountTotal: quotePricing?.discountAmount ?? discountAmount,
+        totalAmount,
+      } : null,
+    };
+    await db.insert(quoteEditEventsTable).values({
+      organizationId,
+      quoteId: quote.id,
+      actorUserId: req.user?.id ?? req.tenant!.userCode,
+      actorUserCode: req.tenant!.userCode,
+      reason: body.data.reason.trim(),
+      beforeState,
+      afterState,
+    });
+    const detail = await buildQuoteDetail(quote.id, organizationId);
+    res.json(EditSalesQuoteResponse.parse(detail));
   } catch (err) {
     next(err);
   }

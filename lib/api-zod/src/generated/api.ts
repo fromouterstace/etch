@@ -3555,6 +3555,145 @@ export const GetQuoteResponse = zod.object({
 
 
 /**
+ * @summary Edit quote or unpaid invoice details with an immutable audit event
+ */
+export const EditSalesQuoteParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const editSalesQuoteBodyReasonMin = 5;
+export const editSalesQuoteBodyReasonMax = 500;
+
+export const editSalesQuoteBodyClientNameMin = 1;
+export const editSalesQuoteBodyClientNameMax = 200;
+
+export const editSalesQuoteBodyClientPhoneMax = 40;
+
+export const editSalesQuoteBodyShipToNameMax = 200;
+
+export const editSalesQuoteBodyShipToCompanyMax = 200;
+
+export const editSalesQuoteBodyShipToPhoneMax = 40;
+
+export const editSalesQuoteBodyShipToAddressMax = 1000;
+
+export const editSalesQuoteBodyItemsItemSlabIdMin = 1;
+
+export const editSalesQuoteBodyItemsItemDescriptionMin = 1;
+export const editSalesQuoteBodyItemsItemDescriptionMax = 500;
+
+export const editSalesQuoteBodyItemsItemAmountMin = -10000000;
+export const editSalesQuoteBodyItemsItemAmountMax = 10000000;
+
+export const editSalesQuoteBodyItemsMax = 100;
+
+
+
+export const EditSalesQuoteBody = zod.object({
+  "reason": zod.string().min(editSalesQuoteBodyReasonMin).max(editSalesQuoteBodyReasonMax),
+  "clientName": zod.string().min(editSalesQuoteBodyClientNameMin).max(editSalesQuoteBodyClientNameMax),
+  "clientEmail": zod.email().nullable(),
+  "clientPhone": zod.string().max(editSalesQuoteBodyClientPhoneMax).nullable(),
+  "shipToName": zod.string().max(editSalesQuoteBodyShipToNameMax).nullable(),
+  "shipToCompany": zod.string().max(editSalesQuoteBodyShipToCompanyMax).nullable(),
+  "shipToEmail": zod.email().nullable(),
+  "shipToPhone": zod.string().max(editSalesQuoteBodyShipToPhoneMax).nullable(),
+  "shipToAddress": zod.string().max(editSalesQuoteBodyShipToAddressMax).nullable(),
+  "items": zod.array(zod.object({
+  "lineType": zod.enum(['inventory', 'sales_metadata']),
+  "slabId": zod.int().min(editSalesQuoteBodyItemsItemSlabIdMin).nullish(),
+  "description": zod.string().min(editSalesQuoteBodyItemsItemDescriptionMin).max(editSalesQuoteBodyItemsItemDescriptionMax),
+  "amount": zod.number().min(editSalesQuoteBodyItemsItemAmountMin).max(editSalesQuoteBodyItemsItemAmountMax)
+})).max(editSalesQuoteBodyItemsMax)
+})
+
+export const EditSalesQuoteResponse = zod.object({
+  "quote": zod.object({
+  "id": zod.int(),
+  "quoteCode": zod.string(),
+  "clientId": zod.int().nullish(),
+  "invoiceCode": zod.string().nullish(),
+  "transactionId": zod.string().nullish(),
+  "paymentUrl": zod.string().nullish(),
+  "paymentProviderName": zod.string().nullish(),
+  "clientName": zod.string(),
+  "clientEmail": zod.string().nullish(),
+  "clientPhone": zod.string().nullish(),
+  "shipToContactId": zod.int().nullish(),
+  "shipToName": zod.string().nullish(),
+  "shipToCompany": zod.string().nullish(),
+  "shipToEmail": zod.string().nullish(),
+  "shipToPhone": zod.string().nullish(),
+  "shipToAddress": zod.string().nullish(),
+  "employeeInitials": zod.string(),
+  "salesRepUserId": zod.string(),
+  "stage": zod.int(),
+  "stageLabel": zod.string(),
+  "subtotal": zod.number(),
+  "discountTotal": zod.number(),
+  "depositPercent": zod.number().optional(),
+  "depositAmount": zod.number().optional(),
+  "totalAmount": zod.number(),
+  "slabCount": zod.int(),
+  "status": zod.int(),
+  "quotedAt": zod.coerce.date().nullish(),
+  "invoicedAt": zod.coerce.date().nullish(),
+  "cancelledAt": zod.coerce.date().nullish(),
+  "paidAt": zod.string().nullish(),
+  "createdAt": zod.string()
+}),
+  "lineItems": zod.array(zod.object({
+  "id": zod.int(),
+  "quoteId": zod.int(),
+  "lineNumber": zod.int(),
+  "lineType": zod.enum(['inventory', 'sales_metadata']),
+  "slabId": zod.int().nullish(),
+  "qbrSlabId": zod.string().nullish(),
+  "denCode": zod.string().nullish(),
+  "description": zod.string(),
+  "amount": zod.number()
+})),
+  "packingListMemos": zod.array(zod.object({
+  "id": zod.int(),
+  "entityType": zod.enum(['container', 'bundle', 'slab', 'procurement_plan']),
+  "entityId": zod.int(),
+  "entityRef": zod.string(),
+  "version": zod.int(),
+  "fromDen": zod.string(),
+  "toDen": zod.string(),
+  "fromStage": zod.int(),
+  "toStage": zod.int(),
+  "eventLabel": zod.string(),
+  "performedBy": zod.string(),
+  "managerApprovedBy": zod.string().nullish(),
+  "isRollback": zod.boolean(),
+  "qaConfirmed": zod.boolean(),
+  "notes": zod.string().nullish(),
+  "createdAt": zod.string()
+}))
+})
+
+
+/**
+ * @summary List append-only edit history for a quote and its invoice
+ */
+export const ListSalesQuoteEditHistoryParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const ListSalesQuoteEditHistoryResponse = zod.object({
+  "events": zod.array(zod.object({
+  "id": zod.int(),
+  "actorUserCode": zod.string(),
+  "reason": zod.string(),
+  "beforeState": zod.record(zod.string(), zod.unknown()),
+  "afterState": zod.record(zod.string(), zod.unknown()),
+  "createdAt": zod.coerce.date()
+}))
+})
+
+
+/**
  * @summary Add an inventory slab (odd line) or sales metadata/discount (even line) to an open draft
  */
 export const AddQuoteLineItemParams = zod.object({

@@ -3157,6 +3157,45 @@ ALTER TABLE sales.sales_invoices
   ADD COLUMN IF NOT EXISTS ship_to_address text;
 
 -- =============================================================================
+-- 0025: Append-only tenant audit trail for quote and unpaid invoice edits
+-- =============================================================================
+CREATE TABLE IF NOT EXISTS sales.quote_edit_events (
+  id SERIAL PRIMARY KEY,
+  organization_id INTEGER NOT NULL REFERENCES tenants.organizations(id),
+  quote_id INTEGER NOT NULL,
+  actor_user_id TEXT NOT NULL,
+  actor_user_code TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  before_state JSONB NOT NULL,
+  after_state JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT quote_edit_events_org_quote_fk
+    FOREIGN KEY (organization_id, quote_id)
+    REFERENCES sales.sales_quotes(organization_id, id)
+    ON DELETE RESTRICT
+);
+CREATE INDEX IF NOT EXISTS quote_edit_events_org_quote_created_idx
+  ON sales.quote_edit_events (organization_id, quote_id, created_at);
+ALTER TABLE sales.quote_edit_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sales.quote_edit_events FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON sales.quote_edit_events;
+CREATE POLICY tenant_isolation_policy ON sales.quote_edit_events
+  USING (
+    current_setting('app.rls_bypass', true) = 'on'
+    OR (
+      NULLIF(current_setting('app.current_organization_id', true), '') IS NOT NULL
+      AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+    )
+  )
+  WITH CHECK (
+    current_setting('app.rls_bypass', true) = 'on'
+    OR (
+      NULLIF(current_setting('app.current_organization_id', true), '') IS NOT NULL
+      AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+    )
+  );
+
+-- =============================================================================
 -- 0024: Tenant time zone for date-based sales quote identifiers
 -- =============================================================================
 ALTER TABLE tenants.organizations

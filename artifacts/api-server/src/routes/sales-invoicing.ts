@@ -38,8 +38,7 @@ import {
 import { sendSalesInvoiceEmail, type QuoteEmailResult } from "../lib/gmail-sender";
 import { assertSalesObjectOwner } from "../lib/sales-ownership";
 import { computeQuotePricing } from "./sales-quote-builder";
-import { getOrCreateAppSettings, loadDecryptedPaymentProvider } from "./settings";
-import { PAYMENT_PROVIDER_REGISTRY } from "../lib/payment-providers";
+import { getOrCreateAppSettings } from "./settings";
 import { getFacilityZoneCounts } from "../lib/facilities";
 import {
   createSalesInvoiceSnapshot,
@@ -563,7 +562,8 @@ router.post("/invoices/:invoiceId/payments", async (req, res, next): Promise<voi
           eq(salesInvoicesTable.id, invoiceId),
           eq(salesInvoicesTable.organizationId, organizationId),
         ),
-      );
+      )
+      .for("update");
     if (!invoice) {
       res.status(404).json({ error: "Sales invoice not found." });
       return;
@@ -576,6 +576,38 @@ router.post("/invoices/:invoiceId/payments", async (req, res, next): Promise<voi
     if (await hasDuplicateExternalPayment(organizationId, provider, externalReference)) {
       res.status(409).json({ error: "A payment with that provider reference already exists." });
       return;
+    }
+    const currentLedger = await db
+      .select({
+        status: paymentTransactionsTable.status,
+        amount: paymentTransactionsTable.amount,
+      })
+      .from(paymentTransactionsTable)
+      .where(and(
+        eq(paymentTransactionsTable.organizationId, organizationId),
+        eq(paymentTransactionsTable.salesInvoiceId, invoice.id),
+      ))
+      .for("update");
+    const currentStatus = computeInvoiceLedgerStatus(currentLedger, invoice.totalAmount);
+    if (status === "paid" && amount > invoice.totalAmount - currentStatus.netPaid + 0.01) {
+      res.status(400).json({ error: "Payment exceeds the remaining invoice balance." });
+      return;
+    }
+    if (status === "refunded") {
+      if (!externalReference) {
+        res.status(400).json({ error: "Enter the processor refund reference before recording a refund." });
+        return;
+      }
+      const refundable = currentLedger
+        .filter((row) => row.status === "paid")
+        .reduce((sum, row) => sum + row.amount, 0)
+        - currentLedger
+          .filter((row) => row.status === "refunded")
+          .reduce((sum, row) => sum + row.amount, 0);
+      if (amount > Math.max(0, refundable) + 0.01) {
+        res.status(400).json({ error: "Refund exceeds the amount actually collected and not already refunded." });
+        return;
+      }
     }
     const paidAt = status === "paid" ? new Date() : null;
     const [payment] = await db
@@ -946,61 +978,6 @@ async function moveSlabsToInvoiceDen(input: {
   }
 }
 
-async function attachInvoicePaymentLink(input: {
-  organizationId: number;
-  organizationSlug: string;
-  invoiceId: number;
-  invoiceCode: string;
-  quote: typeof salesQuotesTable.$inferSelect;
-  attachedSlabCount: number;
-  invoiceDen: string;
-  pricing: ReturnType<typeof computeQuotePricing>;
-  performedBy: string;
-}) {
-  const providerConfig = await loadDecryptedPaymentProvider(
-    input.organizationSlug,
-    input.organizationId,
-  );
-  if (!providerConfig.enabled) return null;
-
-  const adapter = PAYMENT_PROVIDER_REGISTRY[providerConfig.provider];
-  const paymentLink = await adapter.createInvoicePaymentLink(providerConfig, {
-    invoiceCode: input.invoiceCode,
-    quoteCode: input.quote.quoteCode,
-    clientName: input.quote.clientName,
-    clientEmail: input.quote.clientEmail ?? null,
-    totalAmountUsd: input.pricing.totalAmount,
-    cashTotalUsd: input.pricing.cashTotal,
-    description: `${input.attachedSlabCount} natural stone slab(s) · Den ${input.invoiceDen}`,
-  });
-
-  if (paymentLink?.paymentUrl) {
-    await db
-      .update(salesInvoicesTable)
-      .set({
-        paymentUrl: paymentLink.paymentUrl,
-        paymentProviderName: paymentLink.providerName,
-      })
-      .where(
-        and(
-          eq(salesInvoicesTable.id, input.invoiceId),
-          eq(salesInvoicesTable.organizationId, input.organizationId),
-        ),
-      );
-    await db.insert(paymentTransactionsTable).values({
-      organizationId: input.organizationId,
-      salesInvoiceId: input.invoiceId,
-      provider: providerConfig.provider,
-      paymentMethod: "card",
-      status: "pending",
-      amount: input.pricing.totalAmount,
-      currency: "USD",
-      recordedBy: input.performedBy,
-    });
-  }
-  return paymentLink;
-}
-
 async function deliverFinalizedInvoiceEmail(input: {
   sendEmail: unknown;
   tenant: { organizationId: number; organizationSlug: string; organizationName: string };
@@ -1193,17 +1170,7 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
         ),
       );
 
-    const paymentLink = await attachInvoicePaymentLink({
-      organizationId: quote.organizationId,
-      organizationSlug: req.tenant!.organizationSlug,
-      invoiceId: invoice.id,
-      invoiceCode,
-      quote,
-      attachedSlabCount: attachedSlabs.length,
-      invoiceDen,
-      pricing,
-      performedBy,
-    });
+    const paymentLink = null;
     const detail = (await buildInvoiceQuoteDetail(quote.id, quote.organizationId))!;
 
     const emailResult = await deliverFinalizedInvoiceEmail({

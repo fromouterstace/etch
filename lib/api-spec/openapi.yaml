@@ -1956,6 +1956,74 @@ paths:
               schema:
                 $ref: "#/components/schemas/SalesQuoteDetail"
 
+  /quotes/{id}/edit:
+    patch:
+      operationId: editSalesQuote
+      tags: [quotes]
+      summary: Edit quote or unpaid invoice details with an immutable audit event
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalesQuoteEditInput"
+      responses:
+        "200":
+          description: Updated quote detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SalesQuoteDetail"
+        "400":
+          description: Invalid edit or edits are no longer allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Invoice has a live checkout link or payment activity
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /quotes/{id}/edit-history:
+    get:
+      operationId: listSalesQuoteEditHistory
+      tags: [quotes]
+      summary: List append-only edit history for a quote and its invoice
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Recent audit events, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events]
+                properties:
+                  events:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SalesQuoteEditEvent"
+        "404":
+          description: Quote not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
   /quotes/{id}/line-items:
     post:
       operationId: addQuoteLineItem
@@ -3856,6 +3924,42 @@ components:
         description: { type: string }
         amount: { type: number }
         performedBy: { type: string }
+
+    SalesQuoteEditInput:
+      type: object
+      required: [reason, clientName, clientEmail, clientPhone, shipToName, shipToCompany, shipToEmail, shipToPhone, shipToAddress, items]
+      properties:
+        reason: { type: string, minLength: 5, maxLength: 500 }
+        clientName: { type: string, minLength: 1, maxLength: 200 }
+        clientEmail: { type: ["string", "null"], format: email }
+        clientPhone: { type: ["string", "null"], maxLength: 40 }
+        shipToName: { type: ["string", "null"], maxLength: 200 }
+        shipToCompany: { type: ["string", "null"], maxLength: 200 }
+        shipToEmail: { type: ["string", "null"], format: email }
+        shipToPhone: { type: ["string", "null"], maxLength: 40 }
+        shipToAddress: { type: ["string", "null"], maxLength: 1000 }
+        items:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [lineType, description, amount]
+            properties:
+              lineType: { type: string, enum: [inventory, sales_metadata] }
+              slabId: { type: ["integer", "null"], minimum: 1 }
+              description: { type: string, minLength: 1, maxLength: 500 }
+              amount: { type: number, minimum: -10000000, maximum: 10000000 }
+
+    SalesQuoteEditEvent:
+      type: object
+      required: [id, actorUserCode, reason, beforeState, afterState, createdAt]
+      properties:
+        id: { type: integer }
+        actorUserCode: { type: string }
+        reason: { type: string }
+        beforeState: { type: object, additionalProperties: true }
+        afterState: { type: object, additionalProperties: true }
+        createdAt: { type: string, format: date-time }
 
     QuoteTransitionInput:
       type: object

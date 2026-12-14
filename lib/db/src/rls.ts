@@ -49,6 +49,7 @@ export const TENANT_RLS_TABLES = [
   // sales
   "sales.sales_quotes",
   "sales.quote_line_items",
+  "sales.quote_edit_events",
   "sales.sales_invoices",
   "sales.sales_invoice_items",
   "sales.sales_goals",

@@ -1485,6 +1485,90 @@ export interface QuoteLineItemInput {
   performedBy: string;
 }
 
+export type SalesQuoteEditInputItemsItemLineType = typeof SalesQuoteEditInputItemsItemLineType[keyof typeof SalesQuoteEditInputItemsItemLineType];
+
+
+export const SalesQuoteEditInputItemsItemLineType = {
+  inventory: 'inventory',
+  sales_metadata: 'sales_metadata',
+} as const;
+
+export type SalesQuoteEditInputItemsItem = {
+  lineType: SalesQuoteEditInputItemsItemLineType;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  slabId?: number | null;
+  /**
+     * @minLength 1
+     * @maxLength 500
+     */
+  description: string;
+  /**
+     * @minimum -10000000
+     * @maximum 10000000
+     */
+  amount: number;
+};
+
+export interface SalesQuoteEditInput {
+  /**
+     * @minLength 5
+     * @maxLength 500
+     */
+  reason: string;
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  clientName: string;
+  /** @nullable */
+  clientEmail: string | null;
+  /**
+     * @maxLength 40
+     * @nullable
+     */
+  clientPhone: string | null;
+  /**
+     * @maxLength 200
+     * @nullable
+     */
+  shipToName: string | null;
+  /**
+     * @maxLength 200
+     * @nullable
+     */
+  shipToCompany: string | null;
+  /** @nullable */
+  shipToEmail: string | null;
+  /**
+     * @maxLength 40
+     * @nullable
+     */
+  shipToPhone: string | null;
+  /**
+     * @maxLength 1000
+     * @nullable
+     */
+  shipToAddress: string | null;
+  /** @maxItems 100 */
+  items: SalesQuoteEditInputItemsItem[];
+}
+
+export type SalesQuoteEditEventBeforeState = { [key: string]: unknown };
+
+export type SalesQuoteEditEventAfterState = { [key: string]: unknown };
+
+export interface SalesQuoteEditEvent {
+  id: number;
+  actorUserCode: string;
+  reason: string;
+  beforeState: SalesQuoteEditEventBeforeState;
+  afterState: SalesQuoteEditEventAfterState;
+  createdAt: string;
+}
+
 export type QuoteTransitionInputAction = typeof QuoteTransitionInputAction[keyof typeof QuoteTransitionInputAction];
 
 
@@ -2323,4 +2407,8 @@ export const GetSalesRepDashboardRange = {
   all: 'all',
   custom: 'custom',
 } as const;
+
+export type ListSalesQuoteEditHistory200 = {
+  events: SalesQuoteEditEvent[];
+};
 
