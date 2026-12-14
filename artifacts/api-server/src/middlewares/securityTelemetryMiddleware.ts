@@ -3,8 +3,29 @@ import type { NextFunction, Request, Response } from "express";
 
 const TELEMETRY_LOG_PATH =
   process.env.SECURITY_TELEMETRY_LOG_PATH || "/tmp/etch-security-events.jsonl";
+const AUTH_EVENTS_LOG_PATH =
+  process.env.AUTH_TELEMETRY_LOG_PATH || "/tmp/etch-auth-events.jsonl";
 const SESSION_IP_CACHE_LIMIT = 2000;
 const sessionIpMap = new Map<string, string>();
+
+const AUTH_LOGIN_CALLBACK_PATHS = new Set([
+  "/api/auth/google/callback",
+  "/api/auth/microsoft/callback",
+  "/api/callback",
+]);
+
+function appendAuthEvent(event: {
+  ts: string;
+  kind: "login" | "logout";
+  ip: string;
+  path: string;
+  userId?: string;
+  email?: string;
+}): void {
+  fs.appendFile(AUTH_EVENTS_LOG_PATH, `${JSON.stringify(event)}\n`, () => {
+    // Non-blocking best-effort auth telemetry
+  });
+}
 
 const SUSPICIOUS_PAYLOAD_RE =
   /(\.\.%2f|\.\.\/|<script|union\s+select|information_schema|sleep\(\d+\)|benchmark\(|\/etc\/passwd)/i;
@@ -112,6 +133,60 @@ function trackSessionIp(req: Request, ip: string, nowIso: string): void {
   sessionIpMap.set(sid, ip);
 }
 
+function recordAuthCallbackEvent(req: Request, status: number, ip: string): void {
+  if (status >= 400) return;
+  if (AUTH_LOGIN_CALLBACK_PATHS.has(req.path)) {
+    appendAuthEvent({
+      ts: new Date().toISOString(),
+      kind: "login",
+      ip,
+      path: req.path,
+      userId: req.user?.id,
+      email: req.user?.email ?? undefined,
+    });
+  } else if (req.path === "/api/logout" || req.path === "/api/auth/logout") {
+    appendAuthEvent({
+      ts: new Date().toISOString(),
+      kind: "logout",
+      ip,
+      path: req.path,
+      userId: req.user?.id,
+      email: req.user?.email ?? undefined,
+    });
+  }
+}
+
+function recordSecurityResponseEvent(req: Request, status: number, ip: string): void {
+  const isWebhook =
+    req.path === "/api/stripe/webhook" || req.path.startsWith("/api/webhooks/payments/");
+  if (isWebhook && status >= 400) {
+    appendSecurityEvent({
+      ts: new Date().toISOString(),
+      kind: "webhook_failure",
+      ip,
+      method: req.method,
+      path: req.path,
+      statusCode: status,
+      detail: `Webhook rejected with HTTP ${status}`,
+    });
+    return;
+  }
+  if (status !== 401 && status !== 403) return;
+  const isSuperAdmin = req.path.startsWith("/api/super-admin");
+  appendSecurityEvent({
+    ts: new Date().toISOString(),
+    kind: isSuperAdmin ? "super_admin_probe" : "auth_failure",
+    ip,
+    method: req.method,
+    path: req.path,
+    statusCode: status,
+    userId: isSuperAdmin ? req.user?.id : undefined,
+    detail: isSuperAdmin
+      ? `Unauthorized super-admin access attempt (HTTP ${status})`
+      : `Auth failure HTTP ${status}`,
+  });
+}
+
 export function securityTelemetryMiddleware(
   req: Request,
   res: Response,
@@ -145,49 +220,8 @@ export function securityTelemetryMiddleware(
 
   res.on("finish", () => {
     trackSessionIp(req, ip, new Date().toISOString());
-
-    const status = res.statusCode;
-    if ((status === 401 || status === 403) && req.path.startsWith("/api/super-admin")) {
-      appendSecurityEvent({
-        ts: new Date().toISOString(),
-        kind: "super_admin_probe",
-        ip,
-        method: req.method,
-        path: req.path,
-        statusCode: status,
-        userId: req.user?.id,
-        detail: `Unauthorized super-admin access attempt (HTTP ${status})`,
-      });
-      return;
-    }
-
-    if (
-      status >= 400 &&
-      (req.path === "/api/stripe/webhook" || req.path.startsWith("/api/webhooks/payments/"))
-    ) {
-      appendSecurityEvent({
-        ts: new Date().toISOString(),
-        kind: "webhook_failure",
-        ip,
-        method: req.method,
-        path: req.path,
-        statusCode: status,
-        detail: `Webhook rejected with HTTP ${status}`,
-      });
-      return;
-    }
-
-    if (status === 401 || status === 403) {
-      appendSecurityEvent({
-        ts: new Date().toISOString(),
-        kind: "auth_failure",
-        ip,
-        method: req.method,
-        path: req.path,
-        statusCode: status,
-        detail: `Auth failure HTTP ${status}`,
-      });
-    }
+    recordAuthCallbackEvent(req, res.statusCode, ip);
+    recordSecurityResponseEvent(req, res.statusCode, ip);
   });
 
   next();
