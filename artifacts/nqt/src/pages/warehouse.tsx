@@ -1832,10 +1832,40 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
         <div>
           <h3 className="text-lg font-bold">Warehouse Grid</h3>
           <p className="text-sm text-muted-foreground">
-            Symmetric 7-step Zone 0 lifecycle pipeline across all warehouses (1 / 1A, 1B…) and retail storefronts (2 / 2A, 2B…) — click .0.3 to expand physical bays
+            Every warehouse (Site 1) and showroom (Site 2) uses the same seven steps. Click .0.3 to expand physical bays.
           </p>
         </div>
         <div className="flex items-center gap-2"><Button data-testid="button-refresh-grid" variant="ghost" size="sm" onClick={() => refetch()}><RotateCw className={cn("w-4 h-4", isFetching && "animate-spin")} />Refresh</Button><span className="text-[11px] font-semibold bg-secondary border border-border px-2.5 py-1 rounded-full">Auto-refresh: 20s</span></div>
+      </div>
+      <div
+        className="mb-4 rounded-xl border border-border bg-muted/20 p-3 sm:p-4"
+        data-testid="site-lifecycle-guide"
+      >
+        <div className="mb-3">
+          <h4 className="text-sm font-semibold">One lifecycle at every warehouse and showroom</h4>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Stone comes in, gets checked, waits, gets a home, gets claimed, leaves, and moves on—at every site, every time.
+          </p>
+        </div>
+        <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
+          {[
+            ["In", "Stone arrives and gets accepted."],
+            ["Delta", "Check what arrived against what was expected."],
+            ["Hold-in", "Staged and waiting for a spot."],
+            ["Location", "Stored in a bay and slot, and available."],
+            ["Hold-out", "Set aside for an order or quote."],
+            ["Out", "Cleared to leave or be sold."],
+            ["Onward", "On its way to the next site, or in payment."],
+          ].map(([label, description], index) => (
+            <li key={label} className="min-w-0 rounded-lg border border-border/70 bg-background px-2.5 py-2">
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-[10px] text-muted-foreground">{String(index + 1).padStart(2, "0")}</span>
+                <span className="text-xs font-semibold">{label}</span>
+              </div>
+              <p className="mt-1 text-[10px] leading-4 text-muted-foreground">{description}</p>
+            </li>
+          ))}
+        </ol>
       </div>
       <WarehouseGridBody
         isError={isError}
