@@ -1852,7 +1852,7 @@ function GridView({ supplier, supplierCodes }: { supplier: string; supplierCodes
             ["In", "Stone arrives and gets accepted."],
             ["Delta", "Check what arrived against what was expected."],
             ["Hold-in", "Staged and waiting for a spot."],
-            ["Location", "Stored in a bay and slot, and available."],
+            ["Location Available", "Stored in a bay and slot, and available."],
             ["Hold-out", "Set aside for an order or quote."],
             ["Out", "Cleared to leave or be sold."],
             ["Onward", "On its way to the next site, or in payment."],
