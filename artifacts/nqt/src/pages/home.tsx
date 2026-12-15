@@ -379,7 +379,6 @@ export default function Home() {
   return (
     <div className="min-h-[100dvh] flex flex-col bg-white text-[#161616] overflow-x-hidden scroll-smooth">
       <LandingHeader />
-
       <main id="top" className="flex-1">
         {/* Hero */}
         <section className="relative overflow-hidden bg-white py-12 sm:py-16">
@@ -456,9 +455,7 @@ export default function Home() {
                 <h3
                   className="mt-2 text-[22px] sm:text-[26px] font-bold leading-[1.18] tracking-[-0.025em] text-white"
                   style={DISPLAY_FONT}
-                >
-                  Get paid faster. Keep your books without lifting a finger.
-                </h3>
+                >Integrate your payment processor, and get paid faster.</h3>
                 <p className="mt-3 text-[13.5px] leading-[1.6] text-white/75">
                   Connect your payment processor, and every quote and invoice gets a checkout
                   button. Connect QuickBooks, and every sale and payment syncs on its own, with
@@ -698,7 +695,6 @@ export default function Home() {
           </div>
         </section>
       </main>
-
       <LandingFooter />
     </div>
   );
