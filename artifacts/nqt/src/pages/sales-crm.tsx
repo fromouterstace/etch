@@ -1,5 +1,4 @@
 import { useEffect, type ReactNode } from "react";
-import { Link } from "wouter";
 import { EtchPattern } from "@/components/etch-pattern";
 import { LandingFooter } from "@/components/landing-footer";
 import { LandingHeader } from "@/components/landing-header";
@@ -300,12 +299,6 @@ function ProductImage({
 function Ctas({ dark = false }: { dark?: boolean }) {
   return (
     <div className="mt-6 flex flex-wrap items-center gap-3">
-      <Link
-        href="/onboarding"
-        className="inline-flex items-center justify-center rounded-full bg-[#D4442C] px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#BE3923]"
-      >
-        Get started with Vanessa
-      </Link>
       <a
         href={DEMO_URL}
         target="_blank"

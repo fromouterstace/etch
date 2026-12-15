@@ -67,9 +67,6 @@ export function LandingFooter({
               >
                 Book a Demo
               </a>
-              <Link href="/onboarding" className="transition-colors hover:text-white">
-                Start Your Free 30 Day Trial
-              </Link>
             </div>
           </div>
 

@@ -205,14 +205,6 @@ export function LandingHeader() {
           >
             Log in
           </Link>
-          <Link
-            href="/onboarding"
-            data-testid="button-landing-trial"
-            className="inline-flex min-h-10 items-center justify-center whitespace-nowrap rounded-full bg-[#E13D2A] px-3 sm:px-5 py-1.5 text-[12.5px] sm:text-[13px] font-medium text-white transition-colors hover:bg-[#CA3322]"
-          >
-            <span className="hidden min-[360px]:inline">Get started with Vanessa</span>
-            <span className="min-[360px]:hidden">Free trial</span>
-          </Link>
           <button
             ref={mobileMenuButtonRef}
             type="button"

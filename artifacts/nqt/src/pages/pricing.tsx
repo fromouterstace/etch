@@ -1,5 +1,4 @@
 import { useEffect } from "react";
-import { Link } from "wouter";
 import { EtchPattern } from "@/components/etch-pattern";
 import { LandingFooter } from "@/components/landing-footer";
 import { LandingHeader } from "@/components/landing-header";
@@ -33,6 +32,6 @@ export default function PricingPage() {
         </div>
       </div>
     </section>
-    <section className="bg-[#141414] py-20 text-center text-white sm:py-24"><div className="mx-auto max-w-[1060px] px-5 sm:px-8"><h2 className="text-[36px] font-bold sm:text-[52px]" style={DISPLAY_FONT}>Your business, <span className="text-[#E0684E]">unsiloed.</span></h2><p className="mt-3 text-[14.5px] text-white/75">Every slab, every sale, every dollar, in one place.</p><div className="mt-8 flex flex-wrap justify-center gap-3"><Link href="/onboarding" className="inline-flex items-center justify-center rounded-full bg-[#D4442C] px-6 py-2.5 text-[13.5px] font-medium text-white hover:bg-[#BE3923]">Get started with Vanessa</Link><a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center justify-center rounded-full border border-white/60 px-6 py-2.5 text-[13.5px] font-medium text-white hover:bg-white/10">Book a Demo</a></div></div></section>
+    <section className="bg-[#141414] py-20 text-center text-white sm:py-24"><div className="mx-auto max-w-[1060px] px-5 sm:px-8"><h2 className="text-[36px] font-bold sm:text-[52px]" style={DISPLAY_FONT}>Your business, <span className="text-[#E0684E]">unsiloed.</span></h2><p className="mt-3 text-[14.5px] text-white/75">Every slab, every sale, every dollar, in one place.</p><div className="mt-8 flex flex-wrap justify-center gap-3"><a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center justify-center rounded-full border border-white/60 px-6 py-2.5 text-[13.5px] font-medium text-white hover:bg-white/10">Book a Demo</a></div></div></section>
   </main><LandingFooter copyrightText="© 2026 etch · The first OS for the natural stone industry" /></div>;
 }

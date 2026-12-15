@@ -1,5 +1,4 @@
 import { useEffect } from "react";
-import { Link } from "wouter";
 import { EtchPattern } from "@/components/etch-pattern";
 import { LandingFooter } from "@/components/landing-footer";
 import { LandingHeader } from "@/components/landing-header";
@@ -8,7 +7,7 @@ const DISPLAY_FONT = { fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif" };
 const DEMO_URL = "https://calendar.notion.so/meet/stacybradford/chat";
 const assetUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
 function CTAs() {
-  return <div className="mt-6 flex flex-wrap gap-3"><Link href="/onboarding" className="inline-flex items-center rounded-full bg-[#D4442C] px-6 py-2.5 text-[13.5px] font-medium text-white hover:bg-[#BE3923]">Get started with Vanessa</Link><a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center rounded-full bg-[#161616] px-6 py-2.5 text-[13.5px] font-medium text-white hover:bg-[#2A2927]">Book a Demo</a></div>;
+  return <div className="mt-6 flex flex-wrap gap-3"><a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center rounded-full bg-[#161616] px-6 py-2.5 text-[13.5px] font-medium text-white hover:bg-[#2A2927]">Book a Demo</a></div>;
 }
 function Eyebrow({ children }: { children: string }) { return <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#B83D27]">{children}</p>; }
 

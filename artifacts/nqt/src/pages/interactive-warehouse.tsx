@@ -1,4 +1,3 @@
-import { Link } from "wouter";
 import { EtchPattern } from "@/components/etch-pattern";
 import { LandingFooter } from "@/components/landing-footer";
 import { LandingHeader } from "@/components/landing-header";
@@ -175,12 +174,6 @@ export default function InteractiveWarehousePage() {
                 moving through the same seven steps everywhere.
               </p>
               <div className="mt-6 flex flex-wrap items-center gap-3">
-                <Link
-                  href="/onboarding"
-                  className="inline-flex items-center justify-center rounded-full bg-[#D4442C] px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#BE3923]"
-                >
-                  Get started with Vanessa
-                </Link>
                 <a
                   href={DEMO_URL}
                   target="_blank"
@@ -530,12 +523,6 @@ export default function InteractiveWarehousePage() {
               Every slab, every sale, every dollar, in one place.
             </p>
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-              <Link
-                href="/onboarding"
-                className="inline-flex items-center justify-center rounded-full bg-[#D4442C] px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#BE3923]"
-              >
-                Get started with Vanessa
-              </Link>
               <a
                 href={DEMO_URL}
                 target="_blank"
