@@ -51,6 +51,7 @@ type PublicSlab = {
   widthIn: number;
   sqFt: number;
   salesQuotePrice: number | null;
+  priceLabel?: string;
   photoUrl?: string | null;
   photoUrls?: string[];
 };
@@ -526,7 +527,7 @@ function BundleDetailsModal({
 
                     <div className="flex items-center gap-3 shrink-0">
                       <span className="font-mono text-sm font-bold text-[#171614]">
-                        {s.salesQuotePrice != null ? usd(s.salesQuotePrice) : "Call for quote"}
+                        {s.salesQuotePrice != null ? usd(s.salesQuotePrice) : s.priceLabel ?? "Call for quote"}
                       </span>
                       <a
                         href={slabInquiryUrl}
@@ -551,7 +552,7 @@ function BundleDetailsModal({
 
 function formatBundlePriceLabel(slabs: PublicSlab[]): string {
   const prices = slabs.map((s) => s.salesQuotePrice).filter((p): p is number => p != null);
-  if (prices.length === 0) return "Call for quote";
+  if (prices.length === 0) return slabs[0]?.priceLabel ?? "Call for quote";
   const minPrice = Math.min(...prices);
   const maxPrice = Math.max(...prices);
   return maxPrice > minPrice ? `From ${usd(minPrice)}` : usd(minPrice);

@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { OnboardingAssistantDataAcceptedPoliciesItem } from './onboardingAssistantDataAcceptedPoliciesItem';
+import type { OnboardingAssistantDataAutoDistributionSummary } from './onboardingAssistantDataAutoDistributionSummary';
 import type { OnboardingAssistantDataShowroomPriceVisibility } from './onboardingAssistantDataShowroomPriceVisibility';
 import type { OnboardingAssistantInventoryItem } from './onboardingAssistantInventoryItem';
 
@@ -45,6 +46,17 @@ export interface OnboardingAssistantData {
   inventoryItems?: OnboardingAssistantInventoryItem[];
   inventoryReviewed?: boolean;
   reviewApproved?: boolean;
+  inventorySeededAt?: Date;
+  /**
+     * @maxItems 32
+     * @items.maxLength 40
+     */
+  inventoryBatchContainerIds?: string[];
+  /**
+     * @maxItems 32
+     * @items.minimum 1
+     */
+  inventoryBatchOrderIds?: number[];
   /**
      * @maxItems 32
      * @items.minLength 1
@@ -53,6 +65,7 @@ export interface OnboardingAssistantData {
   facilitySiteKeys?: string[];
   /** @nullable */
   autoDistributedAt?: Date | null;
+  autoDistributionSummary?: OnboardingAssistantDataAutoDistributionSummary;
   showroomPriceVisibility?: OnboardingAssistantDataShowroomPriceVisibility;
   /** @maxLength 1000 */
   showroomUrl?: string;
@@ -65,4 +78,5 @@ export interface OnboardingAssistantData {
   acceptedPolicies?: OnboardingAssistantDataAcceptedPoliciesItem[];
   /** @nullable */
   policyAcceptedAt?: Date | null;
+  paused?: boolean;
 }

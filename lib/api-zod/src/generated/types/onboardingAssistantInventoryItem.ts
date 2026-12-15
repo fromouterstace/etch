@@ -5,6 +5,8 @@
  * etch API specification for natural stone inventory and sales operations
  * OpenAPI spec version: 0.1.0
  */
+import type { OnboardingAssistantInventoryItemFacilityWhId } from './onboardingAssistantInventoryItemFacilityWhId';
+import type { OnboardingAssistantInventoryItemSlabDetailsItem } from './onboardingAssistantInventoryItemSlabDetailsItem';
 
 export interface OnboardingAssistantInventoryItem {
   /** @maxLength 160 */
@@ -37,4 +39,17 @@ export interface OnboardingAssistantInventoryItem {
   supplierName: string;
   /** @maxLength 2000 */
   notes: string;
+  /** Site 1 warehouse or Site 2 showroom assignment selected during review */
+  facilityWhId?: OnboardingAssistantInventoryItemFacilityWhId;
+  /** @maxLength 100 */
+  bundleCode?: string;
+  /** @maxLength 100 */
+  blockCode?: string;
+  /**
+     * @maxItems 500
+     * @items.maxLength 2000
+     */
+  imageUrls?: string[];
+  /** @maxItems 5000 */
+  slabDetails?: OnboardingAssistantInventoryItemSlabDetailsItem[];
 }

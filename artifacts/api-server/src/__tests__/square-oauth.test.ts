@@ -13,7 +13,7 @@ import { createTestOrganization, createTestSession } from "./helpers/test-auth.j
 const CLOCK = Date.UTC(2026, 11, 12);
 const stateInput = {
   organizationKey: "fixture-stone", organizationId: 701, userId: "fixture-owner",
-  returnTo: "/onboarding?step=3" as const, mode: "sandbox" as const, now: CLOCK, nonce: "fixed-test-nonce",
+  returnTo: "/onboarding" as const, mode: "sandbox" as const, now: CLOCK, nonce: "fixed-test-nonce",
 };
 
 describe("Square OAuth — Single-rule state and URL contracts", () => {
@@ -22,7 +22,7 @@ describe("Square OAuth — Single-rule state and URL contracts", () => {
     const verified = verifySquareOAuthState(state, CLOCK, "fixture-signing-key");
     assert.equal(verified?.organizationId, 701);
     assert.equal(verified?.userId, "fixture-owner");
-    assert.equal(verified?.returnTo, "/onboarding?step=3");
+    assert.equal(verified?.returnTo, "/onboarding");
   });
   it("rejects a tampered state", () => {
     const state = signSquareOAuthState(stateInput, "fixture-signing-key");
@@ -62,7 +62,7 @@ describe("Square OAuth — Tenant-bound connection contracts", () => {
       org: org.org, session,
       state: () => signSquareOAuthState({
         organizationId: org.org.id, organizationKey: org.org.slug,
-        userId: session.userId, returnTo: "/onboarding?step=3", mode: "sandbox",
+        userId: session.userId, returnTo: "/onboarding", mode: "sandbox",
       }),
       cleanup: async () => { await session.cleanup(); await org.cleanup(); },
     };
@@ -98,7 +98,7 @@ describe("Square OAuth — Tenant-bound connection contracts", () => {
     const state = target.searchParams.get("state")!;
     assert.equal(target.origin, "https://connect.squareupsandbox.com");
     assert.ok(res.headers.get("set-cookie")?.includes("HttpOnly"));
-    assert.equal(verifySquareOAuthState(state)?.returnTo, "/onboarding?step=3");
+    assert.equal(verifySquareOAuthState(state)?.returnTo, "/onboarding");
   });
   it("rejects callback state without its matching browser cookie", async (t) => {
     const f = await fixture(); t.after(f.cleanup);
@@ -125,7 +125,7 @@ describe("Square OAuth — Tenant-bound connection contracts", () => {
     const res = await nativeFetch(`${baseUrl}/api/oauth/square/callback?error=access_denied&state=${state}`, {
       headers: { Cookie: `${f.session.cookieHeader}; etch_square_state=${state}` }, redirect: "manual",
     });
-    assert.equal(res.headers.get("location"), "/onboarding?step=3&square_oauth=denied");
+    assert.equal(res.headers.get("location"), "/onboarding?square_oauth=denied");
     assert.equal((await db.select().from(paymentProviderConfigsTable)
       .where(eq(paymentProviderConfigsTable.organizationId, f.org.id))).length, 0);
   });
@@ -147,7 +147,7 @@ describe("Square OAuth — Tenant-bound connection contracts", () => {
     const res = await nativeFetch(`${baseUrl}/api/oauth/square/callback?code=fixture&state=${state}`, {
       headers: { Cookie: `${f.session.cookieHeader}; etch_square_state=${state}` }, redirect: "manual",
     });
-    assert.equal(res.headers.get("location"), "/onboarding?step=3&square_oauth=connected");
+    assert.equal(res.headers.get("location"), "/onboarding?square_oauth=connected");
     const [saved] = await db.select().from(paymentProviderConfigsTable)
       .where(eq(paymentProviderConfigsTable.organizationId, f.org.id));
     assert.equal(saved?.accountId, "fixture-location");
@@ -164,7 +164,7 @@ describe("Square OAuth — Tenant-bound connection contracts", () => {
     const res = await nativeFetch(`${baseUrl}/api/oauth/square/callback?code=fixture&state=${state}`, {
       headers: { Cookie: `${f.session.cookieHeader}; etch_square_state=${state}` }, redirect: "manual",
     });
-    assert.equal(res.headers.get("location"), "/onboarding?step=3&square_oauth=error");
+    assert.equal(res.headers.get("location"), "/onboarding?square_oauth=error");
     assert.equal((await db.select().from(paymentProviderConfigsTable)
       .where(eq(paymentProviderConfigsTable.organizationId, f.org.id))).length, 0);
   });

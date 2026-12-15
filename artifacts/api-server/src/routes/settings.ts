@@ -107,6 +107,7 @@ router.get("/settings/organization", async (req, res, next) => {
       name: org.name,
       logoUrl: org.logoUrl ?? null,
       websiteUrl: org.websiteUrl ?? null,
+      showroomPriceVisibility: org.showroomPriceVisibility,
       googleTagId: org.googleTagId ?? null,
       employeeCount: org.employeeCount ?? null,
       companyAddress: org.companyAddress ?? null,
@@ -226,11 +227,37 @@ function parseOverheadRatesPatch(
   };
 }
 
+function parseShowroomPriceVisibility(raw: unknown, current: string) {
+  const value = raw === undefined ? current : String(raw);
+  if (value === "public" || value === "hidden" || value === "quote_only") {
+    return { ok: true as const, value };
+  }
+  return { ok: false as const, error: "Choose public, hidden, or quote-only showroom pricing." };
+}
+
+function parseOrganizationIdentity(
+  body: { name?: unknown; logoUrl?: unknown; websiteUrl?: unknown },
+  current: typeof organizationsTable.$inferSelect,
+) {
+  const name = body.name !== undefined ? String(body.name).trim() : current.name;
+  if (!name || name.length > 160) {
+    return { ok: false as const, error: "Company name must be between 1 and 160 characters." };
+  }
+  const logoUrl = body.logoUrl !== undefined ? normalizeOptionalHttpUrl(body.logoUrl) : current.logoUrl ?? null;
+  if (logoUrl === "invalid") return { ok: false as const, error: "Logo URL must be a valid http(s) URL." };
+  const websiteUrl = body.websiteUrl !== undefined
+    ? normalizeOptionalHttpUrl(body.websiteUrl)
+    : current.websiteUrl ?? null;
+  if (websiteUrl === "invalid") return { ok: false as const, error: "Website URL must be a valid http(s) URL." };
+  return { ok: true as const, data: { name, logoUrl, websiteUrl } };
+}
+
 function parseOrganizationPatchFields(
   body: {
     name?: unknown;
     logoUrl?: unknown;
     websiteUrl?: unknown;
+    showroomPriceVisibility?: unknown;
     googleTagId?: unknown;
     employeeCount?: unknown;
     companyAddress?: unknown;
@@ -241,22 +268,13 @@ function parseOrganizationPatchFields(
   },
   current: typeof organizationsTable.$inferSelect,
 ) {
-  const nextName = body.name !== undefined ? String(body.name).trim() : current.name;
-  if (!nextName || nextName.length > 160) {
-    return { ok: false as const, error: "Company name must be between 1 and 160 characters." };
-  }
-  const nextLogo =
-    body.logoUrl !== undefined ? normalizeOptionalHttpUrl(body.logoUrl) : (current.logoUrl ?? null);
-  if (nextLogo === "invalid") {
-    return { ok: false as const, error: "Logo URL must be a valid http(s) URL." };
-  }
-  const nextWebsite =
-    body.websiteUrl !== undefined
-      ? normalizeOptionalHttpUrl(body.websiteUrl)
-      : (current.websiteUrl ?? null);
-  if (nextWebsite === "invalid") {
-    return { ok: false as const, error: "Website URL must be a valid http(s) URL." };
-  }
+  const identity = parseOrganizationIdentity(body, current);
+  if (!identity.ok) return identity;
+  const showroomPrice = parseShowroomPriceVisibility(
+    body.showroomPriceVisibility,
+    current.showroomPriceVisibility,
+  );
+  if (!showroomPrice.ok) return showroomPrice;
   const employeeCount = parseEmployeeCountPatch(body.employeeCount, current.employeeCount);
   if (!employeeCount.ok) return employeeCount;
   const address = parseOptionalBoundedText(
@@ -282,9 +300,8 @@ function parseOrganizationPatchFields(
   return {
     ok: true as const,
     data: {
-      name: nextName,
-      logoUrl: nextLogo,
-      websiteUrl: nextWebsite,
+      ...identity.data,
+      showroomPriceVisibility: showroomPrice.value,
       googleTagId: overhead.googleTagId,
       employeeCount: employeeCount.value,
       companyAddress: address.value,
@@ -344,6 +361,7 @@ router.patch("/settings/organization", async (req, res, next) => {
       name?: unknown;
       logoUrl?: unknown;
       websiteUrl?: unknown;
+      showroomPriceVisibility?: unknown;
       googleTagId?: unknown;
       employeeCount?: unknown;
       companyAddress?: unknown;
@@ -398,6 +416,7 @@ router.patch("/settings/organization", async (req, res, next) => {
       name: updated!.name,
       logoUrl: updated!.logoUrl ?? null,
       websiteUrl: updated!.websiteUrl ?? null,
+      showroomPriceVisibility: updated!.showroomPriceVisibility,
       googleTagId: updated!.googleTagId ?? null,
       employeeCount: updated!.employeeCount ?? null,
       companyAddress: updated!.companyAddress ?? null,

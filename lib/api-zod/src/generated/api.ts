@@ -66,7 +66,39 @@ export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemSuppl
 
 export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemNotesMax = 2000;
 
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemBundleCodeMax = 100;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemBlockCodeMax = 100;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemImageUrlsItemMax = 2000;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemImageUrlsMax = 500;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemSlabNoMax = 80;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemBlockCodeMax = 80;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemBundleCodeMax = 80;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemLengthInMin = 1;
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemLengthInMax = 1000;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemWidthInMin = 1;
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemWidthInMax = 1000;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemImageUrlMax = 2000;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsMax = 5000;
+
 export const getOnboardingAssistantStateResponseStateDataInventoryItemsMax = 1000;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryBatchContainerIdsItemMax = 40;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryBatchContainerIdsMax = 32;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryBatchOrderIdsItemMin = 1;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryBatchOrderIdsMax = 32;
 
 export const getOnboardingAssistantStateResponseStateDataFacilitySiteKeysItemMin = 1;
 export const getOnboardingAssistantStateResponseStateDataFacilitySiteKeysItemMax = 12;
@@ -92,9 +124,9 @@ export const GetOnboardingAssistantStateResponse = zod.object({
   "state": zod.object({
   "id": zod.int(),
   "organizationId": zod.int().nullable(),
-  "currentStep": zod.enum(['intro', 'inventory', 'review', 'warehouse', 'distribution', 'showroom', 'payments', 'terms', 'complete']),
-  "completedSteps": zod.array(zod.enum(['intro', 'inventory', 'review', 'warehouse', 'distribution', 'showroom', 'payments', 'terms', 'complete'])),
-  "skippedSteps": zod.array(zod.enum(['intro', 'inventory', 'review', 'warehouse', 'distribution', 'showroom', 'payments', 'terms', 'complete'])),
+  "currentStep": zod.enum(['intro', 'payments', 'warehouse', 'inventory', 'review', 'distribution', 'showroom', 'terms', 'complete']),
+  "completedSteps": zod.array(zod.enum(['intro', 'payments', 'warehouse', 'inventory', 'review', 'distribution', 'showroom', 'terms', 'complete'])),
+  "skippedSteps": zod.array(zod.enum(['intro', 'payments', 'warehouse', 'inventory', 'review', 'distribution', 'showroom', 'terms', 'complete'])),
   "data": zod.object({
   "firstName": zod.string().max(getOnboardingAssistantStateResponseStateDataFirstNameMax).optional(),
   "lastName": zod.string().max(getOnboardingAssistantStateResponseStateDataLastNameMax).optional(),
@@ -119,12 +151,36 @@ export const GetOnboardingAssistantStateResponse = zod.object({
   "widthIn": zod.number().min(getOnboardingAssistantStateResponseStateDataInventoryItemsItemWidthInMin).max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemWidthInMax),
   "salesQuotePrice": zod.number().min(getOnboardingAssistantStateResponseStateDataInventoryItemsItemSalesQuotePriceMin).nullable(),
   "supplierName": zod.string().max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemSupplierNameMax),
-  "notes": zod.string().max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemNotesMax)
+  "notes": zod.string().max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemNotesMax),
+  "facilityWhId": zod.union([zod.literal(1),zod.literal(2)]).optional().describe('Site 1 warehouse or Site 2 showroom assignment selected during review'),
+  "bundleCode": zod.string().max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemBundleCodeMax).optional(),
+  "blockCode": zod.string().max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemBlockCodeMax).optional(),
+  "imageUrls": zod.array(zod.url().max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemImageUrlsItemMax)).max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemImageUrlsMax).optional(),
+  "slabDetails": zod.array(zod.object({
+  "slabNo": zod.string().max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemSlabNoMax).optional(),
+  "blockCode": zod.string().max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemBlockCodeMax).optional(),
+  "bundleCode": zod.string().max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemBundleCodeMax).optional(),
+  "lengthIn": zod.number().min(getOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemLengthInMin).max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemLengthInMax),
+  "widthIn": zod.number().min(getOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemWidthInMin).max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemWidthInMax),
+  "imageUrl": zod.url().max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemImageUrlMax).nullish()
+})).max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsMax).optional()
 })).max(getOnboardingAssistantStateResponseStateDataInventoryItemsMax).optional(),
   "inventoryReviewed": zod.boolean().optional(),
   "reviewApproved": zod.boolean().optional(),
+  "inventorySeededAt": zod.coerce.date().optional(),
+  "inventoryBatchContainerIds": zod.array(zod.string().max(getOnboardingAssistantStateResponseStateDataInventoryBatchContainerIdsItemMax)).max(getOnboardingAssistantStateResponseStateDataInventoryBatchContainerIdsMax).optional(),
+  "inventoryBatchOrderIds": zod.array(zod.int().min(getOnboardingAssistantStateResponseStateDataInventoryBatchOrderIdsItemMin)).max(getOnboardingAssistantStateResponseStateDataInventoryBatchOrderIdsMax).optional(),
   "facilitySiteKeys": zod.array(zod.string().min(getOnboardingAssistantStateResponseStateDataFacilitySiteKeysItemMin).max(getOnboardingAssistantStateResponseStateDataFacilitySiteKeysItemMax)).max(getOnboardingAssistantStateResponseStateDataFacilitySiteKeysMax).optional(),
   "autoDistributedAt": zod.coerce.date().nullish(),
+  "autoDistributionSummary": zod.object({
+  "distributedSlabs": zod.int(),
+  "distributedBundles": zod.int(),
+  "bySite": zod.array(zod.object({
+  "whId": zod.union([zod.literal(1),zod.literal(2)]),
+  "slabs": zod.int(),
+  "denCount": zod.int()
+}))
+}).optional(),
   "showroomPriceVisibility": zod.enum(['public', 'hidden', 'quote_only']).optional(),
   "showroomUrl": zod.string().max(getOnboardingAssistantStateResponseStateDataShowroomUrlMax).optional(),
   "processorConnected": zod.boolean().optional(),
@@ -132,7 +188,8 @@ export const GetOnboardingAssistantStateResponse = zod.object({
   "contactRequested": zod.boolean().optional(),
   "preferredContactTime": zod.string().max(getOnboardingAssistantStateResponseStateDataPreferredContactTimeMax).optional(),
   "acceptedPolicies": zod.array(zod.enum(['terms_of_use', 'gdpr', 'ccpa', 'own_your_data'])).optional(),
-  "policyAcceptedAt": zod.coerce.date().nullish()
+  "policyAcceptedAt": zod.coerce.date().nullish(),
+  "paused": zod.boolean().optional()
 }),
   "messages": zod.array(zod.object({
   "id": zod.string().min(getOnboardingAssistantStateResponseStateMessagesItemIdMin).max(getOnboardingAssistantStateResponseStateMessagesItemIdMax),
@@ -201,7 +258,39 @@ export const updateOnboardingAssistantStateBodyDataInventoryItemsItemSupplierNam
 
 export const updateOnboardingAssistantStateBodyDataInventoryItemsItemNotesMax = 2000;
 
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemBundleCodeMax = 100;
+
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemBlockCodeMax = 100;
+
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemImageUrlsItemMax = 2000;
+
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemImageUrlsMax = 500;
+
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemSlabDetailsItemSlabNoMax = 80;
+
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemSlabDetailsItemBlockCodeMax = 80;
+
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemSlabDetailsItemBundleCodeMax = 80;
+
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemSlabDetailsItemLengthInMin = 1;
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemSlabDetailsItemLengthInMax = 1000;
+
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemSlabDetailsItemWidthInMin = 1;
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemSlabDetailsItemWidthInMax = 1000;
+
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemSlabDetailsItemImageUrlMax = 2000;
+
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemSlabDetailsMax = 5000;
+
 export const updateOnboardingAssistantStateBodyDataInventoryItemsMax = 1000;
+
+export const updateOnboardingAssistantStateBodyDataInventoryBatchContainerIdsItemMax = 40;
+
+export const updateOnboardingAssistantStateBodyDataInventoryBatchContainerIdsMax = 32;
+
+export const updateOnboardingAssistantStateBodyDataInventoryBatchOrderIdsItemMin = 1;
+
+export const updateOnboardingAssistantStateBodyDataInventoryBatchOrderIdsMax = 32;
 
 export const updateOnboardingAssistantStateBodyDataFacilitySiteKeysItemMin = 1;
 export const updateOnboardingAssistantStateBodyDataFacilitySiteKeysItemMax = 12;
@@ -218,7 +307,7 @@ export const updateOnboardingAssistantStateBodyDataPreferredContactTimeMax = 200
 
 export const UpdateOnboardingAssistantStateBody = zod.object({
   "action": zod.enum(['save', 'advance', 'skip', 'back', 'pause', 'complete']),
-  "nextStep": zod.enum(['intro', 'inventory', 'review', 'warehouse', 'distribution', 'showroom', 'payments', 'terms', 'complete']).optional(),
+  "nextStep": zod.enum(['intro', 'payments', 'warehouse', 'inventory', 'review', 'distribution', 'showroom', 'terms', 'complete']).optional(),
   "data": zod.object({
   "firstName": zod.string().max(updateOnboardingAssistantStateBodyDataFirstNameMax).optional(),
   "lastName": zod.string().max(updateOnboardingAssistantStateBodyDataLastNameMax).optional(),
@@ -243,12 +332,36 @@ export const UpdateOnboardingAssistantStateBody = zod.object({
   "widthIn": zod.number().min(updateOnboardingAssistantStateBodyDataInventoryItemsItemWidthInMin).max(updateOnboardingAssistantStateBodyDataInventoryItemsItemWidthInMax),
   "salesQuotePrice": zod.number().min(updateOnboardingAssistantStateBodyDataInventoryItemsItemSalesQuotePriceMin).nullable(),
   "supplierName": zod.string().max(updateOnboardingAssistantStateBodyDataInventoryItemsItemSupplierNameMax),
-  "notes": zod.string().max(updateOnboardingAssistantStateBodyDataInventoryItemsItemNotesMax)
+  "notes": zod.string().max(updateOnboardingAssistantStateBodyDataInventoryItemsItemNotesMax),
+  "facilityWhId": zod.union([zod.literal(1),zod.literal(2)]).optional().describe('Site 1 warehouse or Site 2 showroom assignment selected during review'),
+  "bundleCode": zod.string().max(updateOnboardingAssistantStateBodyDataInventoryItemsItemBundleCodeMax).optional(),
+  "blockCode": zod.string().max(updateOnboardingAssistantStateBodyDataInventoryItemsItemBlockCodeMax).optional(),
+  "imageUrls": zod.array(zod.url().max(updateOnboardingAssistantStateBodyDataInventoryItemsItemImageUrlsItemMax)).max(updateOnboardingAssistantStateBodyDataInventoryItemsItemImageUrlsMax).optional(),
+  "slabDetails": zod.array(zod.object({
+  "slabNo": zod.string().max(updateOnboardingAssistantStateBodyDataInventoryItemsItemSlabDetailsItemSlabNoMax).optional(),
+  "blockCode": zod.string().max(updateOnboardingAssistantStateBodyDataInventoryItemsItemSlabDetailsItemBlockCodeMax).optional(),
+  "bundleCode": zod.string().max(updateOnboardingAssistantStateBodyDataInventoryItemsItemSlabDetailsItemBundleCodeMax).optional(),
+  "lengthIn": zod.number().min(updateOnboardingAssistantStateBodyDataInventoryItemsItemSlabDetailsItemLengthInMin).max(updateOnboardingAssistantStateBodyDataInventoryItemsItemSlabDetailsItemLengthInMax),
+  "widthIn": zod.number().min(updateOnboardingAssistantStateBodyDataInventoryItemsItemSlabDetailsItemWidthInMin).max(updateOnboardingAssistantStateBodyDataInventoryItemsItemSlabDetailsItemWidthInMax),
+  "imageUrl": zod.url().max(updateOnboardingAssistantStateBodyDataInventoryItemsItemSlabDetailsItemImageUrlMax).nullish()
+})).max(updateOnboardingAssistantStateBodyDataInventoryItemsItemSlabDetailsMax).optional()
 })).max(updateOnboardingAssistantStateBodyDataInventoryItemsMax).optional(),
   "inventoryReviewed": zod.boolean().optional(),
   "reviewApproved": zod.boolean().optional(),
+  "inventorySeededAt": zod.coerce.date().optional(),
+  "inventoryBatchContainerIds": zod.array(zod.string().max(updateOnboardingAssistantStateBodyDataInventoryBatchContainerIdsItemMax)).max(updateOnboardingAssistantStateBodyDataInventoryBatchContainerIdsMax).optional(),
+  "inventoryBatchOrderIds": zod.array(zod.int().min(updateOnboardingAssistantStateBodyDataInventoryBatchOrderIdsItemMin)).max(updateOnboardingAssistantStateBodyDataInventoryBatchOrderIdsMax).optional(),
   "facilitySiteKeys": zod.array(zod.string().min(updateOnboardingAssistantStateBodyDataFacilitySiteKeysItemMin).max(updateOnboardingAssistantStateBodyDataFacilitySiteKeysItemMax)).max(updateOnboardingAssistantStateBodyDataFacilitySiteKeysMax).optional(),
   "autoDistributedAt": zod.coerce.date().nullish(),
+  "autoDistributionSummary": zod.object({
+  "distributedSlabs": zod.int(),
+  "distributedBundles": zod.int(),
+  "bySite": zod.array(zod.object({
+  "whId": zod.union([zod.literal(1),zod.literal(2)]),
+  "slabs": zod.int(),
+  "denCount": zod.int()
+}))
+}).optional(),
   "showroomPriceVisibility": zod.enum(['public', 'hidden', 'quote_only']).optional(),
   "showroomUrl": zod.string().max(updateOnboardingAssistantStateBodyDataShowroomUrlMax).optional(),
   "processorConnected": zod.boolean().optional(),
@@ -256,7 +369,8 @@ export const UpdateOnboardingAssistantStateBody = zod.object({
   "contactRequested": zod.boolean().optional(),
   "preferredContactTime": zod.string().max(updateOnboardingAssistantStateBodyDataPreferredContactTimeMax).optional(),
   "acceptedPolicies": zod.array(zod.enum(['terms_of_use', 'gdpr', 'ccpa', 'own_your_data'])).optional(),
-  "policyAcceptedAt": zod.coerce.date().nullish()
+  "policyAcceptedAt": zod.coerce.date().nullish(),
+  "paused": zod.boolean().optional()
 }).optional()
 })
 
@@ -307,7 +421,39 @@ export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSu
 
 export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemNotesMax = 2000;
 
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemBundleCodeMax = 100;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemBlockCodeMax = 100;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemImageUrlsItemMax = 2000;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemImageUrlsMax = 500;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemSlabNoMax = 80;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemBlockCodeMax = 80;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemBundleCodeMax = 80;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemLengthInMin = 1;
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemLengthInMax = 1000;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemWidthInMin = 1;
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemWidthInMax = 1000;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemImageUrlMax = 2000;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsMax = 5000;
+
 export const updateOnboardingAssistantStateResponseStateDataInventoryItemsMax = 1000;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryBatchContainerIdsItemMax = 40;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryBatchContainerIdsMax = 32;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryBatchOrderIdsItemMin = 1;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryBatchOrderIdsMax = 32;
 
 export const updateOnboardingAssistantStateResponseStateDataFacilitySiteKeysItemMin = 1;
 export const updateOnboardingAssistantStateResponseStateDataFacilitySiteKeysItemMax = 12;
@@ -333,9 +479,9 @@ export const UpdateOnboardingAssistantStateResponse = zod.object({
   "state": zod.object({
   "id": zod.int(),
   "organizationId": zod.int().nullable(),
-  "currentStep": zod.enum(['intro', 'inventory', 'review', 'warehouse', 'distribution', 'showroom', 'payments', 'terms', 'complete']),
-  "completedSteps": zod.array(zod.enum(['intro', 'inventory', 'review', 'warehouse', 'distribution', 'showroom', 'payments', 'terms', 'complete'])),
-  "skippedSteps": zod.array(zod.enum(['intro', 'inventory', 'review', 'warehouse', 'distribution', 'showroom', 'payments', 'terms', 'complete'])),
+  "currentStep": zod.enum(['intro', 'payments', 'warehouse', 'inventory', 'review', 'distribution', 'showroom', 'terms', 'complete']),
+  "completedSteps": zod.array(zod.enum(['intro', 'payments', 'warehouse', 'inventory', 'review', 'distribution', 'showroom', 'terms', 'complete'])),
+  "skippedSteps": zod.array(zod.enum(['intro', 'payments', 'warehouse', 'inventory', 'review', 'distribution', 'showroom', 'terms', 'complete'])),
   "data": zod.object({
   "firstName": zod.string().max(updateOnboardingAssistantStateResponseStateDataFirstNameMax).optional(),
   "lastName": zod.string().max(updateOnboardingAssistantStateResponseStateDataLastNameMax).optional(),
@@ -360,12 +506,36 @@ export const UpdateOnboardingAssistantStateResponse = zod.object({
   "widthIn": zod.number().min(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemWidthInMin).max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemWidthInMax),
   "salesQuotePrice": zod.number().min(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSalesQuotePriceMin).nullable(),
   "supplierName": zod.string().max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSupplierNameMax),
-  "notes": zod.string().max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemNotesMax)
+  "notes": zod.string().max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemNotesMax),
+  "facilityWhId": zod.union([zod.literal(1),zod.literal(2)]).optional().describe('Site 1 warehouse or Site 2 showroom assignment selected during review'),
+  "bundleCode": zod.string().max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemBundleCodeMax).optional(),
+  "blockCode": zod.string().max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemBlockCodeMax).optional(),
+  "imageUrls": zod.array(zod.url().max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemImageUrlsItemMax)).max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemImageUrlsMax).optional(),
+  "slabDetails": zod.array(zod.object({
+  "slabNo": zod.string().max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemSlabNoMax).optional(),
+  "blockCode": zod.string().max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemBlockCodeMax).optional(),
+  "bundleCode": zod.string().max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemBundleCodeMax).optional(),
+  "lengthIn": zod.number().min(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemLengthInMin).max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemLengthInMax),
+  "widthIn": zod.number().min(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemWidthInMin).max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemWidthInMax),
+  "imageUrl": zod.url().max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsItemImageUrlMax).nullish()
+})).max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabDetailsMax).optional()
 })).max(updateOnboardingAssistantStateResponseStateDataInventoryItemsMax).optional(),
   "inventoryReviewed": zod.boolean().optional(),
   "reviewApproved": zod.boolean().optional(),
+  "inventorySeededAt": zod.coerce.date().optional(),
+  "inventoryBatchContainerIds": zod.array(zod.string().max(updateOnboardingAssistantStateResponseStateDataInventoryBatchContainerIdsItemMax)).max(updateOnboardingAssistantStateResponseStateDataInventoryBatchContainerIdsMax).optional(),
+  "inventoryBatchOrderIds": zod.array(zod.int().min(updateOnboardingAssistantStateResponseStateDataInventoryBatchOrderIdsItemMin)).max(updateOnboardingAssistantStateResponseStateDataInventoryBatchOrderIdsMax).optional(),
   "facilitySiteKeys": zod.array(zod.string().min(updateOnboardingAssistantStateResponseStateDataFacilitySiteKeysItemMin).max(updateOnboardingAssistantStateResponseStateDataFacilitySiteKeysItemMax)).max(updateOnboardingAssistantStateResponseStateDataFacilitySiteKeysMax).optional(),
   "autoDistributedAt": zod.coerce.date().nullish(),
+  "autoDistributionSummary": zod.object({
+  "distributedSlabs": zod.int(),
+  "distributedBundles": zod.int(),
+  "bySite": zod.array(zod.object({
+  "whId": zod.union([zod.literal(1),zod.literal(2)]),
+  "slabs": zod.int(),
+  "denCount": zod.int()
+}))
+}).optional(),
   "showroomPriceVisibility": zod.enum(['public', 'hidden', 'quote_only']).optional(),
   "showroomUrl": zod.string().max(updateOnboardingAssistantStateResponseStateDataShowroomUrlMax).optional(),
   "processorConnected": zod.boolean().optional(),
@@ -373,7 +543,8 @@ export const UpdateOnboardingAssistantStateResponse = zod.object({
   "contactRequested": zod.boolean().optional(),
   "preferredContactTime": zod.string().max(updateOnboardingAssistantStateResponseStateDataPreferredContactTimeMax).optional(),
   "acceptedPolicies": zod.array(zod.enum(['terms_of_use', 'gdpr', 'ccpa', 'own_your_data'])).optional(),
-  "policyAcceptedAt": zod.coerce.date().nullish()
+  "policyAcceptedAt": zod.coerce.date().nullish(),
+  "paused": zod.boolean().optional()
 }),
   "messages": zod.array(zod.object({
   "id": zod.string().min(updateOnboardingAssistantStateResponseStateMessagesItemIdMin).max(updateOnboardingAssistantStateResponseStateMessagesItemIdMax),
@@ -499,7 +670,39 @@ export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSu
 
 export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemNotesMax = 2000;
 
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemBundleCodeMax = 100;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemBlockCodeMax = 100;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemImageUrlsItemMax = 2000;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemImageUrlsMax = 500;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSlabDetailsItemSlabNoMax = 80;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSlabDetailsItemBlockCodeMax = 80;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSlabDetailsItemBundleCodeMax = 80;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSlabDetailsItemLengthInMin = 1;
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSlabDetailsItemLengthInMax = 1000;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSlabDetailsItemWidthInMin = 1;
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSlabDetailsItemWidthInMax = 1000;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSlabDetailsItemImageUrlMax = 2000;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSlabDetailsMax = 5000;
+
 export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsMax = 1000;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryBatchContainerIdsItemMax = 40;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryBatchContainerIdsMax = 32;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryBatchOrderIdsItemMin = 1;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryBatchOrderIdsMax = 32;
 
 export const sendOnboardingAssistantMessageResponseStateDataFacilitySiteKeysItemMin = 1;
 export const sendOnboardingAssistantMessageResponseStateDataFacilitySiteKeysItemMax = 12;
@@ -525,9 +728,9 @@ export const SendOnboardingAssistantMessageResponse = zod.object({
   "state": zod.object({
   "id": zod.int(),
   "organizationId": zod.int().nullable(),
-  "currentStep": zod.enum(['intro', 'inventory', 'review', 'warehouse', 'distribution', 'showroom', 'payments', 'terms', 'complete']),
-  "completedSteps": zod.array(zod.enum(['intro', 'inventory', 'review', 'warehouse', 'distribution', 'showroom', 'payments', 'terms', 'complete'])),
-  "skippedSteps": zod.array(zod.enum(['intro', 'inventory', 'review', 'warehouse', 'distribution', 'showroom', 'payments', 'terms', 'complete'])),
+  "currentStep": zod.enum(['intro', 'payments', 'warehouse', 'inventory', 'review', 'distribution', 'showroom', 'terms', 'complete']),
+  "completedSteps": zod.array(zod.enum(['intro', 'payments', 'warehouse', 'inventory', 'review', 'distribution', 'showroom', 'terms', 'complete'])),
+  "skippedSteps": zod.array(zod.enum(['intro', 'payments', 'warehouse', 'inventory', 'review', 'distribution', 'showroom', 'terms', 'complete'])),
   "data": zod.object({
   "firstName": zod.string().max(sendOnboardingAssistantMessageResponseStateDataFirstNameMax).optional(),
   "lastName": zod.string().max(sendOnboardingAssistantMessageResponseStateDataLastNameMax).optional(),
@@ -552,12 +755,36 @@ export const SendOnboardingAssistantMessageResponse = zod.object({
   "widthIn": zod.number().min(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemWidthInMin).max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemWidthInMax),
   "salesQuotePrice": zod.number().min(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSalesQuotePriceMin).nullable(),
   "supplierName": zod.string().max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSupplierNameMax),
-  "notes": zod.string().max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemNotesMax)
+  "notes": zod.string().max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemNotesMax),
+  "facilityWhId": zod.union([zod.literal(1),zod.literal(2)]).optional().describe('Site 1 warehouse or Site 2 showroom assignment selected during review'),
+  "bundleCode": zod.string().max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemBundleCodeMax).optional(),
+  "blockCode": zod.string().max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemBlockCodeMax).optional(),
+  "imageUrls": zod.array(zod.url().max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemImageUrlsItemMax)).max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemImageUrlsMax).optional(),
+  "slabDetails": zod.array(zod.object({
+  "slabNo": zod.string().max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSlabDetailsItemSlabNoMax).optional(),
+  "blockCode": zod.string().max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSlabDetailsItemBlockCodeMax).optional(),
+  "bundleCode": zod.string().max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSlabDetailsItemBundleCodeMax).optional(),
+  "lengthIn": zod.number().min(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSlabDetailsItemLengthInMin).max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSlabDetailsItemLengthInMax),
+  "widthIn": zod.number().min(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSlabDetailsItemWidthInMin).max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSlabDetailsItemWidthInMax),
+  "imageUrl": zod.url().max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSlabDetailsItemImageUrlMax).nullish()
+})).max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSlabDetailsMax).optional()
 })).max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsMax).optional(),
   "inventoryReviewed": zod.boolean().optional(),
   "reviewApproved": zod.boolean().optional(),
+  "inventorySeededAt": zod.coerce.date().optional(),
+  "inventoryBatchContainerIds": zod.array(zod.string().max(sendOnboardingAssistantMessageResponseStateDataInventoryBatchContainerIdsItemMax)).max(sendOnboardingAssistantMessageResponseStateDataInventoryBatchContainerIdsMax).optional(),
+  "inventoryBatchOrderIds": zod.array(zod.int().min(sendOnboardingAssistantMessageResponseStateDataInventoryBatchOrderIdsItemMin)).max(sendOnboardingAssistantMessageResponseStateDataInventoryBatchOrderIdsMax).optional(),
   "facilitySiteKeys": zod.array(zod.string().min(sendOnboardingAssistantMessageResponseStateDataFacilitySiteKeysItemMin).max(sendOnboardingAssistantMessageResponseStateDataFacilitySiteKeysItemMax)).max(sendOnboardingAssistantMessageResponseStateDataFacilitySiteKeysMax).optional(),
   "autoDistributedAt": zod.coerce.date().nullish(),
+  "autoDistributionSummary": zod.object({
+  "distributedSlabs": zod.int(),
+  "distributedBundles": zod.int(),
+  "bySite": zod.array(zod.object({
+  "whId": zod.union([zod.literal(1),zod.literal(2)]),
+  "slabs": zod.int(),
+  "denCount": zod.int()
+}))
+}).optional(),
   "showroomPriceVisibility": zod.enum(['public', 'hidden', 'quote_only']).optional(),
   "showroomUrl": zod.string().max(sendOnboardingAssistantMessageResponseStateDataShowroomUrlMax).optional(),
   "processorConnected": zod.boolean().optional(),
@@ -565,7 +792,8 @@ export const SendOnboardingAssistantMessageResponse = zod.object({
   "contactRequested": zod.boolean().optional(),
   "preferredContactTime": zod.string().max(sendOnboardingAssistantMessageResponseStateDataPreferredContactTimeMax).optional(),
   "acceptedPolicies": zod.array(zod.enum(['terms_of_use', 'gdpr', 'ccpa', 'own_your_data'])).optional(),
-  "policyAcceptedAt": zod.coerce.date().nullish()
+  "policyAcceptedAt": zod.coerce.date().nullish(),
+  "paused": zod.boolean().optional()
 }),
   "messages": zod.array(zod.object({
   "id": zod.string().min(sendOnboardingAssistantMessageResponseStateMessagesItemIdMin).max(sendOnboardingAssistantMessageResponseStateMessagesItemIdMax),
@@ -581,6 +809,20 @@ export const SendOnboardingAssistantMessageResponse = zod.object({
   "lastName": zod.string().nullable(),
   "email": zod.string().nullable()
 })
+})
+
+
+/**
+ * @summary Assign onboarding slabs to available Site 1 or Site 2 dens
+ */
+export const AutoDistributeOnboardingInventoryResponse = zod.object({
+  "distributedSlabs": zod.int(),
+  "distributedBundles": zod.int(),
+  "bySite": zod.array(zod.object({
+  "whId": zod.union([zod.literal(1),zod.literal(2)]),
+  "slabs": zod.int(),
+  "denCount": zod.int()
+}))
 })
 
 

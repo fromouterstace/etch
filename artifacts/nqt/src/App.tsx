@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -50,7 +50,17 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 15
 
 function WorkspaceRoutes() {
   const [location, setLocation] = useLocation();
-  const { authLoading, isAuthenticated, hasTenantAccess } = useOperator();
+  const { authLoading, isAuthenticated, hasTenantAccess, organization } = useOperator();
+  const onboardingStatus = useQuery({
+    queryKey: ['onboarding-complete-status', organization?.id],
+    queryFn: async () => {
+      const response = await fetch(`${import.meta.env.BASE_URL.replace(/\/$/, '')}/api/onboarding/status`, { credentials: 'include' });
+      if (!response.ok) throw new Error('Could not check onboarding status.');
+      return response.json() as Promise<{ onboardingComplete?: boolean }>;
+    },
+    enabled: !authLoading && isAuthenticated && hasTenantAccess,
+    retry: 1,
+  });
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
@@ -61,7 +71,10 @@ function WorkspaceRoutes() {
     if (!authLoading && isAuthenticated && !hasTenantAccess) {
       setLocation('/onboarding');
     }
-  }, [authLoading, isAuthenticated, hasTenantAccess, location, setLocation]);
+    if (isAuthenticated && hasTenantAccess && onboardingStatus.data?.onboardingComplete === false && location !== '/onboarding') {
+      setLocation('/onboarding');
+    }
+  }, [authLoading, isAuthenticated, hasTenantAccess, location, setLocation, onboardingStatus.data?.onboardingComplete]);
 
   if (authLoading || !isAuthenticated || !hasTenantAccess) {
     return (

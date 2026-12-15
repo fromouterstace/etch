@@ -7,12 +7,12 @@ import { tenantsSchema } from "./schemas";
 
 export const ONBOARDING_ASSISTANT_STEPS = [
   "intro",
+  "payments",
+  "warehouse",
   "inventory",
   "review",
-  "warehouse",
   "distribution",
   "showroom",
-  "payments",
   "terms",
   "complete",
 ] as const;
@@ -30,6 +30,23 @@ export type OnboardingAssistantInventoryItem = {
   supplierName: string;
   notes: string;
   facilityWhId?: 1 | 2;
+  bundleCode?: string;
+  blockCode?: string;
+  imageUrls?: string[];
+  slabDetails?: Array<{
+    slabNo?: string;
+    blockCode?: string;
+    bundleCode?: string;
+    lengthIn: number;
+    widthIn: number;
+    imageUrl?: string | null;
+  }>;
+};
+
+export type OnboardingAssistantDistributionSummary = {
+  distributedSlabs: number;
+  distributedBundles: number;
+  bySite: Array<{ whId: 1 | 2; slabs: number; denCount: number }>;
 };
 
 export type OnboardingAssistantData = {
@@ -50,8 +67,12 @@ export type OnboardingAssistantData = {
   inventoryItems?: OnboardingAssistantInventoryItem[];
   inventoryReviewed?: boolean;
   reviewApproved?: boolean;
+  inventorySeededAt?: string;
+  inventoryBatchContainerIds?: string[];
+  inventoryBatchOrderIds?: number[];
   facilitySiteKeys?: string[];
   autoDistributedAt?: string | null;
+  autoDistributionSummary?: OnboardingAssistantDistributionSummary;
   showroomPriceVisibility?: "public" | "hidden" | "quote_only";
   showroomUrl?: string;
   processorConnected?: boolean;
@@ -60,6 +81,7 @@ export type OnboardingAssistantData = {
   preferredContactTime?: string;
   acceptedPolicies?: string[];
   policyAcceptedAt?: string | null;
+  paused?: boolean;
 };
 
 export type OnboardingAssistantMessage = {

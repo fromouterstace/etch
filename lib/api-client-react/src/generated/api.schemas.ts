@@ -10,12 +10,12 @@ export type OnboardingAssistantStep = typeof OnboardingAssistantStep[keyof typeo
 
 export const OnboardingAssistantStep = {
   intro: 'intro',
+  payments: 'payments',
+  warehouse: 'warehouse',
   inventory: 'inventory',
   review: 'review',
-  warehouse: 'warehouse',
   distribution: 'distribution',
   showroom: 'showroom',
-  payments: 'payments',
   terms: 'terms',
   complete: 'complete',
 } as const;
@@ -39,6 +39,41 @@ export interface OnboardingAssistantMessage {
   content: string;
   createdAt: string;
 }
+
+/**
+ * Site 1 warehouse or Site 2 showroom assignment selected during review
+ */
+export type OnboardingAssistantInventoryItemFacilityWhId = typeof OnboardingAssistantInventoryItemFacilityWhId[keyof typeof OnboardingAssistantInventoryItemFacilityWhId];
+
+
+export const OnboardingAssistantInventoryItemFacilityWhId = {
+  NUMBER_1: 1,
+  NUMBER_2: 2,
+} as const;
+
+export type OnboardingAssistantInventoryItemSlabDetailsItem = {
+  /** @maxLength 80 */
+  slabNo?: string;
+  /** @maxLength 80 */
+  blockCode?: string;
+  /** @maxLength 80 */
+  bundleCode?: string;
+  /**
+     * @minimum 1
+     * @maximum 1000
+     */
+  lengthIn: number;
+  /**
+     * @minimum 1
+     * @maximum 1000
+     */
+  widthIn: number;
+  /**
+     * @maxLength 2000
+     * @nullable
+     */
+  imageUrl?: string | null;
+};
 
 export interface OnboardingAssistantInventoryItem {
   /** @maxLength 160 */
@@ -71,7 +106,40 @@ export interface OnboardingAssistantInventoryItem {
   supplierName: string;
   /** @maxLength 2000 */
   notes: string;
+  /** Site 1 warehouse or Site 2 showroom assignment selected during review */
+  facilityWhId?: OnboardingAssistantInventoryItemFacilityWhId;
+  /** @maxLength 100 */
+  bundleCode?: string;
+  /** @maxLength 100 */
+  blockCode?: string;
+  /**
+     * @maxItems 500
+     * @items.maxLength 2000
+     */
+  imageUrls?: string[];
+  /** @maxItems 5000 */
+  slabDetails?: OnboardingAssistantInventoryItemSlabDetailsItem[];
 }
+
+export type OnboardingAssistantDataAutoDistributionSummaryBySiteItemWhId = typeof OnboardingAssistantDataAutoDistributionSummaryBySiteItemWhId[keyof typeof OnboardingAssistantDataAutoDistributionSummaryBySiteItemWhId];
+
+
+export const OnboardingAssistantDataAutoDistributionSummaryBySiteItemWhId = {
+  NUMBER_1: 1,
+  NUMBER_2: 2,
+} as const;
+
+export type OnboardingAssistantDataAutoDistributionSummaryBySiteItem = {
+  whId: OnboardingAssistantDataAutoDistributionSummaryBySiteItemWhId;
+  slabs: number;
+  denCount: number;
+};
+
+export type OnboardingAssistantDataAutoDistributionSummary = {
+  distributedSlabs: number;
+  distributedBundles: number;
+  bySite: OnboardingAssistantDataAutoDistributionSummaryBySiteItem[];
+};
 
 export type OnboardingAssistantDataShowroomPriceVisibility = typeof OnboardingAssistantDataShowroomPriceVisibility[keyof typeof OnboardingAssistantDataShowroomPriceVisibility];
 
@@ -128,6 +196,17 @@ export interface OnboardingAssistantData {
   inventoryItems?: OnboardingAssistantInventoryItem[];
   inventoryReviewed?: boolean;
   reviewApproved?: boolean;
+  inventorySeededAt?: string;
+  /**
+     * @maxItems 32
+     * @items.maxLength 40
+     */
+  inventoryBatchContainerIds?: string[];
+  /**
+     * @maxItems 32
+     * @items.minimum 1
+     */
+  inventoryBatchOrderIds?: number[];
   /**
      * @maxItems 32
      * @items.minLength 1
@@ -136,6 +215,7 @@ export interface OnboardingAssistantData {
   facilitySiteKeys?: string[];
   /** @nullable */
   autoDistributedAt?: string | null;
+  autoDistributionSummary?: OnboardingAssistantDataAutoDistributionSummary;
   showroomPriceVisibility?: OnboardingAssistantDataShowroomPriceVisibility;
   /** @maxLength 1000 */
   showroomUrl?: string;
@@ -148,6 +228,7 @@ export interface OnboardingAssistantData {
   acceptedPolicies?: OnboardingAssistantDataAcceptedPoliciesItem[];
   /** @nullable */
   policyAcceptedAt?: string | null;
+  paused?: boolean;
 }
 
 export interface OnboardingAssistantState {
@@ -2513,6 +2594,26 @@ export type SearchOnboardingAddressesParams = {
    * @maxLength 200
    */
   q: string;
+};
+
+export type AutoDistributeOnboardingInventory200BySiteItemWhId = typeof AutoDistributeOnboardingInventory200BySiteItemWhId[keyof typeof AutoDistributeOnboardingInventory200BySiteItemWhId];
+
+
+export const AutoDistributeOnboardingInventory200BySiteItemWhId = {
+  NUMBER_1: 1,
+  NUMBER_2: 2,
+} as const;
+
+export type AutoDistributeOnboardingInventory200BySiteItem = {
+  whId: AutoDistributeOnboardingInventory200BySiteItemWhId;
+  slabs: number;
+  denCount: number;
+};
+
+export type AutoDistributeOnboardingInventory200 = {
+  distributedSlabs: number;
+  distributedBundles: number;
+  bySite: AutoDistributeOnboardingInventory200BySiteItem[];
 };
 
 export type SearchPlatformUsersAndOrganizationsParams = {

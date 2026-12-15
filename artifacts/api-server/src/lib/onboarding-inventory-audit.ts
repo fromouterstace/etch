@@ -8,6 +8,18 @@ export type AuditedInventoryItem = {
   salesQuotePrice: number | null;
   supplierName: string;
   notes: string;
+  facilityWhId?: 1 | 2;
+  bundleCode?: string;
+  blockCode?: string;
+  imageUrls?: string[];
+  slabDetails?: Array<{
+    slabNo?: string;
+    blockCode?: string;
+    bundleCode?: string;
+    lengthIn: number;
+    widthIn: number;
+    imageUrl?: string | null;
+  }>;
 };
 
 const PRIVATE_HOST_PATTERNS = [
@@ -204,7 +216,21 @@ function normalizedDimension(value: unknown, fallback: number, max: number): num
 
 function normalizedSlabCount(value: unknown): number {
   const parsed = Number(value ?? 1);
-  return Number.isFinite(parsed) ? Math.max(1, Math.min(50, Math.round(parsed))) : 1;
+  return Number.isFinite(parsed) ? Math.max(1, Math.min(5_000, Math.round(parsed))) : 1;
+}
+
+function safePublicImageUrl(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const raw = value.trim();
+  if (/\/images\/|006_700x400/i.test(raw)) return null;
+  const result = validatePublicInventoryUrl(raw);
+  if (!result.ok) return null;
+  try {
+    const url = new URL(result.url);
+    return url.protocol === "https:" && !url.username && !url.password ? url.toString() : null;
+  } catch {
+    return null;
+  }
 }
 
 function normalizedSalesPrice(value: unknown): number | null {
@@ -215,11 +241,34 @@ function normalizedSalesPrice(value: unknown): number | null {
     : null;
 }
 
+function normalizedSlabDetails(raw: unknown): AuditedInventoryItem["slabDetails"] {
+  if (!Array.isArray(raw)) return undefined;
+  return raw.slice(0, 5_000).flatMap((rawSlab) => {
+    if (!rawSlab || typeof rawSlab !== "object") return [];
+    const slab = rawSlab as Record<string, unknown>;
+    return [{
+      ...(typeof slab.slabNo === "string" ? { slabNo: slab.slabNo.slice(0, 80) } : {}),
+      ...(typeof slab.blockCode === "string" ? { blockCode: slab.blockCode.slice(0, 80) } : {}),
+      ...(typeof slab.bundleCode === "string" ? { bundleCode: slab.bundleCode.slice(0, 80) } : {}),
+      lengthIn: normalizedDimension(slab.lengthIn, 120, 1_000),
+      widthIn: normalizedDimension(slab.widthIn, 72, 1_000),
+      imageUrl: safePublicImageUrl(slab.imageUrl),
+    }];
+  });
+}
+
+function normalizedImageUrls(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return [...new Set(raw.map(safePublicImageUrl).filter((url): url is string => Boolean(url)))].slice(0, 500);
+}
+
 function normalizeAuditedInventoryItem(raw: unknown): AuditedInventoryItem | null {
   if (!raw || typeof raw !== "object") return null;
   const item = raw as Record<string, unknown>;
   const speciesName = String(firstDefined(item.speciesName, item.species, item.name, "")).trim().slice(0, 100);
   if (!speciesName) return null;
+  const slabDetails = normalizedSlabDetails(item.slabDetails);
+  const imageUrls = normalizedImageUrls(item.imageUrls);
   return {
     stoneClassName: normalizedText(
       firstDefined(item.stoneClassName, item.stoneClass, item.material),
@@ -228,12 +277,17 @@ function normalizeAuditedInventoryItem(raw: unknown): AuditedInventoryItem | nul
     ),
     speciesName,
     finishName: normalizedText(firstDefined(item.finishName, item.finish), "Polished", 40),
-    slabCount: normalizedSlabCount(firstDefined(item.slabCount, item.quantity, item.qty)),
+    slabCount: normalizedSlabCount(slabDetails?.length || firstDefined(item.slabCount, item.quantity, item.qty)),
     lengthIn: normalizedDimension(firstDefined(item.lengthIn, item.length), 120, 240),
     widthIn: normalizedDimension(firstDefined(item.widthIn, item.width), 72, 160),
     salesQuotePrice: normalizedSalesPrice(firstDefined(item.salesQuotePrice, item.price)),
     supplierName: normalizedText(firstDefined(item.supplierName, item.supplier), "Onboarding Seed", 80),
-    notes: String(item.notes ?? "").trim().slice(0, 200),
+    notes: String(item.notes ?? "").trim().slice(0, 1_000),
+    ...(item.facilityWhId === 1 || item.facilityWhId === 2 ? { facilityWhId: item.facilityWhId } : {}),
+    ...(typeof item.bundleCode === "string" ? { bundleCode: item.bundleCode.slice(0, 100) } : {}),
+    ...(typeof item.blockCode === "string" ? { blockCode: item.blockCode.slice(0, 100) } : {}),
+    ...(imageUrls?.length ? { imageUrls } : {}),
+    ...(slabDetails?.length ? { slabDetails } : {}),
   };
 }
 

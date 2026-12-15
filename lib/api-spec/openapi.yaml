@@ -143,6 +143,35 @@ paths:
         "400": { description: Invalid message }
         "401": { description: Authentication required }
 
+  /onboarding/assistant/auto-distribute:
+    post:
+      operationId: autoDistributeOnboardingInventory
+      tags: [onboarding]
+      summary: Assign onboarding slabs to available Site 1 or Site 2 dens
+      responses:
+        "200":
+          description: Onboarding inventory distributed into physical dens
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [distributedSlabs, distributedBundles, bySite]
+                properties:
+                  distributedSlabs: { type: integer }
+                  distributedBundles: { type: integer }
+                  bySite:
+                    type: array
+                    items:
+                      type: object
+                      required: [whId, slabs, denCount]
+                      properties:
+                        whId: { type: integer, enum: [1, 2] }
+                        slabs: { type: integer }
+                        denCount: { type: integer }
+        "401": { description: Authentication required }
+        "403": { description: Organization access denied }
+        "409": { description: Inventory is not ready or available den capacity is insufficient }
+
   /super-admin/lookup:
     get:
       operationId: searchPlatformUsersAndOrganizations
@@ -2805,7 +2834,7 @@ components:
   schemas:
     OnboardingAssistantStep:
       type: string
-      enum: [intro, inventory, review, warehouse, distribution, showroom, payments, terms, complete]
+      enum: [intro, payments, warehouse, inventory, review, distribution, showroom, terms, complete]
 
     OnboardingAssistantMessage:
       type: object
@@ -2829,6 +2858,29 @@ components:
         salesQuotePrice: { type: ["number", "null"], minimum: 0 }
         supplierName: { type: string, maxLength: 240 }
         notes: { type: string, maxLength: 2000 }
+        facilityWhId:
+          type: integer
+          enum: [1, 2]
+          description: Site 1 warehouse or Site 2 showroom assignment selected during review
+        bundleCode: { type: string, maxLength: 100 }
+        blockCode: { type: string, maxLength: 100 }
+        imageUrls:
+          type: array
+          maxItems: 500
+          items: { type: string, format: uri, maxLength: 2000 }
+        slabDetails:
+          type: array
+          maxItems: 5000
+          items:
+            type: object
+            required: [lengthIn, widthIn]
+            properties:
+              slabNo: { type: string, maxLength: 80 }
+              blockCode: { type: string, maxLength: 80 }
+              bundleCode: { type: string, maxLength: 80 }
+              lengthIn: { type: number, minimum: 1, maximum: 1000 }
+              widthIn: { type: number, minimum: 1, maximum: 1000 }
+              imageUrl: { type: ["string", "null"], format: uri, maxLength: 2000 }
 
     OnboardingAssistantData:
       type: object
@@ -2855,11 +2907,35 @@ components:
             $ref: "#/components/schemas/OnboardingAssistantInventoryItem"
         inventoryReviewed: { type: boolean }
         reviewApproved: { type: boolean }
+        inventorySeededAt: { type: string, format: date-time }
+        inventoryBatchContainerIds:
+          type: array
+          maxItems: 32
+          items: { type: string, maxLength: 40 }
+        inventoryBatchOrderIds:
+          type: array
+          maxItems: 32
+          items: { type: integer, minimum: 1 }
         facilitySiteKeys:
           type: array
           maxItems: 32
           items: { type: string, minLength: 1, maxLength: 12 }
         autoDistributedAt: { type: ["string", "null"], format: date-time }
+        autoDistributionSummary:
+          type: object
+          required: [distributedSlabs, distributedBundles, bySite]
+          properties:
+            distributedSlabs: { type: integer }
+            distributedBundles: { type: integer }
+            bySite:
+              type: array
+              items:
+                type: object
+                required: [whId, slabs, denCount]
+                properties:
+                  whId: { type: integer, enum: [1, 2] }
+                  slabs: { type: integer }
+                  denCount: { type: integer }
         showroomPriceVisibility: { type: string, enum: [public, hidden, quote_only] }
         showroomUrl: { type: string, maxLength: 1000 }
         processorConnected: { type: boolean }
@@ -2871,6 +2947,7 @@ components:
           uniqueItems: true
           items: { type: string, enum: [terms_of_use, gdpr, ccpa, own_your_data] }
         policyAcceptedAt: { type: ["string", "null"], format: date-time }
+        paused: { type: boolean }
 
     OnboardingAssistantState:
       type: object

@@ -11,12 +11,12 @@ export type OnboardingAssistantStep = typeof OnboardingAssistantStep[keyof typeo
 
 export const OnboardingAssistantStep = {
   intro: 'intro',
+  payments: 'payments',
+  warehouse: 'warehouse',
   inventory: 'inventory',
   review: 'review',
-  warehouse: 'warehouse',
   distribution: 'distribution',
   showroom: 'showroom',
-  payments: 'payments',
   terms: 'terms',
   complete: 'complete',
 } as const;

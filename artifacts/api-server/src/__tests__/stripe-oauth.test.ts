@@ -16,7 +16,7 @@ import { createTestOrganization, createTestSession, type TestSessionHandle } fro
 const NOW = Date.UTC(2026, 11, 12);
 const fixtureState = {
   organizationKey: "fixture-stone", organizationId: 702, userId: "fixture-owner",
-  returnTo: "/onboarding?step=3" as const, mode: "live" as const, now: NOW, nonce: "fixed-test-nonce",
+  returnTo: "/onboarding" as const, mode: "live" as const, now: NOW, nonce: "fixed-test-nonce",
 };
 
 describe("Stripe Connect OAuth — pure URL, mode, and state contracts", () => {
@@ -64,7 +64,7 @@ describe("Stripe Connect OAuth — tenant-bound API contracts", () => {
       session,
       state: (mode: "live" | "sandbox" = "live") => signStripeOAuthState({
         organizationId: org.org.id, organizationKey: org.org.slug,
-        userId: session.userId, returnTo: "/onboarding?step=3", mode,
+        userId: session.userId, returnTo: "/onboarding", mode,
       }),
       cleanup: async () => { await session.cleanup(); await org.cleanup(); },
     };
@@ -108,7 +108,7 @@ describe("Stripe Connect OAuth — tenant-bound API contracts", () => {
     const target = new URL(response.headers.get("location")!);
     assert.equal(target.searchParams.get("client_id"), "ca_live_fixture");
     assert.ok(response.headers.get("set-cookie")?.includes("HttpOnly"));
-    assert.equal(verifyStripeOAuthState(target.searchParams.get("state")!)?.returnTo, "/onboarding?step=3");
+    assert.equal(verifyStripeOAuthState(target.searchParams.get("state")!)?.returnTo, "/onboarding");
   });
   it("rejects callback state issued for a different organization", async (t) => {
     const owner = await fixture(); t.after(owner.cleanup);
@@ -150,7 +150,7 @@ describe("Stripe Connect OAuth — tenant-bound API contracts", () => {
     }));
     const state = f.state();
     const response = await callback(state, f.session);
-    assert.equal(response.headers.get("location"), "/onboarding?step=3&stripe_oauth=connected&stripe_mode=live");
+    assert.equal(response.headers.get("location"), "/onboarding?stripe_oauth=connected&stripe_mode=live");
     const [row] = await db.select().from(paymentProviderConfigsTable)
       .where(eq(paymentProviderConfigsTable.organizationId, f.org.id));
     const credentials = decryptCredentials(row?.encryptedCredentials);

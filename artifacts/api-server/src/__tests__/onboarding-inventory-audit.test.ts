@@ -11,6 +11,8 @@ import {
   materialOrderCodesTable,
   materialOrdersTable,
   movementMemosTable,
+  onboardingAssistantStatesTable,
+  organizationFacilitiesTable,
   ordersTable,
   physicalContainersTable,
   slabsTable,
@@ -94,7 +96,7 @@ describe("Onboarding Public Inventory Audit — Pure Unit Rules", () => {
   });
 });
 
-describe("API Contract — Onboarding Public Inventory Seed into Den 2.0.2", () => {
+describe("API Contract — Onboarding Inventory Review and Site Distribution", () => {
   let server: Server;
   let baseUrl = "";
 
@@ -112,9 +114,19 @@ describe("API Contract — Onboarding Public Inventory Seed into Den 2.0.2", () 
     });
   });
 
-  it("seeds approved slabs into Den 2.0.2 (Stage 14) and keeps them off the public showroom until slotted", async () => {
+  it("imports approved rows into Site 1 Hold-in and records first slab memos on auto-distribution", async () => {
     const { org, cleanup } = await createTestOrganization("Onboarding Seed Stone");
     const session = await createTestSession({ organizationId: org.id, role: "owner" });
+    await db.insert(organizationFacilitiesTable).values([
+      { organizationId: org.id, whId: 1, siteKey: "1", code: "WH1", name: "Main Warehouse", zoneCount: 10, baysPerZone: 10, isShowroom: false },
+      { organizationId: org.id, whId: 2, siteKey: "2", code: "SHW", name: "Main Showroom", zoneCount: 10, baysPerZone: 10, isShowroom: true },
+    ]);
+    await db.insert(onboardingAssistantStatesTable).values({
+      userId: session.userId,
+      organizationId: org.id,
+      currentStep: "review",
+      data: { inventoryConsent: true, reviewApproved: true },
+    });
 
     try {
       const missingSourceRes = await fetch(`${baseUrl}/api/onboarding/audit-public-inventory`, {
@@ -128,6 +140,7 @@ describe("API Contract — Onboarding Public Inventory Seed into Den 2.0.2", () 
         method: "POST",
         headers: { ...session.headers, "Content-Type": "application/json" },
         body: JSON.stringify({
+          consent: true,
           content: '<div id="divPagina" class="FullInventory"></div><script>obterListaBundles()</script>',
         }),
       });
@@ -151,6 +164,7 @@ describe("API Contract — Onboarding Public Inventory Seed into Den 2.0.2", () 
               salesQuotePrice: 3100,
               supplierName: "Onboarding Seed",
               notes: "3cm lot",
+              facilityWhId: 1,
             },
           ],
         }),
@@ -159,20 +173,44 @@ describe("API Contract — Onboarding Public Inventory Seed into Den 2.0.2", () 
       const seeded = (await seedRes.json()) as {
         seededSlabs: number;
         seededBundles: number;
-        denCode: string;
-        movementStage: number;
+        batchOrderIds: number[];
       };
       assert.equal(seeded.seededSlabs, 2);
       assert.equal(seeded.seededBundles, 1);
-      assert.equal(seeded.denCode, "2.0.2");
-      assert.equal(seeded.movementStage, 14);
+      assert.equal(seeded.batchOrderIds.length, 1);
+      const importedSlabs = await db
+        .select()
+        .from(slabsTable)
+        .where(eq(slabsTable.organizationId, org.id));
+      assert.ok(importedSlabs.every((slab) => slab.whId === 1 && slab.movementStage === 7 && slab.denCode === "1.0.2"));
+      assert.equal((await db.select().from(movementMemosTable).where(eq(movementMemosTable.organizationId, org.id))).length, 0);
 
-      // Verify Den 2.0.2 appears populated in /api/dens/map
+      // Verify Site 1 Hold-in receives the unplaced inventory.
       const mapRes = await fetch(`${baseUrl}/api/dens/map`, { headers: session.headers });
       assert.equal(mapRes.status, 200);
       const mapBody = (await mapRes.json()) as { slots: Array<{ denCode: string; slabCount: number }> };
-      const den202 = mapBody.slots.find((s) => s.denCode === "2.0.2");
-      assert.equal(den202?.slabCount, 2);
+      assert.equal(mapBody.slots.find((s) => s.denCode === "1.0.2")?.slabCount, 2);
+
+      const distributeRes = await fetch(`${baseUrl}/api/onboarding/assistant/auto-distribute`, {
+        method: "POST",
+        headers: { ...session.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      assert.equal(distributeRes.status, 200);
+      const distribution = (await distributeRes.json()) as { distributedSlabs: number; distributedBundles: number };
+      assert.equal(distribution.distributedSlabs, 2);
+      assert.equal(distribution.distributedBundles, 1);
+      const firstMemos = await db
+        .select()
+        .from(movementMemosTable)
+        .where(eq(movementMemosTable.organizationId, org.id));
+      assert.equal(firstMemos.filter((memo) => memo.entityType === "slab" && memo.version === 1).length, 2);
+      const placedSlabs = await db
+        .select()
+        .from(slabsTable)
+        .where(eq(slabsTable.organizationId, org.id));
+      assert.ok(placedSlabs.every((slab) => slab.movementStage === 8 && slab.whId === 1 && slab.whLocationId != null && slab.whSlot != null));
+      assert.equal(new Set(placedSlabs.map((slab) => slab.denCode)).size, 1);
 
       // Verify 2.0.2 slabs are NOT prematurely published on /api/public/showroom/:slug
       const pubRes = await fetch(`${baseUrl}/api/public/showroom/${org.slug}`);
@@ -192,6 +230,7 @@ describe("API Contract — Onboarding Public Inventory Seed into Den 2.0.2", () 
       assert.equal(canonicalOrders.length, 1);
       assert.equal(canonicalContainers.length, 1);
     } finally {
+      await db.delete(onboardingAssistantStatesTable).where(eq(onboardingAssistantStatesTable.userId, session.userId));
       await db.delete(movementMemosTable).where(eq(movementMemosTable.organizationId, org.id));
       await db.delete(slabsTable).where(eq(slabsTable.organizationId, org.id));
       await db.delete(bundlesTable).where(eq(bundlesTable.organizationId, org.id));

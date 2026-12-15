@@ -217,6 +217,91 @@ def normalise(raw):
     return bundles, slabs
 
 
+def onboarding_payload(raw):
+    """Return a privacy-filtered, checksummed inventory payload for onboarding."""
+    bundles, slabs = normalise(raw)
+    bundle_by_id = {bundle['id']: bundle for bundle in bundles}
+    groups = OrderedDict()
+    for slab in sorted(slabs, key=lambda item: (item['material'].lower(), item['bundle'], item['slab_id'])):
+        stone_class = slab['type'] or 'Natural Stone'
+        species = slab['material'] or 'Unclassified Stone'
+        finish = slab['finish'] or 'Polished'
+        key = slab['bundle']
+        bundle = bundle_by_id.get(key, {})
+        group = groups.setdefault(key, {
+            'stoneClassName': stone_class,
+            'speciesName': species,
+            'finishName': finish,
+            'bundleCode': slab['tag'] or f"B{slab['bundle']}",
+            'blockCode': slab['block'],
+            'slabCount': 0,
+            'lengths': [],
+            'widths': [],
+            'imageUrls': list(bundle.get('image_urls') or []),
+            'slabDetails': [],
+        })
+        group['slabCount'] += 1
+        if slab['L'] is not None:
+            group['lengths'].append(slab['L'])
+        if slab['H'] is not None:
+            group['widths'].append(slab['H'])
+        if slab['code']:
+            group['slabDetails'].append({
+                'slabNo': slab['num'][:80],
+                'blockCode': slab['block'][:80],
+                'bundleCode': slab['tag'][:80],
+                'lengthIn': slab['L'] or 120,
+                'widthIn': slab['H'] or 72,
+                'imageUrl': slab['image_url'],
+            })
+        if slab['image_url'] and slab['image_url'] not in group['imageUrls']:
+            group['imageUrls'].append(slab['image_url'])
+
+    items = []
+    for group in groups.values():
+        lengths = group.pop('lengths')
+        widths = group.pop('widths')
+        group['lengthIn'] = round(sum(lengths) / len(lengths), 1) if lengths else 120
+        group['widthIn'] = round(sum(widths) / len(widths), 1) if widths else 72
+        group['salesQuotePrice'] = None
+        group['supplierName'] = raw.get('host', 'SlabWare inventory')
+        group['notes'] = f"SlabWare bundle {group['bundleCode']}; deterministic check: {group['slabCount']} slab records."
+        group['imageUrls'] = group['imageUrls'][:500]
+        group['slabDetails'] = group['slabDetails'][:5000]
+        items.append(group)
+
+    listed_slab_count = sum(
+        int(num(bundle.get('qtdChapas')) or 0)
+        for bundle in raw.get('details', [])
+    )
+    slab_ids = [slab['slab_id'] for slab in slabs]
+    count_mismatches = [
+        {
+            'bundleId': int(bundle.get('id') or 0),
+            'listed': int(num(bundle.get('qtdChapas')) or 0),
+            'captured': len(bundle.get('chapas') or []),
+        }
+        for bundle in raw.get('details', [])
+        if int(num(bundle.get('qtdChapas')) or 0) != len(bundle.get('chapas') or [])
+    ]
+    return {
+        'summary': (
+            f"Deterministic SlabWare check: {len(bundles)} bundles, {len(slabs)} individual slabs, "
+            f"{len({(bundle['type'].lower(), bundle['material'].lower(), bundle['finish'].lower()) for bundle in bundles})} materials, "
+            f"checksum {sum(slab_ids)}."
+        ),
+        'items': items,
+        'verification': {
+            'bundleCount': len(bundles),
+            'slabCount': len(slabs),
+            'uniqueSlabIds': len(set(slab_ids)),
+            'slabIdChecksum': sum(slab_ids),
+            'listedSlabCount': listed_slab_count,
+            'countMismatches': count_mismatches,
+        },
+    }
+
+
 # --------------------------------------------------------------------------- workbook
 def build(raw, out):
     from openpyxl import Workbook
@@ -398,6 +483,8 @@ def main():
     ap.add_argument('--from-json', help='build from a raw JSON capture instead of fetching')
     ap.add_argument('--out', help='output .xlsx path')
     ap.add_argument('--save-json', help='also save the raw capture here (default <name>_raw.json)')
+    ap.add_argument('--onboarding-json', action='store_true',
+                    help='print privacy-filtered onboarding rows and count checks as JSON')
     ap.add_argument('--workers', type=int, default=6)
     ap.add_argument('--browser-snippet', action='store_true', help='print the DevTools console fallback and exit')
     a = ap.parse_args()
@@ -409,11 +496,17 @@ def main():
         host = norm_host(a.portal)
         print('fetching', host, file=sys.stderr)
         raw = fetch(host, a.workers)
+        if a.onboarding_json:
+            print(json.dumps(onboarding_payload(raw), ensure_ascii=False))
+            return
         path = a.save_json or host.split('.')[0] + '_raw.json'
         json.dump(raw, open(path, 'w', encoding='utf-8'))
         print('saved raw capture to', path, file=sys.stderr)
     else:
         ap.error('give a portal or --from-json')
+    if a.onboarding_json:
+        print(json.dumps(onboarding_payload(raw), ensure_ascii=False))
+        return
     out = a.out or raw['host'].split('.')[0] + '_inventory.xlsx'
     build(raw, out)
 

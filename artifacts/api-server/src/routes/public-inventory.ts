@@ -116,6 +116,7 @@ async function handlePublicShowroom(
       return;
     }
 
+    const showroomPriceVisibility = org.showroomPriceVisibility ?? "quote_only";
     const { rows, bundles, allFacilities, suppliers, bundlePhotos, materialBySlabId } =
       await withTenantTransaction(org.id, async () => {
         const [rows, bundles, allFacilities, suppliers, bundlePhotos] = await Promise.all([
@@ -202,28 +203,29 @@ async function handlePublicShowroom(
         const sf = resolveStorefrontForDen(s.denCode, storefronts)!;
         const material = materialBySlabId.get(s.id);
         const displayDenCode = s.denCode.replace(/^2[A-Z]?\./, `${sf.siteKey}.`);
-        const photoUrls = bundlePhotoUrlsByBundleId.get(s.bundleId) ?? [];
+        const photoUrls = valueOr(bundlePhotoUrlsByBundleId.get(s.bundleId), []);
         return {
           id: s.id,
           bundleId: s.bundleId,
           qbrSlabId: s.qbrSlabId,
-          qbrBundleId: bundleMap.get(s.bundleId) ?? null,
-          bundleAvailableSlabCount: availableCountByBundleId.get(s.bundleId) ?? 1,
+          qbrBundleId: valueOr(bundleMap.get(s.bundleId), null),
+          bundleAvailableSlabCount: valueOr(availableCountByBundleId.get(s.bundleId), 1),
           denCode: displayDenCode,
           storefrontSiteKey: sf.siteKey,
           storefrontCode: sf.code,
           storefrontName: sf.name,
           locationContainer: `${sf.siteKey}.0.3`,
-          stoneClassName: material?.stoneClassName ?? "Natural Stone",
-          speciesName: material?.stoneSpeciesName ?? "Stone Slab",
-          finishName: material?.stoneFinishName ?? "Polished",
+          stoneClassName: valueOr(material?.stoneClassName, "Natural Stone"),
+          speciesName: valueOr(material?.stoneSpeciesName, "Stone Slab"),
+          finishName: valueOr(material?.stoneFinishName, "Polished"),
           countryOfOrigin: resolveMaterialOrigin(material, supplierCountryMap),
-          thicknessCm: s.slabCm ?? null,
+          thicknessCm: valueOr(s.slabCm, null),
           lengthIn: s.lengthIn,
           widthIn: s.widthIn,
           sqFt: Math.round((s.slabSqft ?? s.sqFt) * 100) / 100,
-          salesQuotePrice: s.salesQuotePrice ?? null,
-          photoUrl: photoUrls[0] ?? null,
+          salesQuotePrice: showroomPriceVisibility === "public" ? valueOr(s.salesQuotePrice, null) : null,
+          priceLabel: showroomPriceVisibility === "hidden" ? "Pricing hidden" : "Call for quote",
+          photoUrl: valueOr(photoUrls[0], null),
           photoUrls,
         };
       })
@@ -283,6 +285,10 @@ function resolveMaterialOrigin(
 ): string | null {
   const code = resolveMaterialSupplierCode(material);
   return code ? (supplierCountryMap.get(code.toUpperCase()) ?? null) : null;
+}
+
+function valueOr<T>(value: T | null | undefined, fallback: T): T {
+  return value ?? fallback;
 }
 
 function resolveMaterialSupplierCode(

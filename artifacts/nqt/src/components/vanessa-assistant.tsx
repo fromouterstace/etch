@@ -1,11 +1,33 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useGetOnboardingAssistantState, useSendOnboardingAssistantMessage, useUpdateOnboardingAssistantState, getGetOnboardingAssistantStateQueryKey } from "@workspace/api-client-react";
-import { Headphones, MessageCircle, Pause, Send, X } from "lucide-react";
+import { Headphones, MessageCircle, Mic, MicOff, Pause, Play, Send, Volume2, VolumeX, X } from "lucide-react";
+
+type SpeechRecognitionLike = {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
 
 const stageText = "In, Delta, Hold-in, Location, Hold-out, Out, Onward.";
 const railsText = "The 1-3-7 Double Play financial rails are separate: 0.0.0 and 0.0.1, plus 3.0.0 and 3.0.1. 0.0.1 is Accounts Payable and 3.0.1 is Accounts Receivable. These are financial rails, not physical locations.";
 const spokenUrls = new Set<string>();
+const checklistSteps = [
+  ["intro", "Your company"],
+  ["payments", "Payments"],
+  ["warehouse", "Warehouse"],
+  ["inventory", "Inventory"],
+  ["review", "Review"],
+  ["distribution", "Placement"],
+  ["showroom", "Showroom"],
+  ["terms", "Policies"],
+] as const;
 
 function speak(text: string) {
   if (!("speechSynthesis" in window)) return;
@@ -29,13 +51,32 @@ export function VanessaAssistant() {
   const [draft, setDraft] = useState("");
   const [paused, setPaused] = useState(false);
   const [silencePrompt, setSilencePrompt] = useState(false);
+  const [pauseOffer, setPauseOffer] = useState(false);
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [listening, setListening] = useState(false);
   const [error, setError] = useState("");
   const timer = useRef<number | null>(null);
+  const recognition = useRef<SpeechRecognitionLike | null>(null);
   const queryClient = useQueryClient();
   const stateQuery = useGetOnboardingAssistantState();
   const send = useSendOnboardingAssistantMessage();
   const update = useUpdateOnboardingAssistantState();
   const messages = useMemo(() => stateQuery.data?.state.messages ?? [], [stateQuery.data?.state.messages]);
+  const assistantState = stateQuery.data?.state;
+  useEffect(() => {
+    if (assistantState?.data.paused !== undefined) setPaused(assistantState.data.paused);
+  }, [assistantState?.data.paused]);
+  useEffect(() => () => recognition.current?.stop(), []);
+  const checklist = checklistSteps.map(([step, label]) => ({
+    label,
+    status: assistantState?.completedSteps.includes(step)
+      ? "Complete"
+      : assistantState?.skippedSteps.includes(step)
+        ? "Skipped"
+        : assistantState?.currentStep === step
+          ? "Current"
+          : "Remaining",
+  }));
 
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: getGetOnboardingAssistantStateQueryKey() });
@@ -64,29 +105,78 @@ export function VanessaAssistant() {
         await refresh();
       }
       const reply = result.state.messages[result.state.messages.length - 1];
-      if (reply?.role === "assistant") speak(reply.content);
+      if (reply?.role === "assistant" && voiceEnabled) speak(reply.content);
     } catch {
       setError("I couldn't send that just now. Please try again.");
     }
   };
 
   useEffect(() => {
-    if (!open || paused) return;
+    if (!open || paused || send.isPending) return;
     setSilencePrompt(false);
-    timer.current = window.setTimeout(() => setSilencePrompt(true), 8000);
+    setPauseOffer(false);
+    timer.current = window.setTimeout(() => {
+      setSilencePrompt(true);
+      timer.current = window.setTimeout(() => setPauseOffer(true), 8000);
+    }, 8000);
     return () => {
       if (timer.current) window.clearTimeout(timer.current);
     };
-  }, [open, paused, messages.length]);
+  }, [open, paused, send.isPending, messages.length, draft]);
 
   const togglePause = async () => {
     try {
-      await update.mutateAsync({ data: { action: paused ? "save" : "pause", nextStep: stateQuery.data?.state.currentStep } });
+      await update.mutateAsync({
+        data: {
+          action: paused ? "save" : "pause",
+          nextStep: stateQuery.data?.state.currentStep,
+          data: paused ? { paused: false } : undefined,
+        },
+      });
       await refresh();
       setPaused(!paused);
       setSilencePrompt(false);
     } catch {
       setError("I couldn't update the conversation state. Please try again.");
+    }
+  };
+  const toggleListening = () => {
+    if (listening) {
+      recognition.current?.stop();
+      setListening(false);
+      return;
+    }
+    const browserSpeech = window as Window & {
+      SpeechRecognition?: SpeechRecognitionConstructor;
+      webkitSpeechRecognition?: SpeechRecognitionConstructor;
+    };
+    const SpeechRecognition = browserSpeech.SpeechRecognition ?? browserSpeech.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setError("Voice input isn’t available in this browser. You can type your message instead.");
+      return;
+    }
+    const instance = new SpeechRecognition();
+    instance.lang = "en-US";
+    instance.interimResults = false;
+    instance.maxAlternatives = 1;
+    instance.onresult = (event) => {
+      const transcript = event.results[0]?.[0]?.transcript?.trim();
+      if (transcript) setDraft((currentDraft) => `${currentDraft}${currentDraft ? " " : ""}${transcript}`);
+      setListening(false);
+    };
+    instance.onerror = () => {
+      setListening(false);
+      setError("I couldn’t hear that. Try again or type your message.");
+    };
+    instance.onend = () => setListening(false);
+    recognition.current = instance;
+    setError("");
+    setListening(true);
+    try {
+      instance.start();
+    } catch {
+      setListening(false);
+      setError("Voice input could not start. Try again or type your message.");
     }
   };
 
@@ -107,15 +197,28 @@ export function VanessaAssistant() {
           <section aria-label="Vanessa assistant" className="flex h-[min(700px,92dvh)] w-full max-w-[420px] flex-col overflow-hidden rounded-t-[26px] border border-[#d8cebc] bg-[#f9f6ef] shadow-2xl sm:rounded-[26px]">
             <header className="flex items-center justify-between border-b border-[#ddd4c5] bg-[#25483e] px-5 py-4 text-[#f5f0e5]">
               <div className="flex items-center gap-3"><span className="vanessa-wave grid h-10 w-10 place-items-center rounded-full border border-white/20 bg-[#d8bd9b] text-[#25483e]"><Headphones className="h-4 w-4" /></span><div><h2 className="font-serif text-xl">Vanessa</h2><p className="text-[11px] text-white/70">Your etch operations guide</p></div></div>
-              <button type="button" aria-label="Close Vanessa" onClick={() => setOpen(false)} className="rounded-full p-2 hover:bg-white/10"><X className="h-4 w-4" /></button>
+              <div className="flex items-center gap-1">
+                <button type="button" aria-label={voiceEnabled ? "Turn voice off" : "Turn voice on"} onClick={() => { setVoiceEnabled((value) => !value); if (voiceEnabled && "speechSynthesis" in window) window.speechSynthesis.cancel(); }} className="rounded-full p-2 hover:bg-white/10">{voiceEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}</button>
+                <button type="button" aria-label="Close Vanessa" onClick={() => setOpen(false)} className="rounded-full p-2 hover:bg-white/10"><X className="h-4 w-4" /></button>
+              </div>
             </header>
+            <div className="border-b border-[#ddd4c5] bg-[#f2eee5] px-4 py-3">
+              <p className="mb-2 text-[10px] font-semibold uppercase tracking-[.14em] text-[#788176]">Setup checklist</p>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+                {checklist.map((item) => <div key={item.label} className="flex items-center justify-between gap-2 text-[10px]">
+                  <span className="truncate text-[#59685d]">{item.label}</span>
+                  <span className={item.status === "Complete" ? "text-[#52745d]" : item.status === "Skipped" ? "text-[#9a7758]" : item.status === "Current" ? "font-semibold text-[#31493d]" : "text-[#9a9a8e]"}>{item.status}</span>
+                </div>)}
+              </div>
+            </div>
             <div className="flex-1 space-y-4 overflow-y-auto px-4 py-5" aria-live="polite">
               {stateQuery.isLoading && <div className="space-y-3" aria-label="Loading conversation"><div className="h-14 w-4/5 animate-pulse rounded-2xl bg-[#e8e1d4]" /><div className="h-20 w-3/5 animate-pulse rounded-2xl bg-[#e8e1d4]" /></div>}
               {stateQuery.isError && <div className="rounded-2xl border border-[#d9b8a6] bg-[#f5e8df] p-4 text-sm">I can’t reach the conversation yet. <button className="ml-1 font-semibold underline" onClick={() => void stateQuery.refetch()}>Try again</button></div>}
               {!stateQuery.isLoading && !messages.length && <div className="rounded-2xl bg-[#efe9dc] p-4 text-sm leading-6 text-[#45584f]">I can help with stone inventory, your showroom, and the next operational step. What would be useful right now?</div>}
               {messages.map((message) => <div key={message.id} className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-6 ${message.role === "assistant" ? "bg-[#eee8dc] text-[#35483f]" : "ml-auto bg-[#dbe5dc] text-[#203b32]"}`}><p>{message.content}</p><time className="mt-1 block text-[10px] opacity-50">{new Date(message.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time></div>)}
               {send.isPending && <div className="h-12 w-3/5 animate-pulse rounded-2xl bg-[#e8e1d4]" aria-label="Vanessa is responding" />}
-              {silencePrompt && !paused && <p className="text-center text-xs text-[#778277]">Take your time. I’m here when you’re ready.</p>}
+               {silencePrompt && !paused && <p className="text-center text-xs text-[#778277]">Still with me? Take your time.</p>}
+               {pauseOffer && !paused && <div className="rounded-xl bg-[#efe9dc] p-3 text-center text-xs text-[#667267]">Would you like to pause and resume later? <button type="button" onClick={() => void togglePause()} className="ml-1 font-semibold text-[#405a48] underline underline-offset-2">Pause here</button></div>}
               {paused && <div className="rounded-xl border border-[#c9d5c8] bg-[#edf1e8] p-3 text-xs text-[#526357]">We’ve paused here. Resume whenever you’re ready.</div>}
               {error && <p role="alert" className="text-xs text-[#a04e35]">{error}</p>}
             </div>
@@ -127,10 +230,11 @@ export function VanessaAssistant() {
               </div>
               <form className="flex items-center gap-2" onSubmit={(event: FormEvent) => { event.preventDefault(); void sendMessage(draft); }}>
                 <input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Ask Vanessa…" maxLength={2000} className="min-w-0 flex-1 rounded-xl border border-[#d8cebc] bg-[#fffdf8] px-3 py-3 text-sm outline-none focus:border-[#789187]" aria-label="Message Vanessa" data-testid="input-vanessa-message" />
-                <button type="button" onClick={togglePause} title={paused ? "Resume conversation" : "Pause conversation"} className="rounded-xl border border-[#d8cebc] p-3 text-[#526357] hover:bg-[#eee8dc]"><Pause className="h-4 w-4" /></button>
+                <button type="button" onClick={toggleListening} title={listening ? "Stop voice input" : "Speak a message"} aria-label={listening ? "Stop voice input" : "Speak a message"} className="rounded-xl border border-[#d8cebc] p-3 text-[#526357] hover:bg-[#eee8dc]">{listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}</button>
+                <button type="button" onClick={togglePause} title={paused ? "Resume conversation" : "Pause conversation"} aria-label={paused ? "Resume conversation" : "Pause conversation"} className="rounded-xl border border-[#d8cebc] p-3 text-[#526357] hover:bg-[#eee8dc]">{paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}</button>
                 <button type="submit" disabled={!draft.trim() || send.isPending} aria-label="Send message" className="rounded-xl bg-[#25483e] p-3 text-white disabled:opacity-40"><Send className="h-4 w-4" /></button>
               </form>
-              <p className="mt-2 text-[10px] leading-4 text-[#888579]">Never share card numbers, passwords, or payment credentials here. Manage payment connections in Settings.</p>
+              <p className="mt-2 text-[10px] leading-4 text-[#888579]">Never share card numbers, passwords, or payment credentials here. Voice input uses your browser’s speech recognition feature; availability and processing depend on your browser. Manage payment connections in Settings.</p>
             </div>
           </section>
         </div>

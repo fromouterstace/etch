@@ -10,6 +10,23 @@ CREATE SCHEMA IF NOT EXISTS tenants;
 CREATE SCHEMA IF NOT EXISTS users;
 
 ALTER TABLE IF EXISTS public.organizations SET SCHEMA tenants;
+ALTER TABLE tenants.organizations
+  ADD COLUMN IF NOT EXISTS showroom_price_visibility text NOT NULL DEFAULT 'quote_only';
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conrelid = 'tenants.organizations'::regclass
+      AND conname = 'organizations_showroom_price_visibility_chk'
+  ) THEN
+    ALTER TABLE tenants.organizations
+      ADD CONSTRAINT organizations_showroom_price_visibility_chk
+      CHECK (showroom_price_visibility IN ('public', 'hidden', 'quote_only'));
+  END IF;
+END $$;
+
 ALTER TABLE IF EXISTS public.organization_memberships SET SCHEMA tenants;
 ALTER TABLE IF EXISTS public.organization_invitations SET SCHEMA tenants;
 ALTER TABLE IF EXISTS public.organization_usage_events SET SCHEMA tenants;
@@ -3329,6 +3346,10 @@ CREATE POLICY tenant_isolation_policy ON sales.quote_edit_events
       AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
     )
   );
+ALTER TABLE inventory.bundles
+  ADD COLUMN IF NOT EXISTS external_image_url text;
+ALTER TABLE inventory.slabs
+  ADD COLUMN IF NOT EXISTS external_image_url text;
 
 -- =============================================================================
 -- 0026: Composite performance indexes for hot multi-tenant queries

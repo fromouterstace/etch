@@ -319,6 +319,11 @@ if (!/Failed to seed database or apply RLS policies[\s\S]{0,120}process\.exit\(1
 const NON_TENANT_RLS_EXEMPT = new Set([
   "tenants.organization_memberships",
 ]);
+// Vanessa creates a user-bound draft before the user has an organization; the API
+// binds organization_id immediately after workspace creation.
+const NULLABLE_ORGANIZATION_ID_EXEMPT = new Set([
+  "tenants.onboarding_assistant_states",
+]);
 const SCHEMA_VAR_TO_NAME: Record<string, string> = {
   tenantsSchema: "tenants",
   usersSchema: "users",
@@ -346,10 +351,11 @@ for (const fileName of readdirSync(schemaDir)) {
     const end = tableDecls[i + 1]?.index ?? content.length;
     const block = content.slice(start, end);
     if (!block.includes('"organization_id"')) continue;
-    if (!/integer\(\s*"organization_id"\s*\)[\s\S]{0,80}\.notNull\(\)/.test(block)) {
+    const schemaName = match[1] === "pgTable" ? "public" : (SCHEMA_VAR_TO_NAME[match[2] ?? ""] ?? "public");
+    if (!/integer\(\s*"organization_id"\s*\)[\s\S]{0,80}\.notNull\(\)/.test(block)
+      && !NULLABLE_ORGANIZATION_ID_EXEMPT.has(`${schemaName}.${match[3]}`)) {
       failures.push(`Nullable tenant column violation: "${match[3]}" (in lib/db/src/schema/${fileName}) must declare organization_id .notNull()`);
     }
-    const schemaName = match[1] === "pgTable" ? "public" : (SCHEMA_VAR_TO_NAME[match[2] ?? ""] ?? "public");
     const qualified = `${schemaName}.${match[3]}`;
     if (NON_TENANT_RLS_EXEMPT.has(qualified)) continue;
     if (!rlsContent.includes(`"${qualified}"`)) {

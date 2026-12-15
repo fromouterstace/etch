@@ -17,7 +17,7 @@ type StripeOAuthState = {
   organizationKey: string;
   organizationId: number;
   userId: string;
-  returnTo: "/settings" | "/onboarding?step=3";
+  returnTo: "/settings" | "/onboarding";
   mode: ProviderMode;
   nonce: string;
   expiresAt: number;
@@ -59,7 +59,7 @@ function isValidStripeOAuthPayload(payload: StripeOAuthState, now: number): bool
     && Boolean(payload.organizationKey)
     && Boolean(payload.nonce)
     && ["sandbox", "live"].includes(payload.mode)
-    && ["/settings", "/onboarding?step=3"].includes(payload.returnTo);
+    && ["/settings", "/onboarding"].includes(payload.returnTo);
 }
 
 export function verifyStripeOAuthState(
@@ -89,15 +89,39 @@ export function resolveStripeCallbackUrl(req: Request): string {
   return `${proto}://${host}/api/oauth/stripe/callback`;
 }
 
-router.get("/oauth/stripe/status", (req, res) => {
+router.get("/oauth/stripe/status", async (req, res, next) => {
+  try {
   const mode: ProviderMode = req.query.mode === "live" ? "live" : "sandbox";
   const config = getStripeOAuthConfig(mode);
+  const [provider] = await db
+    .select({
+      provider: paymentProviderConfigsTable.provider,
+      enabled: paymentProviderConfigsTable.enabled,
+      accountId: paymentProviderConfigsTable.accountId,
+      encryptedCredentials: paymentProviderConfigsTable.encryptedCredentials,
+      displayName: paymentProviderConfigsTable.displayName,
+      mode: paymentProviderConfigsTable.mode,
+    })
+    .from(paymentProviderConfigsTable)
+    .where(
+      and(
+        eq(paymentProviderConfigsTable.organizationId, req.tenant!.organizationId),
+        eq(paymentProviderConfigsTable.organizationKey, req.tenant!.organizationSlug),
+      ),
+    )
+    .limit(1);
   res.json({
     configured: config.configured,
     canManage: ["owner", "admin"].includes(req.tenant!.role),
     callbackUrl: resolveStripeCallbackUrl(req),
     mode,
+    connected: Boolean(provider?.enabled && provider.provider === "stripe" && provider.accountId && provider.encryptedCredentials),
+    displayName: provider?.provider === "stripe" ? provider.displayName : null,
+    connectedMode: provider?.provider === "stripe" ? provider.mode : null,
   });
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.get("/oauth/stripe/start", (req, res) => {
@@ -119,7 +143,7 @@ router.get("/oauth/stripe/start", (req, res) => {
     organizationKey: req.tenant!.organizationSlug,
     organizationId: req.tenant!.organizationId,
     userId: req.user!.id,
-    returnTo: req.query.returnTo === "onboarding" ? "/onboarding?step=3" : "/settings",
+    returnTo: req.query.returnTo === "onboarding" ? "/onboarding" : "/settings",
     mode,
   });
   res.cookie("etch_stripe_state", state, {
@@ -142,11 +166,11 @@ router.get("/oauth/stripe/callback", async (req, res): Promise<void> => {
   const cookieState = req.cookies?.etch_stripe_state;
   res.clearCookie("etch_stripe_state", { path: "/api/oauth/stripe" });
   const resultUrl = (result: string) => {
-    const returnTo = verified?.returnTo ?? "/onboarding?step=3";
+    const returnTo = verified?.returnTo ?? "/onboarding";
     return `${returnTo}${returnTo.includes("?") ? "&" : "?"}stripe_oauth=${result}&stripe_mode=${verified?.mode ?? "live"}`;
   };
   if (!verified) {
-    res.redirect(302, "/onboarding?step=3&stripe_oauth=error");
+    res.redirect(302, "/onboarding?stripe_oauth=error");
     return;
   }
   const callbackStateMatches = () =>
@@ -156,7 +180,7 @@ router.get("/oauth/stripe/callback", async (req, res): Promise<void> => {
     && verified.organizationKey === req.tenant!.organizationSlug
     && ["owner", "admin"].includes(req.tenant!.role);
   if (!callbackStateMatches()) {
-    res.redirect(302, "/onboarding?step=3&stripe_oauth=error");
+    res.redirect(302, "/onboarding?stripe_oauth=error");
     return;
   }
   if (typeof req.query.error === "string") {

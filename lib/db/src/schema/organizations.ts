@@ -1,4 +1,5 @@
-import { boolean, integer, numeric, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, check, integer, numeric, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { tenantsSchema } from "./schemas";
 
 export const DEFAULT_ORG_SLUG = "tcf";
@@ -24,6 +25,7 @@ export const organizationsTable = tenantsSchema.table("organizations", {
   name: text("name").notNull(),
   logoUrl: text("logo_url"),
   websiteUrl: text("website_url"),
+  showroomPriceVisibility: text("showroom_price_visibility").notNull().default("quote_only"),
   googleTagId: text("google_tag_id"),
   ownerEmailDomain: text("owner_email_domain"),
   onboardingComplete: boolean("onboarding_complete").notNull().default(true),
@@ -44,6 +46,11 @@ export const organizationsTable = tenantsSchema.table("organizations", {
     .defaultNow()
     .notNull()
     .$onUpdate(() => new Date()),
-});
+}, (table) => [
+  check(
+    "organizations_showroom_price_visibility_chk",
+    sql`${table.showroomPriceVisibility} IN ('public', 'hidden', 'quote_only')`,
+  ),
+]);
 
 export type OrganizationRow = typeof organizationsTable.$inferSelect;

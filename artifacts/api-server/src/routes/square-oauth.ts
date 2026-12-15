@@ -12,7 +12,7 @@ type SquareOAuthStatePayload = {
   organizationKey: string;
   organizationId: number;
   userId: string;
-  returnTo: "/settings" | "/onboarding?step=3";
+  returnTo: "/settings" | "/onboarding";
   mode: ProviderMode;
   nonce: string;
   expiresAt: number;
@@ -21,7 +21,7 @@ type SquareOAuthStatePayload = {
 export function signSquareOAuthState(
   input: {
     organizationKey: string; organizationId: number; userId: string;
-    returnTo: "/settings" | "/onboarding?step=3"; mode: ProviderMode; now?: number; nonce?: string;
+    returnTo: "/settings" | "/onboarding"; mode: ProviderMode; now?: number; nonce?: string;
   },
   secret?: string,
 ): string {
@@ -48,7 +48,7 @@ function isValidSquareOAuthPayload(payload: SquareOAuthStatePayload, now: number
     && Boolean(payload.userId)
     && Boolean(payload.organizationKey)
     && ["sandbox", "live"].includes(payload.mode)
-    && ["/settings", "/onboarding?step=3"].includes(payload.returnTo);
+    && ["/settings", "/onboarding"].includes(payload.returnTo);
 }
 
 export function verifySquareOAuthState(
@@ -101,14 +101,39 @@ function resolveCallbackUrl(req: Request): string {
   return `${proto}://${host}/api/oauth/square/callback`;
 }
 
-router.get("/oauth/square/status", (req, res) => {
-  const config = getSquareOAuthConfig(req.query.mode === "live" ? "live" : "sandbox");
+router.get("/oauth/square/status", async (req, res, next) => {
+  try {
+  const mode: ProviderMode = req.query.mode === "live" ? "live" : "sandbox";
+  const config = getSquareOAuthConfig(mode);
+  const [provider] = await db
+    .select({
+      provider: paymentProviderConfigsTable.provider,
+      enabled: paymentProviderConfigsTable.enabled,
+      accountId: paymentProviderConfigsTable.accountId,
+      encryptedCredentials: paymentProviderConfigsTable.encryptedCredentials,
+      displayName: paymentProviderConfigsTable.displayName,
+      mode: paymentProviderConfigsTable.mode,
+    })
+    .from(paymentProviderConfigsTable)
+    .where(
+      and(
+        eq(paymentProviderConfigsTable.organizationId, req.tenant!.organizationId),
+        eq(paymentProviderConfigsTable.organizationKey, req.tenant!.organizationSlug),
+      ),
+    )
+    .limit(1);
   res.json({
     configured: config.configured,
     canManage: ["owner", "admin"].includes(req.tenant!.role),
     callbackUrl: resolveCallbackUrl(req),
     scopes: SQUARE_OAUTH_SCOPES,
+    connected: Boolean(provider?.enabled && provider.provider === "square" && provider.accountId && provider.encryptedCredentials),
+    displayName: provider?.provider === "square" ? provider.displayName : null,
+    connectedMode: provider?.provider === "square" ? provider.mode : null,
   });
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.get("/oauth/square/start", (req, res) => {
@@ -130,7 +155,7 @@ router.get("/oauth/square/start", (req, res) => {
     organizationKey: req.tenant!.organizationSlug,
     organizationId: req.tenant!.organizationId,
     userId: req.user!.id,
-    returnTo: req.query.returnTo === "onboarding" ? "/onboarding?step=3" : "/settings",
+    returnTo: req.query.returnTo === "onboarding" ? "/onboarding" : "/settings",
     mode,
   });
   res.cookie("etch_square_state", state, {
@@ -149,7 +174,7 @@ router.get("/oauth/square/callback", async (req, res) => {
   const cookieState = req.cookies?.etch_square_state;
   res.clearCookie("etch_square_state", { path: "/api/oauth/square" });
   if (!verified) {
-    res.redirect(302, "/onboarding?step=3&square_oauth=error&reason=invalid_state");
+    res.redirect(302, "/onboarding?square_oauth=error&reason=invalid_state");
     return;
   }
   const callbackStateMatches = () =>
@@ -160,7 +185,7 @@ router.get("/oauth/square/callback", async (req, res) => {
     && verified.organizationKey === req.tenant!.organizationSlug
     && ["owner", "admin"].includes(req.tenant!.role);
   if (!callbackStateMatches()) {
-    res.redirect(302, "/onboarding?step=3&square_oauth=error&reason=invalid_state");
+    res.redirect(302, "/onboarding?square_oauth=error&reason=invalid_state");
     return;
   }
   const destination = verified.returnTo;

@@ -26,6 +26,7 @@ import { useOperator } from "@/lib/operator";
 import { salesProfileSlug } from "@/lib/operator-selection";
 import { cn } from "@/lib/utils";
 import { VanessaAssistant } from "@/components/vanessa-assistant";
+import foundationalStandardsUrl from "@assets/etch_Foundational_Standards_1796954323805.pdf?url";
 
 const NAV = [
   { href: "/suppliers", label: "Suppliers", icon: Boxes, match: ["/suppliers", "/birthstones"] },
@@ -38,6 +39,7 @@ const NAV = [
   { href: "/sales-invoicing", label: "Sales Invoicing", icon: Receipt, match: ["/sales-invoicing"] },
   { href: "/payments", label: "Payments", icon: CreditCard, match: ["/payments"] },
   { href: "/reporting", label: "Reporting", icon: BarChart3, match: ["/reporting"] },
+  { href: "/onboarding", label: "Vanessa", icon: Sparkles, match: ["/onboarding"] },
   { href: "/settings", label: "Settings", icon: Settings, match: ["/settings"] },
 ];
 
@@ -244,7 +246,7 @@ function SidebarBody({ close }: { close: () => void }) {
           </button>
           {resourcesOpen && (
             <div className="ml-7 mt-1 space-y-1 border-l border-border pl-3">
-              <Link href="/governance" onClick={close} data-testid="link-foundational-standards" className="block rounded-md px-2 py-2 text-xs text-foreground/70 hover:bg-secondary/70 hover:text-foreground">Foundational Standards</Link>
+              <a href={foundationalStandardsUrl} target="_blank" rel="noreferrer" onClick={close} data-testid="link-foundational-standards" className="block rounded-md px-2 py-2 text-xs text-foreground/70 hover:bg-secondary/70 hover:text-foreground">Foundational Standards</a>
               <Link href="/own-your-data" onClick={close} data-testid="link-own-your-data" className="block rounded-md px-2 py-2 text-xs text-foreground/70 hover:bg-secondary/70 hover:text-foreground">Own Your Data</Link>
               <Link href="/faq" onClick={close} data-testid="link-resources-faq" className="block rounded-md px-2 py-2 text-xs text-foreground/70 hover:bg-secondary/70 hover:text-foreground">Help & FAQ</Link>
             </div>

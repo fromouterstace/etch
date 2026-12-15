@@ -54,7 +54,8 @@ router.use((req, res, next) => {
   const authenticatedOnboardingRoute =
     req.path === "/onboarding/audit-public-inventory" ||
     req.path === "/onboarding/seed-inventory" ||
-    req.path === "/onboarding/status";
+    req.path === "/onboarding/status" ||
+    req.path === "/onboarding/assistant/auto-distribute";
   if (req.path.startsWith("/onboarding") && !authenticatedOnboardingRoute) {
     trustedRlsContextMiddleware(req, res, next);
     return;

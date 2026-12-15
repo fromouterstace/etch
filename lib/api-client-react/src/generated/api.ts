@@ -29,6 +29,7 @@ import type {
   AttachSlabDraftRequest,
   AttachSlabToDraftQuote200,
   AuthUserEnvelope,
+  AutoDistributeOnboardingInventory200,
   BeginBrowserLoginParams,
   Birthstone,
   BirthstoneInput,
@@ -762,6 +763,78 @@ export const useSendOnboardingAssistantMessage = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getSendOnboardingAssistantMessageMutationOptions(options), queryClient);
+    }
+
+export const getAutoDistributeOnboardingInventoryUrl = () => {
+
+
+
+
+  return `/api/onboarding/assistant/auto-distribute`
+}
+
+/**
+ * @summary Assign onboarding slabs to available Site 1 or Site 2 dens
+ */
+export const autoDistributeOnboardingInventory = async ( options?: Parameters<typeof customFetch>[1]): Promise<AutoDistributeOnboardingInventory200> => {
+
+  return customFetch<AutoDistributeOnboardingInventory200>(getAutoDistributeOnboardingInventoryUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getAutoDistributeOnboardingInventoryMutationKey = () => ['autoDistributeOnboardingInventory'] as const;
+
+export const getAutoDistributeOnboardingInventoryMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof autoDistributeOnboardingInventory>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof autoDistributeOnboardingInventory>>, TError,void, TContext> => {
+
+const mutationKey = getAutoDistributeOnboardingInventoryMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof autoDistributeOnboardingInventory>>, void> = () => {
+
+
+          return  autoDistributeOnboardingInventory(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AutoDistributeOnboardingInventoryMutationResult = NonNullable<Awaited<ReturnType<typeof autoDistributeOnboardingInventory>>>
+
+    export type AutoDistributeOnboardingInventoryMutationError = ErrorType<void>
+
+
+    /** @summary Assign onboarding slabs to available Site 1 or Site 2 dens */
+export const useAutoDistributeOnboardingInventory = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof autoDistributeOnboardingInventory>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof autoDistributeOnboardingInventory>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getAutoDistributeOnboardingInventoryMutationOptions(options), queryClient);
     }
 
 export const getSearchPlatformUsersAndOrganizationsUrl = (params: SearchPlatformUsersAndOrganizationsParams,) => {
