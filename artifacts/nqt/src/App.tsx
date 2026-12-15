@@ -8,6 +8,7 @@ import Home from '@/pages/home';
 import Login from '@/pages/login';
 import WipPage from '@/pages/wip-page';
 import InventoryTrackingPage from '@/pages/inventory-tracking';
+import InteractiveWarehousePage from '@/pages/interactive-warehouse';
 import PublicShowroomsPage from '@/pages/public-showrooms';
 import EtchProcurementPage from '@/pages/etch-procurement';
 import FraudPreventionPage from '@/pages/fraud-prevention';
@@ -122,7 +123,7 @@ function Router() {
       <Route path="/blog">{() => <WipPage title="Blog" />}</Route>
       <Route path="/faq" component={FaqPage} />
       <Route path="/inventory-tracking" component={InventoryTrackingPage} />
-      <Route path="/interactive-warehouse">{() => <WipPage title="Interactive Warehouse" />}</Route>
+      <Route path="/interactive-warehouse" component={InteractiveWarehousePage} />
       <Route path="/byopp" component={ByoppPage} />
       <Route path="/ai-data-entry">{() => <WipPage title="AI-Powered Data Entry" />}</Route>
       <Route path="/etch-procurement" component={EtchProcurementPage} />
