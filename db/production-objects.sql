@@ -3425,3 +3425,24 @@ CREATE POLICY tenant_isolation_policy ON tenants.onboarding_assistant_states
       AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
     )
   );
+
+-- Align legacy procurement.supplier_invoice_items.material_order_code -> material_order_id
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.columns
+    WHERE table_schema = 'procurement'
+      AND table_name = 'supplier_invoice_items'
+      AND column_name = 'material_order_code'
+  ) AND NOT EXISTS (
+    SELECT 1
+    FROM information_schema.columns
+    WHERE table_schema = 'procurement'
+      AND table_name = 'supplier_invoice_items'
+      AND column_name = 'material_order_id'
+  ) THEN
+    ALTER TABLE procurement.supplier_invoice_items
+      RENAME COLUMN material_order_code TO material_order_id;
+  END IF;
+END $$;

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, lte, or, isNull, gte } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lte, or, isNull, gte, sql } from "drizzle-orm";
 import { Router, type IRouter, type Request, type Response } from "express";
 import {
   bundlesTable,
@@ -319,8 +319,58 @@ router.post("/finance/inventory-issues", async (req: Request, res: Response) => 
   res.status(201).json({ issue: created });
 });
 
+type InvoiceCostingLine = {
+  id: number;
+  lineNumber: number;
+  materialOrderId: string | null;
+  productDescription: string;
+  invoicedSqm: number | null;
+  invoicedSqft: number;
+  unitPricePerSqm: number | null;
+  unitPricePerSqft: number;
+  lineTotal: number;
+  stoneSpeciesId: number | null;
+  finishId: number | null;
+  grade: string | null;
+  thicknessCm: string | null;
+  discountPercent: string;
+  discountAmount: string;
+};
+
+async function selectSupplierInvoiceItemsForCosting(
+  organizationId: number,
+  invoiceId: number,
+): Promise<InvoiceCostingLine[]> {
+  return db
+    .select({
+      id: supplierInvoiceItemsTable.id,
+      lineNumber: supplierInvoiceItemsTable.lineNumber,
+      materialOrderId: sql<string | null>`COALESCE(to_jsonb(${supplierInvoiceItemsTable})->>'material_order_id', to_jsonb(${supplierInvoiceItemsTable})->>'material_order_code')`,
+      productDescription: supplierInvoiceItemsTable.productDescription,
+      invoicedSqm: supplierInvoiceItemsTable.invoicedSqm,
+      invoicedSqft: supplierInvoiceItemsTable.invoicedSqft,
+      unitPricePerSqm: supplierInvoiceItemsTable.unitPricePerSqm,
+      unitPricePerSqft: supplierInvoiceItemsTable.unitPricePerSqft,
+      lineTotal: supplierInvoiceItemsTable.lineTotal,
+      stoneSpeciesId: supplierInvoiceItemsTable.stoneSpeciesId,
+      finishId: supplierInvoiceItemsTable.finishId,
+      grade: supplierInvoiceItemsTable.grade,
+      thicknessCm: supplierInvoiceItemsTable.thicknessCm,
+      discountPercent: supplierInvoiceItemsTable.discountPercent,
+      discountAmount: supplierInvoiceItemsTable.discountAmount,
+    })
+    .from(supplierInvoiceItemsTable)
+    .where(
+      and(
+        eq(supplierInvoiceItemsTable.organizationId, organizationId),
+        eq(supplierInvoiceItemsTable.supplierInvoiceId, invoiceId),
+      ),
+    )
+    .orderBy(asc(supplierInvoiceItemsTable.lineNumber), asc(supplierInvoiceItemsTable.id));
+}
+
 function buildLineItemCostSummary(
-  line: typeof supplierInvoiceItemsTable.$inferSelect,
+  line: InvoiceCostingLine,
   invoice: typeof supplierInvoicesTable.$inferSelect,
   invoiceSubtotal: number,
   stdCosts: Array<typeof standardCostsTable.$inferSelect>,
@@ -380,15 +430,7 @@ router.get("/finance/invoices/:invoiceId/line-item-costs", async (req: Request, 
     return;
   }
 
-  const lines = await db
-    .select()
-    .from(supplierInvoiceItemsTable)
-    .where(
-      and(
-        eq(supplierInvoiceItemsTable.organizationId, organizationId),
-        eq(supplierInvoiceItemsTable.supplierInvoiceId, invoiceId),
-      ),
-    );
+  const lines = await selectSupplierInvoiceItemsForCosting(organizationId, invoiceId);
 
   const asOfDate = invoice.invoiceDate ?? new Date().toISOString().slice(0, 10);
   const stdCosts = await db
@@ -556,16 +598,7 @@ export async function loadOrderCostBasisForInvoice(organizationId: number, invoi
 
   const normalizedContainer = invoice.containerNumber.replace(/[\s-]/g, "").toUpperCase();
   const [lines, shipmentDocs, hierarchy] = await Promise.all([
-    db
-      .select()
-      .from(supplierInvoiceItemsTable)
-      .where(
-        and(
-          eq(supplierInvoiceItemsTable.organizationId, organizationId),
-          eq(supplierInvoiceItemsTable.supplierInvoiceId, invoiceId),
-        ),
-      )
-      .orderBy(asc(supplierInvoiceItemsTable.lineNumber), asc(supplierInvoiceItemsTable.id)),
+    selectSupplierInvoiceItemsForCosting(organizationId, invoiceId),
     db
       .select()
       .from(shipmentDocumentsTable)

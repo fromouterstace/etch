@@ -1073,11 +1073,18 @@ function validateCommitAssignmentsInTx(input: {
 
 type PackingListTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+type PackingListInvoiceItemCost = {
+  id: number;
+  materialOrderRowId: number | null;
+  unitPricePerSqft: number;
+  unitPricePerSqm: number | null;
+};
+
 function computeSlabCostBasis(input: {
   item: CommitSlabItemInput;
   slab: typeof slabsTable.$inferSelect;
   defaultPricePerSqFt?: number | null;
-  invItem: typeof supplierInvoiceItemsTable.$inferSelect | undefined;
+  invItem: PackingListInvoiceItemCost | undefined;
 }) {
   const exactSqft = input.item.slabSqft ?? input.slab.sqFt;
   const unitSqftRate = input.invItem?.unitPricePerSqft ?? input.defaultPricePerSqFt ?? 0;
@@ -1168,7 +1175,7 @@ async function persistCommittedSlabsAndCostLedger(input: {
 type PackingListCostLookups = {
   birthstoneById: Map<number, typeof birthstonesTable.$inferSelect>;
   materialByRowId: Awaited<ReturnType<typeof listMaterialCatalogByOrderRowIds>>;
-  invoiceItemByMaterialId: Map<number, typeof supplierInvoiceItemsTable.$inferSelect>;
+  invoiceItemByMaterialId: Map<number, PackingListInvoiceItemCost>;
 };
 
 async function loadPackingListCostLookups(input: {
@@ -1199,7 +1206,12 @@ async function loadPackingListCostLookups(input: {
         ))
       : Promise.resolve([]),
     tx
-      .select()
+      .select({
+        id: supplierInvoiceItemsTable.id,
+        materialOrderRowId: supplierInvoiceItemsTable.materialOrderRowId,
+        unitPricePerSqft: supplierInvoiceItemsTable.unitPricePerSqft,
+        unitPricePerSqm: supplierInvoiceItemsTable.unitPricePerSqm,
+      })
       .from(supplierInvoiceItemsTable)
       .where(eq(supplierInvoiceItemsTable.supplierInvoiceId, supplierInvoiceId)),
     listMaterialCatalogByOrderRowIds(tenantOrgId, materialOrderRowIds, tx),
