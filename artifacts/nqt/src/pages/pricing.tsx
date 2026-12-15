@@ -6,7 +6,7 @@ import { LandingHeader } from "@/components/landing-header";
 
 const DISPLAY_FONT = { fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif" };
 const DEMO_URL = "https://calendar.notion.so/meet/stacybradford/chat";
-const plans = ["Thinking about it", "Still thinking about it", "I'll let you know"];
+const plans = ["Tier 1", "Tier 2", "Tier 3"];
 
 export default function PricingPage() {
   useEffect(() => { document.title = "Pricing — etch."; }, []);
@@ -19,10 +19,13 @@ export default function PricingPage() {
           <h1 className="mt-3 text-[clamp(2.5rem,6vw,4.25rem)] font-bold leading-[1.02] tracking-[-0.045em]" style={DISPLAY_FONT}>Simple pricing. Almost.</h1>
           <div className="mt-5 h-[2px] w-14 bg-[#D4442C]" />
           <div className="mt-8 grid gap-4 md:grid-cols-3">
-            {plans.map((plan, i) => <article key={plan} className={`flex min-h-[250px] flex-col rounded-2xl p-6 sm:p-7 ${i === 1 ? "bg-[#161616] text-white" : "bg-white text-[#161616]"}`}>
-              <p className="text-[15px] font-semibold">{plan}</p>
-              <p className={`mt-7 text-[42px] font-bold tracking-[-0.05em] ${i === 1 ? "text-white" : "text-[#161616]"}`} style={DISPLAY_FONT}>$—</p>
-              <div className="mt-auto border-t border-black/10 pt-6">
+            {plans.map((plan, i) => <article key={plan} className={`flex min-h-[280px] flex-col rounded-2xl p-6 shadow-[0_10px_28px_rgba(0,0,0,0.06)] sm:p-7 ${i === 1 ? "bg-[#161616] text-white" : "bg-white text-[#161616]"}`}>
+              <h2 className="text-[20px] font-bold tracking-[-0.02em]" style={DISPLAY_FONT}>{plan}</h2>
+              <p className={`mt-5 text-[42px] font-bold leading-none tracking-[-0.05em] ${i === 1 ? "text-white" : "text-[#161616]"}`} style={DISPLAY_FONT}>$—</p>
+              <p className={`mt-5 text-[13.5px] leading-[1.55] ${i === 1 ? "text-white/75" : "text-[#55534D]"}`}>
+                Book a Demo to learn more about the Founder&apos;s rate.
+              </p>
+              <div className={`mt-auto border-t pt-5 ${i === 1 ? "border-white/10" : "border-black/10"}`}>
                 <a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className={`inline-flex w-full items-center justify-center rounded-full px-5 py-3 text-[13px] font-semibold transition-colors ${i === 1 ? "bg-[#D4442C] text-white hover:bg-[#BE3923]" : "bg-[#161616] text-white hover:bg-[#2A2927]"}`}>Book a Demo</a>
               </div>
             </article>)}
