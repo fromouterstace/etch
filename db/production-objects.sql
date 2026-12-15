@@ -3427,25 +3427,8 @@ CREATE POLICY tenant_isolation_policy ON tenants.onboarding_assistant_states
   );
 
 -- Align legacy procurement.supplier_invoice_items.material_order_code -> material_order_id
-DO $$
-BEGIN
-  IF EXISTS (
-    SELECT 1
-    FROM information_schema.columns
-    WHERE table_schema = 'procurement'
-      AND table_name = 'supplier_invoice_items'
-      AND column_name = 'material_order_code'
-  ) AND NOT EXISTS (
-    SELECT 1
-    FROM information_schema.columns
-    WHERE table_schema = 'procurement'
-      AND table_name = 'supplier_invoice_items'
-      AND column_name = 'material_order_id'
-  ) THEN
-    ALTER TABLE procurement.supplier_invoice_items
-      RENAME COLUMN material_order_code TO material_order_id;
-  END IF;
-END $$;
+ALTER TABLE procurement.supplier_invoice_items
+  RENAME COLUMN material_order_code TO material_order_id;
 
 -- Payments & Finance additive schema (densities, split settings, variance workflow, 3-way match, QuickBooks OAuth/sync)
 ALTER TABLE tcf.stone_classes
@@ -3468,15 +3451,10 @@ ALTER TABLE finance.pricing_variances
   ADD COLUMN IF NOT EXISTS resolved_by TEXT,
   ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMPTZ;
 
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint WHERE conname = 'pricing_variances_status_chk'
-  ) THEN
-    ALTER TABLE finance.pricing_variances
-      ADD CONSTRAINT pricing_variances_status_chk CHECK (status IN ('open', 'explained', 'approved'));
-  END IF;
-END $$;
+ALTER TABLE finance.pricing_variances
+  DROP CONSTRAINT IF EXISTS pricing_variances_status_chk;
+ALTER TABLE finance.pricing_variances
+  ADD CONSTRAINT pricing_variances_status_chk CHECK (status IN ('open', 'explained', 'approved'));
 
 CREATE TABLE IF NOT EXISTS finance.stone_class_density_overrides (
   id SERIAL PRIMARY KEY,
@@ -3559,36 +3537,67 @@ CREATE TABLE IF NOT EXISTS finance.accounting_sync_events (
 CREATE INDEX IF NOT EXISTS accounting_sync_events_org_status_idx
   ON finance.accounting_sync_events (organization_id, status, created_at);
 
-DO $$
-DECLARE
-  t TEXT;
-BEGIN
-  FOREACH t IN ARRAY ARRAY[
-    'finance.stone_class_density_overrides',
-    'finance.cost_allocation_settings',
-    'finance.supplier_invoice_matches',
-    'finance.quickbooks_connections',
-    'finance.accounting_sync_events'
-  ] LOOP
-    EXECUTE format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY', t);
-    EXECUTE format('ALTER TABLE %s FORCE ROW LEVEL SECURITY', t);
-    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation_policy ON %s', t);
-    EXECUTE format($pol$
-      CREATE POLICY tenant_isolation_policy ON %s
-        USING (
-          COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
-          OR (
-            NULLIF(current_setting('app.current_organization_id', true), '') IS NOT NULL
-            AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
-          )
-        )
-        WITH CHECK (
-          COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
-          OR (
-            NULLIF(current_setting('app.current_organization_id', true), '') IS NOT NULL
-            AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
-          )
-        )
-    $pol$, t);
-  END LOOP;
-END $$;
+ALTER TABLE finance.stone_class_density_overrides ENABLE ROW LEVEL SECURITY;
+ALTER TABLE finance.stone_class_density_overrides FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON finance.stone_class_density_overrides;
+CREATE POLICY tenant_isolation_policy ON finance.stone_class_density_overrides
+  USING (
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+    OR organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+  )
+  WITH CHECK (
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+    OR organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+  );
+
+ALTER TABLE finance.cost_allocation_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE finance.cost_allocation_settings FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON finance.cost_allocation_settings;
+CREATE POLICY tenant_isolation_policy ON finance.cost_allocation_settings
+  USING (
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+    OR organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+  )
+  WITH CHECK (
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+    OR organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+  );
+
+ALTER TABLE finance.supplier_invoice_matches ENABLE ROW LEVEL SECURITY;
+ALTER TABLE finance.supplier_invoice_matches FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON finance.supplier_invoice_matches;
+CREATE POLICY tenant_isolation_policy ON finance.supplier_invoice_matches
+  USING (
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+    OR organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+  )
+  WITH CHECK (
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+    OR organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+  );
+
+ALTER TABLE finance.quickbooks_connections ENABLE ROW LEVEL SECURITY;
+ALTER TABLE finance.quickbooks_connections FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON finance.quickbooks_connections;
+CREATE POLICY tenant_isolation_policy ON finance.quickbooks_connections
+  USING (
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+    OR organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+  )
+  WITH CHECK (
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+    OR organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+  );
+
+ALTER TABLE finance.accounting_sync_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE finance.accounting_sync_events FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON finance.accounting_sync_events;
+CREATE POLICY tenant_isolation_policy ON finance.accounting_sync_events
+  USING (
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+    OR organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+  )
+  WITH CHECK (
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+    OR organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+  );
