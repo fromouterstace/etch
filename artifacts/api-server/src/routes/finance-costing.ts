@@ -345,7 +345,7 @@ async function selectSupplierInvoiceItemsForCosting(
     .select({
       id: supplierInvoiceItemsTable.id,
       lineNumber: supplierInvoiceItemsTable.lineNumber,
-      materialOrderId: sql<string | null>`COALESCE(to_jsonb(${supplierInvoiceItemsTable})->>'material_order_id', to_jsonb(${supplierInvoiceItemsTable})->>'material_order_code')`,
+      materialOrderId: sql<string | null>`COALESCE(to_jsonb("supplier_invoice_items")->>'material_order_id', to_jsonb("supplier_invoice_items")->>'material_order_code')`,
       productDescription: supplierInvoiceItemsTable.productDescription,
       invoicedSqm: supplierInvoiceItemsTable.invoicedSqm,
       invoicedSqft: supplierInvoiceItemsTable.invoicedSqft,
