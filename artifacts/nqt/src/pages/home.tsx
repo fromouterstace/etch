@@ -450,7 +450,7 @@ export default function Home() {
                       business buyers want to handle each stage of buying themselves online.
                     </p>
                     <a
-                      href="https://www.mckinsey.com/capabilities/growth-marketing-sales/our-insights/five-fundamental-truths-how-b2b-winners-keep-growing"
+                      href="https://www.mckinsey.com/capabilities/growth-marketing-and-sales/our-insights/five-fundamental-truths-how-b2b-winners-keep-growing"
                       target="_blank"
                       rel="noopener noreferrer"
                       className="mt-1.5 inline-block text-[11.5px] text-[#E3A765] underline underline-offset-2 transition-colors hover:text-white"
