@@ -27,6 +27,7 @@ import SlabDetail from '@/pages/slab-detail';
 import SalesQuoteBuilder from '@/pages/sales-quote-builder';
 import SalesInvoicing from '@/pages/sales-invoicing';
 import SalesRepDashboard from '@/pages/sales-rep-dashboard';
+import SalesCrmPage from '@/pages/sales-crm';
 import QuoteDetail from '@/pages/quote-detail';
 import Birthstones from '@/pages/birthstones';
 import SupplierDetail from '@/pages/supplier-detail';
@@ -130,7 +131,7 @@ function Router() {
       <Route path="/movement-memos">{() => <WipPage title="Movement Memos" />}</Route>
       <Route path="/etch-public-showrooms" component={PublicShowroomsPage} />
       <Route path="/etch-public-showroom" component={PublicShowroomsPage} />
-      <Route path="/sales-crm">{() => <WipPage title="Sales CRM" />}</Route>
+      <Route path="/sales-crm" component={SalesCrmPage} />
       <Route path="/fraud-prevention-measures" component={FraudPreventionPage} />
       <Route path="/fraud-prevention" component={FraudPreventionPage} />
       <Route path="/coming-soon">{() => <WipPage title="Coming Soon" />}</Route>
