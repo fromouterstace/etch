@@ -100,7 +100,20 @@ export default function Payments() {
   });
 
   const [activeTab, setActiveTab] = useState<FinanceTab>(initialTabFromUrl);
-  const [period, setPeriod] = useState<Period>("this_month");
+  const [periodTouched, setPeriodTouched] = useState(false);
+  const [period, setPeriod] = useState<Period>(() =>
+    initialTabFromUrl() === "money_in" ? "this_month" : "all",
+  );
+  const handleTabChange = (next: FinanceTab) => {
+    setActiveTab(next);
+    if (!periodTouched && next !== "money_in" && period === "this_month") {
+      setPeriod("all");
+    }
+  };
+  const handlePeriodChange = (next: Period) => {
+    setPeriodTouched(true);
+    setPeriod(next);
+  };
   const [customFrom, setCustomFrom] = useState(() => format(startOfMonth(new Date()), "yyyy-MM-dd"));
   const [customTo, setCustomTo] = useState(() => format(new Date(), "yyyy-MM-dd"));
   const [supplier, setSupplier] = useState<string>("all");
@@ -201,7 +214,7 @@ export default function Payments() {
     <div className="space-y-6">
       <section className="bg-card border border-border rounded-xl p-5 rise">
         <PageHeader icon={BarChart3} title="Payments & Finance" kicker="Receivables, payables, landed cost, COGS, and QuickBooks sync">
-          <Select value={period} onValueChange={(v) => setPeriod(v as Period)}>
+          <Select value={period} onValueChange={(v) => handlePeriodChange(v as Period)}>
             <SelectTrigger data-testid="select-period" className="w-[150px] rounded-lg"><SelectValue /></SelectTrigger>
             <SelectContent>
               {(Object.keys(PERIODS) as Period[]).map((p) => <SelectItem key={p} value={p}>{PERIODS[p]}</SelectItem>)}
@@ -230,7 +243,7 @@ export default function Payments() {
           </Button>
         </PageHeader>
 
-        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as FinanceTab)} className="mt-4">
+        <Tabs value={activeTab} onValueChange={(v) => handleTabChange(v as FinanceTab)} className="mt-4">
           <TabsList className="grid w-full max-w-2xl grid-cols-2 sm:grid-cols-4">
             <TabsTrigger value="money_in">Money In</TabsTrigger>
             {canViewFinance && <TabsTrigger value="true_cost">True Cost</TabsTrigger>}
