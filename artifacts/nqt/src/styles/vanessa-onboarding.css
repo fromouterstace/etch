@@ -1,0 +1,29 @@
+.vanessa-shell {
+  background: linear-gradient(155deg, #f7f5f0 0%, #e9efe9 100%) !important;
+}
+
+.vanessa-screen-enter {
+  animation: vanessa-screen-enter 260ms cubic-bezier(.2,.7,.2,1) both;
+}
+
+@keyframes vanessa-screen-enter {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vanessa-screen-enter,
+  .vanessa-in,
+  .vanessa-wave {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media (max-width: 767px) {
+  .vanessa-step-actions,
+  .vanessa-welcome-inline,
+  .vanessa-skip-inline {
+    display: none !important;
+  }
+}

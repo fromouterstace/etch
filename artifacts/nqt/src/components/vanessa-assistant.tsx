@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useGetOnboardingAssistantState, useSendOnboardingAssistantMessage, useUpdateOnboardingAssistantState, getGetOnboardingAssistantStateQueryKey } from "@workspace/api-client-react";
 import { Headphones, MessageCircle, Mic, MicOff, Pause, Play, Send, Volume2, VolumeX, X } from "lucide-react";
+import { fetchReplyVoiceAudio, savedSoundEnabled, savedVoiceId, saveSoundEnabled, saveVoiceId, VANESSA_PREFERENCE_EVENT, type VanessaVoiceId } from "@/lib/vanessa-voice";
 
 type SpeechRecognitionLike = {
   lang: string;
@@ -15,9 +16,8 @@ type SpeechRecognitionLike = {
 };
 type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
 
-const stageText = "In, Delta, Hold-in, Location, Hold-out, Out, Onward.";
+const stageText = "In, Delta, Hold-in, Location available, Hold-out, Out, Onward.";
 const railsText = "The 1-3-7 Double Play financial rails are separate: 0.0.0 and 0.0.1, plus 3.0.0 and 3.0.1. 0.0.1 is Accounts Payable and 3.0.1 is Accounts Receivable. These are financial rails, not physical locations.";
-const spokenUrls = new Set<string>();
 const checklistSteps = [
   ["intro", "Your company"],
   ["payments", "Payments"],
@@ -29,23 +29,6 @@ const checklistSteps = [
   ["terms", "Policies"],
 ] as const;
 
-function speak(text: string) {
-  if (!("speechSynthesis" in window)) return;
-  window.speechSynthesis.cancel();
-  const speechText = text.replace(/https?:\/\/[^\s]+/gi, (url) => {
-    if (spokenUrls.has(url)) return "the link";
-    spokenUrls.add(url);
-    return `the link, ${url.replace(/^https?:\/\//i, "").split("").join(" ")}`;
-  });
-  const utterance = new SpeechSynthesisUtterance(speechText);
-  utterance.rate = 0.94;
-  utterance.pitch = 1;
-  const voices = window.speechSynthesis.getVoices();
-  const warmVoice = voices.find((voice) => /en-US|en-CA|en-GB/i.test(voice.lang) && /female|samantha|ava|serena/i.test(voice.name));
-  if (warmVoice) utterance.voice = warmVoice;
-  window.speechSynthesis.speak(utterance);
-}
-
 export function VanessaAssistant() {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
@@ -53,6 +36,11 @@ export function VanessaAssistant() {
   const [silencePrompt, setSilencePrompt] = useState(false);
   const [pauseOffer, setPauseOffer] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [voiceId, setVoiceId] = useState<VanessaVoiceId>(() => savedVoiceId());
+  const [transientMessages, setTransientMessages] = useState<Array<{ id: string; role: "assistant" | "user"; content: string; createdAt: string }>>([]);
+  const [audioError, setAudioError] = useState("");
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
   const [listening, setListening] = useState(false);
   const [error, setError] = useState("");
   const timer = useRef<number | null>(null);
@@ -61,12 +49,31 @@ export function VanessaAssistant() {
   const stateQuery = useGetOnboardingAssistantState();
   const send = useSendOnboardingAssistantMessage();
   const update = useUpdateOnboardingAssistantState();
-  const messages = useMemo(() => stateQuery.data?.state.messages ?? [], [stateQuery.data?.state.messages]);
+  const historicalMessages = useMemo(() => stateQuery.data?.state.messages ?? [], [stateQuery.data?.state.messages]);
+  const messages = useMemo(() => {
+    const ids = new Set(historicalMessages.map((message) => message.id));
+    return [...historicalMessages, ...transientMessages.filter((message) => !ids.has(message.id))];
+  }, [historicalMessages, transientMessages]);
   const assistantState = stateQuery.data?.state;
   useEffect(() => {
     if (assistantState?.data.paused !== undefined) setPaused(assistantState.data.paused);
   }, [assistantState?.data.paused]);
-  useEffect(() => () => recognition.current?.stop(), []);
+  useEffect(() => {
+    setVoiceEnabled(savedSoundEnabled());
+    setVoiceId(savedVoiceId());
+    const syncPreferences = () => {
+      setVoiceEnabled(savedSoundEnabled());
+      setVoiceId(savedVoiceId());
+      if (!savedSoundEnabled()) audioRef.current?.pause();
+    };
+    window.addEventListener(VANESSA_PREFERENCE_EVENT, syncPreferences);
+    return () => window.removeEventListener(VANESSA_PREFERENCE_EVENT, syncPreferences);
+  }, []);
+  useEffect(() => () => {
+    recognition.current?.stop();
+    audioRef.current?.pause();
+    if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+  }, []);
   const checklist = checklistSteps.map(([step, label]) => ({
     label,
     status: assistantState?.completedSteps.includes(step)
@@ -92,20 +99,44 @@ export function VanessaAssistant() {
     setError("");
     try {
       const result = await send.mutateAsync({ data: { message } });
-      await refresh();
+      const historicalIds = new Set((stateQuery.data?.state.messages ?? []).map((item) => item.id));
+      const exchange = result.state.messages.filter((item) => !historicalIds.has(item.id));
+      setTransientMessages((previous) => {
+        const known = new Set(previous.map((item) => item.id));
+        return [...previous, ...exchange.filter((item) => !known.has(item.id))];
+      });
       if (/ask for a person|human help|person to help|human handoff/i.test(message)) {
         const state = result.state;
-        await update.mutateAsync({
+        const updated = await update.mutateAsync({
           data: {
             action: "save",
             nextStep: state.currentStep,
             data: { ...state.data, contactRequested: true },
           },
         });
-        await refresh();
+        queryClient.setQueryData(getGetOnboardingAssistantStateQueryKey(), (old: typeof stateQuery.data | undefined) =>
+          old ? { ...old, state: { ...updated.state, messages: old.state.messages } } : updated
+        );
       }
-      const reply = result.state.messages[result.state.messages.length - 1];
-      if (reply?.role === "assistant" && voiceEnabled) speak(reply.content);
+      const reply = [...exchange].reverse().find((item) => item.role === "assistant");
+      const soundEnabled = savedSoundEnabled();
+      const selectedVoiceId = savedVoiceId();
+      setVoiceEnabled(soundEnabled);
+      setVoiceId(selectedVoiceId);
+      if (reply && soundEnabled) {
+        setAudioError("");
+        try {
+          const url = await fetchReplyVoiceAudio(reply.content, selectedVoiceId);
+          if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+          audioUrlRef.current = url;
+          const audio = new Audio(url);
+          audioRef.current = audio;
+          audio.onerror = () => setAudioError("Audio is unavailable. Vanessa’s reply remains visible above.");
+          await audio.play();
+        } catch {
+          setAudioError("Audio is unavailable. Vanessa’s reply remains visible above.");
+        }
+      }
     } catch {
       setError("I couldn't send that just now. Please try again.");
     }
@@ -198,7 +229,7 @@ export function VanessaAssistant() {
             <header className="flex items-center justify-between border-b border-[#ddd4c5] bg-[#25483e] px-5 py-4 text-[#f5f0e5]">
               <div className="flex items-center gap-3"><span className="vanessa-wave grid h-10 w-10 place-items-center rounded-full border border-white/20 bg-[#d8bd9b] text-[#25483e]"><Headphones className="h-4 w-4" /></span><div><h2 className="font-serif text-xl">Vanessa</h2><p className="text-[11px] text-white/70">Your etch operations guide</p></div></div>
               <div className="flex items-center gap-1">
-                <button type="button" aria-label={voiceEnabled ? "Turn voice off" : "Turn voice on"} onClick={() => { setVoiceEnabled((value) => !value); if (voiceEnabled && "speechSynthesis" in window) window.speechSynthesis.cancel(); }} className="rounded-full p-2 hover:bg-white/10">{voiceEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}</button>
+                <button type="button" aria-label={voiceEnabled ? "Turn voice off" : "Turn voice on"} aria-pressed={voiceEnabled} onClick={() => { const enabled = !voiceEnabled; setVoiceEnabled(enabled); saveSoundEnabled(enabled); saveVoiceId(voiceId); if (!enabled) audioRef.current?.pause(); }} className="rounded-full p-2 hover:bg-white/10">{voiceEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}</button>
                 <button type="button" aria-label="Close Vanessa" onClick={() => setOpen(false)} className="rounded-full p-2 hover:bg-white/10"><X className="h-4 w-4" /></button>
               </div>
             </header>
@@ -213,14 +244,15 @@ export function VanessaAssistant() {
             </div>
             <div className="flex-1 space-y-4 overflow-y-auto px-4 py-5" aria-live="polite">
               {stateQuery.isLoading && <div className="space-y-3" aria-label="Loading conversation"><div className="h-14 w-4/5 animate-pulse rounded-2xl bg-[#e8e1d4]" /><div className="h-20 w-3/5 animate-pulse rounded-2xl bg-[#e8e1d4]" /></div>}
-              {stateQuery.isError && <div className="rounded-2xl border border-[#d9b8a6] bg-[#f5e8df] p-4 text-sm">I can’t reach the conversation yet. <button className="ml-1 font-semibold underline" onClick={() => void stateQuery.refetch()}>Try again</button></div>}
+              {stateQuery.isError && <div role="alert" className="rounded-2xl border border-[#d7bd7e] bg-[#f8f0dc] p-4 text-sm text-[#6b5628]">I can’t reach the conversation yet. <button className="ml-1 font-semibold underline" onClick={() => void stateQuery.refetch()}>Try again</button></div>}
               {!stateQuery.isLoading && !messages.length && <div className="rounded-2xl bg-[#efe9dc] p-4 text-sm leading-6 text-[#45584f]">I can help with stone inventory, your showroom, and the next operational step. What would be useful right now?</div>}
               {messages.map((message) => <div key={message.id} className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-6 ${message.role === "assistant" ? "bg-[#eee8dc] text-[#35483f]" : "ml-auto bg-[#dbe5dc] text-[#203b32]"}`}><p>{message.content}</p><time className="mt-1 block text-[10px] opacity-50">{new Date(message.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time></div>)}
               {send.isPending && <div className="h-12 w-3/5 animate-pulse rounded-2xl bg-[#e8e1d4]" aria-label="Vanessa is responding" />}
                {silencePrompt && !paused && <p className="text-center text-xs text-[#778277]">Still with me? Take your time.</p>}
                {pauseOffer && !paused && <div className="rounded-xl bg-[#efe9dc] p-3 text-center text-xs text-[#667267]">Would you like to pause and resume later? <button type="button" onClick={() => void togglePause()} className="ml-1 font-semibold text-[#405a48] underline underline-offset-2">Pause here</button></div>}
               {paused && <div className="rounded-xl border border-[#c9d5c8] bg-[#edf1e8] p-3 text-xs text-[#526357]">We’ve paused here. Resume whenever you’re ready.</div>}
-              {error && <p role="alert" className="text-xs text-[#a04e35]">{error}</p>}
+               {audioError && <p role="status" className="rounded-xl border border-[#d7bd7e] bg-[#f8f0dc] p-3 text-xs text-[#6b5628]">{audioError}</p>}
+               {error && <p role="alert" className="rounded-xl border border-[#d7bd7e] bg-[#f8f0dc] p-3 text-xs text-[#6b5628]">{error}</p>}
             </div>
             <div className="border-t border-[#ddd4c5] p-3">
               <div className="mb-2 flex gap-2 overflow-x-auto">

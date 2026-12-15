@@ -94,6 +94,7 @@ import type {
   MovementMemo,
   OnboardingAddressSuggestionsResponse,
   OnboardingAssistantMessageInput,
+  OnboardingAssistantSpeechInput,
   OnboardingAssistantStateEnvelope,
   OnboardingAssistantStateUpdateInput,
   PackingListCommitInput,
@@ -160,7 +161,9 @@ import type {
   UpdateSalesQuoteClient200,
   UpdateSalesQuoteShipTo200,
   UploadUrlRequest,
-  UploadUrlResponse
+  UploadUrlResponse,
+  VanessaOnboardingAudioStep,
+  VanessaVoiceId
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -702,7 +705,7 @@ export const getSendOnboardingAssistantMessageUrl = () => {
 }
 
 /**
- * @summary Get a short, tenant-aware reply from Vanessa
+ * @summary Get a short, tenant-aware reply without persisting conversation text
  */
 export const sendOnboardingAssistantMessage = async (onboardingAssistantMessageInput: OnboardingAssistantMessageInput, options?: Parameters<typeof customFetch>[1]): Promise<OnboardingAssistantStateEnvelope> => {
 
@@ -753,7 +756,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SendOnboardingAssistantMessageMutationError = ErrorType<void>
     export type SendOnboardingAssistantMessageMutationVariables = {data: BodyType<OnboardingAssistantMessageInput>}
 
-    /** @summary Get a short, tenant-aware reply from Vanessa */
+    /** @summary Get a short, tenant-aware reply without persisting conversation text */
 export const useSendOnboardingAssistantMessage = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendOnboardingAssistantMessage>>, TError,SendOnboardingAssistantMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -763,6 +766,187 @@ export const useSendOnboardingAssistantMessage = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getSendOnboardingAssistantMessageMutationOptions(options), queryClient);
+    }
+
+export const getGetOnboardingAssistantVoiceAudioUrl = (step: VanessaOnboardingAudioStep,
+    voiceId: VanessaVoiceId,) => {
+
+
+
+
+  return `/api/onboarding/assistant/voice/audio/${step}/${voiceId}`
+}
+
+/**
+ * @summary Stream cached audio for a fixed Vanessa onboarding line
+ */
+export const getOnboardingAssistantVoiceAudio = async (step: VanessaOnboardingAudioStep,
+    voiceId: VanessaVoiceId, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+
+  return customFetch<Blob>(getGetOnboardingAssistantVoiceAudioUrl(step,voiceId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetOnboardingAssistantVoiceAudioQueryKey = (step: VanessaOnboardingAudioStep,
+    voiceId: VanessaVoiceId,) => {
+    return [
+    `/api/onboarding/assistant/voice/audio/${step}/${voiceId}`
+    ] as const;
+    }
+
+
+export const getGetOnboardingAssistantVoiceAudioQueryOptions = <TData = Awaited<ReturnType<typeof getOnboardingAssistantVoiceAudio>>, TError = ErrorType<void>>(step: VanessaOnboardingAudioStep,
+    voiceId: VanessaVoiceId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOnboardingAssistantVoiceAudio>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetOnboardingAssistantVoiceAudioQueryKey(step,voiceId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOnboardingAssistantVoiceAudio>>> = ({ signal }) => getOnboardingAssistantVoiceAudio(step,voiceId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: step !== null && step !== undefined && voiceId !== null && voiceId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOnboardingAssistantVoiceAudio>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetOnboardingAssistantVoiceAudioQueryResult = NonNullable<Awaited<ReturnType<typeof getOnboardingAssistantVoiceAudio>>>
+export type GetOnboardingAssistantVoiceAudioQueryError = ErrorType<void>
+
+
+/** @summary Stream cached audio for a fixed Vanessa onboarding line */
+export function useGetOnboardingAssistantVoiceAudio<TData = Awaited<ReturnType<typeof getOnboardingAssistantVoiceAudio>>, TError = ErrorType<void>>(
+ step: VanessaOnboardingAudioStep,
+    voiceId: VanessaVoiceId, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOnboardingAssistantVoiceAudio>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOnboardingAssistantVoiceAudio>>,
+          TError,
+          Awaited<ReturnType<typeof getOnboardingAssistantVoiceAudio>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Stream cached audio for a fixed Vanessa onboarding line */
+export function useGetOnboardingAssistantVoiceAudio<TData = Awaited<ReturnType<typeof getOnboardingAssistantVoiceAudio>>, TError = ErrorType<void>>(
+ step: VanessaOnboardingAudioStep,
+    voiceId: VanessaVoiceId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOnboardingAssistantVoiceAudio>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOnboardingAssistantVoiceAudio>>,
+          TError,
+          Awaited<ReturnType<typeof getOnboardingAssistantVoiceAudio>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Stream cached audio for a fixed Vanessa onboarding line */
+export function useGetOnboardingAssistantVoiceAudio<TData = Awaited<ReturnType<typeof getOnboardingAssistantVoiceAudio>>, TError = ErrorType<void>>(
+ step: VanessaOnboardingAudioStep,
+    voiceId: VanessaVoiceId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOnboardingAssistantVoiceAudio>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Stream cached audio for a fixed Vanessa onboarding line */
+export function useGetOnboardingAssistantVoiceAudio<TData = Awaited<ReturnType<typeof getOnboardingAssistantVoiceAudio>>, TError = ErrorType<void>>(
+ step: VanessaOnboardingAudioStep,
+    voiceId: VanessaVoiceId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOnboardingAssistantVoiceAudio>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetOnboardingAssistantVoiceAudioQueryOptions(step,voiceId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSpeakOnboardingAssistantTextUrl = () => {
+
+
+
+
+  return `/api/onboarding/assistant/voice/speak`
+}
+
+/**
+ * @summary Stream audio for a transient Vanessa reply
+ */
+export const speakOnboardingAssistantText = async (onboardingAssistantSpeechInput: OnboardingAssistantSpeechInput, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+
+  return customFetch<Blob>(getSpeakOnboardingAssistantTextUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(onboardingAssistantSpeechInput)
+  }
+);}
+
+
+
+
+
+export const getSpeakOnboardingAssistantTextMutationKey = () => ['speakOnboardingAssistantText'] as const;
+
+export const getSpeakOnboardingAssistantTextMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof speakOnboardingAssistantText>>, TError,SpeakOnboardingAssistantTextMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof speakOnboardingAssistantText>>, TError,SpeakOnboardingAssistantTextMutationVariables, TContext> => {
+
+const mutationKey = getSpeakOnboardingAssistantTextMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof speakOnboardingAssistantText>>, SpeakOnboardingAssistantTextMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  speakOnboardingAssistantText(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SpeakOnboardingAssistantTextMutationResult = NonNullable<Awaited<ReturnType<typeof speakOnboardingAssistantText>>>
+    export type SpeakOnboardingAssistantTextMutationBody = BodyType<OnboardingAssistantSpeechInput>
+    export type SpeakOnboardingAssistantTextMutationError = ErrorType<void>
+    export type SpeakOnboardingAssistantTextMutationVariables = {data: BodyType<OnboardingAssistantSpeechInput>}
+
+    /** @summary Stream audio for a transient Vanessa reply */
+export const useSpeakOnboardingAssistantText = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof speakOnboardingAssistantText>>, TError,SpeakOnboardingAssistantTextMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof speakOnboardingAssistantText>>,
+        TError,
+        SpeakOnboardingAssistantTextMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSpeakOnboardingAssistantTextMutationOptions(options), queryClient);
     }
 
 export const getAutoDistributeOnboardingInventoryUrl = () => {

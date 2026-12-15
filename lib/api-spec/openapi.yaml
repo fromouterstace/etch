@@ -126,7 +126,7 @@ paths:
     post:
       operationId: sendOnboardingAssistantMessage
       tags: [onboarding]
-      summary: Get a short, tenant-aware reply from Vanessa
+      summary: Get a short, tenant-aware reply without persisting conversation text
       requestBody:
         required: true
         content:
@@ -142,6 +142,55 @@ paths:
                 $ref: "#/components/schemas/OnboardingAssistantStateEnvelope"
         "400": { description: Invalid message }
         "401": { description: Authentication required }
+
+  /onboarding/assistant/voice/audio/{step}/{voiceId}:
+    get:
+      operationId: getOnboardingAssistantVoiceAudio
+      tags: [onboarding]
+      summary: Stream cached audio for a fixed Vanessa onboarding line
+      parameters:
+        - name: step
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/VanessaOnboardingAudioStep"
+        - name: voiceId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/VanessaVoiceId"
+      responses:
+        "200":
+          description: Streamed MP3 audio
+          content:
+            audio/mpeg:
+              schema: { type: string, format: binary }
+        "401": { description: Authentication required }
+        "404": { description: Unknown voice or onboarding step }
+        "429": { description: Voice request rate limit reached }
+        "502": { description: Voice provider unavailable }
+
+  /onboarding/assistant/voice/speak:
+    post:
+      operationId: speakOnboardingAssistantText
+      tags: [onboarding]
+      summary: Stream audio for a transient Vanessa reply
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OnboardingAssistantSpeechInput"
+      responses:
+        "200":
+          description: Streamed MP3 audio
+          content:
+            audio/mpeg:
+              schema: { type: string, format: binary }
+        "400": { description: Invalid speech request }
+        "401": { description: Authentication required }
+        "429": { description: Voice request rate limit reached }
+        "502": { description: Voice provider unavailable }
 
   /onboarding/assistant/auto-distribute:
     post:
@@ -3032,6 +3081,23 @@ components:
       required: [message]
       properties:
         message: { type: string, minLength: 1, maxLength: 2000 }
+
+    VanessaVoiceId:
+      type: string
+      enum: [EXAVITQu4vr4xnSDxMaL, hpp4J3VqNfWAUOO0d1Us, XrExE9yKIg1WjnnlVkGX]
+
+    VanessaOnboardingAudioStep:
+      type: string
+      enum: [welcome, intro, payments, warehouse, inventory, review, distribution, showroom, terms, complete]
+
+    OnboardingAssistantSpeechInput:
+      type: object
+      additionalProperties: false
+      required: [text, voiceId]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 1200 }
+        voiceId:
+          $ref: "#/components/schemas/VanessaVoiceId"
 
     CreateShipToContactRequest:
       type: object

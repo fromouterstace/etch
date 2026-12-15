@@ -311,6 +311,40 @@ export interface OnboardingAssistantMessageInput {
   message: string;
 }
 
+export type VanessaVoiceId = typeof VanessaVoiceId[keyof typeof VanessaVoiceId];
+
+
+export const VanessaVoiceId = {
+  EXAVITQu4vr4xnSDxMaL: 'EXAVITQu4vr4xnSDxMaL',
+  hpp4J3VqNfWAUOO0d1Us: 'hpp4J3VqNfWAUOO0d1Us',
+  XrExE9yKIg1WjnnlVkGX: 'XrExE9yKIg1WjnnlVkGX',
+} as const;
+
+export type VanessaOnboardingAudioStep = typeof VanessaOnboardingAudioStep[keyof typeof VanessaOnboardingAudioStep];
+
+
+export const VanessaOnboardingAudioStep = {
+  welcome: 'welcome',
+  intro: 'intro',
+  payments: 'payments',
+  warehouse: 'warehouse',
+  inventory: 'inventory',
+  review: 'review',
+  distribution: 'distribution',
+  showroom: 'showroom',
+  terms: 'terms',
+  complete: 'complete',
+} as const;
+
+export interface OnboardingAssistantSpeechInput {
+  /**
+     * @minLength 1
+     * @maxLength 1200
+     */
+  text: string;
+  voiceId: VanessaVoiceId;
+}
+
 export interface CreateShipToContactRequest {
   clientId?: number;
   name: string;

@@ -612,7 +612,7 @@ export const SearchOnboardingAddressesResponse = zod.object({
 
 
 /**
- * @summary Get a short, tenant-aware reply from Vanessa
+ * @summary Get a short, tenant-aware reply without persisting conversation text
  */
 export const sendOnboardingAssistantMessageBodyMessageMin = 1;
 export const sendOnboardingAssistantMessageBodyMessageMax = 2000;
@@ -810,6 +810,33 @@ export const SendOnboardingAssistantMessageResponse = zod.object({
   "email": zod.string().nullable()
 })
 })
+
+
+/**
+ * @summary Stream cached audio for a fixed Vanessa onboarding line
+ */
+export const GetOnboardingAssistantVoiceAudioParams = zod.object({
+  "step": zod.enum(['welcome', 'intro', 'payments', 'warehouse', 'inventory', 'review', 'distribution', 'showroom', 'terms', 'complete']),
+  "voiceId": zod.enum(['EXAVITQu4vr4xnSDxMaL', 'hpp4J3VqNfWAUOO0d1Us', 'XrExE9yKIg1WjnnlVkGX'])
+})
+
+export const GetOnboardingAssistantVoiceAudioResponse = zod.unknown()
+
+
+/**
+ * @summary Stream audio for a transient Vanessa reply
+ */
+export const speakOnboardingAssistantTextBodyTextMin = 1;
+export const speakOnboardingAssistantTextBodyTextMax = 1200;
+
+
+
+export const SpeakOnboardingAssistantTextBody = zod.object({
+  "text": zod.string().min(speakOnboardingAssistantTextBodyTextMin).max(speakOnboardingAssistantTextBodyTextMax),
+  "voiceId": zod.enum(['EXAVITQu4vr4xnSDxMaL', 'hpp4J3VqNfWAUOO0d1Us', 'XrExE9yKIg1WjnnlVkGX'])
+})
+
+export const SpeakOnboardingAssistantTextResponse = zod.unknown()
 
 
 /**

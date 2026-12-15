@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
+import { Writable } from "node:stream";
 import { and, asc, eq } from "drizzle-orm";
 import { Router, type IRouter } from "express";
+import { ReplitConnectors } from "@replit/connectors-sdk";
 import {
   db,
   organizationMembershipsTable,
@@ -10,10 +13,12 @@ import {
   type OnboardingAssistantMessage,
   type OnboardingAssistantStateRow,
 } from "@workspace/db";
+import { objectStorageClient, ObjectStorageService } from "../lib/objectStorage";
 import {
   GetOnboardingAssistantStateResponse,
   ListOnboardingAssistantRolesResponse,
   SearchOnboardingAddressesResponse,
+  SpeakOnboardingAssistantTextBody,
   SendOnboardingAssistantMessageBody,
   SendOnboardingAssistantMessageResponse,
   UpdateOnboardingAssistantStateBody,
@@ -76,6 +81,26 @@ const addressSuggestionsCache = new Map<
   { expiresAt: number; suggestions: Array<{ displayName: string; latitude: number; longitude: number }> }
 >();
 const lastAddressSearchByUser = new Map<string, number>();
+const onboardingVoiceIds = new Set([
+  "EXAVITQu4vr4xnSDxMaL",
+  "hpp4J3VqNfWAUOO0d1Us",
+  "XrExE9yKIg1WjnnlVkGX",
+]);
+const onboardingSpeechLines = {
+  welcome: "Welcome to etch. I'm Vanessa. I'll set up your stone operations with you, one step at a time. It takes about 10 minutes, and you can stop anytime.",
+  intro: "First, what should we call your company?",
+  payments: "How do your customers usually pay you?",
+  warehouse: "How is your business set up?",
+  inventory: "Where does your inventory live today?",
+  review: "Here's what I found. Does this look right?",
+  distribution: "Want me to give every waiting slab a home?",
+  showroom: "How should prices show on your public showroom?",
+  terms: "Last step. Here's how your data works.",
+  complete: "You're all set. Your showroom is live, and I'll be in the navigation bar whenever you need me.",
+} as const;
+const onboardingVoiceConnectors = new ReplitConnectors();
+const objectStorageService = new ObjectStorageService();
+const onboardingVoiceRequests = new Map<string, number[]>();
 
 class OnboardingAssistantAccessError extends Error {}
 
@@ -115,6 +140,111 @@ function serializeState(row: OnboardingAssistantStateRow) {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+function allowOnboardingVoiceRequest(userId: string): boolean {
+  const now = Date.now();
+  const recent = (onboardingVoiceRequests.get(userId) ?? []).filter((timestamp) => now - timestamp < 60_000);
+  if (recent.length >= 20) {
+    onboardingVoiceRequests.set(userId, recent);
+    return false;
+  }
+  recent.push(now);
+  onboardingVoiceRequests.set(userId, recent);
+  return true;
+}
+
+function getCachedOnboardingAudioFile(cacheKey: string) {
+  const privateDir = objectStorageService.getPrivateObjectDir().replace(/^\/+|\/+$/g, "");
+  const [bucketName, ...directoryParts] = privateDir.split("/");
+  if (!bucketName || directoryParts.length === 0) {
+    throw new Error("Private App Storage path is not configured for Vanessa audio.");
+  }
+  const objectName = [...directoryParts, "vanessa-audio", `${cacheKey}.mp3`].join("/");
+  return objectStorageClient.bucket(bucketName).file(objectName);
+}
+
+async function streamOnboardingSpeech(
+  req: Parameters<typeof requireAuth>[0],
+  res: Parameters<typeof requireAuth>[1],
+  text: string,
+  voiceId: string,
+  cacheKey?: string,
+): Promise<void> {
+  let cachedFile;
+  if (cacheKey) {
+    cachedFile = getCachedOnboardingAudioFile(cacheKey);
+    try {
+      const [exists] = await cachedFile.exists();
+      if (exists) {
+        res.status(200);
+        res.setHeader("Content-Type", "audio/mpeg");
+        res.setHeader("Cache-Control", "private, no-store");
+        cachedFile.createReadStream().pipe(res);
+        return;
+      }
+    } catch (error) {
+      req.log.warn({ err: error }, "Could not check Vanessa audio cache; generating speech instead");
+    }
+  }
+
+  let response: Response;
+  try {
+    response = await onboardingVoiceConnectors.proxy(
+      "elevenlabs",
+      `/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text,
+          model_id: "eleven_multilingual_v2",
+          voice_settings: {
+            stability: 0.58,
+            similarity_boost: 0.82,
+            style: 0.08,
+            use_speaker_boost: true,
+            speed: 1,
+          },
+        }),
+      },
+    );
+  } catch (error) {
+    req.log.warn({ err: error }, "Vanessa speech provider request failed");
+    res.status(502).json({ error: "Vanessa's voice is unavailable right now. Captions are still available." });
+    return;
+  }
+
+  if (!response.ok || !response.body) {
+    req.log.warn({ providerStatus: response.status }, "Vanessa speech provider returned an error");
+    res.status(502).json({ error: "Vanessa's voice is unavailable right now. Captions are still available." });
+    return;
+  }
+
+  res.status(200);
+  res.setHeader("Content-Type", "audio/mpeg");
+  res.setHeader("Cache-Control", "private, no-store");
+  if (cacheKey && cachedFile) {
+    const [clientBody, cacheBody] = response.body.tee();
+    const cacheStream = cachedFile.createWriteStream({
+      metadata: { contentType: "audio/mpeg", cacheControl: "private, max-age=31536000, immutable" },
+    });
+    void cacheBody.pipeTo(Writable.toWeb(cacheStream)).catch((error: unknown) => {
+      req.log.warn({ err: error }, "Could not store Vanessa audio cache");
+    });
+    try {
+      await clientBody.pipeTo(Writable.toWeb(res));
+    } catch (error) {
+      req.log.warn({ err: error }, "Vanessa audio stream ended before delivery completed");
+    }
+    return;
+  }
+
+  try {
+    await response.body.pipeTo(Writable.toWeb(res));
+  } catch (error) {
+    req.log.warn({ err: error }, "Vanessa audio stream ended before delivery completed");
+  }
 }
 
 async function resolveUserOrganizationId(req: Parameters<typeof requireAuth>[0]): Promise<number | null> {
@@ -577,15 +707,11 @@ router.post("/onboarding/assistant/message", requireAuth, async (req, res, next)
       content: responseText.slice(0, 4000),
       createdAt: new Date().toISOString(),
     };
-    const [updated] = await db
-      .update(onboardingAssistantStatesTable)
-      .set({
-        messages: [...state.messages, userMessage, assistantMessage].slice(-60),
-        updatedAt: new Date(),
-      })
-      .where(eq(onboardingAssistantStatesTable.userId, req.user!.id))
-      .returning();
-    res.json(SendOnboardingAssistantMessageResponse.parse(stateEnvelope(req, updated!)));
+    const transientState = {
+      ...state,
+      messages: [...state.messages, userMessage, assistantMessage].slice(-60),
+    };
+    res.json(SendOnboardingAssistantMessageResponse.parse(stateEnvelope(req, transientState)));
   } catch (error) {
     if (error instanceof OnboardingAssistantAccessError) {
       res.status(403).json({ error: error.message });
@@ -594,5 +720,56 @@ router.post("/onboarding/assistant/message", requireAuth, async (req, res, next)
     next(error);
   }
 });
+
+router.get(
+  "/onboarding/assistant/voice/audio/:step/:voiceId",
+  requireAuth,
+  async (req, res, next): Promise<void> => {
+    try {
+      const step = Array.isArray(req.params.step) ? req.params.step[0] : req.params.step;
+      const voiceId = Array.isArray(req.params.voiceId) ? req.params.voiceId[0] : req.params.voiceId;
+      if (!Object.hasOwn(onboardingSpeechLines, step) || !onboardingVoiceIds.has(voiceId)) {
+        res.status(404).json({ error: "That Vanessa voice or onboarding line is not available." });
+        return;
+      }
+      if (!allowOnboardingVoiceRequest(req.user!.id)) {
+        res.status(429).json({ error: "Please wait a moment before playing more voice audio." });
+        return;
+      }
+      const line = onboardingSpeechLines[step as keyof typeof onboardingSpeechLines];
+      const cacheKey = createHash("sha256")
+        .update(`vanessa-onboarding-v1\0${voiceId}\0${step}\0${line}`)
+        .digest("hex");
+      await streamOnboardingSpeech(req, res, line, voiceId, cacheKey);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/onboarding/assistant/voice/speak",
+  requireAuth,
+  async (req, res, next): Promise<void> => {
+    try {
+      const parsed = SpeakOnboardingAssistantTextBody.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: "Choose a valid Vanessa voice and provide a short speech line." });
+        return;
+      }
+      if (!onboardingVoiceIds.has(parsed.data.voiceId)) {
+        res.status(400).json({ error: "That Vanessa voice is not available." });
+        return;
+      }
+      if (!allowOnboardingVoiceRequest(req.user!.id)) {
+        res.status(429).json({ error: "Please wait a moment before playing more voice audio." });
+        return;
+      }
+      await streamOnboardingSpeech(req, res, parsed.data.text, parsed.data.voiceId);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 export default router;

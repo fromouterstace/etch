@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Save,
@@ -23,6 +23,9 @@ import {
   UserPlus,
   Trash2,
   Plus,
+  Play,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { Link } from "wouter";
 import { PageHeader, ErrorState, TableSkeleton } from "@/components/bits";
@@ -33,6 +36,7 @@ import { useOperator } from "@/lib/operator";
 import { useToast } from "@/hooks/use-toast";
 import { usd, errMsg } from "@/lib/fmt";
 import { cn } from "@/lib/utils";
+import { DEFAULT_VANESSA_VOICE, savedSoundEnabled, savedVoiceId, saveSoundEnabled, saveVoiceId, VANESSA_VOICES, type VanessaVoiceId } from "@/lib/vanessa-voice";
 
 const apiUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
 
@@ -135,6 +139,7 @@ export default function SettingsPage() {
           <TeamInvitationsSection />
           <TenantBillingSection />
           <EmailProviderSection />
+          <VanessaVoiceControls />
 
           <div className="rounded-lg border border-card-border bg-card p-6 space-y-5">
             <div>
@@ -268,6 +273,102 @@ export default function SettingsPage() {
         </>
       )}
     </div>
+  );
+}
+
+function VanessaVoiceControls() {
+  const [voiceId, setVoiceId] = useState<VanessaVoiceId>(DEFAULT_VANESSA_VOICE);
+  const [soundEnabled, setSoundEnabled] = useState(false);
+  const [playingId, setPlayingId] = useState<VanessaVoiceId | null>(null);
+  const [voiceError, setVoiceError] = useState("");
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    setVoiceId(savedVoiceId());
+    setSoundEnabled(savedSoundEnabled());
+  }, []);
+
+  useEffect(() => () => {
+    audioRef.current?.pause();
+  }, []);
+
+  const chooseVoice = (id: VanessaVoiceId) => {
+    setVoiceId(id);
+    saveVoiceId(id);
+  };
+  const setSound = (enabled: boolean) => {
+    setSoundEnabled(enabled);
+    saveSoundEnabled(enabled);
+    if (!enabled) {
+      audioRef.current?.pause();
+      setPlayingId(null);
+    }
+  };
+  const preview = async (id: VanessaVoiceId, previewUrl: string) => {
+    setVoiceError("");
+    if (playingId === id && audioRef.current) {
+      audioRef.current.pause();
+      setPlayingId(null);
+      return;
+    }
+    audioRef.current?.pause();
+    const audio = new Audio(previewUrl);
+    audioRef.current = audio;
+    audio.onended = () => setPlayingId(null);
+    audio.onerror = () => {
+      setPlayingId(null);
+      setVoiceError("Voice preview is unavailable right now. Your captions remain available.");
+    };
+    try {
+      await audio.play();
+      setPlayingId(id);
+    } catch {
+      setPlayingId(null);
+      setVoiceError("Voice preview is unavailable right now. Your captions remain available.");
+    }
+  };
+
+  return (
+    <section className="rounded-lg border border-card-border bg-card p-6 space-y-5" aria-labelledby="vanessa-voice-heading">
+      <div>
+        <p className="text-[10px] font-mono uppercase tracking-[.16em] text-muted-foreground">Vanessa</p>
+        <h2 id="vanessa-voice-heading" className="mt-1 text-base font-semibold">Voice controls</h2>
+        <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">Choose a guide voice and preview it before using audio in onboarding. Captions stay visible whether sound is on or off.</p>
+      </div>
+      <div className="flex flex-col gap-3 rounded-md border border-border bg-secondary/30 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-3">
+          {soundEnabled ? <Volume2 className="mt-0.5 h-4 w-4 text-primary" /> : <VolumeX className="mt-0.5 h-4 w-4 text-muted-foreground" />}
+          <div><p className="text-sm font-medium">Onboarding audio</p><p className="mt-0.5 text-xs text-muted-foreground">Off by default. This preference is stored on this device.</p></div>
+        </div>
+        <button type="button" role="switch" aria-checked={soundEnabled} onClick={() => setSound(!soundEnabled)} className={cn("relative h-7 w-12 shrink-0 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2", soundEnabled ? "bg-primary" : "bg-muted-foreground/35")} data-testid="switch-vanessa-sound">
+          <span className={cn("absolute top-1 h-5 w-5 rounded-full bg-background shadow-sm transition-transform", soundEnabled ? "translate-x-6" : "translate-x-1")} />
+          <span className="sr-only">{soundEnabled ? "Turn onboarding audio off" : "Turn onboarding audio on"}</span>
+        </button>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        {VANESSA_VOICES.map((voice) => {
+          const selected = voiceId === voice.id;
+          return <article key={voice.id} className={cn("rounded-md border p-4", selected ? "border-primary/50 bg-primary/5" : "border-border bg-background")}>
+            <div className="flex items-start justify-between gap-3">
+              <div><h3 className="text-sm font-semibold">{voice.name}</h3><p className="mt-1 break-all font-mono text-[10px] leading-4 text-muted-foreground">{voice.id}</p></div>
+              {selected && <span className="rounded-full bg-primary/10 px-2 py-1 text-[10px] font-medium text-primary">Selected</span>}
+            </div>
+            <div className="mt-4 flex items-center gap-2">
+              <Button variant={selected ? "default" : "outline"} size="sm" onClick={() => chooseVoice(voice.id)} aria-pressed={selected} data-testid={`button-select-vanessa-voice-${voice.name.toLowerCase()}`}>{selected ? "Selected voice" : "Choose voice"}</Button>
+              <Button variant="ghost" size="sm" onClick={() => void preview(voice.id, voice.previewUrl)} aria-label={`${playingId === voice.id ? "Stop" : "Preview"} ${voice.name}'s voice`} data-testid={`button-preview-vanessa-voice-${voice.name.toLowerCase()}`}>
+                {playingId === voice.id ? <VolumeX className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                {playingId === voice.id ? "Stop" : "Preview"}
+              </Button>
+            </div>
+          </article>;
+        })}
+      </div>
+      <div className="rounded-md bg-secondary/40 px-4 py-3">
+        <p className="text-xs text-muted-foreground">Selected voice ID</p>
+        <code className="mt-1 block break-all font-mono text-xs text-foreground" data-testid="text-selected-vanessa-voice-id">{voiceId}</code>
+      </div>
+      {voiceError && <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">{voiceError}</p>}
+    </section>
   );
 }
 
