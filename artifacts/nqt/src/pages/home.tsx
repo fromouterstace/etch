@@ -385,44 +385,45 @@ export default function Home() {
         <section className="relative overflow-hidden bg-white py-12 sm:py-16">
           <EtchPattern className="pointer-events-none absolute inset-0 h-full w-full" />
           <div className="relative z-10 mx-auto max-w-[1060px] px-5 sm:px-8">
-            <div className="rounded-2xl bg-[#F4F3EE] px-7 py-9 sm:px-12 sm:py-12 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-              <p className="text-[11px] sm:text-[11.5px] font-semibold uppercase tracking-[0.14em] text-[#B83D27]">
-                BUILT FOR STONE SUPPLIERS AND SHOWROOMS
-              </p>
-              <h1
-                data-testid="heading-etch-brand"
-                className="mt-3 max-w-[760px] text-[clamp(2.25rem,5.4vw,3.5rem)] font-bold leading-[1.06] tracking-[-0.035em] text-[#161616]"
-                style={DISPLAY_FONT}
-              >
-                The first operating system for the natural stone industry.
-              </h1>
-              <div className="mt-5 h-[2.5px] w-14 bg-[#D4442C]" />
-              <p className="mt-5 max-w-[540px] text-[15px] sm:text-[16px] leading-[1.6] text-[#353430]">
-                Track every slab from container to customer. Etch connects your warehouse,
-                showroom, sales, and books, so your whole team moves as one.
-              </p>
-              <div className="mt-6 flex flex-wrap items-center gap-3">
-                <Link
-                  href="/onboarding"
-                  className="inline-flex items-center justify-center rounded-full bg-[#D4442C] px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#BE3923]"
+            <div className="grid grid-cols-1 items-center gap-7 rounded-2xl bg-[#F4F3EE] px-7 py-9 shadow-[0_1px_2px_rgba(0,0,0,0.03)] sm:px-12 sm:py-10 lg:grid-cols-12 lg:gap-5">
+              <div className="lg:col-span-6">
+                <p className="text-[11px] sm:text-[11.5px] font-semibold uppercase tracking-[0.14em] text-[#B83D27]">
+                  BUILT FOR STONE SUPPLIERS AND SHOWROOMS
+                </p>
+                <h1
+                  data-testid="heading-etch-brand"
+                  className="mt-3 max-w-[470px] text-[clamp(2.25rem,4.1vw,3.25rem)] font-bold leading-[1.06] tracking-[-0.035em] text-[#161616]"
+                  style={DISPLAY_FONT}
                 >
-                  Get started with Vanessa
-                </Link>
-                <a
-                  href={DEMO_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center rounded-full bg-[#161616] px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#2A2927]"
-                >
-                  Book a Demo
-                </a>
+                  The first operating system for the natural stone industry.
+                </h1>
+                <div className="mt-5 h-[2.5px] w-14 bg-[#D4442C]" />
+                <p className="mt-5 max-w-[480px] text-[15px] sm:text-[16px] leading-[1.6] text-[#353430]">
+                  Track every slab from container to customer. Etch connects your warehouse,
+                  showroom, sales, and books, so your whole team moves as one.
+                </p>
+                <div className="mt-6 flex flex-wrap items-center gap-3">
+                  <Link
+                    href="/onboarding"
+                    className="inline-flex items-center justify-center rounded-full bg-[#D4442C] px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#BE3923]"
+                  >
+                    Get started with Vanessa
+                  </Link>
+                  <a
+                    href={DEMO_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center rounded-full bg-[#161616] px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#2A2927]"
+                  >
+                    Book a Demo
+                  </a>
+                </div>
               </div>
-
-              <div className="mt-9 overflow-hidden rounded-xl border border-black/5 bg-white shadow-[0_18px_45px_rgba(0,0,0,0.12)]">
+              <div className="lg:col-span-6">
                 <img
-                  src={assetUrl("/images/landing/hero-warehouse-overview.jpg")}
-                  alt="Etch Enhanced QBR Warehouse System overview"
-                  className="block w-full h-auto"
+                  src={assetUrl("/images/landing/hero-index2-product.jpg")}
+                  alt="Etch Natural Stone Inventory on a mobile phone beside the Enhanced QBR Warehouse System"
+                  className="block w-full h-auto object-contain"
                 />
               </div>
             </div>
