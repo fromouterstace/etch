@@ -3446,3 +3446,149 @@ BEGIN
       RENAME COLUMN material_order_code TO material_order_id;
   END IF;
 END $$;
+
+-- Payments & Finance additive schema (densities, split settings, variance workflow, 3-way match, QuickBooks OAuth/sync)
+ALTER TABLE tcf.stone_classes
+  ADD COLUMN IF NOT EXISTS density_kg_per_m3 NUMERIC(8,2);
+
+UPDATE tcf.stone_classes SET density_kg_per_m3 = 2700.00 WHERE density_kg_per_m3 IS NULL AND LOWER(name) LIKE '%granite%';
+UPDATE tcf.stone_classes SET density_kg_per_m3 = 2650.00 WHERE density_kg_per_m3 IS NULL AND LOWER(name) LIKE '%quartzite%';
+UPDATE tcf.stone_classes SET density_kg_per_m3 = 2710.00 WHERE density_kg_per_m3 IS NULL AND LOWER(name) LIKE '%marble%';
+UPDATE tcf.stone_classes SET density_kg_per_m3 = 2850.00 WHERE density_kg_per_m3 IS NULL AND LOWER(name) LIKE '%dolomite%';
+UPDATE tcf.stone_classes SET density_kg_per_m3 = 2980.00 WHERE density_kg_per_m3 IS NULL AND LOWER(name) LIKE '%soapstone%';
+UPDATE tcf.stone_classes SET density_kg_per_m3 = 2500.00 WHERE density_kg_per_m3 IS NULL AND (LOWER(name) LIKE '%limestone%' OR LOWER(name) LIKE '%travertine%');
+UPDATE tcf.stone_classes SET density_kg_per_m3 = 2400.00 WHERE density_kg_per_m3 IS NULL AND (LOWER(name) LIKE '%quartz%' OR LOWER(name) LIKE '%porcelain%');
+UPDATE tcf.stone_classes SET density_kg_per_m3 = 2700.00 WHERE density_kg_per_m3 IS NULL;
+
+ALTER TABLE finance.pricing_variances
+  ADD COLUMN IF NOT EXISTS supplier_invoice_id INTEGER REFERENCES procurement.supplier_invoices(id),
+  ADD COLUMN IF NOT EXISTS supplier_invoice_item_id INTEGER REFERENCES procurement.supplier_invoice_items(id),
+  ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'open',
+  ADD COLUMN IF NOT EXISTS resolution_note TEXT,
+  ADD COLUMN IF NOT EXISTS resolved_by TEXT,
+  ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMPTZ;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'pricing_variances_status_chk'
+  ) THEN
+    ALTER TABLE finance.pricing_variances
+      ADD CONSTRAINT pricing_variances_status_chk CHECK (status IN ('open', 'explained', 'approved'));
+  END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS finance.stone_class_density_overrides (
+  id SERIAL PRIMARY KEY,
+  organization_id INTEGER NOT NULL REFERENCES tenants.organizations(id),
+  stone_class_id TEXT NOT NULL REFERENCES tcf.stone_classes(stone_class_id),
+  density_kg_per_m3 NUMERIC(8,2) NOT NULL CHECK (density_kg_per_m3 > 0),
+  updated_by TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT stone_class_density_overrides_org_class_uidx UNIQUE (organization_id, stone_class_id)
+);
+CREATE INDEX IF NOT EXISTS stone_class_density_overrides_org_idx
+  ON finance.stone_class_density_overrides (organization_id);
+
+CREATE TABLE IF NOT EXISTS finance.cost_allocation_settings (
+  id SERIAL PRIMARY KEY,
+  organization_id INTEGER NOT NULL REFERENCES tenants.organizations(id),
+  cost_type TEXT NOT NULL CHECK (cost_type IN ('supplier_invoice', 'duty', 'customs', 'brokerage', 'ocean_freight', 'drayage', 'trucking', 'delivery')),
+  split_by TEXT NOT NULL CHECK (split_by IN ('sqft', 'weight')),
+  updated_by TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT cost_allocation_settings_org_type_uidx UNIQUE (organization_id, cost_type)
+);
+CREATE INDEX IF NOT EXISTS cost_allocation_settings_org_idx
+  ON finance.cost_allocation_settings (organization_id);
+
+CREATE TABLE IF NOT EXISTS finance.supplier_invoice_matches (
+  id SERIAL PRIMARY KEY,
+  organization_id INTEGER NOT NULL REFERENCES tenants.organizations(id),
+  supplier_invoice_id INTEGER NOT NULL REFERENCES procurement.supplier_invoices(id),
+  match_status TEXT NOT NULL DEFAULT 'missing_receipt'
+    CHECK (match_status IN ('matched', 'quantity_mismatch', 'price_mismatch', 'missing_receipt', 'missing_invoice')),
+  payable_status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (payable_status IN ('pending', 'ready_to_pay', 'paid')),
+  paid_at TIMESTAMPTZ,
+  paid_amount_cents BIGINT,
+  override_approved_by TEXT,
+  override_reason TEXT,
+  override_approved_at TIMESTAMPTZ,
+  po_expected_cents BIGINT NOT NULL DEFAULT 0,
+  invoiced_cents BIGINT NOT NULL DEFAULT 0,
+  expected_slabs INTEGER NOT NULL DEFAULT 0,
+  received_slabs INTEGER NOT NULL DEFAULT 0,
+  expected_sqft NUMERIC(12,4) NOT NULL DEFAULT 0,
+  received_sqft NUMERIC(12,4) NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT supplier_invoice_matches_org_inv_uidx UNIQUE (organization_id, supplier_invoice_id)
+);
+CREATE INDEX IF NOT EXISTS supplier_invoice_matches_org_status_idx
+  ON finance.supplier_invoice_matches (organization_id, payable_status, match_status);
+
+CREATE TABLE IF NOT EXISTS finance.quickbooks_connections (
+  id SERIAL PRIMARY KEY,
+  organization_id INTEGER NOT NULL REFERENCES tenants.organizations(id),
+  realm_id TEXT NOT NULL,
+  environment TEXT NOT NULL DEFAULT 'sandbox' CHECK (environment IN ('sandbox', 'production')),
+  encrypted_tokens TEXT NOT NULL,
+  connected_by TEXT NOT NULL,
+  connected_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_sync_at TIMESTAMPTZ,
+  last_error TEXT,
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  CONSTRAINT quickbooks_connections_org_uidx UNIQUE (organization_id)
+);
+
+CREATE TABLE IF NOT EXISTS finance.accounting_sync_events (
+  id SERIAL PRIMARY KEY,
+  organization_id INTEGER NOT NULL REFERENCES tenants.organizations(id),
+  entity_type TEXT NOT NULL CHECK (entity_type IN ('customer_invoice', 'customer_payment', 'supplier_bill', 'cogs_journal', 'processing_fee')),
+  entity_id INTEGER NOT NULL,
+  entity_ref TEXT NOT NULL,
+  amount_cents BIGINT NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'synced', 'error')),
+  external_id TEXT,
+  error_message TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_attempt_at TIMESTAMPTZ,
+  synced_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS accounting_sync_events_org_status_idx
+  ON finance.accounting_sync_events (organization_id, status, created_at);
+
+DO $$
+DECLARE
+  t TEXT;
+BEGIN
+  FOREACH t IN ARRAY ARRAY[
+    'finance.stone_class_density_overrides',
+    'finance.cost_allocation_settings',
+    'finance.supplier_invoice_matches',
+    'finance.quickbooks_connections',
+    'finance.accounting_sync_events'
+  ] LOOP
+    EXECUTE format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format('ALTER TABLE %s FORCE ROW LEVEL SECURITY', t);
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation_policy ON %s', t);
+    EXECUTE format($pol$
+      CREATE POLICY tenant_isolation_policy ON %s
+        USING (
+          COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+          OR (
+            NULLIF(current_setting('app.current_organization_id', true), '') IS NOT NULL
+            AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+          )
+        )
+        WITH CHECK (
+          COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+          OR (
+            NULLIF(current_setting('app.current_organization_id', true), '') IS NOT NULL
+            AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+          )
+        )
+    $pol$, t);
+  END LOOP;
+END $$;

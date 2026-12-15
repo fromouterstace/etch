@@ -45,6 +45,7 @@ export const stoneClassesTable = tcfSchema.table(
     stoneClassId: text("stone_class_id").notNull(),
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
+    densityKgPerM3: numeric("density_kg_per_m3", { precision: 8, scale: 2 }),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (table) => [

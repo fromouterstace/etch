@@ -45,6 +45,7 @@ import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useToast } from "@/hooks/use-toast";
 import { useOperator } from "@/lib/operator";
+import { SlabMarginBadge, useFinancePermissions, useSlabLandedCosts } from "@/components/finance/slab-margin-badge";
 import { useInvalidateAll } from "@/lib/invalidate";
 import { usd, day, errMsg } from "@/lib/fmt";
 import { cn } from "@/lib/utils";
@@ -747,6 +748,9 @@ function BuilderStep2Slabs({
   onReleaseSlab: (slabId: number) => void;
   onAttachSlab: (slabId: number) => void;
 }) {
+  const { data: finPerms } = useFinancePermissions();
+  const attachedSlabIds = attachedItems.map((i) => i.slabId).filter((id): id is number => id != null);
+  const { data: slabCosts } = useSlabLandedCosts(attachedSlabIds, Boolean(finPerms?.canViewFinance));
   return (
     <div className="space-y-4">
       {attachedItems.length > 0 && (
@@ -762,8 +766,14 @@ function BuilderStep2Slabs({
               <div key={item.id} className="rounded-md bg-white border border-amber-200 px-3 py-2 flex items-center justify-between gap-2 text-xs">
                 <div className="min-w-0">
                   <div className="font-mono font-medium truncate">{item.qbrSlabId}</div>
-                  <div className="text-[11px] text-muted-foreground truncate">
-                    {item.originalDenCode ? `Reserved at Bay ${item.originalDenCode}` : "Reserved on draft"} · {usd(item.amount)}
+                  <div className="text-[11px] text-muted-foreground truncate flex items-center gap-2 flex-wrap">
+                    <span>{item.originalDenCode ? `Reserved at Bay ${item.originalDenCode}` : "Reserved on draft"} · {usd(item.amount)}</span>
+                    {finPerms?.canViewFinance && item.slabId != null && (
+                      <SlabMarginBadge
+                        landedCostCents={slabCosts?.items?.[item.slabId]?.landedCostCents}
+                        salePriceDollars={item.amount}
+                      />
+                    )}
                   </div>
                 </div>
                 {item.slabId != null && (

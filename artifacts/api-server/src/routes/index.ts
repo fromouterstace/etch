@@ -22,6 +22,7 @@ import superAdminSupportRouter from "./super-admin-support";
 import superAdminOperationsRouter from "./super-admin-operations";
 import squareOAuthRouter from "./square-oauth";
 import stripeOAuthRouter from "./stripe-oauth";
+import quickbooksOAuthRouter, { quickbooksOAuthCallbackRouter } from "./quickbooks-oauth";
 import authRouter from "./auth";
 import storageRouter from "./storage";
 import tenantFilesRouter from "./tenant-files";
@@ -32,6 +33,7 @@ import bundlePhotosRouter from "./bundle-photos";
 import reportingRouter from "./reporting";
 import financeRouter from "./finance";
 import financeCostingRouter from "./finance-costing";
+import paymentsFinanceRouter from "./payments-finance";
 import { requireAuth, requireTenant } from "../middlewares/tenantMiddleware";
 import { requireActiveTrialForWrites } from "../middlewares/trialEnforcementMiddleware";
 import { organizationRateLimitMiddleware } from "../middlewares/rateLimitMiddleware";
@@ -63,10 +65,11 @@ router.use((req, res, next) => {
   next();
 });
 
-// Public & pre-tenant routes (health, public showroom, OIDC auth handshake, onboarding/invites, Square OAuth callback)
+// Public & pre-tenant routes (health, public showroom, OIDC auth handshake, onboarding/invites, OAuth callbacks)
 router.use(healthRouter);
 router.use(publicInventoryRouter);
 router.use(authRouter);
+router.use(quickbooksOAuthCallbackRouter);
 router.use(onboardingRouter);
 router.use(onboardingAssistantRouter);
 
@@ -100,10 +103,12 @@ router.use(billingRouter);
 router.use(invitationsRouter);
 router.use(squareOAuthRouter);
 router.use(stripeOAuthRouter);
+router.use(quickbooksOAuthRouter);
 router.use(governanceRouter);
 router.use(salesDashboardRouter);
 router.use(reportingRouter);
 router.use(financeRouter);
 router.use(financeCostingRouter);
+router.use(paymentsFinanceRouter);
 
 export default router;

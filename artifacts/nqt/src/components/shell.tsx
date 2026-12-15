@@ -37,7 +37,7 @@ const NAV = [
   { href: "/onsite-inventory", label: "On-Site Inventory", icon: Globe, match: ["/onsite-inventory"] },
   { href: "/sales-quote-builder", label: "Sales Quote Builder", icon: FileText, match: ["/sales-quote-builder", "/quotes"] },
   { href: "/sales-invoicing", label: "Sales Invoicing", icon: Receipt, match: ["/sales-invoicing"] },
-  { href: "/payments", label: "Payments", icon: CreditCard, match: ["/payments"] },
+  { href: "/payments", label: "Payments & Finance", icon: CreditCard, match: ["/payments"] },
   { href: "/reporting", label: "Reporting", icon: BarChart3, match: ["/reporting"] },
   { href: "/onboarding", label: "Vanessa", icon: Sparkles, match: ["/onboarding"] },
   { href: "/settings", label: "Settings", icon: Settings, match: ["/settings"] },

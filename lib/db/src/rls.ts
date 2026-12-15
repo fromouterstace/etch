@@ -69,6 +69,11 @@ export const TENANT_RLS_TABLES = [
   "finance.cost_allocations",
   "finance.inventory_receipts",
   "finance.inventory_issues",
+  "finance.stone_class_density_overrides",
+  "finance.cost_allocation_settings",
+  "finance.supplier_invoice_matches",
+  "finance.quickbooks_connections",
+  "finance.accounting_sync_events",
   // warehouse
   "warehouse.organization_facilities",
   "warehouse.dens",

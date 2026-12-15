@@ -39,6 +39,7 @@ import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useToast } from "@/hooks/use-toast";
 import { useOperator } from "@/lib/operator";
+import { SlabMarginBadge, useFinancePermissions, useSlabLandedCosts } from "@/components/finance/slab-margin-badge";
 import { useInvalidateAll } from "@/lib/invalidate";
 import { usd, day, errMsg } from "@/lib/fmt";
 import { cn } from "@/lib/utils";
@@ -610,6 +611,9 @@ function InvoiceStep4Slabs({
   onRemoveSlab: (slabId: number) => void;
   onAddSlab: (slabId: number) => void;
 }) {
+  const { data: finPerms } = useFinancePermissions();
+  const attachedSlabIds = attachedItems.map((i) => i.slabId).filter((id): id is number => id != null);
+  const { data: slabCosts } = useSlabLandedCosts(attachedSlabIds, Boolean(finPerms?.canViewFinance));
   return (
     <div className="space-y-4">
       <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-3 space-y-2">
@@ -624,7 +628,15 @@ function InvoiceStep4Slabs({
             <div key={item.id} className="rounded-md bg-white border border-blue-200 px-3 py-2 flex items-center justify-between gap-2 text-xs">
               <div className="min-w-0">
                 <div className="font-mono font-medium truncate">{item.qbrSlabId}</div>
-                <div className="text-[11px] text-muted-foreground truncate">{item.description} · {usd(item.amount)}</div>
+                <div className="text-[11px] text-muted-foreground truncate flex items-center gap-2 flex-wrap">
+                  <span>{item.description} · {usd(item.amount)}</span>
+                  {finPerms?.canViewFinance && item.slabId != null && (
+                    <SlabMarginBadge
+                      landedCostCents={slabCosts?.items?.[item.slabId]?.landedCostCents}
+                      salePriceDollars={item.amount}
+                    />
+                  )}
+                </div>
               </div>
               {item.slabId != null && attachedItems.length > 1 && (
                 <Button size="sm" variant="ghost" className="h-7 text-xs text-destructive hover:bg-destructive/10 shrink-0" disabled={busy !== null} onClick={() => onRemoveSlab(item.slabId!)}>

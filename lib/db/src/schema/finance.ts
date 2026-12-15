@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
   check,
   date,
   doublePrecision,
@@ -21,7 +22,7 @@ import { supplierInvoiceItemsTable } from "./procurement";
 import { salesInvoicesTable } from "./sales-invoices";
 import { financeSchema } from "./schemas";
 import { supplierPackingListItemsTable } from "./supplier-packing-lists";
-import { stoneFinishesTable, stoneSpeciesTable } from "./tcf-catalog";
+import { stoneClassesTable, stoneFinishesTable, stoneSpeciesTable } from "./tcf-catalog";
 
 export const LANDED_COST_TYPES = ["freight", "duties", "handling", "customs", "other"] as const;
 export type LandedCostType = (typeof LANDED_COST_TYPES)[number];
@@ -206,6 +207,48 @@ export const cogsEntriesTable = financeSchema.table(
   ],
 );
 
+export const VARIANCE_STATUSES = ["open", "explained", "approved"] as const;
+export type VarianceStatus = (typeof VARIANCE_STATUSES)[number];
+
+export const COST_SPLIT_TYPES = [
+  "supplier_invoice",
+  "duty",
+  "customs",
+  "brokerage",
+  "ocean_freight",
+  "drayage",
+  "trucking",
+  "delivery",
+] as const;
+export type CostSplitType = (typeof COST_SPLIT_TYPES)[number];
+
+export const COST_SPLIT_METHODS = ["sqft", "weight"] as const;
+export type CostSplitMethod = (typeof COST_SPLIT_METHODS)[number];
+
+export const THREE_WAY_MATCH_STATUSES = [
+  "matched",
+  "quantity_mismatch",
+  "price_mismatch",
+  "missing_receipt",
+  "missing_invoice",
+] as const;
+export type ThreeWayMatchStatus = (typeof THREE_WAY_MATCH_STATUSES)[number];
+
+export const PAYABLE_STATUSES = ["pending", "ready_to_pay", "paid"] as const;
+export type PayableStatus = (typeof PAYABLE_STATUSES)[number];
+
+export const ACCOUNTING_SYNC_ENTITY_TYPES = [
+  "customer_invoice",
+  "customer_payment",
+  "supplier_bill",
+  "cogs_journal",
+  "processing_fee",
+] as const;
+export type AccountingSyncEntityType = (typeof ACCOUNTING_SYNC_ENTITY_TYPES)[number];
+
+export const ACCOUNTING_SYNC_STATUSES = ["pending", "synced", "error"] as const;
+export type AccountingSyncStatus = (typeof ACCOUNTING_SYNC_STATUSES)[number];
+
 export const pricingVariancesTable = financeSchema.table(
   "pricing_variances",
   {
@@ -215,12 +258,18 @@ export const pricingVariancesTable = financeSchema.table(
       .references(() => organizationsTable.id),
     slabId: integer("slab_id").references(() => slabsTable.id),
     salesInvoiceId: integer("sales_invoice_id").references(() => salesInvoicesTable.id),
+    supplierInvoiceId: integer("supplier_invoice_id").references(() => supplierInvoicesTable.id),
+    supplierInvoiceItemId: integer("supplier_invoice_item_id").references(() => supplierInvoiceItemsTable.id),
     varianceType: text("variance_type").$type<PricingVarianceType>().notNull(),
     baselineSource: text("baseline_source").$type<VarianceBaselineSource>().notNull(),
     expectedCents: bigint("expected_cents", { mode: "number" }).notNull(),
     actualCents: bigint("actual_cents", { mode: "number" }).notNull(),
     varianceCents: bigint("variance_cents", { mode: "number" }).notNull(),
     currency: text("currency").notNull().default("USD"),
+    status: text("status").$type<VarianceStatus>().notNull().default("open"),
+    resolutionNote: text("resolution_note"),
+    resolvedBy: text("resolved_by"),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
     notes: text("notes"),
     recordedBy: text("recorded_by").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -242,6 +291,7 @@ export const pricingVariancesTable = financeSchema.table(
       "pricing_variances_baseline_chk",
       sql`${table.baselineSource} IN ('standard_cost', 'po_price', 'quote_price', 'expected_yield')`,
     ),
+    check("pricing_variances_status_chk", sql`${table.status} IN ('open', 'explained', 'approved')`),
   ],
 );
 
@@ -390,6 +440,140 @@ export const inventoryIssuesTable = financeSchema.table(
   ],
 );
 
+export const stoneClassDensityOverridesTable = financeSchema.table(
+  "stone_class_density_overrides",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .references(() => organizationsTable.id),
+    stoneClassId: text("stone_class_id")
+      .notNull()
+      .references(() => stoneClassesTable.stoneClassId),
+    densityKgPerM3: numeric("density_kg_per_m3", { precision: 8, scale: 2 }).notNull(),
+    updatedBy: text("updated_by").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("stone_class_density_overrides_org_class_uidx").on(table.organizationId, table.stoneClassId),
+    index("stone_class_density_overrides_org_idx").on(table.organizationId),
+    check("stone_class_density_overrides_pos_chk", sql`${table.densityKgPerM3} > 0`),
+  ],
+);
+
+export const costAllocationSettingsTable = financeSchema.table(
+  "cost_allocation_settings",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .references(() => organizationsTable.id),
+    costType: text("cost_type").$type<CostSplitType>().notNull(),
+    splitBy: text("split_by").$type<CostSplitMethod>().notNull(),
+    updatedBy: text("updated_by").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("cost_allocation_settings_org_type_uidx").on(table.organizationId, table.costType),
+    index("cost_allocation_settings_org_idx").on(table.organizationId),
+    check(
+      "cost_allocation_settings_type_chk",
+      sql`${table.costType} IN ('supplier_invoice', 'duty', 'customs', 'brokerage', 'ocean_freight', 'drayage', 'trucking', 'delivery')`,
+    ),
+    check("cost_allocation_settings_method_chk", sql`${table.splitBy} IN ('sqft', 'weight')`),
+  ],
+);
+
+export const supplierInvoiceMatchesTable = financeSchema.table(
+  "supplier_invoice_matches",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .references(() => organizationsTable.id),
+    supplierInvoiceId: integer("supplier_invoice_id")
+      .notNull()
+      .references(() => supplierInvoicesTable.id),
+    matchStatus: text("match_status").$type<ThreeWayMatchStatus>().notNull().default("missing_receipt"),
+    payableStatus: text("payable_status").$type<PayableStatus>().notNull().default("pending"),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    paidAmountCents: bigint("paid_amount_cents", { mode: "number" }),
+    overrideApprovedBy: text("override_approved_by"),
+    overrideReason: text("override_reason"),
+    overrideApprovedAt: timestamp("override_approved_at", { withTimezone: true }),
+    poExpectedCents: bigint("po_expected_cents", { mode: "number" }).notNull().default(0),
+    invoicedCents: bigint("invoiced_cents", { mode: "number" }).notNull().default(0),
+    expectedSlabs: integer("expected_slabs").notNull().default(0),
+    receivedSlabs: integer("received_slabs").notNull().default(0),
+    expectedSqft: numeric("expected_sqft", { precision: 12, scale: 4 }).notNull().default("0"),
+    receivedSqft: numeric("received_sqft", { precision: 12, scale: 4 }).notNull().default("0"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("supplier_invoice_matches_org_inv_uidx").on(table.organizationId, table.supplierInvoiceId),
+    index("supplier_invoice_matches_org_status_idx").on(table.organizationId, table.payableStatus, table.matchStatus),
+    check(
+      "supplier_invoice_matches_match_chk",
+      sql`${table.matchStatus} IN ('matched', 'quantity_mismatch', 'price_mismatch', 'missing_receipt', 'missing_invoice')`,
+    ),
+    check(
+      "supplier_invoice_matches_payable_chk",
+      sql`${table.payableStatus} IN ('pending', 'ready_to_pay', 'paid')`,
+    ),
+  ],
+);
+
+export const quickbooksConnectionsTable = financeSchema.table(
+  "quickbooks_connections",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .references(() => organizationsTable.id),
+    realmId: text("realm_id").notNull(),
+    environment: text("environment").$type<"sandbox" | "production">().notNull().default("sandbox"),
+    encryptedTokens: text("encrypted_tokens").notNull(),
+    connectedBy: text("connected_by").notNull(),
+    connectedAt: timestamp("connected_at", { withTimezone: true }).defaultNow().notNull(),
+    lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    isActive: boolean("is_active").notNull().default(true),
+  },
+  (table) => [
+    uniqueIndex("quickbooks_connections_org_uidx").on(table.organizationId),
+    check("quickbooks_connections_env_chk", sql`${table.environment} IN ('sandbox', 'production')`),
+  ],
+);
+
+export const accountingSyncEventsTable = financeSchema.table(
+  "accounting_sync_events",
+  {
+    id: serial("id").primaryKey(),
+    organizationId: integer("organization_id")
+      .notNull()
+      .references(() => organizationsTable.id),
+    entityType: text("entity_type").$type<AccountingSyncEntityType>().notNull(),
+    entityId: integer("entity_id").notNull(),
+    entityRef: text("entity_ref").notNull(),
+    amountCents: bigint("amount_cents", { mode: "number" }).notNull().default(0),
+    status: text("status").$type<AccountingSyncStatus>().notNull().default("pending"),
+    externalId: text("external_id"),
+    errorMessage: text("error_message"),
+    attempts: integer("attempts").notNull().default(0),
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
+    syncedAt: timestamp("synced_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("accounting_sync_events_org_status_idx").on(table.organizationId, table.status, table.createdAt),
+    check(
+      "accounting_sync_events_type_chk",
+      sql`${table.entityType} IN ('customer_invoice', 'customer_payment', 'supplier_bill', 'cogs_journal', 'processing_fee')`,
+    ),
+    check("accounting_sync_events_status_chk", sql`${table.status} IN ('pending', 'synced', 'error')`),
+  ],
+);
+
 export type LandedCostAllocationRow = typeof landedCostAllocationsTable.$inferSelect;
 export type CostLayerRow = typeof costLayersTable.$inferSelect;
 export type CogsEntryRow = typeof cogsEntriesTable.$inferSelect;
@@ -398,3 +582,8 @@ export type StandardCostRow = typeof standardCostsTable.$inferSelect;
 export type CostAllocationRow = typeof costAllocationsTable.$inferSelect;
 export type InventoryReceiptRow = typeof inventoryReceiptsTable.$inferSelect;
 export type InventoryIssueRow = typeof inventoryIssuesTable.$inferSelect;
+export type StoneClassDensityOverrideRow = typeof stoneClassDensityOverridesTable.$inferSelect;
+export type CostAllocationSettingRow = typeof costAllocationSettingsTable.$inferSelect;
+export type SupplierInvoiceMatchRow = typeof supplierInvoiceMatchesTable.$inferSelect;
+export type QuickbooksConnectionRow = typeof quickbooksConnectionsTable.$inferSelect;
+export type AccountingSyncEventRow = typeof accountingSyncEventsTable.$inferSelect;

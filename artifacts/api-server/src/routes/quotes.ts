@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { postCogsForSoldSlabs } from "../lib/auto-cogs";
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import {
   db,
@@ -1343,6 +1344,23 @@ async function transitionMarkPaid(ctx: QuoteTransitionContext): Promise<string |
         notes: ctx.notes ?? undefined,
       })),
     );
+    const revCents =
+      ctx.heldSlabs.length > 0
+        ? Math.round((((invoice?.subtotal ?? quote.subtotal) - (invoice?.discountTotal ?? quote.discountTotal)) * 100) / ctx.heldSlabs.length)
+        : 0;
+    await postCogsForSoldSlabs({
+      organizationId: quote.organizationId,
+      salesInvoiceId: invoice?.id ?? null,
+      invoiceCode: invoice?.invoiceCode ?? quote.invoiceCode ?? quote.quoteCode,
+      performedBy: ctx.performedBy,
+      slabs: ctx.heldSlabs.map((s) => ({
+        id: s.id,
+        qbrSlabId: s.qbrSlabId,
+        slabSqft: Number(s.slabSqft) || 0,
+        slabCostBasis: s.slabCostBasis,
+        revenueCents: revCents,
+      })),
+    });
   }
   await db
     .update(salesQuotesTable)

@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { postCogsForSoldSlabs } from "../lib/auto-cogs";
 import {
   GetSalesInvoiceParams,
   GetSalesInvoiceResponse,
@@ -529,6 +530,23 @@ async function transitionPaidInvoiceSlabsToSold(input: {
       notes: `Invoice ${input.invoice.invoiceCode} reached its full paid amount.`,
     })),
   );
+  const perSlabRevenueCents =
+    slabsToSell.length > 0
+      ? Math.round(((input.invoice.subtotal - input.invoice.discountTotal) * 100) / slabsToSell.length)
+      : 0;
+  await postCogsForSoldSlabs({
+    organizationId: input.organizationId,
+    salesInvoiceId: input.invoice.id,
+    invoiceCode: input.invoice.invoiceCode,
+    performedBy: input.recordedBy,
+    slabs: slabsToSell.map((slab) => ({
+      id: slab.id,
+      qbrSlabId: slab.qbrSlabId,
+      slabSqft: Number(slab.slabSqft) || 0,
+      slabCostBasis: slab.slabCostBasis,
+      revenueCents: perSlabRevenueCents,
+    })),
+  });
 }
 
 function parsePaymentInput(

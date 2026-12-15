@@ -17,6 +17,7 @@ import {
   type VarianceBaselineSource,
 } from "@workspace/db";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
+import { requireFinanceAccess } from "../lib/finance-rbac";
 import {
   allocateLandedCostBySqft,
   computePricingVariance,
@@ -24,6 +25,7 @@ import {
 } from "../lib/finance-cogs";
 
 const router: IRouter = Router();
+router.use("/finance", requireFinanceAccess);
 
 const VALID_LANDED_COST_TYPES = new Set<string>(LANDED_COST_TYPES);
 const VALID_VARIANCE_TYPES = new Set<string>(PRICING_VARIANCE_TYPES);
