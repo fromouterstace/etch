@@ -32,34 +32,6 @@ export type EtchLandingMode = "home" | "login";
 
 const DISPLAY_FONT = { fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif" };
 
-function FooterCtaPattern() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 1440 420"
-      preserveAspectRatio="xMidYMid slice"
-      className="pointer-events-none absolute inset-0 h-full w-full"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-    >
-      <g
-        stroke="#FFFFFF"
-        strokeOpacity="0.16"
-        strokeWidth="14"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M 78 66 C 126 24, 198 26, 240 68" />
-        <path d="M 594 20 L 652 94 L 716 32 L 772 86" />
-        <path d="M 1094 24 L 1222 68" />
-        <path d="M 1258 178 C 1316 140, 1384 146, 1434 196" />
-        <path d="M 116 346 L 200 264" />
-        <path d="M 984 366 C 1034 320, 1102 322, 1146 368" />
-      </g>
-    </svg>
-  );
-}
-
 export function EtchLandingSurface({ mode = "home" }: { mode?: EtchLandingMode }) {
   const auth = useAuth();
   const isAuthPage = mode === "login";
@@ -207,56 +179,237 @@ export function EtchLandingSurface({ mode = "home" }: { mode?: EtchLandingMode }
   );
 }
 
-const HOW_IT_WORKS_STEPS = [
+const DEMO_URL = "https://calendar.notion.so/meet/stacybradford/chat";
+const assetUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
+
+interface FeatureCardItem {
+  eyebrow: string;
+  title: string;
+  body: string;
+  image: string;
+  imageAlt: string;
+  bullets: ReadonlyArray<{ lead: string; text: string }>;
+  ctaLabel: string;
+  ctaHref: string;
+}
+
+const FEATURE_CARDS_TOP: readonly FeatureCardItem[] = [
   {
-    num: "01",
-    title: "Import your inventory.",
-    body: "Upload your current slab list or supplier packing lists, and etch reads them for you.",
+    eyebrow: "PROCUREMENT & SHIPPING DOCUMENTS",
+    title: "Every container, every document, accounted for.",
+    body: "A single import can carry about 18 documents. Etch names each one, files it with its order and container, and shows what's still missing.",
+    image: "/images/landing/feature-procurement.jpg",
+    imageAlt: "Etch Procurement container planning register",
+    bullets: [
+      {
+        lead: "A checklist on every order:",
+        text: 'see "10 of 18 received" and exactly what you\'re waiting on.',
+      },
+      {
+        lead: "Gates that protect you:",
+        text: "an order can't move past receiving until its paperwork is complete.",
+      },
+      {
+        lead: "Ready for your broker or accountant:",
+        text: "export a full document set in one step.",
+      },
+    ],
+    ctaLabel: "Explore procurement",
+    ctaHref: "/etch-procurement",
   },
   {
-    num: "02",
-    title: "Connect your payment processor.",
-    body: "Keep your Stripe, Square or existing rates and start taking payments on every invoice.",
+    eyebrow: "WAREHOUSE GRID",
+    title: "Seven steps. Every site. Every time.",
+    body: "Every site runs the same seven steps: in, delta, hold-in, location available, hold-out, out, and onward. Etch shows it all on one live grid, from the port to your showroom floor.",
+    image: "/images/landing/feature-warehouse-grid.jpg",
+    imageAlt: "Etch Interactive Warehouse Grid with 7-step pipeline",
+    bullets: [
+      {
+        lead: "One journey, start to finish:",
+        text: "from the quarry, through customs, into your warehouse, and onto your showroom.",
+      },
+      {
+        lead: "A home for every slab:",
+        text: "as many bays as you need, down to the slot.",
+      },
+      {
+        lead: "Set up in one click:",
+        text: "Auto-distribute places your whole inventory, grouped by material.",
+      },
+    ],
+    ctaLabel: "Explore the warehouse grid",
+    ctaHref: "/interactive-warehouse",
   },
   {
-    num: "03",
-    title: "Run every team from one place.",
-    body: "Procurement plans containers before they ship, operations sees where every slab is, and sales quotes and gets paid from any phone.",
+    eyebrow: "SLAB TRACKING & MOVEMENT MEMOS",
+    title: "Know where every slab is. And where it's been.",
+    body: "Every slab gets an ID you can read at a glance, and every move writes a movement memo that can't be edited or deleted.",
+    image: "/images/landing/feature-slab-tracking.jpg",
+    imageAlt: "Etch Slab Tracking and immutable Movement Memos drawer",
+    bullets: [
+      {
+        lead: "Readable IDs:",
+        text: "TXCQTETAJPOL means polished Taj Mahal from Texas Counter Fitters.",
+      },
+      {
+        lead: "Quality control built in:",
+        text: "always know where inventory stands, without walking the yard.",
+      },
+      {
+        lead: "Safe by design:",
+        text: "rollbacks take a manager's approval; deleting data takes two keys.",
+      },
+    ],
+    ctaLabel: "Explore slab tracking",
+    ctaHref: "/inventory-tracking",
+  },
+  {
+    eyebrow: "PUBLIC SHOWROOM & QUOTE BUILDER",
+    title: "Your showroom, live the moment your stone is.",
+    body: "Every available slab appears on your public showroom automatically, built so search engines and AI assistants can find it. Build a quote from any Android or iOS device, right on the showroom floor.",
+    image: "/images/landing/feature-public-showroom.jpg",
+    imageAlt: "Etch Public Showroom live on-site natural stone slabs",
+    bullets: [
+      {
+        lead: "No double entry:",
+        text: "your showroom updates as your inventory moves.",
+      },
+      {
+        lead: "Your rules on price:",
+        text: "show prices, hide them, or ask buyers to request a quote.",
+      },
+      {
+        lead: "No double-selling:",
+        text: "once a slab is on a quote, it's held for that customer.",
+      },
+    ],
+    ctaLabel: "Explore the showroom",
+    ctaHref: "/etch-public-showrooms",
+  },
+];
+
+const TRUE_COST_CARD: FeatureCardItem = {
+  eyebrow: "TRUE COST & REPORTING",
+  title: "Know what every slab really cost you.",
+  body: "Freight, duty, customs fees, brokerage, and delivery can add a quarter or more to the supplier's price. Etch spreads every cost down to each slab.",
+  image: "/images/landing/feature-reporting.jpg",
+  imageAlt: "Etch Business Reporting executive overview dashboard",
+  bullets: [
+    {
+      lead: "Landed cost, slab by slab:",
+      text: "every slab carries its own true cost, not an average.",
+    },
+    {
+      lead: "Variance you can see:",
+      text: "small gaps add up, and now they're accountable.",
+    },
+    {
+      lead: "Business reporting:",
+      text: "report on anything, from a single slab to a whole container.",
+    },
+  ],
+  ctaLabel: "Explore reporting",
+  ctaHref: "/reporting",
+};
+
+const VANESSA_HIGHLIGHTS = [
+  {
+    border: "border-white/80",
+    title: "Talk or type",
+    body: "Onboard by voice, or tap and type if you'd rather.",
+  },
+  {
+    border: "border-[#D45B44]",
+    title: "Pick up where you left off",
+    body: "Step away anytime, and Vanessa remembers which step you were on.",
+  },
+  {
+    border: "border-[#E3A765]",
+    title: "Always nearby",
+    body: "After setup, she lives in your navigation bar.",
   },
 ] as const;
+
+function LightFeatureCard({ card }: { card: FeatureCardItem }) {
+  return (
+    <article className="flex flex-col rounded-2xl bg-[#F4F3EE] p-6 sm:p-7">
+      <div className="overflow-hidden rounded-xl border border-black/5 bg-white shadow-[0_6px_20px_rgba(0,0,0,0.06)]">
+        <img
+          src={assetUrl(card.image)}
+          alt={card.imageAlt}
+          className="block w-full h-auto object-cover"
+        />
+      </div>
+      <p className="mt-6 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#B83D27]">
+        {card.eyebrow}
+      </p>
+      <h3
+        className="mt-2 text-[22px] sm:text-[24px] font-bold leading-[1.18] tracking-[-0.025em] text-[#161616]"
+        style={DISPLAY_FONT}
+      >
+        {card.title}
+      </h3>
+      <p className="mt-3 text-[13.5px] leading-[1.6] text-[#45433E]">{card.body}</p>
+      <ul className="mt-5 space-y-2.5 text-[13px] leading-[1.55] text-[#2F2E2A]">
+        {card.bullets.map((b) => (
+          <li key={b.lead} className="flex items-start gap-2">
+            <span className="mt-0.5 shrink-0 font-bold text-[#B83D27]" aria-hidden="true">
+              ✓
+            </span>
+            <span>
+              <strong className="font-semibold text-[#161616]">{b.lead}</strong> {b.text}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-auto pt-6">
+        <Link
+          href={card.ctaHref}
+          className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#B83D27] transition-colors hover:text-[#982F1D]"
+        >
+          <span>{card.ctaLabel}</span>
+          <span aria-hidden="true">→</span>
+        </Link>
+      </div>
+    </article>
+  );
+}
 
 export default function Home() {
   return (
     <div className="min-h-[100dvh] flex flex-col bg-white text-[#161616] overflow-x-hidden scroll-smooth">
-      {/* Top Navigation */}
       <LandingHeader />
+
       <main id="top" className="flex-1">
         {/* Hero */}
-        <section className="relative overflow-hidden bg-white py-20 sm:py-28">
+        <section className="relative overflow-hidden bg-white py-12 sm:py-16">
           <EtchPattern className="pointer-events-none absolute inset-0 h-full w-full" />
           <div className="relative z-10 mx-auto max-w-[1060px] px-5 sm:px-8">
-            <div className="max-w-[800px] rounded-2xl bg-[#F4F3EE] px-7 py-9 sm:px-12 sm:py-12 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-              <p className="font-semibold uppercase tracking-[0.16em] text-[#C83E2B] text-[15px]">One Business.  One Solution.</p>
+            <div className="rounded-2xl bg-[#F4F3EE] px-7 py-9 sm:px-12 sm:py-12 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+              <p className="text-[11px] sm:text-[11.5px] font-semibold uppercase tracking-[0.14em] text-[#B83D27]">
+                BUILT FOR STONE SUPPLIERS AND SHOWROOMS
+              </p>
               <h1
                 data-testid="heading-etch-brand"
-                className="mt-2 select-none font-bold leading-[0.94] tracking-[-0.045em] text-[clamp(4.5rem,11vw,7.5rem)]"
+                className="mt-3 max-w-[760px] text-[clamp(2.25rem,5.4vw,3.5rem)] font-bold leading-[1.06] tracking-[-0.035em] text-[#161616]"
                 style={DISPLAY_FONT}
               >
-                <span className="text-[#E13D2A]">e</span>
-                <span className="text-[#161616]">tch.</span>
+                The first operating system for the natural stone industry.
               </h1>
-              <div className="mt-6 h-[3.5px] w-16 bg-[#E13D2A]" />
-              <p className="mt-5 text-[21px] sm:text-[26px] font-semibold tracking-[-0.015em] text-[#C83E2B]">
-                The first OS for the natural stone industry.
+              <div className="mt-5 h-[2.5px] w-14 bg-[#D4442C]" />
+              <p className="mt-5 max-w-[540px] text-[15px] sm:text-[16px] leading-[1.6] text-[#353430]">
+                Track every slab from container to customer. Etch connects your warehouse,
+                showroom, sales, and books, so your whole team moves as one.
               </p>
-              <p className="mt-4 max-w-[580px] text-[14.5px] sm:text-[15.5px] leading-[1.62] text-[#353430]">etch. takes a 4.3 billion year product journey and gives companies some of that time back with AI powered data entry, real time end-to-end inventory tracking, a sales CRM, and cultivates a better customer experience by empowering them to pay online using your payment processor.  With etch. - natural stone companies can run their business like never before.</p>
-              <div className="mt-7 flex flex-wrap items-center gap-3">
+              <div className="mt-6 flex flex-wrap items-center gap-3">
                 <Link
                   href="/onboarding"
-                  className="inline-flex items-center justify-center rounded-full bg-[#E13D2A] px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#CA3322]"
-                >Start Your 30 Day Free Trial</Link>
+                  className="inline-flex items-center justify-center rounded-full bg-[#D4442C] px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#BE3923]"
+                >
+                  Get started with Vanessa
+                </Link>
                 <a
-                  href="https://calendar.notion.so/meet/stacybradford/chat"
+                  href={DEMO_URL}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center justify-center rounded-full bg-[#161616] px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#2A2927]"
@@ -264,66 +417,279 @@ export default function Home() {
                   Book a Demo
                 </a>
               </div>
+
+              <div className="mt-9 overflow-hidden rounded-xl border border-black/5 bg-white shadow-[0_18px_45px_rgba(0,0,0,0.12)]">
+                <img
+                  src={assetUrl("/images/landing/hero-warehouse-overview.jpg")}
+                  alt="Etch Enhanced QBR Warehouse System overview"
+                  className="block w-full h-auto"
+                />
+              </div>
             </div>
           </div>
         </section>
 
-        {/* How it works */}
-        <section id="how-it-works" className="bg-[#161616] py-20 sm:py-24 text-white">
+        {/* One Journey, One System */}
+        <section className="bg-white pt-10 pb-20">
           <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#B83D27]">
+              ONE JOURNEY, ONE SYSTEM
+            </p>
             <h2
-              className="text-[32px] sm:text-[44px] font-bold leading-[1.08] tracking-[-0.03em] text-white"
+              className="mt-2 text-[32px] sm:text-[42px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
               style={DISPLAY_FONT}
             >
-              How it works
+              From quarry to query.
             </h2>
 
-            <div className="mt-10 grid grid-cols-1 gap-4 md:grid-cols-3">
-              {HOW_IT_WORKS_STEPS.map((step) => (
-                <div
-                  key={step.num}
-                  className="rounded-xl border border-white/20 bg-[#161616] p-6"
+            <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2">
+              {FEATURE_CARDS_TOP.map((card) => (
+                <LightFeatureCard key={card.eyebrow} card={card} />
+              ))}
+
+              {/* Dark Invoicing, Checkout & QuickBooks Card */}
+              <article className="flex flex-col rounded-2xl bg-[#141414] p-7 sm:p-8 text-white">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#D97A54]">
+                  INVOICING, CHECKOUT &amp; QUICKBOOKS
+                </p>
+                <h3
+                  className="mt-2 text-[22px] sm:text-[26px] font-bold leading-[1.18] tracking-[-0.025em] text-white"
+                  style={DISPLAY_FONT}
                 >
-                  <div
-                    className="text-[26px] font-bold leading-none text-[#E13D2A]"
-                    style={DISPLAY_FONT}
-                  >
-                    {step.num}
+                  Get paid faster. Keep your books without lifting a finger.
+                </h3>
+                <p className="mt-3 text-[13.5px] leading-[1.6] text-white/75">
+                  Connect your payment processor, and every quote and invoice gets a checkout
+                  button. Connect QuickBooks, and every sale and payment syncs on its own, with
+                  what you pay for and what you sell side by side.
+                </p>
+
+                <div className="mt-7 grid grid-cols-2 gap-5">
+                  <div className="border-t-2 border-[#D45B44] pt-4">
+                    <div
+                      className="text-[28px] sm:text-[32px] font-bold leading-none tracking-[-0.03em] text-white"
+                      style={DISPLAY_FONT}
+                    >
+                      1 in 3
+                    </div>
+                    <p className="mt-2.5 text-[12px] leading-[1.5] text-white/70">
+                      business buyers want to handle each stage of buying themselves online.
+                    </p>
+                    <p className="mt-1.5 text-[11.5px] text-[#E3A765] underline underline-offset-2">
+                      McKinsey
+                    </p>
                   </div>
-                  <h3 className="mt-4 text-[17px] font-bold leading-snug text-white">
-                    {step.title}
-                  </h3>
-                  <p className="mt-2.5 text-[13.5px] leading-[1.6] text-white/75">{step.body}</p>
+                  <div className="border-t-2 border-[#E3A765] pt-4">
+                    <div
+                      className="text-[28px] sm:text-[32px] font-bold leading-none tracking-[-0.03em] text-white"
+                      style={DISPLAY_FONT}
+                    >
+                      Up to 4×
+                    </div>
+                    <p className="mt-2.5 text-[12px] leading-[1.5] text-white/70">
+                      faster payment on invoices customers can pay online.
+                    </p>
+                    <p className="mt-1.5 text-[11.5px] text-[#E3A765] underline underline-offset-2">
+                      QuickBooks
+                    </p>
+                  </div>
+                </div>
+
+                <ul className="mt-7 space-y-2.5 text-[13px] leading-[1.55] text-white/80">
+                  <li className="flex items-start gap-2">
+                    <span className="mt-0.5 shrink-0 font-bold text-[#D97A54]" aria-hidden="true">
+                      ✓
+                    </span>
+                    <span>
+                      <strong className="font-semibold text-white">No double entry:</strong> sales
+                      flow straight into QuickBooks.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="mt-0.5 shrink-0 font-bold text-[#D97A54]" aria-hidden="true">
+                      ✓
+                    </span>
+                    <span>
+                      <strong className="font-semibold text-white">Cash or card:</strong> every
+                      quote shows both, with the processing fee up front.
+                    </span>
+                  </li>
+                </ul>
+
+                <div className="mt-auto pt-8">
+                  <Link
+                    href="/sales-crm"
+                    className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#E3A765] transition-colors hover:text-white"
+                  >
+                    <span>Explore the sales CRM</span>
+                    <span aria-hidden="true">→</span>
+                  </Link>
+                </div>
+              </article>
+
+              <LightFeatureCard card={TRUE_COST_CARD} />
+            </div>
+          </div>
+        </section>
+
+        {/* Vanessa, Your Onboarding Assistant */}
+        <section className="bg-[#141414] py-20 text-white">
+          <div className="mx-auto grid max-w-[1060px] grid-cols-1 gap-10 px-5 sm:px-8 md:grid-cols-2 md:gap-14">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#D97A54]">
+                VANESSA, YOUR ONBOARDING ASSISTANT
+              </p>
+              <h2
+                className="mt-2.5 text-[30px] sm:text-[38px] font-bold leading-[1.1] tracking-[-0.03em] text-white"
+                style={DISPLAY_FONT}
+              >
+                Set up by talking. No forms.
+              </h2>
+              <p className="mt-4 text-[14px] sm:text-[15px] leading-[1.65] text-white/75">
+                Share your inventory link, and Vanessa reads your whole catalog, walks you through
+                what she found, and brings it in once you say yes. In about the time it takes to
+                drink a coffee, your warehouse is mapped, your showroom is live, and you&apos;re
+                ready to get paid.
+              </p>
+            </div>
+
+            <div className="space-y-6">
+              {VANESSA_HIGHLIGHTS.map((item) => (
+                <div key={item.title} className={`border-t-2 ${item.border} pt-4`}>
+                  <h3 className="text-[15px] font-semibold text-white">{item.title}</h3>
+                  <p className="mt-1 text-[13px] leading-[1.55] text-white/70">{item.body}</p>
                 </div>
               ))}
             </div>
           </div>
         </section>
 
-        {/* Final CTA */}
-        <section className="relative overflow-hidden bg-[#161616] py-24 sm:py-28 text-center text-white">
-          <FooterCtaPattern />
-          <div className="relative z-10 mx-auto max-w-[1060px] px-5 sm:px-8">
+        {/* Your Data */}
+        <section className="bg-white pt-16">
+          <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
+            <div className="grid grid-cols-1 items-center gap-6 rounded-2xl bg-[#F4F3EE] p-8 sm:p-11 md:grid-cols-2">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#B83D27]">
+                  YOUR DATA
+                </p>
+                <h2
+                  className="mt-2 text-[28px] sm:text-[34px] font-bold leading-[1.1] tracking-[-0.03em] text-[#161616]"
+                  style={DISPLAY_FONT}
+                >
+                  Own your own data.
+                </h2>
+              </div>
+              <p className="text-[14px] leading-[1.65] text-[#353430]">
+                Etch will never sell your data. You own it entirely, and every business on Etch is
+                walled off from every other. Your documents are stored securely, locked when an
+                order closes, and kept for the five years US importers are required to hold them.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Coming Soon */}
+        <section className="bg-white py-16">
+          <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#B83D27]">
+              COMING SOON
+            </p>
             <h2
-              className="text-[38px] sm:text-[54px] font-bold leading-[1.06] tracking-[-0.03em] text-white"
+              className="mt-2 text-[28px] sm:text-[36px] font-bold leading-[1.1] tracking-[-0.03em] text-[#161616]"
               style={DISPLAY_FONT}
             >
-              Run your yard on <span className="text-[#E13D2A]">e</span>tch.
+              What&apos;s next for Etch.
             </h2>
-            <p className="mx-auto mt-4 max-w-[520px] text-[14.5px] sm:text-[15.5px] leading-[1.6] text-white/75">
-              Inventory isn&apos;t just expensive — it&apos;s 4.3 billion years in the making.
-              Give every container, bundle, and slab one auditable operating system.
+
+            <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-2xl bg-[#F4F3EE] p-6">
+                <h3 className="text-[16px] font-bold leading-snug text-[#161616]">
+                  Plugins for your own site
+                </h3>
+                <p className="mt-2 text-[13px] leading-[1.55] text-[#45433E]">
+                  Show your live inventory inside the site you already have.
+                </p>
+                <div className="mt-5 grid grid-cols-2 gap-2">
+                  {[
+                    { src: "/images/landing/logo-wordpress.jpg", alt: "WordPress" },
+                    { src: "/images/landing/logo-woo.jpg", alt: "WooCommerce" },
+                    { src: "/images/landing/logo-wix.jpg", alt: "Wix" },
+                    { src: "/images/landing/logo-squarespace.jpg", alt: "Squarespace" },
+                  ].map((logo) => (
+                    <div
+                      key={logo.alt}
+                      className="flex h-11 items-center justify-center overflow-hidden rounded-lg bg-white p-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+                    >
+                      <img
+                        src={assetUrl(logo.src)}
+                        alt={logo.alt}
+                        className="max-h-8 w-auto object-contain"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-[#F4F3EE] p-6">
+                <h3 className="text-[16px] font-bold leading-snug text-[#161616]">Pay over time</h3>
+                <p className="mt-2 text-[13px] leading-[1.55] text-[#45433E]">
+                  An Affirm integration, so homeowners can split a big stone purchase into payments
+                  at checkout.
+                </p>
+                <div className="mt-5 flex h-14 items-center justify-center overflow-hidden rounded-lg bg-white p-2 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+                  <img
+                    src={assetUrl("/images/landing/logo-affirm.jpg")}
+                    alt="Affirm"
+                    className="max-h-9 w-auto object-contain"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-[#F4F3EE] p-6">
+                <h3 className="text-[16px] font-bold leading-snug text-[#161616]">Email intake</h3>
+                <p className="mt-2 text-[13px] leading-[1.55] text-[#45433E]">
+                  Forward supplier and broker emails, and Etch files every document to the right
+                  order.
+                </p>
+              </div>
+
+              <div className="rounded-2xl bg-[#F4F3EE] p-6">
+                <h3 className="text-[16px] font-bold leading-snug text-[#161616]">
+                  Quarry modeling
+                </h3>
+                <p className="mt-2 text-[13px] leading-[1.55] text-[#45433E]">
+                  Find the most efficient way to move exotic slabs and bundles from the quarry to
+                  your yard.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Final CTA */}
+        <section className="bg-[#141414] py-20 sm:py-24 text-center text-white">
+          <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
+            <h2
+              className="text-[36px] sm:text-[52px] font-bold leading-[1.06] tracking-[-0.03em] text-white"
+              style={DISPLAY_FONT}
+            >
+              Your business, <span className="text-[#E0684E]">unsiloed.</span>
+            </h2>
+            <p className="mx-auto mt-3 max-w-[520px] text-[14.5px] sm:text-[15.5px] leading-[1.6] text-white/75">
+              Every slab, every sale, every dollar, in one place.
             </p>
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
               <Link
                 href="/onboarding"
-                className="inline-flex items-center justify-center rounded-full bg-[#E13D2A] px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#CA3322]"
-              >Start Your 30 Day Free Trial</Link>
+                className="inline-flex items-center justify-center rounded-full bg-[#D4442C] px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#BE3923]"
+              >
+                Get started with Vanessa
+              </Link>
               <a
-                href="https://calendar.notion.so/meet/stacybradford/chat"
+                href={DEMO_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center justify-center rounded-full bg-white px-6 py-2.5 text-[13.5px] font-medium text-[#161616] transition-colors hover:bg-white/90"
+                className="inline-flex items-center justify-center rounded-full border border-white/60 bg-transparent px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-white/10"
               >
                 Book a Demo
               </a>
@@ -331,7 +697,7 @@ export default function Home() {
           </div>
         </section>
       </main>
-      {/* Footer */}
+
       <LandingFooter />
     </div>
   );
