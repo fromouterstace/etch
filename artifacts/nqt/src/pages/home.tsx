@@ -415,7 +415,7 @@ export default function Home() {
               className="mt-2 text-[32px] sm:text-[42px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
               style={DISPLAY_FONT}
             >
-              From quarry to query.
+              From quarry to query, and every team in between.
             </h2>
 
             <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2">
@@ -449,9 +449,14 @@ export default function Home() {
                     <p className="mt-2.5 text-[12px] leading-[1.5] text-white/70">
                       business buyers want to handle each stage of buying themselves online.
                     </p>
-                    <p className="mt-1.5 text-[11.5px] text-[#E3A765] underline underline-offset-2">
+                    <a
+                      href="https://www.mckinsey.com/capabilities/growth-marketing-sales/our-insights/five-fundamental-truths-how-b2b-winners-keep-growing"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-1.5 inline-block text-[11.5px] text-[#E3A765] underline underline-offset-2 transition-colors hover:text-white"
+                    >
                       McKinsey
-                    </p>
+                    </a>
                   </div>
                   <div className="border-t-2 border-[#E3A765] pt-4">
                     <div
@@ -463,9 +468,14 @@ export default function Home() {
                     <p className="mt-2.5 text-[12px] leading-[1.5] text-white/70">
                       faster payment on invoices customers can pay online.
                     </p>
-                    <p className="mt-1.5 text-[11.5px] text-[#E3A765] underline underline-offset-2">
+                    <a
+                      href="https://quickbooks.intuit.com/r/product-update/quickbooks-payments-features/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-1.5 inline-block text-[11.5px] text-[#E3A765] underline underline-offset-2 transition-colors hover:text-white"
+                    >
                       QuickBooks
-                    </p>
+                    </a>
                   </div>
                 </div>
 
