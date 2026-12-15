@@ -246,7 +246,7 @@ export default function Payments() {
         <Tabs value={activeTab} onValueChange={(v) => handleTabChange(v as FinanceTab)} className="mt-4">
           <TabsList className="grid w-full max-w-2xl grid-cols-2 sm:grid-cols-4">
             <TabsTrigger value="money_in">Money In</TabsTrigger>
-            {canViewFinance && <TabsTrigger value="true_cost">True Cost</TabsTrigger>}
+            {canViewFinance && <TabsTrigger value="true_cost">Landed Cost</TabsTrigger>}
             {canViewFinance && <TabsTrigger value="variance">Variance &amp; Matching</TabsTrigger>}
             {canViewFinance && <TabsTrigger value="books">Books</TabsTrigger>}
           </TabsList>
