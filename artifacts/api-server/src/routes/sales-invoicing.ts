@@ -1171,7 +1171,7 @@ router.post("/invoices/:quoteId/finalize", async (req, res, next) => {
       return;
     }
 
-    const rep = await resolveRepProfile(performedBy, quote.organizationId);
+    const rep = await resolveRepProfile(quote.salesRepUserId || performedBy, quote.organizationId);
     const existingInvoices = await db
       .select({ invoiceCode: salesInvoicesTable.invoiceCode })
       .from(salesInvoicesTable)
