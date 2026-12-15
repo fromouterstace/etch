@@ -281,15 +281,27 @@ function OnsiteFilterSection({
 }) {
   return (
     <section className="space-y-2.5">
-      <div className="relative flex-1">
-        <Search className="h-4 w-4 text-[#787168] absolute left-3 top-1/2 -translate-y-1/2" />
-        <Input
-          data-testid="input-public-search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search stone class, species, finish, thickness (3 cm), country of origin (Brazil), slab/bundle ID, or Den"
-          className="pl-9 bg-white border-black/15 rounded-lg h-10 text-sm"
-        />
+      <div className="space-y-1.5">
+        <label
+          htmlFor="onsite-inventory-search"
+          className="block text-xs font-medium text-[#5c564e]"
+        >
+          Search on-site inventory
+        </label>
+        <div className="relative flex-1">
+          <Search
+            aria-hidden="true"
+            className="h-4 w-4 text-[#787168] absolute left-3 top-1/2 -translate-y-1/2"
+          />
+          <Input
+            id="onsite-inventory-search"
+            data-testid="input-public-search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search stone class, species, finish, thickness (3 cm), country of origin (Brazil), slab/bundle ID, or Den"
+            className="pl-9 bg-white border-black/15 rounded-lg h-10 text-sm"
+          />
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

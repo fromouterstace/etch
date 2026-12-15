@@ -21,7 +21,7 @@ export function LandingFooter({
 
         <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start sm:gap-10">
           <div className="flex flex-col items-center sm:items-start">
-            <p className="text-[12px] font-bold text-white">For Discovery</p>
+            <h2 className="text-[12px] font-bold text-white">For Discovery</h2>
             <div className="mt-1.5 flex flex-col items-center gap-1 font-mono text-[11px] sm:items-start">
               <a
                 href="/llms.txt"
@@ -51,7 +51,7 @@ export function LandingFooter({
           </div>
 
           <div className="flex flex-col items-center sm:items-start">
-            <p className="text-[12px] font-bold text-white">For Clients</p>
+            <h2 className="text-[12px] font-bold text-white">For Clients</h2>
             <div className="mt-1.5 flex flex-col items-center gap-1 font-mono text-[11px] sm:items-start">
               <Link href="/faq" className="transition-colors hover:text-white">
                 FAQ
@@ -71,7 +71,7 @@ export function LandingFooter({
           </div>
 
           <div className="flex flex-col items-center sm:items-start">
-            <p className="text-[12px] font-bold text-white">House Keeping</p>
+            <h2 className="text-[12px] font-bold text-white">House Keeping</h2>
             <div className="mt-1.5 flex flex-col items-center gap-1 font-mono text-[11px] sm:items-start">
               <Link href="/own-your-data" className="transition-colors hover:text-white">
                 Own Your Data
@@ -86,7 +86,7 @@ export function LandingFooter({
           </div>
 
           <div className="flex flex-col items-center sm:items-start">
-            <p className="text-[12px] font-bold text-white">Company</p>
+            <h2 className="text-[12px] font-bold text-white">Company</h2>
             <div className="mt-1.5 flex flex-col items-center gap-1 font-mono text-[11px] sm:items-start">
               <Link href="/about" className="transition-colors hover:text-white">
                 About
