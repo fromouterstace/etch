@@ -67,6 +67,17 @@ export function signQuickbooksOAuthState(
   return `${encoded}.${sig}`;
 }
 
+function isValidQuickbooksStatePayload(
+  payload: QuickbooksOAuthStatePayload,
+  now: number,
+): boolean {
+  if (payload.expiresAt <= now) return false;
+  if (!Number.isInteger(payload.organizationId) || payload.organizationId <= 0) return false;
+  if (!payload.userId) return false;
+  if (!["sandbox", "production"].includes(payload.environment)) return false;
+  return ["/payments", "/settings"].includes(payload.returnTo);
+}
+
 export function verifyQuickbooksOAuthState(
   state: string,
   now = Date.now(),
@@ -83,17 +94,7 @@ export function verifyQuickbooksOAuthState(
     const payload = JSON.parse(
       Buffer.from(encoded, "base64url").toString("utf8"),
     ) as QuickbooksOAuthStatePayload;
-    if (
-      payload.expiresAt <= now ||
-      !Number.isInteger(payload.organizationId) ||
-      payload.organizationId <= 0 ||
-      !payload.userId ||
-      !["sandbox", "production"].includes(payload.environment) ||
-      !["/payments", "/settings"].includes(payload.returnTo)
-    ) {
-      return null;
-    }
-    return payload;
+    return isValidQuickbooksStatePayload(payload, now) ? payload : null;
   } catch {
     return null;
   }

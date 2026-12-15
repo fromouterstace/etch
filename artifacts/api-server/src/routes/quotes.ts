@@ -1289,6 +1289,54 @@ async function transitionStartPayment(ctx: QuoteTransitionContext): Promise<stri
   return null;
 }
 
+async function moveHeldSlabsToSoldAndPostCogs(
+  ctx: QuoteTransitionContext,
+  invoice: typeof salesInvoicesTable.$inferSelect | undefined,
+  txId: string,
+): Promise<void> {
+  const { quote } = ctx;
+  if (ctx.heldSlabs.length === 0) return;
+
+  await db
+    .update(slabsTable)
+    .set({ whId: 3, whLocationId: 0, whSlot: 0, denCode: "3.0.0", movementStage: 19 })
+    .where(
+      and(
+        eq(slabsTable.organizationId, quote.organizationId),
+        inArray(slabsTable.id, ctx.heldSlabs.map((s) => s.id)),
+      ),
+    );
+  await recordSlabMemosBatch(
+    quote.organizationId,
+    ctx.heldSlabs.map((s) => ({
+      slabId: s.id,
+      slabRef: s.qbrSlabId,
+      fromDen: s.denCode,
+      toDen: "3.0.0",
+      fromStage: s.movementStage,
+      toStage: 19,
+      eventLabel: `SOLD: Paid in full (${txId}) — Client Packing List issued`,
+      performedBy: ctx.performedBy,
+      notes: ctx.notes ?? undefined,
+    })),
+  );
+  const netSubtotal = (invoice?.subtotal ?? quote.subtotal) - (invoice?.discountTotal ?? quote.discountTotal);
+  const revCents = Math.round((netSubtotal * 100) / ctx.heldSlabs.length);
+  await postCogsForSoldSlabs({
+    organizationId: quote.organizationId,
+    salesInvoiceId: invoice?.id ?? null,
+    invoiceCode: invoice?.invoiceCode ?? quote.invoiceCode ?? quote.quoteCode,
+    performedBy: ctx.performedBy,
+    slabs: ctx.heldSlabs.map((s) => ({
+      id: s.id,
+      qbrSlabId: s.qbrSlabId,
+      slabSqft: Number(s.slabSqft) || 0,
+      slabCostBasis: s.slabCostBasis,
+      revenueCents: revCents,
+    })),
+  });
+}
+
 async function transitionMarkPaid(ctx: QuoteTransitionContext): Promise<string | null> {
   const { quote } = ctx;
   if (quote.stage !== 2 && quote.stage !== 3) {
@@ -1320,48 +1368,7 @@ async function transitionMarkPaid(ctx: QuoteTransitionContext): Promise<string |
       .set({ status: "paid", paidAt: now })
       .where(and(eq(salesInvoicesTable.id, invoice.id), eq(salesInvoicesTable.organizationId, quote.organizationId)));
   }
-  if (ctx.heldSlabs.length > 0) {
-    await db
-      .update(slabsTable)
-      .set({ whId: 3, whLocationId: 0, whSlot: 0, denCode: "3.0.0", movementStage: 19 })
-      .where(
-        and(
-          eq(slabsTable.organizationId, quote.organizationId),
-          inArray(slabsTable.id, ctx.heldSlabs.map((s) => s.id)),
-        ),
-      );
-    await recordSlabMemosBatch(
-      quote.organizationId,
-      ctx.heldSlabs.map((s) => ({
-        slabId: s.id,
-        slabRef: s.qbrSlabId,
-        fromDen: s.denCode,
-        toDen: "3.0.0",
-        fromStage: s.movementStage,
-        toStage: 19,
-        eventLabel: `SOLD: Paid in full (${txId}) — Client Packing List issued`,
-        performedBy: ctx.performedBy,
-        notes: ctx.notes ?? undefined,
-      })),
-    );
-    const revCents =
-      ctx.heldSlabs.length > 0
-        ? Math.round((((invoice?.subtotal ?? quote.subtotal) - (invoice?.discountTotal ?? quote.discountTotal)) * 100) / ctx.heldSlabs.length)
-        : 0;
-    await postCogsForSoldSlabs({
-      organizationId: quote.organizationId,
-      salesInvoiceId: invoice?.id ?? null,
-      invoiceCode: invoice?.invoiceCode ?? quote.invoiceCode ?? quote.quoteCode,
-      performedBy: ctx.performedBy,
-      slabs: ctx.heldSlabs.map((s) => ({
-        id: s.id,
-        qbrSlabId: s.qbrSlabId,
-        slabSqft: Number(s.slabSqft) || 0,
-        slabCostBasis: s.slabCostBasis,
-        revenueCents: revCents,
-      })),
-    });
-  }
+  await moveHeldSlabsToSoldAndPostCogs(ctx, invoice, txId);
   await db
     .update(salesQuotesTable)
     .set({ stage: 4, transactionId: txId, paidAt: now })

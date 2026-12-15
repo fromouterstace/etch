@@ -169,7 +169,7 @@ async function persistSlabMoves(
   assignments: DistributionAssignment[],
 ): Promise<void> {
   const values = assignments.map((item) => sql`(
-    ${item.slab.id}, ${item.whId}, ${item.whLocationId}, ${item.whSlot}, ${item.denCode}, ${item.movementStage}
+    ${item.slab.id}::integer, ${item.whId}::integer, ${item.whLocationId}::integer, ${item.whSlot}::integer, ${item.denCode}::text, ${item.movementStage}::integer
   )`);
   await tx.execute(sql`
     UPDATE inventory.slabs AS slab
@@ -223,7 +223,7 @@ async function persistBundleMoves(
   if (groups.length === 0) return 0;
   await assertNoPriorMemos(tx, organizationId, "bundle", groups.map(({ bundle }) => bundle.id));
   const values = groups.map(({ bundle, first }) => sql`(
-    ${bundle.id}, ${first.whId}, ${first.whLocationId}, ${first.whSlot}, ${first.denCode}, ${first.movementStage}
+    ${bundle.id}::integer, ${first.whId}::integer, ${first.whLocationId}::integer, ${first.whSlot}::integer, ${first.denCode}::text, ${first.movementStage}::integer
   )`);
   await tx.execute(sql`
     UPDATE inventory.bundles AS bundle

@@ -1,4 +1,4 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request } from "express";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import {
   accountingSyncEventsTable,
@@ -203,14 +203,40 @@ router.patch("/finance/variances/:id/status", requireFinanceAccess, async (req, 
   }
 });
 
+function extractOverrideReason(body: unknown): string {
+  const raw = (body as { overrideReason?: unknown })?.overrideReason;
+  return typeof raw === "string" ? raw.trim() : "";
+}
+
+function validateReadyToPayOverride(
+  req: Request,
+  row: { matchStatus: string; invoiceNumber: string },
+  overrideReason: string,
+): { status: number; payload: Record<string, unknown> } | null {
+  if (row.matchStatus === "matched") return null;
+  if (!canApproveManagerOverride(req.tenant)) {
+    return {
+      status: 403,
+      payload: { error: "Only a manager or owner can approve a mismatched invoice for payment." },
+    };
+  }
+  if (!overrideReason) {
+    return {
+      status: 409,
+      payload: {
+        error: `Invoice ${row.invoiceNumber} failed three-way match (${row.matchStatus}). Provide a manager override reason to mark Ready to Pay.`,
+        matchStatus: row.matchStatus,
+      },
+    };
+  }
+  return null;
+}
+
 router.post("/finance/three-way-match/:supplierInvoiceId/ready-to-pay", requireFinanceAccess, async (req, res, next) => {
   try {
     const orgId = getTenantOrgId(req);
     const supplierInvoiceId = Number(req.params.supplierInvoiceId);
-    const overrideReason =
-      typeof (req.body as { overrideReason?: unknown })?.overrideReason === "string"
-        ? ((req.body as { overrideReason: string }).overrideReason).trim()
-        : "";
+    const overrideReason = extractOverrideReason(req.body);
     if (!Number.isInteger(supplierInvoiceId) || supplierInvoiceId <= 0) {
       res.status(400).json({ error: "Valid supplierInvoiceId is required." });
       return;
@@ -223,23 +249,20 @@ router.post("/finance/three-way-match/:supplierInvoiceId/ready-to-pay", requireF
       return;
     }
 
-    const needsOverride = row.matchStatus !== "matched";
-    if (needsOverride) {
-      if (!canApproveManagerOverride(req.tenant)) {
-        res.status(403).json({ error: "Only a manager or owner can approve a mismatched invoice for payment." });
-        return;
-      }
-      if (!overrideReason) {
-        res.status(409).json({
-          error: `Invoice ${row.invoiceNumber} failed three-way match (${row.matchStatus}). Provide a manager override reason to mark Ready to Pay.`,
-          matchStatus: row.matchStatus,
-        });
-        return;
-      }
+    const overrideError = validateReadyToPayOverride(req, row, overrideReason);
+    if (overrideError) {
+      res.status(overrideError.status).json(overrideError.payload);
+      return;
     }
 
+    const needsOverride = row.matchStatus !== "matched";
     const actor = actorName(req);
     const now = new Date();
+    const overrideFields = {
+      overrideApprovedBy: needsOverride ? actor : null,
+      overrideReason: needsOverride ? overrideReason : null,
+      overrideApprovedAt: needsOverride ? now : null,
+    };
     const [saved] = await db
       .insert(supplierInvoiceMatchesTable)
       .values({
@@ -247,9 +270,7 @@ router.post("/finance/three-way-match/:supplierInvoiceId/ready-to-pay", requireF
         supplierInvoiceId,
         matchStatus: row.matchStatus,
         payableStatus: "ready_to_pay",
-        overrideApprovedBy: needsOverride ? actor : null,
-        overrideReason: needsOverride ? overrideReason : null,
-        overrideApprovedAt: needsOverride ? now : null,
+        ...overrideFields,
         poExpectedCents: row.poExpectedCents,
         invoicedCents: row.invoicedCents,
         expectedSlabs: row.expectedSlabs,
@@ -263,9 +284,7 @@ router.post("/finance/three-way-match/:supplierInvoiceId/ready-to-pay", requireF
         set: {
           matchStatus: row.matchStatus,
           payableStatus: "ready_to_pay",
-          overrideApprovedBy: needsOverride ? actor : null,
-          overrideReason: needsOverride ? overrideReason : null,
-          overrideApprovedAt: needsOverride ? now : null,
+          ...overrideFields,
           updatedAt: now,
         },
       })
@@ -285,7 +304,7 @@ router.post("/finance/three-way-match/:supplierInvoiceId/ready-to-pay", requireF
         ? `Manager Override: Ready to Pay (${row.matchStatus})`
         : `Three-Way Match Verified: Ready to Pay`,
       performedBy: actor,
-      managerApprovedBy: needsOverride ? actor : null,
+      managerApprovedBy: overrideFields.overrideApprovedBy,
       notes: needsOverride ? overrideReason : `Matched ${row.invoiceNumber}`,
     });
 

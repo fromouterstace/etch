@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import {
   bundlesTable,
   cogsEntriesTable,
@@ -13,7 +13,6 @@ import {
   slabsTable,
   stoneClassesTable,
   stoneClassDensityOverridesTable,
-  stoneSpeciesTable,
   supplierInvoiceItemsTable,
   supplierInvoiceMatchesTable,
   supplierInvoicesTable,
@@ -132,6 +131,203 @@ export interface OrderTrueCostRow {
   slabs: SlabLandedAllocation[];
 }
 
+function pushMapList<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+  const list = map.get(key) ?? [];
+  list.push(value);
+  map.set(key, list);
+}
+
+function buildTrueCostIndexes(data: {
+  orders: Array<typeof ordersTable.$inferSelect>;
+  containers: Array<typeof containersTable.$inferSelect>;
+  materialOrders: Array<typeof materialOrdersTable.$inferSelect>;
+  bundles: Array<typeof bundlesTable.$inferSelect>;
+  slabs: Array<typeof slabsTable.$inferSelect>;
+  plItems: Array<typeof supplierPackingListItemsTable.$inferSelect>;
+}) {
+  const plBySlabId = new Map(data.plItems.map((p) => [p.slabId, p]));
+  const orderById = new Map(data.orders.map((o) => [o.id, o]));
+  const containerByInvoiceId = new Map<number, typeof data.containers>();
+  for (const c of data.containers) {
+    if (c.supplierInvoiceId) pushMapList(containerByInvoiceId, c.supplierInvoiceId, c);
+  }
+  const moIdsByInvoiceId = new Map<number, Set<number>>();
+  for (const mo of data.materialOrders) {
+    if (!mo.supplierInvoiceId) continue;
+    const set = moIdsByInvoiceId.get(mo.supplierInvoiceId) ?? new Set<number>();
+    set.add(mo.id);
+    moIdsByInvoiceId.set(mo.supplierInvoiceId, set);
+  }
+  const bundlesByContainerId = new Map<number, typeof data.bundles>();
+  const bundlesByMoId = new Map<number, typeof data.bundles>();
+  for (const b of data.bundles) {
+    if (b.containerId) pushMapList(bundlesByContainerId, b.containerId, b);
+    if (b.materialOrderRowId) pushMapList(bundlesByMoId, b.materialOrderRowId, b);
+  }
+  const slabsByBundleId = new Map<number, typeof data.slabs>();
+  for (const s of data.slabs) {
+    pushMapList(slabsByBundleId, s.bundleId, s);
+  }
+  return {
+    plBySlabId,
+    orderById,
+    containerByInvoiceId,
+    moIdsByInvoiceId,
+    bundlesByContainerId,
+    bundlesByMoId,
+    slabsByBundleId,
+  };
+}
+
+function collectInvoiceBundles(
+  invId: number,
+  invContainers: Array<typeof containersTable.$inferSelect>,
+  moIdsByInvoiceId: Map<number, Set<number>>,
+  bundlesByMoId: Map<number, Array<typeof bundlesTable.$inferSelect>>,
+  bundlesByContainerId: Map<number, Array<typeof bundlesTable.$inferSelect>>,
+) {
+  const bundleMap = new Map<number, typeof bundlesTable.$inferSelect>();
+  for (const moId of moIdsByInvoiceId.get(invId) ?? []) {
+    for (const b of bundlesByMoId.get(moId) ?? []) bundleMap.set(b.id, b);
+  }
+  for (const c of invContainers) {
+    for (const b of bundlesByContainerId.get(c.id) ?? []) bundleMap.set(b.id, b);
+  }
+  return [...bundleMap.values()];
+}
+
+function buildSlabLandedInputs(
+  invSlabs: Array<typeof slabsTable.$inferSelect>,
+  plBySlabId: Map<number, typeof supplierPackingListItemsTable.$inferSelect>,
+  densityByClassId: Map<string, number>,
+) {
+  return invSlabs.map((s) => {
+    const pl = plBySlabId.get(s.id);
+    const parts = s.qbrSlabId.split(".");
+    const thicknessCm = Number(parts[1]) || 3;
+    const classCode = (parts[2]?.slice(3, 6) ?? "").toUpperCase();
+    const density = densityByClassId.get(classCode) ?? DEFAULT_STONE_DENSITY_KG_PER_M3;
+    return {
+      slabId: s.id,
+      qbrSlabId: s.qbrSlabId,
+      bundleId: s.bundleId,
+      sqft: Number(s.slabSqft ?? s.sqFt ?? 0),
+      actualWeightKg: pl?.slabGrossKg ?? pl?.slabNetKg ?? null,
+      lengthIn: s.lengthIn,
+      widthIn: s.widthIn,
+      thicknessCm,
+      densityKgPerM3: density,
+    };
+  });
+}
+
+function resolvePrimaryOrder(
+  inv: typeof supplierInvoicesTable.$inferSelect,
+  invContainers: Array<typeof containersTable.$inferSelect>,
+  orderById: Map<number, typeof ordersTable.$inferSelect>,
+) {
+  if (inv.orderId) return orderById.get(inv.orderId) ?? null;
+  const containerOrderId = invContainers[0]?.orderId;
+  return containerOrderId ? orderById.get(containerOrderId) ?? null : null;
+}
+
+function buildOrderCostBuckets(
+  inv: typeof supplierInvoicesTable.$inferSelect,
+  reconciled: { customsDutyUsd: number; freightLogisticsUsd: number },
+  fobUsd: number,
+): OrderCostBucketsCents {
+  return {
+    supplier_invoice: toCents(fobUsd),
+    duty: toCents(reconciled.customsDutyUsd),
+    customs: 0,
+    brokerage: 0,
+    ocean_freight: toCents(reconciled.freightLogisticsUsd) + toCents(inv.freight),
+    drayage: 0,
+    trucking: toCents(inv.inlandFreight),
+    delivery: 0,
+  };
+}
+
+function resolveInvoiceSupplierName(
+  inv: typeof supplierInvoicesTable.$inferSelect,
+  supplierByCode: Map<string, string>,
+): { supplierCode: string; supplierName: string } {
+  const supplierCode = (inv.supplierCode ?? "").toUpperCase();
+  const supplierName = supplierByCode.get(supplierCode) || inv.supplierName || supplierCode;
+  return { supplierCode, supplierName };
+}
+
+function resolveInvoiceOrderCode(
+  inv: typeof supplierInvoicesTable.$inferSelect,
+  primaryOrder: typeof ordersTable.$inferSelect | null,
+  invContainers: Array<typeof containersTable.$inferSelect>,
+): string {
+  return inv.orderCode || primaryOrder?.orderCode || invContainers[0]?.containerNumber || inv.vendorInvoiceNumber;
+}
+
+function buildOrderTrueCostRow(
+  inv: typeof supplierInvoicesTable.$inferSelect,
+  indexes: ReturnType<typeof buildTrueCostIndexes>,
+  docs: Array<typeof shipmentDocumentsTable.$inferSelect>,
+  densityByClassId: Map<string, number>,
+  supplierByCode: Map<string, string>,
+  splitSettings: Record<CostSplitType, CostSplitMethod>,
+): OrderTrueCostRow {
+  const invContainers = indexes.containerByInvoiceId.get(inv.id) ?? [];
+  const normalizedInvContainer = normContainer(inv.containerNumber);
+  const containerNums = new Set([
+    ...invContainers.map((c) => normContainer(c.containerNumber)),
+    ...(normalizedInvContainer ? [normalizedInvContainer] : []),
+  ]);
+  const invBundles = collectInvoiceBundles(
+    inv.id,
+    invContainers,
+    indexes.moIdsByInvoiceId,
+    indexes.bundlesByMoId,
+    indexes.bundlesByContainerId,
+  );
+  const invSlabs = invBundles.flatMap((b) => indexes.slabsByBundleId.get(b.id) ?? []);
+  const primaryOrder = resolvePrimaryOrder(inv, invContainers, indexes.orderById);
+  const relatedDocs = docs.filter(
+    (d) =>
+      (inv.orderId != null && d.orderId === inv.orderId) ||
+      (primaryOrder != null && d.orderId === primaryOrder.id) ||
+      (d.containerNumber != null && containerNums.has(normContainer(d.containerNumber))),
+  );
+
+  const fobUsd = Number(inv.totalFob ?? inv.subtotal ?? inv.paymentAmount ?? 0);
+  const totalSlabSqft = invSlabs.reduce((s, sl) => s + Number(sl.slabSqft ?? sl.sqFt ?? 0), 0);
+  const reconciled = reconcileLandedCost(relatedDocs, fobUsd, totalSlabSqft);
+  const costs = buildOrderCostBuckets(inv, reconciled, fobUsd);
+  const allocated = allocateOrderLandedCosts({
+    slabs: buildSlabLandedInputs(invSlabs, indexes.plBySlabId, densityByClassId),
+    costs,
+    splitSettings,
+  });
+
+  const { supplierCode, supplierName } = resolveInvoiceSupplierName(inv, supplierByCode);
+  const orderCode = resolveInvoiceOrderCode(inv, primaryOrder, invContainers);
+  const landedCostPerSqftCents =
+    allocated.totals.totalSqft > 0
+      ? Math.round(allocated.totals.totalLandedCents / allocated.totals.totalSqft)
+      : 0;
+  return {
+    supplierInvoiceId: inv.id,
+    orderCode,
+    invoiceNumber: inv.vendorInvoiceNumber,
+    invoiceDate: inv.invoiceDate || inv.createdAt.toISOString().slice(0, 10),
+    supplierCode,
+    supplierName,
+    costs,
+    totalLandedCents: allocated.totals.totalLandedCents,
+    totalSqft: allocated.totals.totalSqft,
+    totalWeightKg: allocated.totals.totalWeightKg,
+    landedCostPerSqftCents,
+    hasEstimatedWeights: allocated.totals.hasEstimatedWeights,
+    slabs: allocated.slabs,
+  };
+}
+
 export async function buildTrueCostReport(orgId: number, filter: DateSupplierFilter) {
   const [splitSettings, densities, invoices, allSuppliers, cogsRows, salesInvRows] = await Promise.all([
     loadTenantSplitSettings(orgId),
@@ -155,9 +351,8 @@ export async function buildTrueCostReport(orgId: number, filter: DateSupplierFil
     return inDateRange(inv.invoiceDate ?? inv.createdAt, filter);
   });
 
-  const invIds = filteredInvoices.map((i) => i.id);
   const [orders, containers, materialOrders, bundles, slabs, plItems, docs] =
-    invIds.length > 0
+    filteredInvoices.length > 0
       ? await Promise.all([
           db.select().from(ordersTable).where(eq(ordersTable.organizationId, orgId)),
           db.select().from(containersTable).where(eq(containersTable.organizationId, orgId)),
@@ -175,133 +370,10 @@ export async function buildTrueCostReport(orgId: number, filter: DateSupplierFil
         ])
       : [[], [], [], [], [], [], []];
 
-  const plBySlabId = new Map(plItems.map((p) => [p.slabId, p]));
-  const orderById = new Map(orders.map((o) => [o.id, o]));
-  const containerByInvoiceId = new Map<number, typeof containers>();
-  for (const c of containers) {
-    if (c.supplierInvoiceId) {
-      const list = containerByInvoiceId.get(c.supplierInvoiceId) ?? [];
-      list.push(c);
-      containerByInvoiceId.set(c.supplierInvoiceId, list);
-    }
-  }
-  const moIdsByInvoiceId = new Map<number, Set<number>>();
-  for (const mo of materialOrders) {
-    if (mo.supplierInvoiceId) {
-      const set = moIdsByInvoiceId.get(mo.supplierInvoiceId) ?? new Set<number>();
-      set.add(mo.id);
-      moIdsByInvoiceId.set(mo.supplierInvoiceId, set);
-    }
-  }
-  const bundlesByContainerId = new Map<number, typeof bundles>();
-  const bundlesByMoId = new Map<number, typeof bundles>();
-  for (const b of bundles) {
-    if (b.containerId) {
-      const list = bundlesByContainerId.get(b.containerId) ?? [];
-      list.push(b);
-      bundlesByContainerId.set(b.containerId, list);
-    }
-    if (b.materialOrderRowId) {
-      const list = bundlesByMoId.get(b.materialOrderRowId) ?? [];
-      list.push(b);
-      bundlesByMoId.set(b.materialOrderRowId, list);
-    }
-  }
-  const slabsByBundleId = new Map<number, typeof slabs>();
-  for (const s of slabs) {
-    const list = slabsByBundleId.get(s.bundleId) ?? [];
-    list.push(s);
-    slabsByBundleId.set(s.bundleId, list);
-  }
-
-  const orderRows: OrderTrueCostRow[] = filteredInvoices.map((inv) => {
-    const invContainers = containerByInvoiceId.get(inv.id) ?? [];
-    const normalizedInvContainer = normContainer(inv.containerNumber);
-    const containerNums = new Set([
-      ...invContainers.map((c) => normContainer(c.containerNumber)),
-      ...(normalizedInvContainer ? [normalizedInvContainer] : []),
-    ]);
-    const moIds = moIdsByInvoiceId.get(inv.id);
-    const bundleMap = new Map<number, (typeof bundles)[number]>();
-    if (moIds && moIds.size > 0) {
-      for (const moId of moIds) {
-        for (const b of bundlesByMoId.get(moId) ?? []) bundleMap.set(b.id, b);
-      }
-    }
-    for (const c of invContainers) {
-      for (const b of bundlesByContainerId.get(c.id) ?? []) bundleMap.set(b.id, b);
-    }
-    const invBundles = [...bundleMap.values()];
-    const invSlabs = invBundles.flatMap((b) => slabsByBundleId.get(b.id) ?? []);
-    const primaryOrder =
-      (inv.orderId ? orderById.get(inv.orderId) : null) ??
-      (invContainers[0]?.orderId ? orderById.get(invContainers[0].orderId) : null);
-
-    const relatedDocs = docs.filter(
-      (d) =>
-        (inv.orderId != null && d.orderId === inv.orderId) ||
-        (primaryOrder && d.orderId === primaryOrder.id) ||
-        (d.containerNumber != null && containerNums.has(normContainer(d.containerNumber))),
-    );
-
-    const fobUsd = Number(inv.totalFob ?? inv.subtotal ?? inv.paymentAmount ?? 0);
-    const totalSlabSqft = invSlabs.reduce((s, sl) => s + Number(sl.slabSqft ?? sl.sqFt ?? 0), 0);
-    const reconciled = reconcileLandedCost(relatedDocs, fobUsd, totalSlabSqft);
-
-    const costs: OrderCostBucketsCents = {
-      supplier_invoice: toCents(fobUsd),
-      duty: toCents(reconciled.customsDutyUsd),
-      customs: 0,
-      brokerage: 0,
-      ocean_freight: toCents(reconciled.freightLogisticsUsd) + toCents(inv.freight),
-      drayage: 0,
-      trucking: toCents(inv.inlandFreight),
-      delivery: 0,
-    };
-
-    const allocated = allocateOrderLandedCosts({
-      slabs: invSlabs.map((s) => {
-        const pl = plBySlabId.get(s.id);
-        const parts = s.qbrSlabId.split(".");
-        const thicknessCm = Number(parts[1]) || 3;
-        const classCode = (parts[2]?.slice(3, 6) ?? "").toUpperCase();
-        const density = densityByClassId.get(classCode) ?? DEFAULT_STONE_DENSITY_KG_PER_M3;
-        return {
-          slabId: s.id,
-          qbrSlabId: s.qbrSlabId,
-          bundleId: s.bundleId,
-          sqft: Number(s.slabSqft ?? s.sqFt ?? 0),
-          actualWeightKg: pl?.slabGrossKg ?? pl?.slabNetKg ?? null,
-          lengthIn: s.lengthIn,
-          widthIn: s.widthIn,
-          thicknessCm,
-          densityKgPerM3: density,
-        };
-      }),
-      costs,
-      splitSettings,
-    });
-
-    const supCode = (inv.supplierCode ?? "").toUpperCase();
-    return {
-      supplierInvoiceId: inv.id,
-      orderCode: inv.orderCode ?? primaryOrder?.orderCode ?? invContainers[0]?.containerNumber ?? inv.vendorInvoiceNumber,
-      invoiceNumber: inv.vendorInvoiceNumber,
-      invoiceDate: inv.invoiceDate ?? inv.createdAt.toISOString().slice(0, 10),
-      supplierCode: supCode,
-      supplierName: supplierByCode.get(supCode) ?? inv.supplierName ?? supCode,
-      costs,
-      totalLandedCents: allocated.totals.totalLandedCents,
-      totalSqft: allocated.totals.totalSqft,
-      totalWeightKg: allocated.totals.totalWeightKg,
-      landedCostPerSqftCents:
-        allocated.totals.totalSqft > 0
-          ? Math.round(allocated.totals.totalLandedCents / allocated.totals.totalSqft)
-          : 0,
-      hasEstimatedWeights: allocated.totals.hasEstimatedWeights,
-      slabs: allocated.slabs,
-    };
-  });
+  const indexes = buildTrueCostIndexes({ orders, containers, materialOrders, bundles, slabs, plItems });
+  const orderRows = filteredInvoices.map((inv) =>
+    buildOrderTrueCostRow(inv, indexes, docs, densityByClassId, supplierByCode, splitSettings),
+  );
 
   const landedSpendCents = orderRows.reduce((s, r) => s + r.totalLandedCents, 0);
   const supplierSpendCents = orderRows.reduce((s, r) => s + r.costs.supplier_invoice, 0);
@@ -341,8 +413,203 @@ export async function buildTrueCostReport(orgId: number, filter: DateSupplierFil
   };
 }
 
+async function syncInvoicePurchasePriceVariances(
+  orgId: number,
+  inv: typeof supplierInvoicesTable.$inferSelect,
+): Promise<boolean> {
+  const basis = await loadOrderCostBasisForInvoice(orgId, inv.id);
+  if (!basis || basis.order.proformaCost <= 0) return false;
+  const nonZeroLines = basis.materialOrders.filter((mo) => Math.round(mo.purchasePriceVariance * 100) !== 0);
+  if (nonZeroLines.length === 0) return false;
+  const createdAt = inv.invoiceDate ? new Date(`${inv.invoiceDate}T00:00:00Z`) : inv.createdAt;
+  const safeCreatedAt = Number.isFinite(createdAt.getTime()) ? createdAt : new Date();
+  let inserted = false;
+  for (const mo of nonZeroLines) {
+    const expectedCents = toCents(mo.proformaCost);
+    const actualCents = toCents(mo.fobCost);
+    const varianceCents = actualCents - expectedCents;
+    if (varianceCents === 0) continue;
+    await db.insert(pricingVariancesTable).values({
+      organizationId: orgId,
+      varianceType: "purchase_price",
+      baselineSource: "po_price",
+      supplierInvoiceId: inv.id,
+      expectedCents,
+      actualCents,
+      varianceCents,
+      status: "open",
+      recordedBy: "system",
+      notes: `${mo.materialOrderCode} — ${mo.productDescription}`,
+      createdAt: safeCreatedAt,
+    });
+    inserted = true;
+  }
+  return inserted;
+}
+
+async function syncMissingPurchasePriceVariances(
+  orgId: number,
+  invoices: Array<typeof supplierInvoicesTable.$inferSelect>,
+  existingVariances: Array<typeof pricingVariancesTable.$inferSelect>,
+): Promise<boolean> {
+  const syncedInvoiceIds = new Set(
+    existingVariances.map((v) => v.supplierInvoiceId).filter((id): id is number => id != null),
+  );
+  let insertedAny = false;
+  for (const inv of invoices) {
+    if (syncedInvoiceIds.has(inv.id)) continue;
+    if (await syncInvoicePurchasePriceVariances(orgId, inv)) insertedAny = true;
+  }
+  return insertedAny;
+}
+
+function resolveVarianceSupplierMeta(
+  inv: typeof supplierInvoicesTable.$inferSelect | null,
+  supplierByCode: Map<string, string>,
+) {
+  if (!inv) {
+    return { supplierCode: "—", supplierName: "—", purchaseOrder: "—", invoiceNumber: "—" };
+  }
+  const supCode = (inv.supplierCode ?? "").toUpperCase();
+  return {
+    supplierCode: supCode || "—",
+    supplierName: supCode ? supplierByCode.get(supCode) ?? inv.supplierName ?? supCode : "—",
+    purchaseOrder: inv.orderCode ?? inv.vendorInvoiceNumber,
+    invoiceNumber: inv.vendorInvoiceNumber,
+  };
+}
+
+function formatVarianceRow(
+  v: typeof pricingVariancesTable.$inferSelect,
+  invById: Map<number, typeof supplierInvoicesTable.$inferSelect>,
+  supplierByCode: Map<string, string>,
+) {
+  const inv = v.supplierInvoiceId ? invById.get(v.supplierInvoiceId) ?? null : null;
+  const meta = resolveVarianceSupplierMeta(inv, supplierByCode);
+  return {
+    id: v.id,
+    date: inv?.invoiceDate ?? v.createdAt.toISOString().slice(0, 10),
+    ...meta,
+    item: v.notes ?? `${v.varianceType} (${v.baselineSource})`,
+    expectedCents: Number(v.expectedCents),
+    actualCents: Number(v.actualCents),
+    differenceCents: Number(v.varianceCents),
+    status: v.status,
+    resolutionNote: v.resolutionNote,
+    resolvedBy: v.resolvedBy,
+    resolvedAt: v.resolvedAt,
+    varianceType: v.varianceType,
+  };
+}
+
+type ThreeWayMatchContext = {
+  containers: Array<typeof containersTable.$inferSelect>;
+  materialOrders: Array<typeof materialOrdersTable.$inferSelect>;
+  bundles: Array<typeof bundlesTable.$inferSelect>;
+  slabs: Array<typeof slabsTable.$inferSelect>;
+  packingLists: Array<typeof supplierPackingListsTable.$inferSelect>;
+  items: Array<typeof supplierInvoiceItemsTable.$inferSelect>;
+  docs: Array<typeof shipmentDocumentsTable.$inferSelect>;
+  matchByInvId: Map<number, typeof supplierInvoiceMatchesTable.$inferSelect>;
+  supplierByCode: Map<string, string>;
+};
+
+function gatherInvoiceMatchEvidence(
+  inv: typeof supplierInvoicesTable.$inferSelect,
+  ctx: ThreeWayMatchContext,
+) {
+  const invContainers = ctx.containers.filter((c) => c.supplierInvoiceId === inv.id);
+  const containerIds = new Set(invContainers.map((c) => c.id));
+  const invMoIds = new Set(ctx.materialOrders.filter((m) => m.supplierInvoiceId === inv.id).map((m) => m.id));
+  const normalizedInvContainer = normContainer(inv.containerNumber);
+  const containerNums = new Set([
+    ...invContainers.map((c) => normContainer(c.containerNumber)),
+    ...(normalizedInvContainer ? [normalizedInvContainer] : []),
+  ]);
+  const invBundles = ctx.bundles.filter(
+    (b) =>
+      (b.containerId != null && containerIds.has(b.containerId)) ||
+      (b.materialOrderRowId != null && invMoIds.has(b.materialOrderRowId)),
+  );
+  const bundleIds = new Set(invBundles.map((b) => b.id));
+  const invSlabs = ctx.slabs.filter((s) => bundleIds.has(s.bundleId));
+  const invPls = ctx.packingLists.filter((pl) => pl.supplierInvoiceId === inv.id);
+  const invItems = ctx.items.filter((it) => it.supplierInvoiceId === inv.id);
+  const proforma = ctx.docs.find(
+    (d) =>
+      d.docType === "proforma_invoice" &&
+      ((inv.orderId != null && d.orderId === inv.orderId) ||
+        (d.containerNumber != null && containerNums.has(normContainer(d.containerNumber)))),
+  );
+  return { invSlabs, invPls, invItems, proforma };
+}
+
+function extractSavedMatchFields(saved: typeof supplierInvoiceMatchesTable.$inferSelect | undefined) {
+  if (!saved) {
+    return {
+      payableStatus: "pending" as const,
+      paidAt: null,
+      overrideApprovedBy: null,
+      overrideReason: null,
+      overrideApprovedAt: null,
+    };
+  }
+  return {
+    payableStatus: saved.payableStatus,
+    paidAt: saved.paidAt,
+    overrideApprovedBy: saved.overrideApprovedBy,
+    overrideReason: saved.overrideReason,
+    overrideApprovedAt: saved.overrideApprovedAt,
+  };
+}
+
+function computeThreeWayMatchNumbers(
+  inv: typeof supplierInvoicesTable.$inferSelect,
+  evidence: ReturnType<typeof gatherInvoiceMatchEvidence>,
+) {
+  const invoicedCents = toCents(inv.totalFob ?? inv.subtotal ?? inv.paymentAmount);
+  const poExpectedCents = evidence.proforma?.totalAmountUsd
+    ? toCents(evidence.proforma.totalAmountUsd)
+    : invoicedCents;
+  const expectedSlabs = inv.totalSlabs ?? evidence.invItems.reduce((s, it) => s + (it.slabCount ?? 0), 0);
+  const receivedSlabs = evidence.invSlabs.length;
+  const expectedSqft = inv.totalAreaM2 ? Math.round(Number(inv.totalAreaM2) * 10.7639 * 100) / 100 : 0;
+  const receivedSqft =
+    Math.round(evidence.invSlabs.reduce((s, sl) => s + Number(sl.slabSqft ?? sl.sqFt ?? 0), 0) * 100) / 100;
+  const hasReceipt = evidence.invPls.length > 0 || receivedSlabs > 0;
+  return { invoicedCents, poExpectedCents, expectedSlabs, receivedSlabs, expectedSqft, receivedSqft, hasReceipt };
+}
+
+function buildThreeWayMatchRow(
+  inv: typeof supplierInvoicesTable.$inferSelect,
+  ctx: ThreeWayMatchContext,
+) {
+  const evidence = gatherInvoiceMatchEvidence(inv, ctx);
+  const numbers = computeThreeWayMatchNumbers(inv, evidence);
+  const matchStatus = evaluateThreeWayMatch({ hasInvoice: true, ...numbers });
+  const savedFields = extractSavedMatchFields(ctx.matchByInvId.get(inv.id));
+  const { supplierCode, supplierName } = resolveInvoiceSupplierName(inv, ctx.supplierByCode);
+
+  return {
+    supplierInvoiceId: inv.id,
+    invoiceNumber: inv.vendorInvoiceNumber,
+    invoiceDate: inv.invoiceDate ?? inv.createdAt.toISOString().slice(0, 10),
+    dueDate: inv.paymentDueDate ?? null,
+    supplierCode,
+    supplierName,
+    matchStatus,
+    ...savedFields,
+    poExpectedCents: numbers.poExpectedCents,
+    invoicedCents: numbers.invoicedCents,
+    expectedSlabs: numbers.expectedSlabs,
+    receivedSlabs: numbers.receivedSlabs,
+    expectedSqft: numbers.expectedSqft,
+    receivedSqft: numbers.receivedSqft,
+  };
+}
+
 export async function buildVarianceAndMatchReport(orgId: number, filter: DateSupplierFilter) {
-  let [variances, invoices, items, matches, packingLists, containers, materialOrders, bundles, slabs, allSuppliers, docs] =
+  const [initialVariances, invoices, items, matches, packingLists, containers, materialOrders, bundles, slabs, allSuppliers, docs] =
     await Promise.all([
       db
         .select()
@@ -371,44 +638,14 @@ export async function buildVarianceAndMatchReport(orgId: number, filter: DateSup
         .where(and(eq(shipmentDocumentsTable.organizationId, orgId), eq(shipmentDocumentsTable.status, 1))),
     ]);
 
-  // Auto-sync live Proforma-vs-Invoice Purchase Price Variances from the canonical Order Cost Basis engine
-  const syncedInvoiceIds = new Set(variances.map((v) => v.supplierInvoiceId).filter((id): id is number => id != null));
-  let insertedAny = false;
-  for (const inv of invoices) {
-    if (syncedInvoiceIds.has(inv.id)) continue;
-    const basis = await loadOrderCostBasisForInvoice(orgId, inv.id);
-    if (!basis || basis.order.proformaCost <= 0) continue;
-    const nonZeroLines = basis.materialOrders.filter((mo) => Math.round(mo.purchasePriceVariance * 100) !== 0);
-    if (nonZeroLines.length === 0) continue;
-    const createdAt = inv.invoiceDate ? new Date(`${inv.invoiceDate}T00:00:00Z`) : inv.createdAt;
-    for (const mo of nonZeroLines) {
-      const expectedCents = toCents(mo.proformaCost);
-      const actualCents = toCents(mo.fobCost);
-      const varianceCents = actualCents - expectedCents;
-      if (varianceCents === 0) continue;
-      await db.insert(pricingVariancesTable).values({
-        organizationId: orgId,
-        varianceType: "purchase_price",
-        baselineSource: "po_price",
-        supplierInvoiceId: inv.id,
-        expectedCents,
-        actualCents,
-        varianceCents,
-        status: "open",
-        recordedBy: "system",
-        notes: `${mo.materialOrderCode} — ${mo.productDescription}`,
-        createdAt: Number.isFinite(createdAt.getTime()) ? createdAt : new Date(),
-      });
-      insertedAny = true;
-    }
-  }
-  if (insertedAny) {
-    variances = await db
-      .select()
-      .from(pricingVariancesTable)
-      .where(eq(pricingVariancesTable.organizationId, orgId))
-      .orderBy(desc(pricingVariancesTable.createdAt));
-  }
+  const insertedAny = await syncMissingPurchasePriceVariances(orgId, invoices, initialVariances);
+  const variances = insertedAny
+    ? await db
+        .select()
+        .from(pricingVariancesTable)
+        .where(eq(pricingVariancesTable.organizationId, orgId))
+        .orderBy(desc(pricingVariancesTable.createdAt))
+    : initialVariances;
 
   const supplierByCode = new Map(allSuppliers.map((s) => [s.supplierCode.toUpperCase(), s.name]));
   const invById = new Map(invoices.map((i) => [i.id, i]));
@@ -421,27 +658,7 @@ export async function buildVarianceAndMatchReport(orgId: number, filter: DateSup
       if (filter.supplierCode && code !== filter.supplierCode) return false;
       return inDateRange(inv?.invoiceDate ?? v.createdAt, filter);
     })
-    .map((v) => {
-      const inv = v.supplierInvoiceId ? invById.get(v.supplierInvoiceId) : null;
-      const supCode = (inv?.supplierCode ?? "").toUpperCase();
-      return {
-        id: v.id,
-        date: inv?.invoiceDate ?? v.createdAt.toISOString().slice(0, 10),
-        supplierCode: supCode || "—",
-        supplierName: supCode ? supplierByCode.get(supCode) ?? inv?.supplierName ?? supCode : "—",
-        purchaseOrder: inv?.orderCode ?? inv?.vendorInvoiceNumber ?? "—",
-        invoiceNumber: inv?.vendorInvoiceNumber ?? "—",
-        item: v.notes ?? `${v.varianceType} (${v.baselineSource})`,
-        expectedCents: Number(v.expectedCents),
-        actualCents: Number(v.actualCents),
-        differenceCents: Number(v.varianceCents),
-        status: v.status,
-        resolutionNote: v.resolutionNote,
-        resolvedBy: v.resolvedBy,
-        resolvedAt: v.resolvedAt,
-        varianceType: v.varianceType,
-      };
-    });
+    .map((v) => formatVarianceRow(v, invById, supplierByCode));
 
   const totalVarianceCents = filteredVariances.reduce((s, v) => s + v.differenceCents, 0);
   const totalExpectedCents = filteredVariances.reduce((s, v) => s + v.expectedCents, 0);
@@ -464,79 +681,24 @@ export async function buildVarianceAndMatchReport(orgId: number, filter: DateSup
     bySupplierMap.set(v.supplierCode, cur);
   }
 
+  const threeWayCtx = {
+    containers,
+    materialOrders,
+    bundles,
+    slabs,
+    packingLists,
+    items,
+    docs,
+    matchByInvId,
+    supplierByCode,
+  };
   const threeWayMatches = invoices
     .filter((inv) => {
       const code = (inv.supplierCode ?? "").toUpperCase();
       if (filter.supplierCode && code !== filter.supplierCode) return false;
       return inDateRange(inv.invoiceDate ?? inv.createdAt, filter);
     })
-    .map((inv) => {
-      const invContainers = containers.filter((c) => c.supplierInvoiceId === inv.id);
-      const containerIds = new Set(invContainers.map((c) => c.id));
-      const invMoIds = new Set(materialOrders.filter((m) => m.supplierInvoiceId === inv.id).map((m) => m.id));
-      const normalizedInvContainer = normContainer(inv.containerNumber);
-      const containerNums = new Set([
-        ...invContainers.map((c) => normContainer(c.containerNumber)),
-        ...(normalizedInvContainer ? [normalizedInvContainer] : []),
-      ]);
-      const invBundles = bundles.filter(
-        (b) =>
-          (b.containerId != null && containerIds.has(b.containerId)) ||
-          (b.materialOrderRowId != null && invMoIds.has(b.materialOrderRowId)),
-      );
-      const bundleIds = new Set(invBundles.map((b) => b.id));
-      const invSlabs = slabs.filter((s) => bundleIds.has(s.bundleId));
-      const invPls = packingLists.filter((pl) => pl.supplierInvoiceId === inv.id);
-      const invItems = items.filter((it) => it.supplierInvoiceId === inv.id);
-      const proforma = docs.find(
-        (d) =>
-          d.docType === "proforma_invoice" &&
-          ((inv.orderId != null && d.orderId === inv.orderId) ||
-            (d.containerNumber != null && containerNums.has(normContainer(d.containerNumber)))),
-      );
-
-      const invoicedCents = toCents(inv.totalFob ?? inv.subtotal ?? inv.paymentAmount);
-      const poExpectedCents = proforma?.totalAmountUsd ? toCents(proforma.totalAmountUsd) : invoicedCents;
-      const expectedSlabs = inv.totalSlabs ?? invItems.reduce((s, it) => s + (it.slabCount ?? 0), 0);
-      const receivedSlabs = invSlabs.length;
-      const expectedSqft = inv.totalAreaM2 ? Math.round(Number(inv.totalAreaM2) * 10.7639 * 100) / 100 : 0;
-      const receivedSqft = Math.round(invSlabs.reduce((s, sl) => s + Number(sl.slabSqft ?? sl.sqFt ?? 0), 0) * 100) / 100;
-      const hasReceipt = invPls.length > 0 || receivedSlabs > 0;
-
-      const computedStatus = evaluateThreeWayMatch({
-        hasInvoice: true,
-        hasReceipt,
-        expectedSlabs,
-        receivedSlabs,
-        expectedSqft,
-        receivedSqft,
-        poExpectedCents,
-        invoicedCents,
-      });
-      const saved = matchByInvId.get(inv.id);
-      const supCode = (inv.supplierCode ?? "").toUpperCase();
-
-      return {
-        supplierInvoiceId: inv.id,
-        invoiceNumber: inv.vendorInvoiceNumber,
-        invoiceDate: inv.invoiceDate ?? inv.createdAt.toISOString().slice(0, 10),
-        dueDate: inv.paymentDueDate ?? null,
-        supplierCode: supCode,
-        supplierName: supplierByCode.get(supCode) ?? inv.supplierName ?? supCode,
-        matchStatus: computedStatus,
-        payableStatus: saved?.payableStatus ?? "pending",
-        paidAt: saved?.paidAt ?? null,
-        overrideApprovedBy: saved?.overrideApprovedBy ?? null,
-        overrideReason: saved?.overrideReason ?? null,
-        overrideApprovedAt: saved?.overrideApprovedAt ?? null,
-        poExpectedCents,
-        invoicedCents,
-        expectedSlabs,
-        receivedSlabs,
-        expectedSqft,
-        receivedSqft,
-      };
-    });
+    .map((inv) => buildThreeWayMatchRow(inv, threeWayCtx));
 
   return {
     kpis: {

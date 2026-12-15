@@ -4,9 +4,11 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { and, eq, sql } from "drizzle-orm";
 import {
+  accountingSyncEventsTable,
   birthstonesTable,
   bundlesTable,
   clientsTable,
+  cogsEntriesTable,
   containersTable,
   db,
   ensureTenantRlsPolicies,
@@ -469,7 +471,7 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
           invoiceStatusAfterRefund: "partially_paid",
           denCode: "3.0.0",
           movementStage: 19,
-          memoCount: 1,
+          memoCount: 2,
         },
       );
     } finally {
@@ -477,6 +479,8 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
       await db.delete(quoteEditEventsTable).where(eq(quoteEditEventsTable.organizationId, org.id));
       await db.delete(paymentTransactionsTable).where(eq(paymentTransactionsTable.organizationId, org.id));
       await db.delete(movementMemosTable).where(eq(movementMemosTable.organizationId, org.id));
+      await db.delete(accountingSyncEventsTable).where(eq(accountingSyncEventsTable.organizationId, org.id));
+      await db.delete(cogsEntriesTable).where(eq(cogsEntriesTable.organizationId, org.id));
       await db.delete(salesInvoiceItemsTable).where(eq(salesInvoiceItemsTable.organizationId, org.id));
       await db.delete(salesInvoicesTable).where(eq(salesInvoicesTable.organizationId, org.id));
       await db.delete(quoteLineItemsTable).where(eq(quoteLineItemsTable.organizationId, org.id));
@@ -557,6 +561,8 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
   });
 
   it("enforces zero nullable organization_id columns across all schemas and houses identity in tenants/users", async () => {
+    // tenants.onboarding_assistant_states is intentionally user-bound before org creation
+    // and tenant-bound once the user creates their organization during Step 1.
     const nullableCols = await db.execute(sql`
       SELECT c.table_schema, c.table_name
       FROM information_schema.columns c
@@ -565,6 +571,7 @@ describe("Tenant Isolation — PostgreSQL RLS, Composite Uniques & Secondary Rou
        AND t.table_name = c.table_name
        AND t.table_type = 'BASE TABLE'
       WHERE c.table_schema NOT IN ('pg_catalog', 'information_schema', 'stripe')
+        AND NOT (c.table_schema = 'tenants' AND c.table_name = 'onboarding_assistant_states')
         AND c.column_name = 'organization_id'
         AND c.is_nullable = 'YES'
     `);

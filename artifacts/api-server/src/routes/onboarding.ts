@@ -800,28 +800,28 @@ router.get(
         missingSteps.push({
           key: "inventory",
           label: "Import Inventory",
-          href: "/onboarding",
+          href: "/onboarding?step=inventory",
         });
       }
       if (paymentConfigs.length === 0) {
         missingSteps.push({
           key: "payments",
           label: "Connect Payment Processor",
-          href: "/onboarding",
+          href: "/onboarding?step=payments",
         });
       }
       if (!org.websiteUrl?.trim() || showroomSlabs.length === 0) {
         missingSteps.push({
           key: "showroom",
           label: "Add Public Inventory to Site",
-          href: "/onboarding",
+          href: "/onboarding?step=showroom",
         });
       }
       if (memberships.length <= 1 && invitations.length === 0) {
         missingSteps.push({
           key: "team",
           label: "Invite Colleagues",
-          href: "/onboarding",
+          href: "/onboarding?step=team",
         });
       }
 

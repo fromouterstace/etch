@@ -13,6 +13,7 @@ export default tseslint.config(
       "**/src/generated/**",
       ".local/**",
       ".pythonlibs/**",
+      ".cache/**",
       "attached_assets/**",
     ],
   },

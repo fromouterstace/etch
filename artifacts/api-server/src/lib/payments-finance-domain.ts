@@ -21,6 +21,12 @@ export const DEFAULT_STONE_DENSITY_KG_PER_M3 = 2700;
 const METERS_PER_INCH = 0.0254;
 const METERS_PER_CM = 0.01;
 
+function dimensionToMeters(cm?: number | null, inches?: number | null): number {
+  if (cm != null && cm > 0) return cm * METERS_PER_CM;
+  if (inches != null && inches > 0) return inches * METERS_PER_INCH;
+  return 0;
+}
+
 export function estimateSlabWeightKg(input: {
   lengthIn?: number | null;
   widthIn?: number | null;
@@ -33,18 +39,8 @@ export function estimateSlabWeightKg(input: {
     input.densityKgPerM3 != null && input.densityKgPerM3 > 0
       ? input.densityKgPerM3
       : DEFAULT_STONE_DENSITY_KG_PER_M3;
-  const lengthM =
-    input.lengthCm != null && input.lengthCm > 0
-      ? input.lengthCm * METERS_PER_CM
-      : input.lengthIn != null && input.lengthIn > 0
-        ? input.lengthIn * METERS_PER_INCH
-        : 0;
-  const widthM =
-    input.widthCm != null && input.widthCm > 0
-      ? input.widthCm * METERS_PER_CM
-      : input.widthIn != null && input.widthIn > 0
-        ? input.widthIn * METERS_PER_INCH
-        : 0;
+  const lengthM = dimensionToMeters(input.lengthCm, input.lengthIn);
+  const widthM = dimensionToMeters(input.widthCm, input.widthIn);
   const thicknessM =
     input.thicknessCm != null && input.thicknessCm > 0
       ? input.thicknessCm * METERS_PER_CM
@@ -90,7 +86,7 @@ export function allocateCentsExact(totalCents: number, weights: number[]): numbe
     return { idx, floor, rem: raw - floor };
   });
 
-  let remaining = absTotal - exact.reduce((s, e) => s + e.floor, 0);
+  const remaining = absTotal - exact.reduce((s, e) => s + e.floor, 0);
   const byRem = [...exact].sort((a, b) => b.rem - a.rem || a.idx - b.idx);
   for (let i = 0; i < remaining; i++) {
     byRem[i % byRem.length]!.floor += 1;
@@ -143,6 +139,70 @@ export interface SlabLandedAllocation {
   landedCostPerSqftCents: number;
 }
 
+function normalizeOrderCostBuckets(costs: Partial<OrderCostBucketsCents>): OrderCostBucketsCents {
+  return {
+    supplier_invoice: Math.round(costs.supplier_invoice ?? 0),
+    duty: Math.round(costs.duty ?? 0),
+    customs: Math.round(costs.customs ?? 0),
+    brokerage: Math.round(costs.brokerage ?? 0),
+    ocean_freight: Math.round(costs.ocean_freight ?? 0),
+    drayage: Math.round(costs.drayage ?? 0),
+    trucking: Math.round(costs.trucking ?? 0),
+    delivery: Math.round(costs.delivery ?? 0),
+  };
+}
+
+function hasExactDirectSupplierCosts(slabs: SlabLandedInput[], supplierInvoiceCents: number): boolean {
+  if (slabs.length === 0) return false;
+  const allDirect = slabs.every(
+    (s) => s.directSupplierCents != null && Number.isInteger(s.directSupplierCents) && s.directSupplierCents >= 0,
+  );
+  if (!allDirect) return false;
+  return slabs.reduce((sum, s) => sum + (s.directSupplierCents ?? 0), 0) === supplierInvoiceCents;
+}
+
+function buildSlabLandedAllocation(
+  s: SlabLandedInput,
+  idx: number,
+  resolvedWeight: { weightKg: number; isEstimated: boolean },
+  perTypeAlloc: Record<CostSplitType, number[]>,
+  settings: Record<CostSplitType, CostSplitMethod>,
+  costTypes: CostSplitType[],
+): SlabLandedAllocation {
+  const byCostType: OrderCostBucketsCents = {
+    supplier_invoice: perTypeAlloc.supplier_invoice[idx] ?? 0,
+    duty: perTypeAlloc.duty[idx] ?? 0,
+    customs: perTypeAlloc.customs[idx] ?? 0,
+    brokerage: perTypeAlloc.brokerage[idx] ?? 0,
+    ocean_freight: perTypeAlloc.ocean_freight[idx] ?? 0,
+    drayage: perTypeAlloc.drayage[idx] ?? 0,
+    trucking: perTypeAlloc.trucking[idx] ?? 0,
+    delivery: perTypeAlloc.delivery[idx] ?? 0,
+  };
+  let sqftAllocatedCents = 0;
+  let weightAllocatedCents = 0;
+  for (const ct of costTypes) {
+    const amt = byCostType[ct];
+    if (settings[ct] === "weight") weightAllocatedCents += amt;
+    else sqftAllocatedCents += amt;
+  }
+  const totalLandedCents = sqftAllocatedCents + weightAllocatedCents;
+  const landedCostPerSqftCents = s.sqft > 0 ? Math.round(totalLandedCents / s.sqft) : 0;
+  return {
+    slabId: s.slabId,
+    qbrSlabId: s.qbrSlabId,
+    bundleId: s.bundleId,
+    sqft: s.sqft,
+    weightKg: resolvedWeight.weightKg,
+    isEstimatedWeight: resolvedWeight.isEstimated,
+    byCostType,
+    sqftAllocatedCents,
+    weightAllocatedCents,
+    totalLandedCents,
+    landedCostPerSqftCents,
+  };
+}
+
 export function allocateOrderLandedCosts(input: {
   slabs: SlabLandedInput[];
   costs: Partial<OrderCostBucketsCents>;
@@ -160,28 +220,13 @@ export function allocateOrderLandedCosts(input: {
     ...DEFAULT_COST_SPLIT_SETTINGS,
     ...(input.splitSettings ?? {}),
   };
-  const costs: OrderCostBucketsCents = {
-    supplier_invoice: Math.round(input.costs.supplier_invoice ?? 0),
-    duty: Math.round(input.costs.duty ?? 0),
-    customs: Math.round(input.costs.customs ?? 0),
-    brokerage: Math.round(input.costs.brokerage ?? 0),
-    ocean_freight: Math.round(input.costs.ocean_freight ?? 0),
-    drayage: Math.round(input.costs.drayage ?? 0),
-    trucking: Math.round(input.costs.trucking ?? 0),
-    delivery: Math.round(input.costs.delivery ?? 0),
-  };
-
+  const costs = normalizeOrderCostBuckets(input.costs);
   const resolvedWeights = input.slabs.map((s) => resolveSlabWeight(s));
   const sqftWeights = input.slabs.map((s) => Math.max(0, s.sqft));
   const kgWeights = resolvedWeights.map((w) => Math.max(0, w.weightKg));
-
   const costTypes = Object.keys(DEFAULT_COST_SPLIT_SETTINGS) as CostSplitType[];
   const perTypeAlloc = {} as Record<CostSplitType, number[]>;
-
-  const hasAllDirectSupplier =
-    input.slabs.length > 0 &&
-    input.slabs.every((s) => s.directSupplierCents != null && Number.isInteger(s.directSupplierCents) && s.directSupplierCents >= 0) &&
-    input.slabs.reduce((sum, s) => sum + (s.directSupplierCents ?? 0), 0) === costs.supplier_invoice;
+  const hasAllDirectSupplier = hasExactDirectSupplierCosts(input.slabs, costs.supplier_invoice);
 
   for (const ct of costTypes) {
     if (ct === "supplier_invoice" && hasAllDirectSupplier) {
@@ -192,40 +237,9 @@ export function allocateOrderLandedCosts(input: {
     perTypeAlloc[ct] = allocateCentsExact(costs[ct], method === "weight" ? kgWeights : sqftWeights);
   }
 
-  const slabs: SlabLandedAllocation[] = input.slabs.map((s, idx) => {
-    const byCostType: OrderCostBucketsCents = {
-      supplier_invoice: perTypeAlloc.supplier_invoice[idx] ?? 0,
-      duty: perTypeAlloc.duty[idx] ?? 0,
-      customs: perTypeAlloc.customs[idx] ?? 0,
-      brokerage: perTypeAlloc.brokerage[idx] ?? 0,
-      ocean_freight: perTypeAlloc.ocean_freight[idx] ?? 0,
-      drayage: perTypeAlloc.drayage[idx] ?? 0,
-      trucking: perTypeAlloc.trucking[idx] ?? 0,
-      delivery: perTypeAlloc.delivery[idx] ?? 0,
-    };
-    let sqftAllocatedCents = 0;
-    let weightAllocatedCents = 0;
-    for (const ct of costTypes) {
-      const amt = byCostType[ct];
-      if (settings[ct] === "weight") weightAllocatedCents += amt;
-      else sqftAllocatedCents += amt;
-    }
-    const totalLandedCents = sqftAllocatedCents + weightAllocatedCents;
-    const landedCostPerSqftCents = s.sqft > 0 ? Math.round(totalLandedCents / s.sqft) : 0;
-    return {
-      slabId: s.slabId,
-      qbrSlabId: s.qbrSlabId,
-      bundleId: s.bundleId,
-      sqft: s.sqft,
-      weightKg: resolvedWeights[idx]!.weightKg,
-      isEstimatedWeight: resolvedWeights[idx]!.isEstimated,
-      byCostType,
-      sqftAllocatedCents,
-      weightAllocatedCents,
-      totalLandedCents,
-      landedCostPerSqftCents,
-    };
-  });
+  const slabs = input.slabs.map((s, idx) =>
+    buildSlabLandedAllocation(s, idx, resolvedWeights[idx]!, perTypeAlloc, settings, costTypes),
+  );
 
   const totalLandedCents = costTypes.reduce((sum, ct) => sum + costs[ct], 0);
   const totalSqft = Math.round(input.slabs.reduce((s, x) => s + x.sqft, 0) * 100) / 100;
@@ -306,6 +320,14 @@ export interface AgingSummary {
 
 const MS_PER_DAY = 86_400_000;
 
+function addOverdueBucket(out: AgingSummary, daysPastDue: number, bal: number): void {
+  out.overdueCents += bal;
+  if (daysPastDue <= 30) out.bucket0To30Cents += bal;
+  else if (daysPastDue <= 60) out.bucket31To60Cents += bal;
+  else if (daysPastDue <= 90) out.bucket61To90Cents += bal;
+  else out.bucket90PlusCents += bal;
+}
+
 export function computeAgingBuckets(items: AgingItemInput[], asOf: Date): AgingSummary {
   const out: AgingSummary = {
     dueCents: 0,
@@ -327,11 +349,7 @@ export function computeAgingBuckets(items: AgingItemInput[], asOf: Date): AgingS
       out.dueCents += bal;
       out.bucket0To30Cents += bal;
     } else {
-      out.overdueCents += bal;
-      if (daysPastDue <= 30) out.bucket0To30Cents += bal;
-      else if (daysPastDue <= 60) out.bucket31To60Cents += bal;
-      else if (daysPastDue <= 90) out.bucket61To90Cents += bal;
-      else out.bucket90PlusCents += bal;
+      addOverdueBucket(out, daysPastDue, bal);
     }
   }
   return out;

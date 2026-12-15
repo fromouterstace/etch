@@ -79,6 +79,202 @@ function initialTabFromUrl(): FinanceTab {
   return "money_in";
 }
 
+function computeMoneyInMetrics(scoped: SalesQuote[]) {
+  const invoices = scoped.filter((q) => q.invoiceCode || q.paidAt);
+  const paid = scoped.filter((q) => q.paidAt);
+  const cancelled = scoped.filter(isCancelled);
+  const inflight = invoices.filter((q) => !q.paidAt && !isCancelled(q));
+  const success = invoices.length ? (paid.length / invoices.length) * 100 : 0;
+  const avgPay = paid.length ? paid.reduce((a, q) => a + q.totalAmount, 0) / paid.length : 0;
+  const age = inflight.length
+    ? inflight.reduce((a, q) => a + differenceInDays(new Date(), new Date(q.createdAt)), 0) / inflight.length
+    : 0;
+  const mtd = totals(scoped.filter((q) => !isCancelled(q)));
+  const act = totals(paid);
+  return { invoices, paid, cancelled, inflight, success, avgPay, age, mtd, act };
+}
+
+function TotalsRow({ label, tone }: { label: string; tone: ReturnType<typeof totals> }) {
+  return (
+    <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+      <Tile tone="red" icon={Percent} label="Discounts" value={money(tone.disc)} />
+      <Tile tone="green" icon={Receipt} label="Gross Revenue" value={money(tone.gross)} />
+      <Tile tone="gray" icon={Calculator} label="Tax" value={money(tone.tax)} sub="8.25%" />
+      <Tile tone="orange" icon={Wallet} label="Processing Fees" value={money(tone.fees)} sub={"2.9% + $0.30 · " + label} />
+      <Tile tone="teal" icon={RefreshCcw} label="Net Revenue" value={money(tone.net)} />
+    </div>
+  );
+}
+
+function GoalBar({
+  name,
+  type,
+  cur,
+  target,
+  display,
+  span,
+  onDel,
+}: {
+  name: string;
+  type: string;
+  cur: number;
+  target: number;
+  display: string;
+  span: string;
+  onDel?: () => void;
+}) {
+  const pct = target ? (cur / target) * 100 : 0;
+  return (
+    <div className="py-3" data-testid={"goal-" + name.toLowerCase().replace(/\s+/g, "-")}>
+      <div className="flex items-center justify-between text-sm mb-2 gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-foreground/80">{name}</span>
+          <span className="text-[10.5px] font-semibold bg-secondary border border-border px-2 py-0.5 rounded-md">{type}</span>
+          <span className="text-xs text-muted-foreground">{span}</span>
+        </div>
+        <div className="flex items-center gap-2 text-xs tnum">
+          <span className="text-muted-foreground">{display}</span>
+          <span className="text-green-600 font-semibold">({pct.toFixed(0)}%)</span>
+          {onDel && <button data-testid="button-delete-goal" onClick={onDel} className="text-muted-foreground hover:text-red-600"><Trash2 className="w-3.5 h-3.5" /></button>}
+        </div>
+      </div>
+      <div className="h-2 rounded-full bg-rose-100 overflow-hidden"><div className="h-full bg-rose-300 rounded-full transition-all duration-700" style={{ width: Math.min(100, pct) + "%" }} /></div>
+    </div>
+  );
+}
+
+function FinanceTabPanels({
+  canViewFinance,
+  financeQueryParams,
+  canApproveOverride,
+}: {
+  canViewFinance: boolean;
+  financeQueryParams: string;
+  canApproveOverride: boolean;
+}) {
+  if (!canViewFinance) return null;
+  return (
+    <>
+      <TabsContent value="true_cost" className="mt-5">
+        <TrueCostTab queryParams={financeQueryParams} />
+      </TabsContent>
+      <TabsContent value="variance" className="mt-5">
+        <VarianceMatchingTab queryParams={financeQueryParams} canApproveOverride={canApproveOverride} />
+      </TabsContent>
+      <TabsContent value="books" className="mt-5">
+        <BooksTab queryParams={financeQueryParams} />
+      </TabsContent>
+    </>
+  );
+}
+
+function GoalPerformanceSection({
+  gPeriod,
+  setGPeriod,
+  gScoped,
+  gCount,
+  gRev,
+  span,
+  goals,
+  setGoals,
+  onOpenSet,
+  onOpenAdd,
+}: {
+  gPeriod: Period;
+  setGPeriod: (p: Period) => void;
+  gScoped: SalesQuote[];
+  gCount: number;
+  gRev: number;
+  span: string;
+  goals: Goals;
+  setGoals: (g: Goals) => void;
+  onOpenSet: () => void;
+  onOpenAdd: () => void;
+}) {
+  return (
+    <section className="bg-card border border-border rounded-xl p-5 rise">
+      <PageHeader icon={Target} title="Invoice Performance" kicker="Invoice goals and progress">
+        <Select value={gPeriod} onValueChange={(v) => setGPeriod(v as Period)}>
+          <SelectTrigger data-testid="select-goal-period" className="w-[150px] rounded-lg"><SelectValue /></SelectTrigger>
+          <SelectContent>{(Object.keys(PERIODS) as Period[]).map((p) => <SelectItem key={p} value={p}>{PERIODS[p]}</SelectItem>)}</SelectContent>
+        </Select>
+        <Button data-testid="button-set-goals" variant="outline" className="rounded-lg" onClick={onOpenSet}><Settings2 className="w-4 h-4" />Set Goals</Button>
+        <Button data-testid="button-add-goal" variant="outline" className="rounded-lg" onClick={onOpenAdd}><Plus className="w-4 h-4" />Add Goal</Button>
+      </PageHeader>
+      <GoalBar name="Invoice Count Goal" type="Count" cur={gCount} target={goals.count} display={gCount + " / " + goals.count} span={span} />
+      <GoalBar name="Invoice Revenue Goal" type="Revenue" cur={gRev} target={goals.revenue} display={money(gRev) + " / " + money(goals.revenue)} span={span} />
+      <div className="border-t border-border mt-2 pt-3">
+        <div className="text-sm text-muted-foreground mb-1">Custom Goals</div>
+        {goals.custom.length === 0 ? (
+          <p className="text-xs text-muted-foreground py-2">No custom goals yet. Add a team bonus or rep target.</p>
+        ) : goals.custom.map((g) => {
+          const cur = g.type === "Count" ? gCount : gRev;
+          return <GoalBar key={g.id} name={g.name} type={g.type} cur={cur} target={g.target} display={g.type === "Count" ? cur + " / " + g.target : money(cur) + " / " + money(g.target)} span={span} onDel={() => setGoals({ ...goals, custom: goals.custom.filter((x) => x.id !== g.id) })} />;
+        })}
+      </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4">
+        <Tile tone="mint" label="Completed" value={gScoped.filter((q) => q.paidAt).length} />
+        <Tile tone="amber" label="In Flight" value={gScoped.filter((q) => q.invoiceCode && !q.paidAt).length} />
+        <Tile tone="orange" label="Outstanding" value={money(gScoped.filter((q) => q.invoiceCode && !q.paidAt).reduce((a, q) => a + q.totalAmount, 0))} />
+        <Tile tone="lavender" label="Avg Invoice" value={money(gScoped.length ? gRev / gScoped.length : 0)} />
+      </div>
+    </section>
+  );
+}
+
+function FinanceTabTriggers({ canViewFinance }: { canViewFinance: boolean }) {
+  return (
+    <TabsList className="grid w-full max-w-2xl grid-cols-2 sm:grid-cols-4">
+      <TabsTrigger value="money_in">Money In</TabsTrigger>
+      {canViewFinance && <TabsTrigger value="true_cost">Landed Cost</TabsTrigger>}
+      {canViewFinance && <TabsTrigger value="variance">Variance &amp; Matching</TabsTrigger>}
+      {canViewFinance && <TabsTrigger value="books">Books</TabsTrigger>}
+    </TabsList>
+  );
+}
+
+function GoalDialogs({
+  setOpen,
+  setSetOpen,
+  draft,
+  setDraft,
+  addOpen,
+  setAddOpen,
+  ng,
+  setNg,
+  goals,
+  setGoals,
+}: {
+  setOpen: boolean;
+  setSetOpen: (v: boolean) => void;
+  draft: { count: string; revenue: string };
+  setDraft: (d: { count: string; revenue: string }) => void;
+  addOpen: boolean;
+  setAddOpen: (v: boolean) => void;
+  ng: { name: string; type: "Count" | "Revenue"; target: string };
+  setNg: (v: { name: string; type: "Count" | "Revenue"; target: string }) => void;
+  goals: Goals;
+  setGoals: (g: Goals) => void;
+}) {
+  return (
+    <>
+      <Dialog open={setOpen} onOpenChange={setSetOpen}><DialogContent className="rounded-xl max-w-sm">
+        <DialogHeader><DialogTitle>Set Goals</DialogTitle></DialogHeader>
+        <div className="space-y-3"><div><Label>Invoice count goal</Label><Input data-testid="input-goal-count" type="number" min={1} value={draft.count} onChange={(e) => setDraft({ ...draft, count: e.target.value })} /></div>
+          <div><Label>Invoice revenue goal ($)</Label><Input data-testid="input-goal-revenue" type="number" min={1} value={draft.revenue} onChange={(e) => setDraft({ ...draft, revenue: e.target.value })} /></div></div>
+        <DialogFooter><Button variant="outline" onClick={() => setSetOpen(false)}>Cancel</Button><Button data-testid="button-save-goals" onClick={() => { setGoals({ ...goals, count: Number(draft.count) || 1, revenue: Number(draft.revenue) || 1 }); setSetOpen(false); }}>Save</Button></DialogFooter>
+      </DialogContent></Dialog>
+      <Dialog open={addOpen} onOpenChange={setAddOpen}><DialogContent className="rounded-xl max-w-sm">
+        <DialogHeader><DialogTitle>Add Goal</DialogTitle></DialogHeader>
+        <div className="space-y-3"><div><Label>Name</Label><Input data-testid="input-goal-name" value={ng.name} onChange={(e) => setNg({ ...ng, name: e.target.value })} placeholder="Team Bonus" /></div>
+          <div><Label>Type</Label><Select value={ng.type} onValueChange={(v) => setNg({ ...ng, type: v as "Count" | "Revenue" })}><SelectTrigger data-testid="select-goal-type"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="Revenue">Revenue</SelectItem><SelectItem value="Count">Count</SelectItem></SelectContent></Select></div>
+          <div><Label>Target</Label><Input data-testid="input-goal-target" type="number" min={1} value={ng.target} onChange={(e) => setNg({ ...ng, target: e.target.value })} /></div></div>
+        <DialogFooter><Button variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button><Button data-testid="button-save-goal" disabled={!ng.name || !Number(ng.target)} onClick={() => { setGoals({ ...goals, custom: [...goals.custom, { id: String(Date.now()), name: ng.name, type: ng.type, target: Number(ng.target) }] }); setNg({ name: "", type: "Revenue", target: "" }); setAddOpen(false); }}>Add</Button></DialogFooter>
+      </DialogContent></Dialog>
+    </>
+  );
+}
+
 export default function Payments() {
   const { organization } = useOperator();
   const orgId = organization?.id ?? null;
@@ -134,15 +330,10 @@ export default function Payments() {
     });
   };
   const scoped = useMemo(() => inPeriod(period), [data, period, customFrom, customTo]);
-  const invoices = scoped.filter((q) => q.invoiceCode || q.paidAt);
-  const paid = scoped.filter((q) => q.paidAt);
-  const cancelled = scoped.filter(isCancelled);
-  const inflight = invoices.filter((q) => !q.paidAt && !isCancelled(q));
-  const success = invoices.length ? (paid.length / invoices.length) * 100 : 0;
-  const avgPay = paid.length ? paid.reduce((a, q) => a + q.totalAmount, 0) / paid.length : 0;
-  const age = inflight.length ? inflight.reduce((a, q) => a + differenceInDays(new Date(), new Date(q.createdAt)), 0) / inflight.length : 0;
-  const mtd = totals(scoped.filter((q) => !isCancelled(q)));
-  const act = totals(paid);
+  const { invoices, paid, cancelled, inflight, success, avgPay, age, mtd, act } = useMemo(
+    () => computeMoneyInMetrics(scoped),
+    [scoped],
+  );
   const gScoped = inPeriod(gPeriod).filter((q) => !isCancelled(q));
   const gCount = gScoped.filter((q) => q.invoiceCode || q.paidAt).length;
   const gRev = gScoped.reduce((a, q) => a + q.totalAmount, 0);
@@ -175,37 +366,6 @@ export default function Payments() {
     a.href = URL.createObjectURL(blob);
     a.download = "tcf-invoices-" + period + ".csv";
     a.click();
-  };
-
-  const Row = ({ label, tone }: { label: string; tone: ReturnType<typeof totals> }) => (
-    <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-      <Tile tone="red" icon={Percent} label="Discounts" value={money(tone.disc)} />
-      <Tile tone="green" icon={Receipt} label="Gross Revenue" value={money(tone.gross)} />
-      <Tile tone="gray" icon={Calculator} label="Tax" value={money(tone.tax)} sub="8.25%" />
-      <Tile tone="orange" icon={Wallet} label="Processing Fees" value={money(tone.fees)} sub={"2.9% + $0.30 · " + label} />
-      <Tile tone="teal" icon={RefreshCcw} label="Net Revenue" value={money(tone.net)} />
-    </div>
-  );
-
-  const Bar = ({ name, type, cur, target, display, onDel }: { name: string; type: string; cur: number; target: number; display: string; onDel?: () => void }) => {
-    const pct = target ? (cur / target) * 100 : 0;
-    return (
-      <div className="py-3" data-testid={"goal-" + name.toLowerCase().replace(/\s+/g, "-")}>
-        <div className="flex items-center justify-between text-sm mb-2 gap-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-foreground/80">{name}</span>
-            <span className="text-[10.5px] font-semibold bg-secondary border border-border px-2 py-0.5 rounded-md">{type}</span>
-            <span className="text-xs text-muted-foreground">{span}</span>
-          </div>
-          <div className="flex items-center gap-2 text-xs tnum">
-            <span className="text-muted-foreground">{display}</span>
-            <span className="text-green-600 font-semibold">({pct.toFixed(0)}%)</span>
-            {onDel && <button data-testid="button-delete-goal" onClick={onDel} className="text-muted-foreground hover:text-red-600"><Trash2 className="w-3.5 h-3.5" /></button>}
-          </div>
-        </div>
-        <div className="h-2 rounded-full bg-rose-100 overflow-hidden"><div className="h-full bg-rose-300 rounded-full transition-all duration-700" style={{ width: Math.min(100, pct) + "%" }} /></div>
-      </div>
-    );
   };
 
   if (isError) return <ErrorState onRetry={() => refetch()} msg={errMsg(error)} />;
@@ -244,12 +404,7 @@ export default function Payments() {
         </PageHeader>
 
         <Tabs value={activeTab} onValueChange={(v) => handleTabChange(v as FinanceTab)} className="mt-4">
-          <TabsList className="grid w-full max-w-2xl grid-cols-2 sm:grid-cols-4">
-            <TabsTrigger value="money_in">Money In</TabsTrigger>
-            {canViewFinance && <TabsTrigger value="true_cost">Landed Cost</TabsTrigger>}
-            {canViewFinance && <TabsTrigger value="variance">Variance &amp; Matching</TabsTrigger>}
-            {canViewFinance && <TabsTrigger value="books">Books</TabsTrigger>}
-          </TabsList>
+          <FinanceTabTriggers canViewFinance={canViewFinance} />
 
           <TabsContent value="money_in" className="space-y-6 mt-5">
             {isLoading ? <TableSkeleton rows={4} /> : (
@@ -271,77 +426,51 @@ export default function Payments() {
                   <div className="text-sm font-semibold mb-3 flex items-center gap-1.5">
                     <TrendingUp className="w-4 h-4" />MTD Totals <span className="text-xs font-normal text-muted-foreground">(All invoices in {PERIODS[period]})</span>
                   </div>
-                  <Row label="all" tone={mtd} />
+                  <TotalsRow label="all" tone={mtd} />
                 </div>
                 <div className="mt-5">
                   <div className="text-sm font-semibold mb-3 flex items-center gap-1.5">
                     <TrendingUp className="w-4 h-4" />MTD Actuals <span className="text-xs font-normal text-muted-foreground">(Collected from paid invoices in {PERIODS[period]})</span>
                   </div>
-                  <Row label="paid" tone={act} />
+                  <TotalsRow label="paid" tone={act} />
                 </div>
               </>
             )}
 
-            <section className="bg-card border border-border rounded-xl p-5 rise">
-              <PageHeader icon={Target} title="Invoice Performance" kicker="Invoice goals and progress">
-                <Select value={gPeriod} onValueChange={(v) => setGPeriod(v as Period)}>
-                  <SelectTrigger data-testid="select-goal-period" className="w-[150px] rounded-lg"><SelectValue /></SelectTrigger>
-                  <SelectContent>{(Object.keys(PERIODS) as Period[]).map((p) => <SelectItem key={p} value={p}>{PERIODS[p]}</SelectItem>)}</SelectContent>
-                </Select>
-                <Button data-testid="button-set-goals" variant="outline" className="rounded-lg" onClick={() => { setDraft({ count: String(goals.count), revenue: String(goals.revenue) }); setSetOpen(true); }}><Settings2 className="w-4 h-4" />Set Goals</Button>
-                <Button data-testid="button-add-goal" variant="outline" className="rounded-lg" onClick={() => setAddOpen(true)}><Plus className="w-4 h-4" />Add Goal</Button>
-              </PageHeader>
-              <Bar name="Invoice Count Goal" type="Count" cur={gCount} target={goals.count} display={gCount + " / " + goals.count} />
-              <Bar name="Invoice Revenue Goal" type="Revenue" cur={gRev} target={goals.revenue} display={money(gRev) + " / " + money(goals.revenue)} />
-              <div className="border-t border-border mt-2 pt-3">
-                <div className="text-sm text-muted-foreground mb-1">Custom Goals</div>
-                {goals.custom.length === 0 ? (
-                  <p className="text-xs text-muted-foreground py-2">No custom goals yet. Add a team bonus or rep target.</p>
-                ) : goals.custom.map((g) => {
-                  const cur = g.type === "Count" ? gCount : gRev;
-                  return <Bar key={g.id} name={g.name} type={g.type} cur={cur} target={g.target} display={g.type === "Count" ? cur + " / " + g.target : money(cur) + " / " + money(g.target)} onDel={() => setGoals({ ...goals, custom: goals.custom.filter((x) => x.id !== g.id) })} />;
-                })}
-              </div>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4">
-                <Tile tone="mint" label="Completed" value={gScoped.filter((q) => q.paidAt).length} />
-                <Tile tone="amber" label="In Flight" value={gScoped.filter((q) => q.invoiceCode && !q.paidAt).length} />
-                <Tile tone="orange" label="Outstanding" value={money(gScoped.filter((q) => q.invoiceCode && !q.paidAt).reduce((a, q) => a + q.totalAmount, 0))} />
-                <Tile tone="lavender" label="Avg Invoice" value={money(gScoped.length ? gRev / gScoped.length : 0)} />
-              </div>
-            </section>
+            <GoalPerformanceSection
+              gPeriod={gPeriod}
+              setGPeriod={setGPeriod}
+              gScoped={gScoped}
+              gCount={gCount}
+              gRev={gRev}
+              span={span}
+              goals={goals}
+              setGoals={setGoals}
+              onOpenSet={() => { setDraft({ count: String(goals.count), revenue: String(goals.revenue) }); setSetOpen(true); }}
+              onOpenAdd={() => setAddOpen(true)}
+            />
           </TabsContent>
 
-          {canViewFinance && (
-            <TabsContent value="true_cost" className="mt-5">
-              <TrueCostTab queryParams={financeQueryParams} />
-            </TabsContent>
-          )}
-          {canViewFinance && (
-            <TabsContent value="variance" className="mt-5">
-              <VarianceMatchingTab queryParams={financeQueryParams} canApproveOverride={canApproveOverride} />
-            </TabsContent>
-          )}
-          {canViewFinance && (
-            <TabsContent value="books" className="mt-5">
-              <BooksTab queryParams={financeQueryParams} />
-            </TabsContent>
-          )}
+          <FinanceTabPanels
+            canViewFinance={canViewFinance}
+            financeQueryParams={financeQueryParams}
+            canApproveOverride={canApproveOverride}
+          />
         </Tabs>
       </section>
 
-      <Dialog open={setOpen} onOpenChange={setSetOpen}><DialogContent className="rounded-xl max-w-sm">
-        <DialogHeader><DialogTitle>Set Goals</DialogTitle></DialogHeader>
-        <div className="space-y-3"><div><Label>Invoice count goal</Label><Input data-testid="input-goal-count" type="number" min={1} value={draft.count} onChange={(e) => setDraft({ ...draft, count: e.target.value })} /></div>
-          <div><Label>Invoice revenue goal ($)</Label><Input data-testid="input-goal-revenue" type="number" min={1} value={draft.revenue} onChange={(e) => setDraft({ ...draft, revenue: e.target.value })} /></div></div>
-        <DialogFooter><Button variant="outline" onClick={() => setSetOpen(false)}>Cancel</Button><Button data-testid="button-save-goals" onClick={() => { setGoals({ ...goals, count: Number(draft.count) || 1, revenue: Number(draft.revenue) || 1 }); setSetOpen(false); }}>Save</Button></DialogFooter>
-      </DialogContent></Dialog>
-      <Dialog open={addOpen} onOpenChange={setAddOpen}><DialogContent className="rounded-xl max-w-sm">
-        <DialogHeader><DialogTitle>Add Goal</DialogTitle></DialogHeader>
-        <div className="space-y-3"><div><Label>Name</Label><Input data-testid="input-goal-name" value={ng.name} onChange={(e) => setNg({ ...ng, name: e.target.value })} placeholder="Team Bonus" /></div>
-          <div><Label>Type</Label><Select value={ng.type} onValueChange={(v) => setNg({ ...ng, type: v as "Count" | "Revenue" })}><SelectTrigger data-testid="select-goal-type"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="Revenue">Revenue</SelectItem><SelectItem value="Count">Count</SelectItem></SelectContent></Select></div>
-          <div><Label>Target</Label><Input data-testid="input-goal-target" type="number" min={1} value={ng.target} onChange={(e) => setNg({ ...ng, target: e.target.value })} /></div></div>
-        <DialogFooter><Button variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button><Button data-testid="button-save-goal" disabled={!ng.name || !Number(ng.target)} onClick={() => { setGoals({ ...goals, custom: [...goals.custom, { id: String(Date.now()), name: ng.name, type: ng.type, target: Number(ng.target) }] }); setNg({ name: "", type: "Revenue", target: "" }); setAddOpen(false); }}>Add</Button></DialogFooter>
-      </DialogContent></Dialog>
+      <GoalDialogs
+        setOpen={setOpen}
+        setSetOpen={setSetOpen}
+        draft={draft}
+        setDraft={setDraft}
+        addOpen={addOpen}
+        setAddOpen={setAddOpen}
+        ng={ng}
+        setNg={setNg}
+        goals={goals}
+        setGoals={setGoals}
+      />
     </div>
   );
 }

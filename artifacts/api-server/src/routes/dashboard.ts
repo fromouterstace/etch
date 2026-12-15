@@ -592,7 +592,7 @@ router.get("/dens/map", async (req, res, next) => {
     const slabWhereClauses = [
       eq(slabsTable.organizationId, orgId),
       eq(slabsTable.status, 1),
-      gte(slabsTable.movementStage, 8),
+      gte(slabsTable.movementStage, 7),
     ];
     if (parsed.data.warehouseId !== undefined) {
       slabWhereClauses.push(eq(slabsTable.whId, parsed.data.warehouseId));

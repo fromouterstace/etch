@@ -8,6 +8,7 @@ import {
   appSettingsTable,
   db,
   emailProviderConfigsTable,
+  onboardingAssistantStatesTable,
   organizationFacilitiesTable,
   organizationInvitationsTable,
   organizationMembershipsTable,
@@ -302,6 +303,30 @@ describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff In
       assert.equal(authBody.organization?.id, createdOrgId);
       assert.equal(authBody.membership?.role, "member");
 
+      await db
+        .insert(onboardingAssistantStatesTable)
+        .values({
+          userId: ownerSession.userId,
+          organizationId: createdOrgId,
+          currentStep: "complete",
+          completedSteps: ["intro", "terms"],
+          data: {
+            acceptedPolicies: ["terms_of_use", "gdpr", "ccpa", "own_your_data"],
+            policyAcceptedAt: new Date().toISOString(),
+          },
+        })
+        .onConflictDoUpdate({
+          target: onboardingAssistantStatesTable.userId,
+          set: {
+            organizationId: createdOrgId,
+            currentStep: "complete",
+            data: {
+              acceptedPolicies: ["terms_of_use", "gdpr", "ccpa", "own_your_data"],
+              policyAcceptedAt: new Date().toISOString(),
+            },
+          },
+        });
+
       const completeRes = await fetch(`${baseUrl}/api/onboarding/complete`, {
         method: "POST",
         headers: { ...ownerSession.headers, "Content-Type": "application/json" },
@@ -310,6 +335,7 @@ describe("API Contract — Configurable Facilities, Self-Serve Signup & Staff In
       assert.equal(completeRes.status, 200);
       assert.deepEqual(await completeRes.json(), { completed: true, slug: created.organization.slug });
     } finally {
+      await db.delete(onboardingAssistantStatesTable).where(eq(onboardingAssistantStatesTable.userId, ownerSession.userId));
       if (createdOrgId != null) {
         await db.delete(organizationInvitationsTable).where(eq(organizationInvitationsTable.organizationId, createdOrgId));
         await db.delete(organizationMembershipsTable).where(eq(organizationMembershipsTable.organizationId, createdOrgId));

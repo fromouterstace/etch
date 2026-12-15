@@ -373,6 +373,7 @@ async function main() {
            AND t.table_name = c.table_name
            AND t.table_type = 'BASE TABLE'
           WHERE c.table_schema NOT IN ('pg_catalog', 'information_schema', 'stripe')
+            AND NOT (c.table_schema = 'tenants' AND c.table_name = 'onboarding_assistant_states')
             AND c.column_name = 'organization_id'
             AND c.is_nullable = 'YES') AS nullable_org_id_columns,
         (SELECT COUNT(*) FROM pg_constraint

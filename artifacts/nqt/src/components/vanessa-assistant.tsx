@@ -29,6 +29,73 @@ const checklistSteps = [
   ["terms", "Policies"],
 ] as const;
 
+type AssistantMessage = { id: string; role: "assistant" | "user"; content: string; createdAt: string };
+
+function ChecklistBadge({ status }: { status: string }) {
+  const tone =
+    status === "Complete"
+      ? "text-[#52745d]"
+      : status === "Skipped"
+        ? "text-[#9a7758]"
+        : status === "Current"
+          ? "font-semibold text-[#31493d]"
+          : "text-[#9a9a8e]";
+  return <span className={tone}>{status}</span>;
+}
+
+function buildChecklist(
+  assistantState: { completedSteps: string[]; skippedSteps: string[]; currentStep: string } | undefined,
+) {
+  return checklistSteps.map(([step, label]) => {
+    let status = "Remaining";
+    if (assistantState?.completedSteps.includes(step)) status = "Complete";
+    else if (assistantState?.skippedSteps.includes(step)) status = "Skipped";
+    else if (assistantState?.currentStep === step) status = "Current";
+    return { label, status };
+  });
+}
+
+function VanessaMessageList({
+  isLoading,
+  isError,
+  onRetry,
+  messages,
+  isPending,
+  silencePrompt,
+  pauseOffer,
+  paused,
+  onPause,
+  audioError,
+  error,
+}: {
+  isLoading: boolean;
+  isError: boolean;
+  onRetry: () => void;
+  messages: AssistantMessage[];
+  isPending: boolean;
+  silencePrompt: boolean;
+  pauseOffer: boolean;
+  paused: boolean;
+  onPause: () => void;
+  audioError: string;
+  error: string;
+}) {
+  return (
+    <div className="flex-1 space-y-4 overflow-y-auto px-4 py-5" aria-live="polite">
+      {isLoading && <div className="space-y-3" aria-label="Loading conversation"><div className="h-14 w-4/5 animate-pulse rounded-2xl bg-[#e8e1d4]" /><div className="h-20 w-3/5 animate-pulse rounded-2xl bg-[#e8e1d4]" /></div>}
+      {isError && <div role="alert" className="rounded-2xl border border-[#d7bd7e] bg-[#f8f0dc] p-4 text-sm text-[#6b5628]">I can’t reach the conversation yet. <button className="ml-1 font-semibold underline" onClick={onRetry}>Try again</button></div>}
+      {!isLoading && !messages.length && <div className="rounded-2xl bg-[#efe9dc] p-4 text-sm leading-6 text-[#45584f]">I can help with stone inventory, your showroom, and the next operational step. What would be useful right now?</div>}
+      {messages.map((message) => <div key={message.id} className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-6 ${message.role === "assistant" ? "bg-[#eee8dc] text-[#35483f]" : "ml-auto bg-[#dbe5dc] text-[#203b32]"}`}><p>{message.content}</p><time className="mt-1 block text-[10px] opacity-50">{new Date(message.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time></div>)}
+      {isPending && <div className="h-12 w-3/5 animate-pulse rounded-2xl bg-[#e8e1d4]" aria-label="Vanessa is responding" />}
+      {silencePrompt && !paused && <p className="text-center text-xs text-[#778277]">Still with me? Take your time.</p>}
+      {pauseOffer && !paused && <div className="rounded-xl bg-[#efe9dc] p-3 text-center text-xs text-[#667267]">Would you like to pause and resume later? <button type="button" onClick={onPause} className="ml-1 font-semibold text-[#405a48] underline underline-offset-2">Pause here</button></div>}
+      {paused && <div className="rounded-xl border border-[#c9d5c8] bg-[#edf1e8] p-3 text-xs text-[#526357]">We’ve paused here. Resume whenever you’re ready.</div>}
+      {audioError && <p role="status" className="rounded-xl border border-[#d7bd7e] bg-[#f8f0dc] p-3 text-xs text-[#6b5628]">{audioError}</p>}
+      {error && <p role="alert" className="rounded-xl border border-[#d7bd7e] bg-[#f8f0dc] p-3 text-xs text-[#6b5628]">{error}</p>}
+    </div>
+  );
+}
+
 export function VanessaAssistant() {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
@@ -37,7 +104,7 @@ export function VanessaAssistant() {
   const [pauseOffer, setPauseOffer] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [voiceId, setVoiceId] = useState<VanessaVoiceId>(() => savedVoiceId());
-  const [transientMessages, setTransientMessages] = useState<Array<{ id: string; role: "assistant" | "user"; content: string; createdAt: string }>>([]);
+  const [transientMessages, setTransientMessages] = useState<AssistantMessage[]>([]);
   const [audioError, setAudioError] = useState("");
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlRef = useRef<string | null>(null);
@@ -74,16 +141,7 @@ export function VanessaAssistant() {
     audioRef.current?.pause();
     if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
   }, []);
-  const checklist = checklistSteps.map(([step, label]) => ({
-    label,
-    status: assistantState?.completedSteps.includes(step)
-      ? "Complete"
-      : assistantState?.skippedSteps.includes(step)
-        ? "Skipped"
-        : assistantState?.currentStep === step
-          ? "Current"
-          : "Remaining",
-  }));
+  const checklist = buildChecklist(assistantState);
 
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: getGetOnboardingAssistantStateQueryKey() });
@@ -238,22 +296,23 @@ export function VanessaAssistant() {
               <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
                 {checklist.map((item) => <div key={item.label} className="flex items-center justify-between gap-2 text-[10px]">
                   <span className="truncate text-[#59685d]">{item.label}</span>
-                  <span className={item.status === "Complete" ? "text-[#52745d]" : item.status === "Skipped" ? "text-[#9a7758]" : item.status === "Current" ? "font-semibold text-[#31493d]" : "text-[#9a9a8e]"}>{item.status}</span>
+                  <ChecklistBadge status={item.status} />
                 </div>)}
               </div>
             </div>
-            <div className="flex-1 space-y-4 overflow-y-auto px-4 py-5" aria-live="polite">
-              {stateQuery.isLoading && <div className="space-y-3" aria-label="Loading conversation"><div className="h-14 w-4/5 animate-pulse rounded-2xl bg-[#e8e1d4]" /><div className="h-20 w-3/5 animate-pulse rounded-2xl bg-[#e8e1d4]" /></div>}
-              {stateQuery.isError && <div role="alert" className="rounded-2xl border border-[#d7bd7e] bg-[#f8f0dc] p-4 text-sm text-[#6b5628]">I can’t reach the conversation yet. <button className="ml-1 font-semibold underline" onClick={() => void stateQuery.refetch()}>Try again</button></div>}
-              {!stateQuery.isLoading && !messages.length && <div className="rounded-2xl bg-[#efe9dc] p-4 text-sm leading-6 text-[#45584f]">I can help with stone inventory, your showroom, and the next operational step. What would be useful right now?</div>}
-              {messages.map((message) => <div key={message.id} className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-6 ${message.role === "assistant" ? "bg-[#eee8dc] text-[#35483f]" : "ml-auto bg-[#dbe5dc] text-[#203b32]"}`}><p>{message.content}</p><time className="mt-1 block text-[10px] opacity-50">{new Date(message.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time></div>)}
-              {send.isPending && <div className="h-12 w-3/5 animate-pulse rounded-2xl bg-[#e8e1d4]" aria-label="Vanessa is responding" />}
-               {silencePrompt && !paused && <p className="text-center text-xs text-[#778277]">Still with me? Take your time.</p>}
-               {pauseOffer && !paused && <div className="rounded-xl bg-[#efe9dc] p-3 text-center text-xs text-[#667267]">Would you like to pause and resume later? <button type="button" onClick={() => void togglePause()} className="ml-1 font-semibold text-[#405a48] underline underline-offset-2">Pause here</button></div>}
-              {paused && <div className="rounded-xl border border-[#c9d5c8] bg-[#edf1e8] p-3 text-xs text-[#526357]">We’ve paused here. Resume whenever you’re ready.</div>}
-               {audioError && <p role="status" className="rounded-xl border border-[#d7bd7e] bg-[#f8f0dc] p-3 text-xs text-[#6b5628]">{audioError}</p>}
-               {error && <p role="alert" className="rounded-xl border border-[#d7bd7e] bg-[#f8f0dc] p-3 text-xs text-[#6b5628]">{error}</p>}
-            </div>
+            <VanessaMessageList
+              isLoading={stateQuery.isLoading}
+              isError={stateQuery.isError}
+              onRetry={() => void stateQuery.refetch()}
+              messages={messages}
+              isPending={send.isPending}
+              silencePrompt={silencePrompt}
+              pauseOffer={pauseOffer}
+              paused={paused}
+              onPause={() => void togglePause()}
+              audioError={audioError}
+              error={error}
+            />
             <div className="border-t border-[#ddd4c5] p-3">
               <div className="mb-2 flex gap-2 overflow-x-auto">
                 <button type="button" onClick={() => void sendMessage("Explain the stone lifecycle")} className="shrink-0 rounded-full border border-[#d4c9b5] px-3 py-1.5 text-[11px] text-[#536257] hover:bg-[#eee8dc]">Stone lifecycle</button>
