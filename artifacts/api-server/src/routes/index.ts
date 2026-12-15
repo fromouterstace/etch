@@ -15,6 +15,7 @@ import publicInventoryRouter from "./public-inventory";
 import settingsRouter from "./settings";
 import billingRouter from "./billing";
 import onboardingRouter from "./onboarding";
+import onboardingAssistantRouter from "./onboarding-assistant";
 import invitationsRouter from "./invitations";
 import superAdminRouter from "./super-admin";
 import superAdminSupportRouter from "./super-admin-support";
@@ -66,6 +67,7 @@ router.use(healthRouter);
 router.use(publicInventoryRouter);
 router.use(authRouter);
 router.use(onboardingRouter);
+router.use(onboardingAssistantRouter);
 
 // Super-admin support console requires authenticated super-admin user (independent of tenant suspension)
 router.use(superAdminSupportRouter);

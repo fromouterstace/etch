@@ -30,3 +30,4 @@ export * from "./shipment-documents";
 export * from "./bundle-photos";
 export * from "./files";
 export * from "./reports";
+export * from "./onboarding-assistant";

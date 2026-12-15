@@ -5,6 +5,231 @@
  * etch API specification for natural stone inventory and sales operations
  * OpenAPI spec version: 0.1.0
  */
+export type OnboardingAssistantStep = typeof OnboardingAssistantStep[keyof typeof OnboardingAssistantStep];
+
+
+export const OnboardingAssistantStep = {
+  intro: 'intro',
+  inventory: 'inventory',
+  review: 'review',
+  warehouse: 'warehouse',
+  distribution: 'distribution',
+  showroom: 'showroom',
+  payments: 'payments',
+  terms: 'terms',
+  complete: 'complete',
+} as const;
+
+export type OnboardingAssistantMessageRole = typeof OnboardingAssistantMessageRole[keyof typeof OnboardingAssistantMessageRole];
+
+
+export const OnboardingAssistantMessageRole = {
+  assistant: 'assistant',
+  user: 'user',
+} as const;
+
+export interface OnboardingAssistantMessage {
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  id: string;
+  role: OnboardingAssistantMessageRole;
+  /** @maxLength 4000 */
+  content: string;
+  createdAt: string;
+}
+
+export interface OnboardingAssistantInventoryItem {
+  /** @maxLength 160 */
+  stoneClassName: string;
+  /** @maxLength 160 */
+  speciesName: string;
+  /** @maxLength 160 */
+  finishName: string;
+  /**
+     * @minimum 1
+     * @maximum 5000
+     */
+  slabCount: number;
+  /**
+     * @minimum 1
+     * @maximum 1000
+     */
+  lengthIn: number;
+  /**
+     * @minimum 1
+     * @maximum 1000
+     */
+  widthIn: number;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  salesQuotePrice: number | null;
+  /** @maxLength 240 */
+  supplierName: string;
+  /** @maxLength 2000 */
+  notes: string;
+}
+
+export type OnboardingAssistantDataShowroomPriceVisibility = typeof OnboardingAssistantDataShowroomPriceVisibility[keyof typeof OnboardingAssistantDataShowroomPriceVisibility];
+
+
+export const OnboardingAssistantDataShowroomPriceVisibility = {
+  public: 'public',
+  hidden: 'hidden',
+  quote_only: 'quote_only',
+} as const;
+
+export type OnboardingAssistantDataAcceptedPoliciesItem = typeof OnboardingAssistantDataAcceptedPoliciesItem[keyof typeof OnboardingAssistantDataAcceptedPoliciesItem];
+
+
+export const OnboardingAssistantDataAcceptedPoliciesItem = {
+  terms_of_use: 'terms_of_use',
+  gdpr: 'gdpr',
+  ccpa: 'ccpa',
+  own_your_data: 'own_your_data',
+} as const;
+
+export interface OnboardingAssistantData {
+  /** @maxLength 100 */
+  firstName?: string;
+  /** @maxLength 100 */
+  lastName?: string;
+  /** @maxLength 320 */
+  email?: string;
+  /** @maxLength 40 */
+  phoneNumber?: string;
+  /** @maxLength 200 */
+  companyName?: string;
+  /** @maxLength 500 */
+  companyAddress?: string;
+  /** @maxLength 500 */
+  websiteUrl?: string;
+  /** @pattern ^[A-Z0-9]{3}$ */
+  roleCode?: string;
+  /** @maxLength 100 */
+  organizationSlug?: string;
+  /** @maxLength 1000 */
+  inventoryUrl?: string;
+  inventoryConsent?: boolean;
+  /**
+     * @minimum 0
+     * @maximum 1000000
+     * @nullable
+     */
+  expectedSlabCount?: number | null;
+  /** @maxLength 255 */
+  inventorySourceName?: string;
+  /** @maxLength 4000 */
+  inventorySummary?: string;
+  /** @maxItems 1000 */
+  inventoryItems?: OnboardingAssistantInventoryItem[];
+  inventoryReviewed?: boolean;
+  reviewApproved?: boolean;
+  /**
+     * @maxItems 32
+     * @items.minLength 1
+     * @items.maxLength 12
+     */
+  facilitySiteKeys?: string[];
+  /** @nullable */
+  autoDistributedAt?: string | null;
+  showroomPriceVisibility?: OnboardingAssistantDataShowroomPriceVisibility;
+  /** @maxLength 1000 */
+  showroomUrl?: string;
+  processorConnected?: boolean;
+  /** @maxLength 100 */
+  processorLabel?: string;
+  contactRequested?: boolean;
+  /** @maxLength 200 */
+  preferredContactTime?: string;
+  acceptedPolicies?: OnboardingAssistantDataAcceptedPoliciesItem[];
+  /** @nullable */
+  policyAcceptedAt?: string | null;
+}
+
+export interface OnboardingAssistantState {
+  id: number;
+  /** @nullable */
+  organizationId: number | null;
+  currentStep: OnboardingAssistantStep;
+  completedSteps: OnboardingAssistantStep[];
+  skippedSteps: OnboardingAssistantStep[];
+  data: OnboardingAssistantData;
+  /** @maxItems 60 */
+  messages: OnboardingAssistantMessage[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OnboardingAssistantRole {
+  /** @pattern ^[A-Z0-9]{3}$ */
+  roleCode: string;
+  /** @maxLength 100 */
+  name: string;
+  /**
+     * @maxLength 500
+     * @nullable
+     */
+  description: string | null;
+  sortOrder: number;
+}
+
+export interface OnboardingAddressSuggestion {
+  /** @maxLength 500 */
+  displayName: string;
+  latitude: number;
+  longitude: number;
+}
+
+export interface OnboardingAddressSuggestionsResponse {
+  /** @maxItems 5 */
+  suggestions: OnboardingAddressSuggestion[];
+  attribution: string;
+}
+
+export type OnboardingAssistantStateEnvelopeUser = {
+  /** @nullable */
+  firstName: string | null;
+  /** @nullable */
+  lastName: string | null;
+  /** @nullable */
+  email: string | null;
+};
+
+export interface OnboardingAssistantStateEnvelope {
+  state: OnboardingAssistantState;
+  user: OnboardingAssistantStateEnvelopeUser;
+}
+
+export type OnboardingAssistantStateUpdateInputAction = typeof OnboardingAssistantStateUpdateInputAction[keyof typeof OnboardingAssistantStateUpdateInputAction];
+
+
+export const OnboardingAssistantStateUpdateInputAction = {
+  save: 'save',
+  advance: 'advance',
+  skip: 'skip',
+  back: 'back',
+  pause: 'pause',
+  complete: 'complete',
+} as const;
+
+export interface OnboardingAssistantStateUpdateInput {
+  action: OnboardingAssistantStateUpdateInputAction;
+  nextStep?: OnboardingAssistantStep;
+  data?: OnboardingAssistantData;
+}
+
+export interface OnboardingAssistantMessageInput {
+  /**
+     * @minLength 1
+     * @maxLength 2000
+     */
+  message: string;
+}
+
 export interface CreateShipToContactRequest {
   clientId?: number;
   name: string;
@@ -2277,6 +2502,18 @@ export interface ProcurementPlan {
 }
 
 export type AuthorizationSessionHeaderParameter = string;
+
+export type ListOnboardingAssistantRoles200 = {
+  roles: OnboardingAssistantRole[];
+};
+
+export type SearchOnboardingAddressesParams = {
+  /**
+   * @minLength 3
+   * @maxLength 200
+   */
+  q: string;
+};
 
 export type SearchPlatformUsersAndOrganizationsParams = {
   /**

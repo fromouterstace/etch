@@ -33,6 +33,8 @@ tags:
     description: Etch platform administration
   - name: storage
     description: Private invoice document storage
+  - name: onboarding
+    description: Vanessa voice-and-text organization onboarding
 paths:
   /healthz:
     get:
@@ -47,6 +49,99 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /onboarding/assistant/state:
+    get:
+      operationId: getOnboardingAssistantState
+      tags: [onboarding]
+      summary: Get the signed-in user's onboarding assistant state
+      responses:
+        "200":
+          description: Resumable assistant state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OnboardingAssistantStateEnvelope"
+        "401": { description: Authentication required }
+    patch:
+      operationId: updateOnboardingAssistantState
+      tags: [onboarding]
+      summary: Save an onboarding step or move through the guided flow
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OnboardingAssistantStateUpdateInput"
+      responses:
+        "200":
+          description: Updated resumable assistant state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OnboardingAssistantStateEnvelope"
+        "400": { description: Invalid state change }
+        "401": { description: Authentication required }
+  /onboarding/assistant/roles:
+    get:
+      operationId: listOnboardingAssistantRoles
+      tags: [onboarding]
+      summary: List canonical tenant roles for the introduction step
+      responses:
+        "200":
+          description: Canonical tenant roles only
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [roles]
+                properties:
+                  roles:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/OnboardingAssistantRole"
+        "401": { description: Authentication required }
+  /onboarding/assistant/address-suggestions:
+    get:
+      operationId: searchOnboardingAddresses
+      tags: [onboarding]
+      summary: Search for company address suggestions
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 3, maxLength: 200 }
+      responses:
+        "200":
+          description: Address suggestions from OpenStreetMap
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OnboardingAddressSuggestionsResponse"
+        "400": { description: Invalid address query }
+        "401": { description: Authentication required }
+        "429": { description: Address search rate limited }
+        "502": { description: Address search provider unavailable }
+  /onboarding/assistant/message:
+    post:
+      operationId: sendOnboardingAssistantMessage
+      tags: [onboarding]
+      summary: Get a short, tenant-aware reply from Vanessa
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OnboardingAssistantMessageInput"
+      responses:
+        "200":
+          description: Assistant reply and persisted conversation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OnboardingAssistantStateEnvelope"
+        "400": { description: Invalid message }
+        "401": { description: Authentication required }
 
   /super-admin/lookup:
     get:
@@ -2708,6 +2803,159 @@ components:
       schema:
         type: string
   schemas:
+    OnboardingAssistantStep:
+      type: string
+      enum: [intro, inventory, review, warehouse, distribution, showroom, payments, terms, complete]
+
+    OnboardingAssistantMessage:
+      type: object
+      required: [id, role, content, createdAt]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 80 }
+        role: { type: string, enum: [assistant, user] }
+        content: { type: string, maxLength: 4000 }
+        createdAt: { type: string, format: date-time }
+
+    OnboardingAssistantInventoryItem:
+      type: object
+      required: [stoneClassName, speciesName, finishName, slabCount, lengthIn, widthIn, salesQuotePrice, supplierName, notes]
+      properties:
+        stoneClassName: { type: string, maxLength: 160 }
+        speciesName: { type: string, maxLength: 160 }
+        finishName: { type: string, maxLength: 160 }
+        slabCount: { type: integer, minimum: 1, maximum: 5000 }
+        lengthIn: { type: number, minimum: 1, maximum: 1000 }
+        widthIn: { type: number, minimum: 1, maximum: 1000 }
+        salesQuotePrice: { type: ["number", "null"], minimum: 0 }
+        supplierName: { type: string, maxLength: 240 }
+        notes: { type: string, maxLength: 2000 }
+
+    OnboardingAssistantData:
+      type: object
+      additionalProperties: false
+      properties:
+        firstName: { type: string, maxLength: 100 }
+        lastName: { type: string, maxLength: 100 }
+        email: { type: string, format: email, maxLength: 320 }
+        phoneNumber: { type: string, maxLength: 40 }
+        companyName: { type: string, maxLength: 200 }
+        companyAddress: { type: string, maxLength: 500 }
+        websiteUrl: { type: string, maxLength: 500 }
+        roleCode: { type: string, pattern: '^[A-Z0-9]{3}$' }
+        organizationSlug: { type: string, maxLength: 100 }
+        inventoryUrl: { type: string, maxLength: 1000 }
+        inventoryConsent: { type: boolean }
+        expectedSlabCount: { type: ["integer", "null"], minimum: 0, maximum: 1000000 }
+        inventorySourceName: { type: string, maxLength: 255 }
+        inventorySummary: { type: string, maxLength: 4000 }
+        inventoryItems:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: "#/components/schemas/OnboardingAssistantInventoryItem"
+        inventoryReviewed: { type: boolean }
+        reviewApproved: { type: boolean }
+        facilitySiteKeys:
+          type: array
+          maxItems: 32
+          items: { type: string, minLength: 1, maxLength: 12 }
+        autoDistributedAt: { type: ["string", "null"], format: date-time }
+        showroomPriceVisibility: { type: string, enum: [public, hidden, quote_only] }
+        showroomUrl: { type: string, maxLength: 1000 }
+        processorConnected: { type: boolean }
+        processorLabel: { type: string, maxLength: 100 }
+        contactRequested: { type: boolean }
+        preferredContactTime: { type: string, maxLength: 200 }
+        acceptedPolicies:
+          type: array
+          uniqueItems: true
+          items: { type: string, enum: [terms_of_use, gdpr, ccpa, own_your_data] }
+        policyAcceptedAt: { type: ["string", "null"], format: date-time }
+
+    OnboardingAssistantState:
+      type: object
+      required: [id, organizationId, currentStep, completedSteps, skippedSteps, data, messages, createdAt, updatedAt]
+      properties:
+        id: { type: integer }
+        organizationId: { type: ["integer", "null"] }
+        currentStep:
+          $ref: "#/components/schemas/OnboardingAssistantStep"
+        completedSteps:
+          type: array
+          items:
+            $ref: "#/components/schemas/OnboardingAssistantStep"
+        skippedSteps:
+          type: array
+          items:
+            $ref: "#/components/schemas/OnboardingAssistantStep"
+        data:
+          $ref: "#/components/schemas/OnboardingAssistantData"
+        messages:
+          type: array
+          maxItems: 60
+          items:
+            $ref: "#/components/schemas/OnboardingAssistantMessage"
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    OnboardingAssistantRole:
+      type: object
+      required: [roleCode, name, description, sortOrder]
+      properties:
+        roleCode: { type: string, pattern: '^[A-Z0-9]{3}$' }
+        name: { type: string, maxLength: 100 }
+        description: { type: ["string", "null"], maxLength: 500 }
+        sortOrder: { type: integer }
+
+    OnboardingAddressSuggestion:
+      type: object
+      required: [displayName, latitude, longitude]
+      properties:
+        displayName: { type: string, maxLength: 500 }
+        latitude: { type: number }
+        longitude: { type: number }
+
+    OnboardingAddressSuggestionsResponse:
+      type: object
+      required: [suggestions, attribution]
+      properties:
+        suggestions:
+          type: array
+          maxItems: 5
+          items:
+            $ref: "#/components/schemas/OnboardingAddressSuggestion"
+        attribution: { type: string }
+
+    OnboardingAssistantStateEnvelope:
+      type: object
+      required: [state, user]
+      properties:
+        state:
+          $ref: "#/components/schemas/OnboardingAssistantState"
+        user:
+          type: object
+          required: [firstName, lastName, email]
+          properties:
+            firstName: { type: ["string", "null"] }
+            lastName: { type: ["string", "null"] }
+            email: { type: ["string", "null"] }
+
+    OnboardingAssistantStateUpdateInput:
+      type: object
+      required: [action]
+      properties:
+        action: { type: string, enum: [save, advance, skip, back, pause, complete] }
+        nextStep:
+          $ref: "#/components/schemas/OnboardingAssistantStep"
+        data:
+          $ref: "#/components/schemas/OnboardingAssistantData"
+
+    OnboardingAssistantMessageInput:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string, minLength: 1, maxLength: 2000 }
+
     CreateShipToContactRequest:
       type: object
       required: [name, company, email, phone]

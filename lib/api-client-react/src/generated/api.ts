@@ -74,6 +74,7 @@ import type {
   ListBundlesParams,
   ListContainersParams,
   ListMovementMemosParams,
+  ListOnboardingAssistantRoles200,
   ListPlatformAdminAuditEvents200,
   ListPlatformAdminAuditEventsParams,
   ListPlatformAdminRoles200,
@@ -90,6 +91,10 @@ import type {
   MobileTokenExchangeRequest,
   MobileTokenExchangeSuccess,
   MovementMemo,
+  OnboardingAddressSuggestionsResponse,
+  OnboardingAssistantMessageInput,
+  OnboardingAssistantStateEnvelope,
+  OnboardingAssistantStateUpdateInput,
   PackingListCommitInput,
   PackingListCommitResult,
   PackingListIngestInput,
@@ -131,6 +136,7 @@ import type {
   SalesQuoteEditInput,
   SalesQuoteInput,
   SalesRepDashboard,
+  SearchOnboardingAddressesParams,
   SearchPlatformUsersAndOrganizations200,
   SearchPlatformUsersAndOrganizationsParams,
   Slab,
@@ -303,6 +309,460 @@ export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, 
 
 
 
+
+export const getGetOnboardingAssistantStateUrl = () => {
+
+
+
+
+  return `/api/onboarding/assistant/state`
+}
+
+/**
+ * @summary Get the signed-in user's onboarding assistant state
+ */
+export const getOnboardingAssistantState = async ( options?: Parameters<typeof customFetch>[1]): Promise<OnboardingAssistantStateEnvelope> => {
+
+  return customFetch<OnboardingAssistantStateEnvelope>(getGetOnboardingAssistantStateUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetOnboardingAssistantStateQueryKey = () => {
+    return [
+    `/api/onboarding/assistant/state`
+    ] as const;
+    }
+
+
+export const getGetOnboardingAssistantStateQueryOptions = <TData = Awaited<ReturnType<typeof getOnboardingAssistantState>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOnboardingAssistantState>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetOnboardingAssistantStateQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOnboardingAssistantState>>> = ({ signal }) => getOnboardingAssistantState({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOnboardingAssistantState>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetOnboardingAssistantStateQueryResult = NonNullable<Awaited<ReturnType<typeof getOnboardingAssistantState>>>
+export type GetOnboardingAssistantStateQueryError = ErrorType<void>
+
+
+/** @summary Get the signed-in user's onboarding assistant state */
+export function useGetOnboardingAssistantState<TData = Awaited<ReturnType<typeof getOnboardingAssistantState>>, TError = ErrorType<void>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOnboardingAssistantState>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOnboardingAssistantState>>,
+          TError,
+          Awaited<ReturnType<typeof getOnboardingAssistantState>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get the signed-in user's onboarding assistant state */
+export function useGetOnboardingAssistantState<TData = Awaited<ReturnType<typeof getOnboardingAssistantState>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOnboardingAssistantState>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOnboardingAssistantState>>,
+          TError,
+          Awaited<ReturnType<typeof getOnboardingAssistantState>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get the signed-in user's onboarding assistant state */
+export function useGetOnboardingAssistantState<TData = Awaited<ReturnType<typeof getOnboardingAssistantState>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOnboardingAssistantState>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get the signed-in user's onboarding assistant state */
+export function useGetOnboardingAssistantState<TData = Awaited<ReturnType<typeof getOnboardingAssistantState>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOnboardingAssistantState>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetOnboardingAssistantStateQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateOnboardingAssistantStateUrl = () => {
+
+
+
+
+  return `/api/onboarding/assistant/state`
+}
+
+/**
+ * @summary Save an onboarding step or move through the guided flow
+ */
+export const updateOnboardingAssistantState = async (onboardingAssistantStateUpdateInput: OnboardingAssistantStateUpdateInput, options?: Parameters<typeof customFetch>[1]): Promise<OnboardingAssistantStateEnvelope> => {
+
+  return customFetch<OnboardingAssistantStateEnvelope>(getUpdateOnboardingAssistantStateUrl(),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(onboardingAssistantStateUpdateInput)
+  }
+);}
+
+
+
+
+
+export const getUpdateOnboardingAssistantStateMutationKey = () => ['updateOnboardingAssistantState'] as const;
+
+export const getUpdateOnboardingAssistantStateMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateOnboardingAssistantState>>, TError,UpdateOnboardingAssistantStateMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateOnboardingAssistantState>>, TError,UpdateOnboardingAssistantStateMutationVariables, TContext> => {
+
+const mutationKey = getUpdateOnboardingAssistantStateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateOnboardingAssistantState>>, UpdateOnboardingAssistantStateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  updateOnboardingAssistantState(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateOnboardingAssistantStateMutationResult = NonNullable<Awaited<ReturnType<typeof updateOnboardingAssistantState>>>
+    export type UpdateOnboardingAssistantStateMutationBody = BodyType<OnboardingAssistantStateUpdateInput>
+    export type UpdateOnboardingAssistantStateMutationError = ErrorType<void>
+    export type UpdateOnboardingAssistantStateMutationVariables = {data: BodyType<OnboardingAssistantStateUpdateInput>}
+
+    /** @summary Save an onboarding step or move through the guided flow */
+export const useUpdateOnboardingAssistantState = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateOnboardingAssistantState>>, TError,UpdateOnboardingAssistantStateMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateOnboardingAssistantState>>,
+        TError,
+        UpdateOnboardingAssistantStateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateOnboardingAssistantStateMutationOptions(options), queryClient);
+    }
+
+export const getListOnboardingAssistantRolesUrl = () => {
+
+
+
+
+  return `/api/onboarding/assistant/roles`
+}
+
+/**
+ * @summary List canonical tenant roles for the introduction step
+ */
+export const listOnboardingAssistantRoles = async ( options?: Parameters<typeof customFetch>[1]): Promise<ListOnboardingAssistantRoles200> => {
+
+  return customFetch<ListOnboardingAssistantRoles200>(getListOnboardingAssistantRolesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListOnboardingAssistantRolesQueryKey = () => {
+    return [
+    `/api/onboarding/assistant/roles`
+    ] as const;
+    }
+
+
+export const getListOnboardingAssistantRolesQueryOptions = <TData = Awaited<ReturnType<typeof listOnboardingAssistantRoles>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOnboardingAssistantRoles>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListOnboardingAssistantRolesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listOnboardingAssistantRoles>>> = ({ signal }) => listOnboardingAssistantRoles({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listOnboardingAssistantRoles>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListOnboardingAssistantRolesQueryResult = NonNullable<Awaited<ReturnType<typeof listOnboardingAssistantRoles>>>
+export type ListOnboardingAssistantRolesQueryError = ErrorType<void>
+
+
+/** @summary List canonical tenant roles for the introduction step */
+export function useListOnboardingAssistantRoles<TData = Awaited<ReturnType<typeof listOnboardingAssistantRoles>>, TError = ErrorType<void>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOnboardingAssistantRoles>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listOnboardingAssistantRoles>>,
+          TError,
+          Awaited<ReturnType<typeof listOnboardingAssistantRoles>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List canonical tenant roles for the introduction step */
+export function useListOnboardingAssistantRoles<TData = Awaited<ReturnType<typeof listOnboardingAssistantRoles>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOnboardingAssistantRoles>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listOnboardingAssistantRoles>>,
+          TError,
+          Awaited<ReturnType<typeof listOnboardingAssistantRoles>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List canonical tenant roles for the introduction step */
+export function useListOnboardingAssistantRoles<TData = Awaited<ReturnType<typeof listOnboardingAssistantRoles>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOnboardingAssistantRoles>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List canonical tenant roles for the introduction step */
+export function useListOnboardingAssistantRoles<TData = Awaited<ReturnType<typeof listOnboardingAssistantRoles>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOnboardingAssistantRoles>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListOnboardingAssistantRolesQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSearchOnboardingAddressesUrl = (params: SearchOnboardingAddressesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/onboarding/assistant/address-suggestions?${stringifiedParams}` : `/api/onboarding/assistant/address-suggestions`
+}
+
+/**
+ * @summary Search for company address suggestions
+ */
+export const searchOnboardingAddresses = async (params: SearchOnboardingAddressesParams, options?: Parameters<typeof customFetch>[1]): Promise<OnboardingAddressSuggestionsResponse> => {
+
+  return customFetch<OnboardingAddressSuggestionsResponse>(getSearchOnboardingAddressesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getSearchOnboardingAddressesQueryKey = (params?: SearchOnboardingAddressesParams,) => {
+    return [
+    `/api/onboarding/assistant/address-suggestions`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getSearchOnboardingAddressesQueryOptions = <TData = Awaited<ReturnType<typeof searchOnboardingAddresses>>, TError = ErrorType<void>>(params: SearchOnboardingAddressesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchOnboardingAddresses>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getSearchOnboardingAddressesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof searchOnboardingAddresses>>> = ({ signal }) => searchOnboardingAddresses(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof searchOnboardingAddresses>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type SearchOnboardingAddressesQueryResult = NonNullable<Awaited<ReturnType<typeof searchOnboardingAddresses>>>
+export type SearchOnboardingAddressesQueryError = ErrorType<void>
+
+
+/** @summary Search for company address suggestions */
+export function useSearchOnboardingAddresses<TData = Awaited<ReturnType<typeof searchOnboardingAddresses>>, TError = ErrorType<void>>(
+ params: SearchOnboardingAddressesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchOnboardingAddresses>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof searchOnboardingAddresses>>,
+          TError,
+          Awaited<ReturnType<typeof searchOnboardingAddresses>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Search for company address suggestions */
+export function useSearchOnboardingAddresses<TData = Awaited<ReturnType<typeof searchOnboardingAddresses>>, TError = ErrorType<void>>(
+ params: SearchOnboardingAddressesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchOnboardingAddresses>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof searchOnboardingAddresses>>,
+          TError,
+          Awaited<ReturnType<typeof searchOnboardingAddresses>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Search for company address suggestions */
+export function useSearchOnboardingAddresses<TData = Awaited<ReturnType<typeof searchOnboardingAddresses>>, TError = ErrorType<void>>(
+ params: SearchOnboardingAddressesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchOnboardingAddresses>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Search for company address suggestions */
+export function useSearchOnboardingAddresses<TData = Awaited<ReturnType<typeof searchOnboardingAddresses>>, TError = ErrorType<void>>(
+ params: SearchOnboardingAddressesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchOnboardingAddresses>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getSearchOnboardingAddressesQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSendOnboardingAssistantMessageUrl = () => {
+
+
+
+
+  return `/api/onboarding/assistant/message`
+}
+
+/**
+ * @summary Get a short, tenant-aware reply from Vanessa
+ */
+export const sendOnboardingAssistantMessage = async (onboardingAssistantMessageInput: OnboardingAssistantMessageInput, options?: Parameters<typeof customFetch>[1]): Promise<OnboardingAssistantStateEnvelope> => {
+
+  return customFetch<OnboardingAssistantStateEnvelope>(getSendOnboardingAssistantMessageUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(onboardingAssistantMessageInput)
+  }
+);}
+
+
+
+
+
+export const getSendOnboardingAssistantMessageMutationKey = () => ['sendOnboardingAssistantMessage'] as const;
+
+export const getSendOnboardingAssistantMessageMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendOnboardingAssistantMessage>>, TError,SendOnboardingAssistantMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendOnboardingAssistantMessage>>, TError,SendOnboardingAssistantMessageMutationVariables, TContext> => {
+
+const mutationKey = getSendOnboardingAssistantMessageMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendOnboardingAssistantMessage>>, SendOnboardingAssistantMessageMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  sendOnboardingAssistantMessage(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendOnboardingAssistantMessageMutationResult = NonNullable<Awaited<ReturnType<typeof sendOnboardingAssistantMessage>>>
+    export type SendOnboardingAssistantMessageMutationBody = BodyType<OnboardingAssistantMessageInput>
+    export type SendOnboardingAssistantMessageMutationError = ErrorType<void>
+    export type SendOnboardingAssistantMessageMutationVariables = {data: BodyType<OnboardingAssistantMessageInput>}
+
+    /** @summary Get a short, tenant-aware reply from Vanessa */
+export const useSendOnboardingAssistantMessage = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendOnboardingAssistantMessage>>, TError,SendOnboardingAssistantMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof sendOnboardingAssistantMessage>>,
+        TError,
+        SendOnboardingAssistantMessageMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendOnboardingAssistantMessageMutationOptions(options), queryClient);
+    }
 
 export const getSearchPlatformUsersAndOrganizationsUrl = (params: SearchPlatformUsersAndOrganizationsParams,) => {
   const normalizedParams = new URLSearchParams();

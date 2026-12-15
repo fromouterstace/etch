@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Archivo:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,800&family=JetBrains+Mono:wght@400;500;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Space+Mono:wght@400;700&display=swap');
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @plugin "@tailwindcss/typography";
@@ -79,71 +79,71 @@
   --elevate-1: rgba(0, 0, 0, 0.03);
   --elevate-2: rgba(0, 0, 0, 0.08);
 
-  --background: 210 17% 98%;
+  --background: 42 32% 96%;
 
-  --foreground: 221 39% 11%;
+  --foreground: 164 21% 15%;
 
-  --border: 220 13% 91%;
+  --border: 39 18% 85%;
 
-  --card: 0 0% 100%;
+  --card: 44 35% 99%;
 
-  --card-foreground: 221 39% 11%;
+  --card-foreground: 164 21% 15%;
 
-  --card-border: 220 13% 91%;
+  --card-border: 39 18% 85%;
 
-  --sidebar: 0 0% 100%;
+  --sidebar: 39 28% 93%;
 
-  --sidebar-foreground: 221 39% 11%;
+  --sidebar-foreground: 164 21% 15%;
 
-  --sidebar-border: 220 13% 91%;
+  --sidebar-border: 39 18% 85%;
 
-  --sidebar-primary: 221 39% 11%;
+  --sidebar-primary: 164 32% 25%;
 
-  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-primary-foreground: 42 32% 96%;
 
-  --sidebar-accent: 220 14% 94%;
+  --sidebar-accent: 40 27% 88%;
 
-  --sidebar-accent-foreground: 221 39% 11%;
+  --sidebar-accent-foreground: 164 21% 15%;
 
-  --sidebar-ring: 217 91% 60%;
+  --sidebar-ring: 17 58% 52%;
 
-  --popover: 0 0% 100%;
+  --popover: 44 35% 99%;
 
-  --popover-foreground: 221 39% 11%;
+  --popover-foreground: 164 21% 15%;
 
-  --popover-border: 220 13% 91%;
+  --popover-border: 39 18% 85%;
 
-  --primary: 221 39% 11%;
+  --primary: 164 32% 25%;
 
-  --primary-foreground: 0 0% 100%;
+  --primary-foreground: 42 32% 96%;
 
-  --secondary: 220 14% 96%;
+  --secondary: 40 27% 91%;
 
-  --secondary-foreground: 221 39% 11%;
+  --secondary-foreground: 164 21% 15%;
 
-  --muted: 220 14% 96%;
+  --muted: 40 23% 92%;
 
-  --muted-foreground: 220 9% 46%;
+  --muted-foreground: 163 9% 43%;
 
-  --accent: 217 91% 60%;
+  --accent: 17 58% 52%;
 
-  --accent-foreground: 0 0% 100%;
+  --accent-foreground: 42 32% 96%;
 
   --destructive: 0 72% 51%;
 
   --destructive-foreground: 40 33% 96%;
 
-  --input: 220 13% 88%;
-  --ring: 217 91% 60%;
+  --input: 39 18% 80%;
+  --ring: 17 58% 52%;
   --chart-1: 174 42% 30%;
   --chart-2: 14 62% 52%;
   --chart-3: 42 58% 48%;
   --chart-4: 200 22% 30%;
   --chart-5: 356 40% 50%;
 
-  --app-font-sans: 'Inter', 'Archivo', sans-serif;
-  --app-font-serif: 'Fraunces', Georgia, serif;
-  --app-font-mono: 'JetBrains Mono', Menlo, monospace;
+  --app-font-sans: 'DM Sans', sans-serif;
+  --app-font-serif: 'Instrument Serif', Georgia, serif;
+  --app-font-mono: 'Space Mono', monospace;
   --radius: 0.75rem; /* 8px */
   --shadow-2xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0); /*replace with H S L */
   --shadow-xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0); /*replace with H S L */
@@ -228,29 +228,29 @@
   --elevate-1: rgba(255, 255, 255, 0.04);
   --elevate-2: rgba(255, 255, 255, 0.09);
 
-  --background: 198 24% 9%;
+  --background: 164 19% 10%;
 
-  --foreground: 38 22% 88%;
+  --foreground: 42 28% 90%;
 
-  --border: 198 16% 22%;
+  --border: 164 12% 25%;
 
-  --card: 198 22% 12%;
+  --card: 164 16% 14%;
 
-  --card-foreground: 38 22% 88%;
+  --card-foreground: 42 28% 90%;
 
-  --card-border: 198 16% 22%;
+  --card-border: 164 12% 25%;
 
-  --sidebar: 198 24% 14%;
+  --sidebar: 164 18% 13%;
 
-  --sidebar-foreground: 38 22% 86%;
+  --sidebar-foreground: 42 28% 90%;
 
-  --sidebar-border: 198 18% 22%;
+  --sidebar-border: 164 12% 25%;
 
-  --sidebar-primary: 14 62% 52%;
+  --sidebar-primary: 17 58% 52%;
 
   --sidebar-primary-foreground: 40 33% 96%;
 
-  --sidebar-accent: 198 20% 20%;
+  --sidebar-accent: 164 15% 21%;
 
   --sidebar-accent-foreground: 38 28% 94%;
 
@@ -262,19 +262,19 @@
 
   --popover-border: 198 16% 22%;
 
-  --primary: 174 42% 27%;
+  --primary: 159 27% 49%;
 
   --primary-foreground: 40 33% 96%;
 
-  --secondary: 198 18% 20%;
+  --secondary: 164 15% 21%;
 
   --secondary-foreground: 38 22% 88%;
 
-  --muted: 198 18% 18%;
+  --muted: 164 14% 18%;
 
-  --muted-foreground: 38 10% 62%;
+  --muted-foreground: 42 12% 65%;
 
-  --accent: 14 62% 50%;
+  --accent: 17 58% 58%;
 
   --accent-foreground: 40 33% 97%;
 
@@ -283,8 +283,8 @@
   --destructive-foreground: 40 33% 96%;
 
   /* Used as the border around inputs. Dark mode: Should be a border that is light enough to have high contrast when rendered on a --card background. More contrast than standard --border */
-  --input: 198 16% 30%;
-  --ring: 174 42% 32%;
+  --input: 164 12% 32%;
+  --ring: 17 58% 58%;
   --chart-1: 174 42% 30%;
   --chart-2: 14 62% 52%;
   --chart-3: 42 58% 48%;
@@ -439,3 +439,9 @@
 @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .rise{animation:rise .45s cubic-bezier(.2,.7,.2,1) both}
 .tnum{font-variant-numeric:tabular-nums}
+
+.vanessa-shell { background: linear-gradient(145deg, hsl(40 35% 92%), hsl(42 32% 96%) 55%, hsl(29 34% 92%)); }
+.vanessa-grain::after { content:""; position:fixed; inset:0; pointer-events:none; z-index:30; opacity:.12; background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.92' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.14'/%3E%3C/svg%3E"); }
+.vanessa-in { animation: rise .42s cubic-bezier(.2,.7,.2,1) both; }
+.vanessa-wave { animation: breathe 2.1s ease-in-out infinite; }
+@keyframes breathe { 0%,100% { transform:scale(.96); opacity:.78 } 50% { transform:scale(1.04); opacity:1 } }

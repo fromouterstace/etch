@@ -74,6 +74,7 @@ export const AI_EXECUTION_PURPOSES = [
   "bundle_confirm",
   "shipment_document",
   "onboarding_audit",
+  "onboarding_assistant",
   "seo_audit",
 ] as const;
 export type AiExecutionPurpose = (typeof AI_EXECUTION_PURPOSES)[number];

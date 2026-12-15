@@ -11,6 +11,7 @@ import {
   materialOrdersTable,
   movementMemosTable,
   ordersTable,
+  onboardingAssistantStatesTable,
   organizationFacilitiesTable,
   organizationInvitationsTable,
   organizationMembershipsTable,
@@ -20,6 +21,7 @@ import {
   slabsTable,
   suppliersTable,
   systemUsersTable,
+  userRolesTable,
   usersTable,
 } from "@workspace/db";
 import { ensureMaterialCatalogEntry } from "../lib/material-catalog";
@@ -72,6 +74,10 @@ type OrganizationOnboardingBody = {
   employeeCount?: unknown;
   companyAddress?: unknown;
   phoneNumber?: unknown;
+  contactEmail?: unknown;
+  firstName?: unknown;
+  lastName?: unknown;
+  roleCode?: unknown;
   warehouseName?: unknown;
   warehouseCode?: unknown;
   warehouseZones?: unknown;
@@ -744,6 +750,64 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
     }
     const validatedFacilities = facilitiesResult.value;
 
+    const [assistantState] = await db
+      .select()
+      .from(onboardingAssistantStatesTable)
+      .where(eq(onboardingAssistantStatesTable.userId, user.id))
+      .limit(1);
+    const roleCode =
+      nonEmptyString(body.roleCode) ??
+      assistantState?.data.roleCode ??
+      "OWN";
+    const [selectedRole] = await db
+      .select({ roleCode: userRolesTable.roleCode })
+      .from(userRolesTable)
+      .where(
+        and(
+          eq(userRolesTable.roleCode, roleCode),
+          eq(userRolesTable.scope, "tenant"),
+          eq(userRolesTable.isPlatformInternal, false),
+        ),
+      )
+      .limit(1);
+    if (!selectedRole) {
+      res.status(400).json({ error: "Choose a valid canonical etch role." });
+      return;
+    }
+    const roleTeamByCode: Record<string, "SALES" | "WH" | "OPS" | "FIN" | "EXEC"> = {
+      OWN: "EXEC",
+      ADM: "FIN",
+      ACC: "FIN",
+      PRO: "OPS",
+      WHM: "WH",
+      WHA: "WH",
+      SLM: "SALES",
+      SLS: "SALES",
+      VWR: "OPS",
+      EXT: "OPS",
+    };
+    const roleTeam = roleTeamByCode[roleCode];
+    if (!roleTeam) {
+      res.status(400).json({ error: "That canonical etch role cannot be assigned during onboarding." });
+      return;
+    }
+    const firstName =
+      nonEmptyString(body.firstName)?.trim().slice(0, 100) ??
+      user.firstName?.trim() ??
+      "";
+    const lastName =
+      nonEmptyString(body.lastName)?.trim().slice(0, 100) ??
+      user.lastName?.trim() ??
+      "";
+    const contactEmail =
+      nonEmptyString(body.contactEmail)?.trim().toLowerCase().slice(0, 320) ??
+      user.email?.trim().toLowerCase() ??
+      "";
+    if (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) {
+      res.status(400).json({ error: "Enter a valid contact email." });
+      return;
+    }
+
     const trialEndsAt = new Date(Date.now() + DEFAULT_TRIAL_DAYS * 24 * 60 * 60 * 1000);
     const [org] = await db
       .insert(organizationsTable)
@@ -769,21 +833,24 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
       })),
     );
 
-    const { fullName, initials } = ownerIdentity(user.firstName, user.lastName, user.email);
+    const identity = ownerIdentity(firstName || user.firstName, lastName || user.lastName, contactEmail || user.email);
+    const fullName = `${firstName} ${lastName}`.trim() || identity.fullName;
+    const initials = `${firstName.charAt(0)}${lastName.charAt(0)}`.trim().toUpperCase() || identity.initials;
 
     const [seat] = await db
       .insert(systemUsersTable)
       .values({
         organizationId: org!.id,
-        userCode: `EXEC_${initials}_DIR`,
+        userCode: `${roleTeam}_${initials}_${roleCode}`,
         fullName,
-        firstName: user.firstName ?? null,
-        lastName: user.lastName ?? null,
-        email: user.email ?? null,
-        team: "EXEC",
+        firstName: firstName || null,
+        lastName: lastName || null,
+        email: contactEmail || null,
+        phoneNumber: profileResult.value.phoneNumber,
+        team: roleTeam,
         initials,
-        role: "DIR",
-        canApproveDeletionKey: "finance_admin",
+        role: roleCode,
+        canApproveDeletionKey: roleCode === "OWN" ? "owner" : roleCode === "ADM" ? "finance_admin" : "none",
         isActive: true,
       })
       .returning();
@@ -806,6 +873,39 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
       .values({ organizationId: org!.id, organizationKey: org!.slug, provider: "workspace_gmail", enabled: true })
       .onConflictDoNothing();
 
+    const assistantData = {
+      ...assistantState?.data,
+      firstName,
+      lastName,
+      email: contactEmail,
+      phoneNumber: profileResult.value.phoneNumber ?? "",
+      companyName,
+      companyAddress: profileResult.value.companyAddress ?? "",
+      websiteUrl: profileResult.value.websiteUrl ?? "",
+      roleCode,
+      organizationSlug: org!.slug,
+    };
+    if (assistantState) {
+      await db
+        .update(onboardingAssistantStatesTable)
+        .set({
+          organizationId: org!.id,
+          currentStep: "inventory",
+          completedSteps: Array.from(new Set([...assistantState.completedSteps, "intro"])),
+          data: assistantData,
+          updatedAt: new Date(),
+        })
+        .where(eq(onboardingAssistantStatesTable.userId, user.id));
+    } else {
+      await db.insert(onboardingAssistantStatesTable).values({
+        userId: user.id,
+        organizationId: org!.id,
+        currentStep: "inventory",
+        completedSteps: ["intro"],
+        data: assistantData,
+      }).onConflictDoNothing();
+    }
+
     setActiveOrgCookie(res, org!.id);
 
     res.status(201).json({
@@ -818,6 +918,7 @@ router.post("/onboarding/organization", requireAuth, async (req, res, next) => {
         employeeCount: org!.employeeCount ?? null,
         companyAddress: org!.companyAddress ?? null,
         phoneNumber: org!.phoneNumber ?? null,
+        roleCode,
       },
       facilities: validatedFacilities,
     });
@@ -854,6 +955,31 @@ router.post("/onboarding/complete", requireAuth, async (req, res, next) => {
 
     if (!membership) {
       res.status(404).json({ error: "Onboarding organization not found." });
+      return;
+    }
+
+    const [assistantState] = await db
+      .select({
+        currentStep: onboardingAssistantStatesTable.currentStep,
+        data: onboardingAssistantStatesTable.data,
+      })
+      .from(onboardingAssistantStatesTable)
+      .where(
+        and(
+          eq(onboardingAssistantStatesTable.userId, req.user!.id),
+          eq(onboardingAssistantStatesTable.organizationId, membership.organizationId),
+        ),
+      )
+      .limit(1);
+    const requiredPolicies = ["terms_of_use", "gdpr", "ccpa", "own_your_data"];
+    if (
+      assistantState?.currentStep !== "complete" ||
+      !requiredPolicies.every((policy) => assistantState.data.acceptedPolicies?.includes(policy)) ||
+      !assistantState.data.policyAcceptedAt
+    ) {
+      res.status(409).json({
+        error: "Review and accept the Terms of Use, GDPR notice, CCPA notice, and Own Your Data policy before finishing onboarding.",
+      });
       return;
     }
 

@@ -3366,3 +3366,41 @@ CREATE INDEX IF NOT EXISTS movement_memos_org_created_idx
 
 CREATE INDEX IF NOT EXISTS deletion_requests_org_status_idx
   ON tenants.deletion_requests (organization_id, status);
+
+-- =============================================================================
+-- Vanessa onboarding state: user-bound before org creation, tenant-bound after
+-- =============================================================================
+CREATE TABLE IF NOT EXISTS tenants.onboarding_assistant_states (
+  id SERIAL PRIMARY KEY,
+  user_id VARCHAR NOT NULL REFERENCES users.users(id) ON DELETE CASCADE,
+  organization_id INTEGER REFERENCES tenants.organizations(id) ON DELETE CASCADE,
+  current_step TEXT NOT NULL DEFAULT 'intro'
+    CHECK (current_step IN ('intro', 'inventory', 'review', 'warehouse', 'distribution', 'showroom', 'payments', 'terms', 'complete')),
+  completed_steps TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+  skipped_steps TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+  data JSONB NOT NULL DEFAULT '{}'::JSONB,
+  messages JSONB NOT NULL DEFAULT '[]'::JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT onboarding_assistant_states_user_uidx UNIQUE (user_id)
+);
+CREATE INDEX IF NOT EXISTS onboarding_assistant_states_org_user_idx
+  ON tenants.onboarding_assistant_states (organization_id, user_id);
+ALTER TABLE tenants.onboarding_assistant_states ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tenants.onboarding_assistant_states FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON tenants.onboarding_assistant_states;
+CREATE POLICY tenant_isolation_policy ON tenants.onboarding_assistant_states
+  USING (
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+    OR (
+      NULLIF(current_setting('app.current_organization_id', true), '') IS NOT NULL
+      AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+    )
+  )
+  WITH CHECK (
+    COALESCE(NULLIF(current_setting('app.tenant_rls_bypass', true), ''), 'false') = 'true'
+    OR (
+      NULLIF(current_setting('app.current_organization_id', true), '') IS NOT NULL
+      AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::integer
+    )
+  );

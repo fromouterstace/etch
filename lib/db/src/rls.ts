@@ -20,6 +20,7 @@ export const TENANT_RLS_TABLES = [
   "tenants.organization_usage_events",
   "tenants.tenant_feature_flag_overrides",
   "tenants.tenant_seo_audits",
+  "tenants.onboarding_assistant_states",
   // users schema
   "users.system_users",
   "users.user_activity_events",

@@ -16,7 +16,7 @@ import FaqPage from '@/pages/faq';
 import IdkYetPage from '@/pages/idk-yet';
 import OwnYourDataPage from '@/pages/own-your-data';
 import OnsiteInventory from '@/pages/onsite-inventory';
-import OnboardingPage from '@/pages/onboarding';
+import VanessaOnboardingPage from '@/pages/vanessa-onboarding';
 import InviteAcceptPage from '@/pages/invite-accept';
 import StoneInventory from '@/pages/stone-inventory';
 import Warehouse from '@/pages/warehouse';
@@ -128,7 +128,7 @@ function Router() {
       <Route path="/idk-yet" component={IdkYetPage} />
       <Route path="/login" component={Login} />
       <Route path="/own-your-data" component={OwnYourDataPage} />
-      <Route path="/onboarding" component={OnboardingPage} />
+      <Route path="/onboarding" component={VanessaOnboardingPage} />
       <Route path="/showroom/:slug">{(params) => <OnsiteInventory slug={params.slug} />}</Route>
       <Route path="/onsite-inventory">{() => <OnsiteInventory />}</Route>
       <Route path="/invite/:token">{(params) => <InviteAcceptPage token={params.token} />}</Route>

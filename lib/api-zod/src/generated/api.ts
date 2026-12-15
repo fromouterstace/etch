@@ -17,6 +17,574 @@ export const HealthCheckResponse = zod.object({
 
 
 /**
+ * @summary Get the signed-in user's onboarding assistant state
+ */
+export const getOnboardingAssistantStateResponseStateDataFirstNameMax = 100;
+
+export const getOnboardingAssistantStateResponseStateDataLastNameMax = 100;
+
+export const getOnboardingAssistantStateResponseStateDataEmailMax = 320;
+
+export const getOnboardingAssistantStateResponseStateDataPhoneNumberMax = 40;
+
+export const getOnboardingAssistantStateResponseStateDataCompanyNameMax = 200;
+
+export const getOnboardingAssistantStateResponseStateDataCompanyAddressMax = 500;
+
+export const getOnboardingAssistantStateResponseStateDataWebsiteUrlMax = 500;
+
+export const getOnboardingAssistantStateResponseStateDataRoleCodeRegExp = new RegExp('^[A-Z0-9]{3}$');
+export const getOnboardingAssistantStateResponseStateDataOrganizationSlugMax = 100;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryUrlMax = 1000;
+
+export const getOnboardingAssistantStateResponseStateDataExpectedSlabCountMin = 0;
+export const getOnboardingAssistantStateResponseStateDataExpectedSlabCountMax = 1000000;
+
+export const getOnboardingAssistantStateResponseStateDataInventorySourceNameMax = 255;
+
+export const getOnboardingAssistantStateResponseStateDataInventorySummaryMax = 4000;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemStoneClassNameMax = 160;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemSpeciesNameMax = 160;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemFinishNameMax = 160;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabCountMin = 1;
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabCountMax = 5000;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemLengthInMin = 1;
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemLengthInMax = 1000;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemWidthInMin = 1;
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemWidthInMax = 1000;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemSalesQuotePriceMin = 0;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemSupplierNameMax = 240;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsItemNotesMax = 2000;
+
+export const getOnboardingAssistantStateResponseStateDataInventoryItemsMax = 1000;
+
+export const getOnboardingAssistantStateResponseStateDataFacilitySiteKeysItemMin = 1;
+export const getOnboardingAssistantStateResponseStateDataFacilitySiteKeysItemMax = 12;
+
+export const getOnboardingAssistantStateResponseStateDataFacilitySiteKeysMax = 32;
+
+export const getOnboardingAssistantStateResponseStateDataShowroomUrlMax = 1000;
+
+export const getOnboardingAssistantStateResponseStateDataProcessorLabelMax = 100;
+
+export const getOnboardingAssistantStateResponseStateDataPreferredContactTimeMax = 200;
+
+export const getOnboardingAssistantStateResponseStateMessagesItemIdMin = 1;
+export const getOnboardingAssistantStateResponseStateMessagesItemIdMax = 80;
+
+export const getOnboardingAssistantStateResponseStateMessagesItemContentMax = 4000;
+
+export const getOnboardingAssistantStateResponseStateMessagesMax = 60;
+
+
+
+export const GetOnboardingAssistantStateResponse = zod.object({
+  "state": zod.object({
+  "id": zod.int(),
+  "organizationId": zod.int().nullable(),
+  "currentStep": zod.enum(['intro', 'inventory', 'review', 'warehouse', 'distribution', 'showroom', 'payments', 'terms', 'complete']),
+  "completedSteps": zod.array(zod.enum(['intro', 'inventory', 'review', 'warehouse', 'distribution', 'showroom', 'payments', 'terms', 'complete'])),
+  "skippedSteps": zod.array(zod.enum(['intro', 'inventory', 'review', 'warehouse', 'distribution', 'showroom', 'payments', 'terms', 'complete'])),
+  "data": zod.object({
+  "firstName": zod.string().max(getOnboardingAssistantStateResponseStateDataFirstNameMax).optional(),
+  "lastName": zod.string().max(getOnboardingAssistantStateResponseStateDataLastNameMax).optional(),
+  "email": zod.email().max(getOnboardingAssistantStateResponseStateDataEmailMax).optional(),
+  "phoneNumber": zod.string().max(getOnboardingAssistantStateResponseStateDataPhoneNumberMax).optional(),
+  "companyName": zod.string().max(getOnboardingAssistantStateResponseStateDataCompanyNameMax).optional(),
+  "companyAddress": zod.string().max(getOnboardingAssistantStateResponseStateDataCompanyAddressMax).optional(),
+  "websiteUrl": zod.string().max(getOnboardingAssistantStateResponseStateDataWebsiteUrlMax).optional(),
+  "roleCode": zod.string().regex(getOnboardingAssistantStateResponseStateDataRoleCodeRegExp).optional(),
+  "organizationSlug": zod.string().max(getOnboardingAssistantStateResponseStateDataOrganizationSlugMax).optional(),
+  "inventoryUrl": zod.string().max(getOnboardingAssistantStateResponseStateDataInventoryUrlMax).optional(),
+  "inventoryConsent": zod.boolean().optional(),
+  "expectedSlabCount": zod.int().min(getOnboardingAssistantStateResponseStateDataExpectedSlabCountMin).max(getOnboardingAssistantStateResponseStateDataExpectedSlabCountMax).nullish(),
+  "inventorySourceName": zod.string().max(getOnboardingAssistantStateResponseStateDataInventorySourceNameMax).optional(),
+  "inventorySummary": zod.string().max(getOnboardingAssistantStateResponseStateDataInventorySummaryMax).optional(),
+  "inventoryItems": zod.array(zod.object({
+  "stoneClassName": zod.string().max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemStoneClassNameMax),
+  "speciesName": zod.string().max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemSpeciesNameMax),
+  "finishName": zod.string().max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemFinishNameMax),
+  "slabCount": zod.int().min(getOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabCountMin).max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabCountMax),
+  "lengthIn": zod.number().min(getOnboardingAssistantStateResponseStateDataInventoryItemsItemLengthInMin).max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemLengthInMax),
+  "widthIn": zod.number().min(getOnboardingAssistantStateResponseStateDataInventoryItemsItemWidthInMin).max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemWidthInMax),
+  "salesQuotePrice": zod.number().min(getOnboardingAssistantStateResponseStateDataInventoryItemsItemSalesQuotePriceMin).nullable(),
+  "supplierName": zod.string().max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemSupplierNameMax),
+  "notes": zod.string().max(getOnboardingAssistantStateResponseStateDataInventoryItemsItemNotesMax)
+})).max(getOnboardingAssistantStateResponseStateDataInventoryItemsMax).optional(),
+  "inventoryReviewed": zod.boolean().optional(),
+  "reviewApproved": zod.boolean().optional(),
+  "facilitySiteKeys": zod.array(zod.string().min(getOnboardingAssistantStateResponseStateDataFacilitySiteKeysItemMin).max(getOnboardingAssistantStateResponseStateDataFacilitySiteKeysItemMax)).max(getOnboardingAssistantStateResponseStateDataFacilitySiteKeysMax).optional(),
+  "autoDistributedAt": zod.coerce.date().nullish(),
+  "showroomPriceVisibility": zod.enum(['public', 'hidden', 'quote_only']).optional(),
+  "showroomUrl": zod.string().max(getOnboardingAssistantStateResponseStateDataShowroomUrlMax).optional(),
+  "processorConnected": zod.boolean().optional(),
+  "processorLabel": zod.string().max(getOnboardingAssistantStateResponseStateDataProcessorLabelMax).optional(),
+  "contactRequested": zod.boolean().optional(),
+  "preferredContactTime": zod.string().max(getOnboardingAssistantStateResponseStateDataPreferredContactTimeMax).optional(),
+  "acceptedPolicies": zod.array(zod.enum(['terms_of_use', 'gdpr', 'ccpa', 'own_your_data'])).optional(),
+  "policyAcceptedAt": zod.coerce.date().nullish()
+}),
+  "messages": zod.array(zod.object({
+  "id": zod.string().min(getOnboardingAssistantStateResponseStateMessagesItemIdMin).max(getOnboardingAssistantStateResponseStateMessagesItemIdMax),
+  "role": zod.enum(['assistant', 'user']),
+  "content": zod.string().max(getOnboardingAssistantStateResponseStateMessagesItemContentMax),
+  "createdAt": zod.coerce.date()
+})).max(getOnboardingAssistantStateResponseStateMessagesMax),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+}),
+  "user": zod.object({
+  "firstName": zod.string().nullable(),
+  "lastName": zod.string().nullable(),
+  "email": zod.string().nullable()
+})
+})
+
+
+/**
+ * @summary Save an onboarding step or move through the guided flow
+ */
+export const updateOnboardingAssistantStateBodyDataFirstNameMax = 100;
+
+export const updateOnboardingAssistantStateBodyDataLastNameMax = 100;
+
+export const updateOnboardingAssistantStateBodyDataEmailMax = 320;
+
+export const updateOnboardingAssistantStateBodyDataPhoneNumberMax = 40;
+
+export const updateOnboardingAssistantStateBodyDataCompanyNameMax = 200;
+
+export const updateOnboardingAssistantStateBodyDataCompanyAddressMax = 500;
+
+export const updateOnboardingAssistantStateBodyDataWebsiteUrlMax = 500;
+
+export const updateOnboardingAssistantStateBodyDataRoleCodeRegExp = new RegExp('^[A-Z0-9]{3}$');
+export const updateOnboardingAssistantStateBodyDataOrganizationSlugMax = 100;
+
+export const updateOnboardingAssistantStateBodyDataInventoryUrlMax = 1000;
+
+export const updateOnboardingAssistantStateBodyDataExpectedSlabCountMin = 0;
+export const updateOnboardingAssistantStateBodyDataExpectedSlabCountMax = 1000000;
+
+export const updateOnboardingAssistantStateBodyDataInventorySourceNameMax = 255;
+
+export const updateOnboardingAssistantStateBodyDataInventorySummaryMax = 4000;
+
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemStoneClassNameMax = 160;
+
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemSpeciesNameMax = 160;
+
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemFinishNameMax = 160;
+
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemSlabCountMin = 1;
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemSlabCountMax = 5000;
+
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemLengthInMin = 1;
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemLengthInMax = 1000;
+
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemWidthInMin = 1;
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemWidthInMax = 1000;
+
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemSalesQuotePriceMin = 0;
+
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemSupplierNameMax = 240;
+
+export const updateOnboardingAssistantStateBodyDataInventoryItemsItemNotesMax = 2000;
+
+export const updateOnboardingAssistantStateBodyDataInventoryItemsMax = 1000;
+
+export const updateOnboardingAssistantStateBodyDataFacilitySiteKeysItemMin = 1;
+export const updateOnboardingAssistantStateBodyDataFacilitySiteKeysItemMax = 12;
+
+export const updateOnboardingAssistantStateBodyDataFacilitySiteKeysMax = 32;
+
+export const updateOnboardingAssistantStateBodyDataShowroomUrlMax = 1000;
+
+export const updateOnboardingAssistantStateBodyDataProcessorLabelMax = 100;
+
+export const updateOnboardingAssistantStateBodyDataPreferredContactTimeMax = 200;
+
+
+
+export const UpdateOnboardingAssistantStateBody = zod.object({
+  "action": zod.enum(['save', 'advance', 'skip', 'back', 'pause', 'complete']),
+  "nextStep": zod.enum(['intro', 'inventory', 'review', 'warehouse', 'distribution', 'showroom', 'payments', 'terms', 'complete']).optional(),
+  "data": zod.object({
+  "firstName": zod.string().max(updateOnboardingAssistantStateBodyDataFirstNameMax).optional(),
+  "lastName": zod.string().max(updateOnboardingAssistantStateBodyDataLastNameMax).optional(),
+  "email": zod.email().max(updateOnboardingAssistantStateBodyDataEmailMax).optional(),
+  "phoneNumber": zod.string().max(updateOnboardingAssistantStateBodyDataPhoneNumberMax).optional(),
+  "companyName": zod.string().max(updateOnboardingAssistantStateBodyDataCompanyNameMax).optional(),
+  "companyAddress": zod.string().max(updateOnboardingAssistantStateBodyDataCompanyAddressMax).optional(),
+  "websiteUrl": zod.string().max(updateOnboardingAssistantStateBodyDataWebsiteUrlMax).optional(),
+  "roleCode": zod.string().regex(updateOnboardingAssistantStateBodyDataRoleCodeRegExp).optional(),
+  "organizationSlug": zod.string().max(updateOnboardingAssistantStateBodyDataOrganizationSlugMax).optional(),
+  "inventoryUrl": zod.string().max(updateOnboardingAssistantStateBodyDataInventoryUrlMax).optional(),
+  "inventoryConsent": zod.boolean().optional(),
+  "expectedSlabCount": zod.int().min(updateOnboardingAssistantStateBodyDataExpectedSlabCountMin).max(updateOnboardingAssistantStateBodyDataExpectedSlabCountMax).nullish(),
+  "inventorySourceName": zod.string().max(updateOnboardingAssistantStateBodyDataInventorySourceNameMax).optional(),
+  "inventorySummary": zod.string().max(updateOnboardingAssistantStateBodyDataInventorySummaryMax).optional(),
+  "inventoryItems": zod.array(zod.object({
+  "stoneClassName": zod.string().max(updateOnboardingAssistantStateBodyDataInventoryItemsItemStoneClassNameMax),
+  "speciesName": zod.string().max(updateOnboardingAssistantStateBodyDataInventoryItemsItemSpeciesNameMax),
+  "finishName": zod.string().max(updateOnboardingAssistantStateBodyDataInventoryItemsItemFinishNameMax),
+  "slabCount": zod.int().min(updateOnboardingAssistantStateBodyDataInventoryItemsItemSlabCountMin).max(updateOnboardingAssistantStateBodyDataInventoryItemsItemSlabCountMax),
+  "lengthIn": zod.number().min(updateOnboardingAssistantStateBodyDataInventoryItemsItemLengthInMin).max(updateOnboardingAssistantStateBodyDataInventoryItemsItemLengthInMax),
+  "widthIn": zod.number().min(updateOnboardingAssistantStateBodyDataInventoryItemsItemWidthInMin).max(updateOnboardingAssistantStateBodyDataInventoryItemsItemWidthInMax),
+  "salesQuotePrice": zod.number().min(updateOnboardingAssistantStateBodyDataInventoryItemsItemSalesQuotePriceMin).nullable(),
+  "supplierName": zod.string().max(updateOnboardingAssistantStateBodyDataInventoryItemsItemSupplierNameMax),
+  "notes": zod.string().max(updateOnboardingAssistantStateBodyDataInventoryItemsItemNotesMax)
+})).max(updateOnboardingAssistantStateBodyDataInventoryItemsMax).optional(),
+  "inventoryReviewed": zod.boolean().optional(),
+  "reviewApproved": zod.boolean().optional(),
+  "facilitySiteKeys": zod.array(zod.string().min(updateOnboardingAssistantStateBodyDataFacilitySiteKeysItemMin).max(updateOnboardingAssistantStateBodyDataFacilitySiteKeysItemMax)).max(updateOnboardingAssistantStateBodyDataFacilitySiteKeysMax).optional(),
+  "autoDistributedAt": zod.coerce.date().nullish(),
+  "showroomPriceVisibility": zod.enum(['public', 'hidden', 'quote_only']).optional(),
+  "showroomUrl": zod.string().max(updateOnboardingAssistantStateBodyDataShowroomUrlMax).optional(),
+  "processorConnected": zod.boolean().optional(),
+  "processorLabel": zod.string().max(updateOnboardingAssistantStateBodyDataProcessorLabelMax).optional(),
+  "contactRequested": zod.boolean().optional(),
+  "preferredContactTime": zod.string().max(updateOnboardingAssistantStateBodyDataPreferredContactTimeMax).optional(),
+  "acceptedPolicies": zod.array(zod.enum(['terms_of_use', 'gdpr', 'ccpa', 'own_your_data'])).optional(),
+  "policyAcceptedAt": zod.coerce.date().nullish()
+}).optional()
+})
+
+export const updateOnboardingAssistantStateResponseStateDataFirstNameMax = 100;
+
+export const updateOnboardingAssistantStateResponseStateDataLastNameMax = 100;
+
+export const updateOnboardingAssistantStateResponseStateDataEmailMax = 320;
+
+export const updateOnboardingAssistantStateResponseStateDataPhoneNumberMax = 40;
+
+export const updateOnboardingAssistantStateResponseStateDataCompanyNameMax = 200;
+
+export const updateOnboardingAssistantStateResponseStateDataCompanyAddressMax = 500;
+
+export const updateOnboardingAssistantStateResponseStateDataWebsiteUrlMax = 500;
+
+export const updateOnboardingAssistantStateResponseStateDataRoleCodeRegExp = new RegExp('^[A-Z0-9]{3}$');
+export const updateOnboardingAssistantStateResponseStateDataOrganizationSlugMax = 100;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryUrlMax = 1000;
+
+export const updateOnboardingAssistantStateResponseStateDataExpectedSlabCountMin = 0;
+export const updateOnboardingAssistantStateResponseStateDataExpectedSlabCountMax = 1000000;
+
+export const updateOnboardingAssistantStateResponseStateDataInventorySourceNameMax = 255;
+
+export const updateOnboardingAssistantStateResponseStateDataInventorySummaryMax = 4000;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemStoneClassNameMax = 160;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSpeciesNameMax = 160;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemFinishNameMax = 160;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabCountMin = 1;
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabCountMax = 5000;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemLengthInMin = 1;
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemLengthInMax = 1000;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemWidthInMin = 1;
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemWidthInMax = 1000;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSalesQuotePriceMin = 0;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSupplierNameMax = 240;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsItemNotesMax = 2000;
+
+export const updateOnboardingAssistantStateResponseStateDataInventoryItemsMax = 1000;
+
+export const updateOnboardingAssistantStateResponseStateDataFacilitySiteKeysItemMin = 1;
+export const updateOnboardingAssistantStateResponseStateDataFacilitySiteKeysItemMax = 12;
+
+export const updateOnboardingAssistantStateResponseStateDataFacilitySiteKeysMax = 32;
+
+export const updateOnboardingAssistantStateResponseStateDataShowroomUrlMax = 1000;
+
+export const updateOnboardingAssistantStateResponseStateDataProcessorLabelMax = 100;
+
+export const updateOnboardingAssistantStateResponseStateDataPreferredContactTimeMax = 200;
+
+export const updateOnboardingAssistantStateResponseStateMessagesItemIdMin = 1;
+export const updateOnboardingAssistantStateResponseStateMessagesItemIdMax = 80;
+
+export const updateOnboardingAssistantStateResponseStateMessagesItemContentMax = 4000;
+
+export const updateOnboardingAssistantStateResponseStateMessagesMax = 60;
+
+
+
+export const UpdateOnboardingAssistantStateResponse = zod.object({
+  "state": zod.object({
+  "id": zod.int(),
+  "organizationId": zod.int().nullable(),
+  "currentStep": zod.enum(['intro', 'inventory', 'review', 'warehouse', 'distribution', 'showroom', 'payments', 'terms', 'complete']),
+  "completedSteps": zod.array(zod.enum(['intro', 'inventory', 'review', 'warehouse', 'distribution', 'showroom', 'payments', 'terms', 'complete'])),
+  "skippedSteps": zod.array(zod.enum(['intro', 'inventory', 'review', 'warehouse', 'distribution', 'showroom', 'payments', 'terms', 'complete'])),
+  "data": zod.object({
+  "firstName": zod.string().max(updateOnboardingAssistantStateResponseStateDataFirstNameMax).optional(),
+  "lastName": zod.string().max(updateOnboardingAssistantStateResponseStateDataLastNameMax).optional(),
+  "email": zod.email().max(updateOnboardingAssistantStateResponseStateDataEmailMax).optional(),
+  "phoneNumber": zod.string().max(updateOnboardingAssistantStateResponseStateDataPhoneNumberMax).optional(),
+  "companyName": zod.string().max(updateOnboardingAssistantStateResponseStateDataCompanyNameMax).optional(),
+  "companyAddress": zod.string().max(updateOnboardingAssistantStateResponseStateDataCompanyAddressMax).optional(),
+  "websiteUrl": zod.string().max(updateOnboardingAssistantStateResponseStateDataWebsiteUrlMax).optional(),
+  "roleCode": zod.string().regex(updateOnboardingAssistantStateResponseStateDataRoleCodeRegExp).optional(),
+  "organizationSlug": zod.string().max(updateOnboardingAssistantStateResponseStateDataOrganizationSlugMax).optional(),
+  "inventoryUrl": zod.string().max(updateOnboardingAssistantStateResponseStateDataInventoryUrlMax).optional(),
+  "inventoryConsent": zod.boolean().optional(),
+  "expectedSlabCount": zod.int().min(updateOnboardingAssistantStateResponseStateDataExpectedSlabCountMin).max(updateOnboardingAssistantStateResponseStateDataExpectedSlabCountMax).nullish(),
+  "inventorySourceName": zod.string().max(updateOnboardingAssistantStateResponseStateDataInventorySourceNameMax).optional(),
+  "inventorySummary": zod.string().max(updateOnboardingAssistantStateResponseStateDataInventorySummaryMax).optional(),
+  "inventoryItems": zod.array(zod.object({
+  "stoneClassName": zod.string().max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemStoneClassNameMax),
+  "speciesName": zod.string().max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSpeciesNameMax),
+  "finishName": zod.string().max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemFinishNameMax),
+  "slabCount": zod.int().min(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabCountMin).max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSlabCountMax),
+  "lengthIn": zod.number().min(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemLengthInMin).max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemLengthInMax),
+  "widthIn": zod.number().min(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemWidthInMin).max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemWidthInMax),
+  "salesQuotePrice": zod.number().min(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSalesQuotePriceMin).nullable(),
+  "supplierName": zod.string().max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemSupplierNameMax),
+  "notes": zod.string().max(updateOnboardingAssistantStateResponseStateDataInventoryItemsItemNotesMax)
+})).max(updateOnboardingAssistantStateResponseStateDataInventoryItemsMax).optional(),
+  "inventoryReviewed": zod.boolean().optional(),
+  "reviewApproved": zod.boolean().optional(),
+  "facilitySiteKeys": zod.array(zod.string().min(updateOnboardingAssistantStateResponseStateDataFacilitySiteKeysItemMin).max(updateOnboardingAssistantStateResponseStateDataFacilitySiteKeysItemMax)).max(updateOnboardingAssistantStateResponseStateDataFacilitySiteKeysMax).optional(),
+  "autoDistributedAt": zod.coerce.date().nullish(),
+  "showroomPriceVisibility": zod.enum(['public', 'hidden', 'quote_only']).optional(),
+  "showroomUrl": zod.string().max(updateOnboardingAssistantStateResponseStateDataShowroomUrlMax).optional(),
+  "processorConnected": zod.boolean().optional(),
+  "processorLabel": zod.string().max(updateOnboardingAssistantStateResponseStateDataProcessorLabelMax).optional(),
+  "contactRequested": zod.boolean().optional(),
+  "preferredContactTime": zod.string().max(updateOnboardingAssistantStateResponseStateDataPreferredContactTimeMax).optional(),
+  "acceptedPolicies": zod.array(zod.enum(['terms_of_use', 'gdpr', 'ccpa', 'own_your_data'])).optional(),
+  "policyAcceptedAt": zod.coerce.date().nullish()
+}),
+  "messages": zod.array(zod.object({
+  "id": zod.string().min(updateOnboardingAssistantStateResponseStateMessagesItemIdMin).max(updateOnboardingAssistantStateResponseStateMessagesItemIdMax),
+  "role": zod.enum(['assistant', 'user']),
+  "content": zod.string().max(updateOnboardingAssistantStateResponseStateMessagesItemContentMax),
+  "createdAt": zod.coerce.date()
+})).max(updateOnboardingAssistantStateResponseStateMessagesMax),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+}),
+  "user": zod.object({
+  "firstName": zod.string().nullable(),
+  "lastName": zod.string().nullable(),
+  "email": zod.string().nullable()
+})
+})
+
+
+/**
+ * @summary List canonical tenant roles for the introduction step
+ */
+export const listOnboardingAssistantRolesResponseRolesItemRoleCodeRegExp = new RegExp('^[A-Z0-9]{3}$');
+export const listOnboardingAssistantRolesResponseRolesItemNameMax = 100;
+
+export const listOnboardingAssistantRolesResponseRolesItemDescriptionMax = 500;
+
+
+
+export const ListOnboardingAssistantRolesResponse = zod.object({
+  "roles": zod.array(zod.object({
+  "roleCode": zod.string().regex(listOnboardingAssistantRolesResponseRolesItemRoleCodeRegExp),
+  "name": zod.string().max(listOnboardingAssistantRolesResponseRolesItemNameMax),
+  "description": zod.string().max(listOnboardingAssistantRolesResponseRolesItemDescriptionMax).nullable(),
+  "sortOrder": zod.int()
+}))
+})
+
+
+/**
+ * @summary Search for company address suggestions
+ */
+export const searchOnboardingAddressesQueryQMin = 3;
+export const searchOnboardingAddressesQueryQMax = 200;
+
+
+
+export const SearchOnboardingAddressesQueryParams = zod.object({
+  "q": zod.coerce.string().min(searchOnboardingAddressesQueryQMin).max(searchOnboardingAddressesQueryQMax)
+})
+
+export const searchOnboardingAddressesResponseSuggestionsItemDisplayNameMax = 500;
+
+export const searchOnboardingAddressesResponseSuggestionsMax = 5;
+
+
+
+export const SearchOnboardingAddressesResponse = zod.object({
+  "suggestions": zod.array(zod.object({
+  "displayName": zod.string().max(searchOnboardingAddressesResponseSuggestionsItemDisplayNameMax),
+  "latitude": zod.number(),
+  "longitude": zod.number()
+})).max(searchOnboardingAddressesResponseSuggestionsMax),
+  "attribution": zod.string()
+})
+
+
+/**
+ * @summary Get a short, tenant-aware reply from Vanessa
+ */
+export const sendOnboardingAssistantMessageBodyMessageMin = 1;
+export const sendOnboardingAssistantMessageBodyMessageMax = 2000;
+
+
+
+export const SendOnboardingAssistantMessageBody = zod.object({
+  "message": zod.string().min(sendOnboardingAssistantMessageBodyMessageMin).max(sendOnboardingAssistantMessageBodyMessageMax)
+})
+
+export const sendOnboardingAssistantMessageResponseStateDataFirstNameMax = 100;
+
+export const sendOnboardingAssistantMessageResponseStateDataLastNameMax = 100;
+
+export const sendOnboardingAssistantMessageResponseStateDataEmailMax = 320;
+
+export const sendOnboardingAssistantMessageResponseStateDataPhoneNumberMax = 40;
+
+export const sendOnboardingAssistantMessageResponseStateDataCompanyNameMax = 200;
+
+export const sendOnboardingAssistantMessageResponseStateDataCompanyAddressMax = 500;
+
+export const sendOnboardingAssistantMessageResponseStateDataWebsiteUrlMax = 500;
+
+export const sendOnboardingAssistantMessageResponseStateDataRoleCodeRegExp = new RegExp('^[A-Z0-9]{3}$');
+export const sendOnboardingAssistantMessageResponseStateDataOrganizationSlugMax = 100;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryUrlMax = 1000;
+
+export const sendOnboardingAssistantMessageResponseStateDataExpectedSlabCountMin = 0;
+export const sendOnboardingAssistantMessageResponseStateDataExpectedSlabCountMax = 1000000;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventorySourceNameMax = 255;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventorySummaryMax = 4000;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemStoneClassNameMax = 160;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSpeciesNameMax = 160;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemFinishNameMax = 160;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSlabCountMin = 1;
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSlabCountMax = 5000;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemLengthInMin = 1;
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemLengthInMax = 1000;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemWidthInMin = 1;
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemWidthInMax = 1000;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSalesQuotePriceMin = 0;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSupplierNameMax = 240;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemNotesMax = 2000;
+
+export const sendOnboardingAssistantMessageResponseStateDataInventoryItemsMax = 1000;
+
+export const sendOnboardingAssistantMessageResponseStateDataFacilitySiteKeysItemMin = 1;
+export const sendOnboardingAssistantMessageResponseStateDataFacilitySiteKeysItemMax = 12;
+
+export const sendOnboardingAssistantMessageResponseStateDataFacilitySiteKeysMax = 32;
+
+export const sendOnboardingAssistantMessageResponseStateDataShowroomUrlMax = 1000;
+
+export const sendOnboardingAssistantMessageResponseStateDataProcessorLabelMax = 100;
+
+export const sendOnboardingAssistantMessageResponseStateDataPreferredContactTimeMax = 200;
+
+export const sendOnboardingAssistantMessageResponseStateMessagesItemIdMin = 1;
+export const sendOnboardingAssistantMessageResponseStateMessagesItemIdMax = 80;
+
+export const sendOnboardingAssistantMessageResponseStateMessagesItemContentMax = 4000;
+
+export const sendOnboardingAssistantMessageResponseStateMessagesMax = 60;
+
+
+
+export const SendOnboardingAssistantMessageResponse = zod.object({
+  "state": zod.object({
+  "id": zod.int(),
+  "organizationId": zod.int().nullable(),
+  "currentStep": zod.enum(['intro', 'inventory', 'review', 'warehouse', 'distribution', 'showroom', 'payments', 'terms', 'complete']),
+  "completedSteps": zod.array(zod.enum(['intro', 'inventory', 'review', 'warehouse', 'distribution', 'showroom', 'payments', 'terms', 'complete'])),
+  "skippedSteps": zod.array(zod.enum(['intro', 'inventory', 'review', 'warehouse', 'distribution', 'showroom', 'payments', 'terms', 'complete'])),
+  "data": zod.object({
+  "firstName": zod.string().max(sendOnboardingAssistantMessageResponseStateDataFirstNameMax).optional(),
+  "lastName": zod.string().max(sendOnboardingAssistantMessageResponseStateDataLastNameMax).optional(),
+  "email": zod.email().max(sendOnboardingAssistantMessageResponseStateDataEmailMax).optional(),
+  "phoneNumber": zod.string().max(sendOnboardingAssistantMessageResponseStateDataPhoneNumberMax).optional(),
+  "companyName": zod.string().max(sendOnboardingAssistantMessageResponseStateDataCompanyNameMax).optional(),
+  "companyAddress": zod.string().max(sendOnboardingAssistantMessageResponseStateDataCompanyAddressMax).optional(),
+  "websiteUrl": zod.string().max(sendOnboardingAssistantMessageResponseStateDataWebsiteUrlMax).optional(),
+  "roleCode": zod.string().regex(sendOnboardingAssistantMessageResponseStateDataRoleCodeRegExp).optional(),
+  "organizationSlug": zod.string().max(sendOnboardingAssistantMessageResponseStateDataOrganizationSlugMax).optional(),
+  "inventoryUrl": zod.string().max(sendOnboardingAssistantMessageResponseStateDataInventoryUrlMax).optional(),
+  "inventoryConsent": zod.boolean().optional(),
+  "expectedSlabCount": zod.int().min(sendOnboardingAssistantMessageResponseStateDataExpectedSlabCountMin).max(sendOnboardingAssistantMessageResponseStateDataExpectedSlabCountMax).nullish(),
+  "inventorySourceName": zod.string().max(sendOnboardingAssistantMessageResponseStateDataInventorySourceNameMax).optional(),
+  "inventorySummary": zod.string().max(sendOnboardingAssistantMessageResponseStateDataInventorySummaryMax).optional(),
+  "inventoryItems": zod.array(zod.object({
+  "stoneClassName": zod.string().max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemStoneClassNameMax),
+  "speciesName": zod.string().max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSpeciesNameMax),
+  "finishName": zod.string().max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemFinishNameMax),
+  "slabCount": zod.int().min(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSlabCountMin).max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSlabCountMax),
+  "lengthIn": zod.number().min(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemLengthInMin).max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemLengthInMax),
+  "widthIn": zod.number().min(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemWidthInMin).max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemWidthInMax),
+  "salesQuotePrice": zod.number().min(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSalesQuotePriceMin).nullable(),
+  "supplierName": zod.string().max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemSupplierNameMax),
+  "notes": zod.string().max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsItemNotesMax)
+})).max(sendOnboardingAssistantMessageResponseStateDataInventoryItemsMax).optional(),
+  "inventoryReviewed": zod.boolean().optional(),
+  "reviewApproved": zod.boolean().optional(),
+  "facilitySiteKeys": zod.array(zod.string().min(sendOnboardingAssistantMessageResponseStateDataFacilitySiteKeysItemMin).max(sendOnboardingAssistantMessageResponseStateDataFacilitySiteKeysItemMax)).max(sendOnboardingAssistantMessageResponseStateDataFacilitySiteKeysMax).optional(),
+  "autoDistributedAt": zod.coerce.date().nullish(),
+  "showroomPriceVisibility": zod.enum(['public', 'hidden', 'quote_only']).optional(),
+  "showroomUrl": zod.string().max(sendOnboardingAssistantMessageResponseStateDataShowroomUrlMax).optional(),
+  "processorConnected": zod.boolean().optional(),
+  "processorLabel": zod.string().max(sendOnboardingAssistantMessageResponseStateDataProcessorLabelMax).optional(),
+  "contactRequested": zod.boolean().optional(),
+  "preferredContactTime": zod.string().max(sendOnboardingAssistantMessageResponseStateDataPreferredContactTimeMax).optional(),
+  "acceptedPolicies": zod.array(zod.enum(['terms_of_use', 'gdpr', 'ccpa', 'own_your_data'])).optional(),
+  "policyAcceptedAt": zod.coerce.date().nullish()
+}),
+  "messages": zod.array(zod.object({
+  "id": zod.string().min(sendOnboardingAssistantMessageResponseStateMessagesItemIdMin).max(sendOnboardingAssistantMessageResponseStateMessagesItemIdMax),
+  "role": zod.enum(['assistant', 'user']),
+  "content": zod.string().max(sendOnboardingAssistantMessageResponseStateMessagesItemContentMax),
+  "createdAt": zod.coerce.date()
+})).max(sendOnboardingAssistantMessageResponseStateMessagesMax),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+}),
+  "user": zod.object({
+  "firstName": zod.string().nullable(),
+  "lastName": zod.string().nullable(),
+  "email": zod.string().nullable()
+})
+})
+
+
+/**
  * @summary Search platform users and organizations
  */
 export const searchPlatformUsersAndOrganizationsQueryQMin = 2;
