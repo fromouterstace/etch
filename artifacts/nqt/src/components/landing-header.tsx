@@ -12,31 +12,18 @@ interface FeatureMenuItem {
 }
 
 const FEATURE_ITEMS: FeatureMenuItem[] = [
-  { label: "End-To-End Inventory Tracking", href: "/inventory-tracking" },
+  { label: "Inventory Tracking", href: "/inventory-tracking" },
+  { label: "Business Reporting", href: "/business-reporting" },
+  { label: "Sale CRM", href: "/sales-crm" },
+  { label: "Payments & Finance", href: "/payments-finance" },
   {
     label: "Interactive Warehouse",
     href: "/interactive-warehouse",
     testId: "link-feature-interactive-warehouse",
   },
-  { label: "Bring Your Own Payment Processor", href: "/byopp" },
-  { label: "AI-Powered Data Entry", href: "/ai-data-entry" },
-  { label: "etch. Procurement", href: "/etch-procurement" },
-  { label: "Movement Memos", href: "/movement-memos", testId: "link-feature-movement-memos" },
-  { label: "Public Showrooms", href: "/etch-public-showrooms" },
-  { label: "Sales CRM", href: "/sales-crm" },
-  { label: "Fraud Prevention Measures", href: "/fraud-prevention-measures" },
-  { label: "Docusign Signature Integration", href: "/coming-soon", comingSoon: true },
-  { label: "QuickBooks Integration", href: "/coming-soon", comingSoon: true },
+  { label: "Procurement & Supplier Tracking", href: "/etch-procurement" },
+  { label: "Public Inventory", href: "/etch-public-showrooms" },
 ];
-
-const MOBILE_FEATURE_ITEMS = [
-  { label: "Procurement", href: "/etch-procurement" },
-  { label: "Warehouse grid", href: "/interactive-warehouse" },
-  { label: "Slab tracking", href: "/inventory-tracking" },
-  { label: "Public showroom", href: "/etch-public-showrooms" },
-  { label: "Sales CRM", href: "/sales-crm" },
-  { label: "Business reporting", href: "/reporting" },
-] as const;
 
 export function LandingHeader() {
   const [featuresOpen, setFeaturesOpen] = useState(false);
@@ -223,7 +210,7 @@ export function LandingHeader() {
             data-testid="button-landing-trial"
             className="inline-flex min-h-10 items-center justify-center whitespace-nowrap rounded-full bg-[#E13D2A] px-3 sm:px-5 py-1.5 text-[12.5px] sm:text-[13px] font-medium text-white transition-colors hover:bg-[#CA3322]"
           >
-            <span className="hidden min-[360px]:inline">Start Your 30 Day Free Trial</span>
+            <span className="hidden min-[360px]:inline">Get started with Vanessa</span>
             <span className="min-[360px]:hidden">Free trial</span>
           </Link>
           <button
@@ -259,7 +246,7 @@ export function LandingHeader() {
           <div className="flex min-h-12 items-center border-b border-white/15 text-[18px] font-medium text-white">
             Features
           </div>
-          {MOBILE_FEATURE_ITEMS.map((item, index) => (
+          {FEATURE_ITEMS.map((item, index) => (
             <Link
               key={item.label}
               href={item.href}

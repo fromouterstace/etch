@@ -36,6 +36,9 @@ import SettingsPage from '@/pages/settings';
 import SuperAdminPage from '@/pages/super-admin';
 import Procurement from '@/pages/procurement';
 import ReportingPage from '@/pages/reporting';
+import BusinessReportingPage from '@/pages/business-reporting';
+import PaymentsFinancePage from '@/pages/payments-finance';
+import PricingPage from '@/pages/pricing';
 import { Shell } from '@/components/shell';
 import { OperatorProvider, useOperator } from '@/lib/operator';
 import {
@@ -120,10 +123,12 @@ function Router() {
   return (
     <Switch>
       <Route path="/" component={Home} />
-      <Route path="/pricing">{() => <WipPage title="Pricing" />}</Route>
+      <Route path="/pricing" component={PricingPage} />
       <Route path="/blog">{() => <WipPage title="Blog" />}</Route>
       <Route path="/faq" component={FaqPage} />
       <Route path="/inventory-tracking" component={InventoryTrackingPage} />
+      <Route path="/business-reporting" component={BusinessReportingPage} />
+      <Route path="/payments-finance" component={PaymentsFinancePage} />
       <Route path="/interactive-warehouse" component={InteractiveWarehousePage} />
       <Route path="/byopp" component={ByoppPage} />
       <Route path="/ai-data-entry">{() => <WipPage title="AI-Powered Data Entry" />}</Route>

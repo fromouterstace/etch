@@ -218,52 +218,6 @@ const FEATURE_CARDS_TOP: readonly FeatureCardItem[] = [
     ctaHref: "/etch-procurement",
   },
   {
-    eyebrow: "WAREHOUSE GRID",
-    title: "Seven steps. Every site. Every time.",
-    body: "Every site runs the same seven steps: in, delta, hold-in, location available, hold-out, out, and onward. Etch shows it all on one live grid, from the port to your showroom floor.",
-    image: "/images/landing/feature-warehouse-grid.jpg",
-    imageAlt: "Etch Interactive Warehouse Grid with 7-step pipeline",
-    bullets: [
-      {
-        lead: "One journey, start to finish:",
-        text: "from the quarry, through customs, into your warehouse, and onto your showroom.",
-      },
-      {
-        lead: "A home for every slab:",
-        text: "as many bays as you need, down to the slot.",
-      },
-      {
-        lead: "Set up in one click:",
-        text: "Auto-distribute places your whole inventory, grouped by material.",
-      },
-    ],
-    ctaLabel: "Explore the warehouse grid",
-    ctaHref: "/interactive-warehouse",
-  },
-  {
-    eyebrow: "SLAB TRACKING & MOVEMENT MEMOS",
-    title: "Know where every slab is. And where it's been.",
-    body: "Every slab gets an ID you can read at a glance, and every move writes a movement memo that can't be edited or deleted.",
-    image: "/images/landing/feature-slab-tracking.jpg",
-    imageAlt: "Etch Slab Tracking and immutable Movement Memos drawer",
-    bullets: [
-      {
-        lead: "Readable IDs:",
-        text: "TXCQTETAJPOL means polished Taj Mahal from Texas Counter Fitters.",
-      },
-      {
-        lead: "Quality control built in:",
-        text: "always know where inventory stands, without walking the yard.",
-      },
-      {
-        lead: "Safe by design:",
-        text: "rollbacks take a manager's approval; deleting data takes two keys.",
-      },
-    ],
-    ctaLabel: "Explore slab tracking",
-    ctaHref: "/inventory-tracking",
-  },
-  {
     eyebrow: "PUBLIC SHOWROOM & QUOTE BUILDER",
     title: "Your showroom, live the moment your stone is.",
     body: "Every available slab appears on your public showroom automatically, built so search engines and AI assistants can find it. Build a quote from any Android or iOS device, right on the showroom floor.",
@@ -286,11 +240,39 @@ const FEATURE_CARDS_TOP: readonly FeatureCardItem[] = [
     ctaLabel: "Explore the showroom",
     ctaHref: "/etch-public-showrooms",
   },
+  {
+    eyebrow: "WAREHOUSE GRID",
+    title: "Seven steps. Every site. Every time.",
+    body: "Every site runs the same seven steps: in, delta, hold-in, location available, hold-out, out, and onward. Etch shows it all on one live grid, from the port to your showroom floor.",
+    image: "/images/landing/feature-warehouse-grid.jpg",
+    imageAlt: "Etch Interactive Warehouse Grid with 7-step pipeline",
+    bullets: [
+      { lead: "One journey, start to finish:", text: "from the quarry, through customs, into your warehouse, and onto your showroom." },
+      { lead: "A home for every slab:", text: "as many bays as you need, down to the slot." },
+      { lead: "Set up in one click:", text: "Auto-distribute places your whole inventory, grouped by material." },
+    ],
+    ctaLabel: "Explore the warehouse grid",
+    ctaHref: "/interactive-warehouse",
+  },
+  {
+    eyebrow: "SLAB TRACKING & MOVEMENT MEMOS",
+    title: "Know where every slab is. And where it's been.",
+    body: "Every slab gets an ID you can read at a glance, and every move writes a movement memo that can't be edited or deleted.",
+    image: "/images/landing/feature-slab-tracking.jpg",
+    imageAlt: "Etch Slab Tracking and immutable Movement Memos drawer",
+    bullets: [
+      { lead: "Readable IDs:", text: "TXCQTETAJPOL means polished Taj Mahal from Texas Counter Fitters." },
+      { lead: "Quality control built in:", text: "always know where inventory stands, without walking the yard." },
+      { lead: "Safe by design:", text: "rollbacks take a manager's approval; deleting data takes two keys." },
+    ],
+    ctaLabel: "Explore slab tracking",
+    ctaHref: "/inventory-tracking",
+  },
 ];
 
 const TRUE_COST_CARD: FeatureCardItem = {
   eyebrow: "TRUE COST & REPORTING",
-  title: "Know what every slab really cost you.",
+  title: "Surface your hidden costs.",
   body: "Freight, duty, customs fees, brokerage, and delivery can add a quarter or more to the supplier's price. Etch spreads every cost down to each slab.",
   image: "/images/landing/feature-reporting.jpg",
   imageAlt: "Etch Business Reporting executive overview dashboard",
@@ -309,7 +291,7 @@ const TRUE_COST_CARD: FeatureCardItem = {
     },
   ],
   ctaLabel: "Explore reporting",
-  ctaHref: "/reporting",
+  ctaHref: "/business-reporting",
 };
 
 const VANESSA_HIGHLIGHTS = [
@@ -443,7 +425,7 @@ export default function Home() {
             </h2>
 
             <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2">
-              {FEATURE_CARDS_TOP.map((card) => (
+              {FEATURE_CARDS_TOP.slice(0, 2).map((card) => (
                 <LightFeatureCard key={card.eyebrow} card={card} />
               ))}
 
@@ -524,6 +506,10 @@ export default function Home() {
                   </Link>
                 </div>
               </article>
+
+              {FEATURE_CARDS_TOP.slice(2).map((card) => (
+                <LightFeatureCard key={card.eyebrow} card={card} />
+              ))}
 
               <LightFeatureCard card={TRUE_COST_CARD} />
             </div>
@@ -695,7 +681,7 @@ export default function Home() {
           </div>
         </section>
       </main>
-      <LandingFooter />
+      <LandingFooter copyrightText="© 2026 etch · The first OS for the natural stone industry" />
     </div>
   );
 }

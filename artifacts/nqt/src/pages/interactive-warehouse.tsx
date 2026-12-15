@@ -549,7 +549,7 @@ export default function InteractiveWarehousePage() {
         </section>
       </main>
 
-      <LandingFooter />
+      <LandingFooter copyrightText="© 2026 etch · The first OS for the natural stone industry" />
     </div>
   );
 }

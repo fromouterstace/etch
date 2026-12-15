@@ -2,7 +2,11 @@ import { Link } from "wouter";
 
 const DISPLAY_FONT = { fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif" };
 
-export function LandingFooter() {
+export function LandingFooter({
+  copyrightText = "© 2026 etch · Solutions Lifecycle Manager",
+}: {
+  copyrightText?: string;
+}) {
   return (
     <footer className="bg-[#0E0E0E] border-t border-white/10 py-8 text-white">
       <div className="mx-auto flex max-w-[1060px] flex-col items-center justify-between gap-6 px-5 sm:flex-row sm:items-start sm:px-8 text-[12px] text-white/55">
@@ -100,7 +104,7 @@ export function LandingFooter() {
           </div>
         </div>
 
-        <p>© 2026 etch · Solutions Lifecycle Manager</p>
+        <p>{copyrightText}</p>
       </div>
     </footer>
   );
