@@ -39,6 +39,7 @@ import ReportingPage from '@/pages/reporting';
 import BusinessReportingPage from '@/pages/business-reporting';
 import PaymentsFinancePage from '@/pages/payments-finance';
 import PricingPage from '@/pages/pricing';
+import SupportPage from '@/pages/support';
 import { Shell } from '@/components/shell';
 import { OperatorProvider, useOperator } from '@/lib/operator';
 import {
@@ -143,7 +144,7 @@ function Router() {
       <Route path="/ccpa">{() => <WipPage title="CCPA" />}</Route>
       <Route path="/tou">{() => <WipPage title="Terms of Use" />}</Route>
       <Route path="/about">{() => <WipPage title="About" />}</Route>
-      <Route path="/support">{() => <WipPage title="Support" />}</Route>
+      <Route path="/support" component={SupportPage} />
       <Route path="/contact-us">{() => <WipPage title="Contact Us" />}</Route>
       <Route path="/idk-yet" component={IdkYetPage} />
       <Route path="/login" component={Login} />
