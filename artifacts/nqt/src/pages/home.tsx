@@ -365,7 +365,7 @@ export default function Home() {
         {/* Hero */}
         <section className="relative overflow-hidden bg-white py-12 sm:py-16">
           <EtchPattern className="pointer-events-none absolute inset-0 h-full w-full" />
-          <div className="relative z-10 mx-auto max-w-[1060px] px-5 sm:px-8">
+          <div className="relative z-10 mx-auto max-w-[1260px] px-5 sm:px-8">
             <div className="grid grid-cols-1 items-center gap-7 rounded-2xl bg-[#F4F3EE] px-7 py-9 shadow-[0_1px_2px_rgba(0,0,0,0.03)] sm:px-12 sm:py-10 lg:grid-cols-12 lg:gap-5">
               <div className="lg:col-span-6">
                 <p className="text-[11px] sm:text-[11.5px] font-semibold uppercase tracking-[0.14em] text-[#B83D27]">
@@ -373,7 +373,7 @@ export default function Home() {
                 </p>
                 <h1
                   data-testid="heading-etch-brand"
-                  className="mt-3 max-w-[470px] text-[clamp(2.25rem,4.1vw,3.25rem)] font-bold leading-[1.06] tracking-[-0.035em] text-[#161616]"
+                  className="mt-3 max-w-[560px] text-[clamp(2.25rem,4.1vw,3.25rem)] font-bold leading-[1.06] tracking-[-0.035em] text-[#161616]"
                   style={DISPLAY_FONT}
                 >
                   The first operating system for the natural stone industry.
@@ -402,8 +402,8 @@ export default function Home() {
               </div>
               <div className="lg:col-span-6">
                 <img
-                  src={assetUrl("/images/landing/hero-index2-product.jpg")}
-                  alt="Etch Natural Stone Inventory on a mobile phone beside the Enhanced QBR Warehouse System"
+                  src={assetUrl("/images/landing/hero-home-page26.jpg")}
+                  alt="Etch Natural Stone Inventory on a mobile phone beside the Interactive Warehouse Grid"
                   className="block w-full h-auto object-contain"
                 />
               </div>
@@ -413,7 +413,7 @@ export default function Home() {
 
         {/* One Journey, One System */}
         <section className="bg-white pt-10 pb-20">
-          <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
+          <div className="mx-auto max-w-[1200px] px-5 sm:px-8">
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#B83D27]">
               ONE JOURNEY, ONE SYSTEM
             </p>
@@ -518,7 +518,7 @@ export default function Home() {
 
         {/* Vanessa, Your Onboarding Assistant */}
         <section className="bg-[#141414] py-20 text-white">
-          <div className="mx-auto grid max-w-[1060px] grid-cols-1 gap-10 px-5 sm:px-8 md:grid-cols-2 md:gap-14">
+          <div className="mx-auto grid max-w-[1200px] grid-cols-1 gap-10 px-5 sm:px-8 md:grid-cols-2 md:gap-14">
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#D97A54]">
                 VANESSA, YOUR ONBOARDING ASSISTANT
@@ -550,7 +550,7 @@ export default function Home() {
 
         {/* Your Data */}
         <section className="bg-white pt-16">
-          <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
+          <div className="mx-auto max-w-[1200px] px-5 sm:px-8">
             <div className="grid grid-cols-1 items-center gap-6 rounded-2xl bg-[#F4F3EE] p-8 sm:p-11 md:grid-cols-2">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#B83D27]">
@@ -574,7 +574,7 @@ export default function Home() {
 
         {/* Coming Soon */}
         <section className="bg-white py-16">
-          <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
+          <div className="mx-auto max-w-[1200px] px-5 sm:px-8">
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#B83D27]">
               COMING SOON
             </p>
@@ -652,7 +652,7 @@ export default function Home() {
 
         {/* Final CTA */}
         <section className="bg-[#141414] py-20 sm:py-24 text-center text-white">
-          <div className="mx-auto max-w-[1060px] px-5 sm:px-8">
+          <div className="mx-auto max-w-[1200px] px-5 sm:px-8">
             <h2
               className="text-[36px] sm:text-[52px] font-bold leading-[1.06] tracking-[-0.03em] text-white"
               style={DISPLAY_FONT}
