@@ -191,6 +191,8 @@ interface FeatureCardItem {
   bullets: ReadonlyArray<{ lead: string; text: string }>;
   ctaLabel: string;
   ctaHref: string;
+  secondaryCtaLabel?: string;
+  secondaryCtaHref?: string;
 }
 
 const FEATURE_CARDS_TOP: readonly FeatureCardItem[] = [
@@ -239,6 +241,8 @@ const FEATURE_CARDS_TOP: readonly FeatureCardItem[] = [
     ],
     ctaLabel: "Explore the showroom",
     ctaHref: "/etch-public-showrooms",
+    secondaryCtaLabel: "Browse live on-site inventory",
+    secondaryCtaHref: "/onsite-inventory",
   },
   {
     eyebrow: "WAREHOUSE GRID",
@@ -267,6 +271,8 @@ const FEATURE_CARDS_TOP: readonly FeatureCardItem[] = [
     ],
     ctaLabel: "Explore slab tracking",
     ctaHref: "/inventory-tracking",
+    secondaryCtaLabel: "Explore NIGEL fraud prevention",
+    secondaryCtaHref: "/fraud-prevention",
   },
 ];
 
@@ -292,6 +298,8 @@ const TRUE_COST_CARD: FeatureCardItem = {
   ],
   ctaLabel: "Explore reporting",
   ctaHref: "/business-reporting",
+  secondaryCtaLabel: "Explore sales & reporting overview",
+  secondaryCtaHref: "/idk-yet",
 };
 
 const VANESSA_HIGHLIGHTS = [
@@ -344,7 +352,7 @@ function LightFeatureCard({ card }: { card: FeatureCardItem }) {
           </li>
         ))}
       </ul>
-      <div className="mt-auto pt-6">
+      <div className="mt-auto flex flex-wrap items-center gap-x-5 gap-y-2 pt-6">
         <Link
           href={card.ctaHref}
           className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#B83D27] transition-colors hover:text-[#982F1D]"
@@ -352,6 +360,15 @@ function LightFeatureCard({ card }: { card: FeatureCardItem }) {
           <span>{card.ctaLabel}</span>
           <span aria-hidden="true">→</span>
         </Link>
+        {card.secondaryCtaHref && card.secondaryCtaLabel ? (
+          <Link
+            href={card.secondaryCtaHref}
+            className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#161616] transition-colors hover:text-[#B83D27]"
+          >
+            <span>{card.secondaryCtaLabel}</span>
+            <span aria-hidden="true">→</span>
+          </Link>
+        ) : null}
       </div>
     </article>
   );
@@ -500,12 +517,19 @@ export default function Home() {
                   </li>
                 </ul>
 
-                <div className="mt-auto pt-8">
+                <div className="mt-auto flex flex-wrap items-center gap-x-5 gap-y-2 pt-8">
                   <Link
                     href="/sales-crm"
                     className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#E3A765] transition-colors hover:text-white"
                   >
                     <span>Explore the sales CRM</span>
+                    <span aria-hidden="true">→</span>
+                  </Link>
+                  <Link
+                    href="/byopp"
+                    className="inline-flex items-center gap-1 text-[13px] font-semibold text-white/85 transition-colors hover:text-white"
+                  >
+                    <span>Explore BYOPP &amp; integrations</span>
                     <span aria-hidden="true">→</span>
                   </Link>
                 </div>
@@ -567,11 +591,29 @@ export default function Home() {
                   Own your own data.
                 </h2>
               </div>
-              <p className="text-[14px] leading-[1.65] text-[#353430]">
-                Etch will never sell your data. You own it entirely, and every business on Etch is
-                walled off from every other. Your documents are stored securely, locked when an
-                order closes, and kept for the five years US importers are required to hold them.
-              </p>
+              <div>
+                <p className="text-[14px] leading-[1.65] text-[#353430]">
+                  Etch will never sell your data. You own it entirely, and every business on Etch is
+                  walled off from every other. Your documents are stored securely, locked when an
+                  order closes, and kept for the five years US importers are required to hold them.
+                </p>
+                <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
+                  <Link
+                    href="/own-your-data"
+                    className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#B83D27] transition-colors hover:text-[#982F1D]"
+                  >
+                    <span>Read our Own Your Data policy</span>
+                    <span aria-hidden="true">→</span>
+                  </Link>
+                  <Link
+                    href="/fraud-prevention"
+                    className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#161616] transition-colors hover:text-[#B83D27]"
+                  >
+                    <span>Explore fraud prevention</span>
+                    <span aria-hidden="true">→</span>
+                  </Link>
+                </div>
+              </div>
             </div>
           </div>
         </section>

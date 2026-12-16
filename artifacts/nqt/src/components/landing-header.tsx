@@ -23,6 +23,10 @@ const FEATURE_ITEMS: FeatureMenuItem[] = [
   },
   { label: "Procurement & Supplier Tracking", href: "/etch-procurement" },
   { label: "Public Inventory", href: "/etch-public-showrooms" },
+  { label: "Live On-Site Inventory", href: "/onsite-inventory" },
+  { label: "BYOPP & Integrations", href: "/byopp" },
+  { label: "Fraud Prevention", href: "/fraud-prevention" },
+  { label: "Sales & Reporting Overview", href: "/idk-yet" },
 ];
 
 export function LandingHeader() {
@@ -181,9 +185,6 @@ export function LandingHeader() {
           <Link href="/faq" className="transition-colors hover:text-white">
             FAQ
           </Link>
-          <Link href="/blog" className="transition-colors hover:text-white">
-            Blog
-          </Link>
           <Link href="/pricing" className="transition-colors hover:text-white">
             Pricing
           </Link>
@@ -256,13 +257,6 @@ export function LandingHeader() {
             className="flex min-h-12 items-center border-b border-white/15 text-[18px] font-medium text-white transition-colors hover:bg-white/5"
           >
             FAQ
-          </Link>
-          <Link
-            href="/blog"
-            onClick={closeMobileMenu}
-            className="flex min-h-12 items-center border-b border-white/15 text-[18px] font-medium text-white transition-colors hover:bg-white/5"
-          >
-            Blog
           </Link>
           <Link
             href="/pricing"

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { Link } from "wouter";
 import { EtchPattern } from "@/components/etch-pattern";
 import { LandingFooter } from "@/components/landing-footer";
 import { LandingHeader } from "@/components/landing-header";
@@ -6,8 +7,31 @@ import { LandingHeader } from "@/components/landing-header";
 const DISPLAY_FONT = { fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif" };
 const DEMO_URL = "https://calendar.notion.so/meet/stacybradford/chat";
 const assetUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
-function CTAs() {
-  return <div className="mt-6 flex flex-wrap gap-3"><a href={DEMO_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center rounded-full bg-[#161616] px-6 py-2.5 text-[13.5px] font-medium text-white hover:bg-[#2A2927]">Book a Demo</a></div>;
+function CTAs({ dark = false }: { dark?: boolean }) {
+  return (
+    <div className="mt-6 flex flex-wrap gap-3">
+      <a
+        href={DEMO_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={`inline-flex items-center rounded-full px-6 py-2.5 text-[13.5px] font-medium text-white ${
+          dark ? "border border-white/60 hover:bg-white/10" : "bg-[#161616] hover:bg-[#2A2927]"
+        }`}
+      >
+        Book a Demo
+      </a>
+      <Link
+        href="/onsite-inventory"
+        className={`inline-flex items-center rounded-full px-6 py-2.5 text-[13.5px] font-medium transition-colors ${
+          dark
+            ? "bg-white text-[#161616] hover:bg-white/90"
+            : "border border-black/15 bg-white text-[#161616] hover:bg-black/5"
+        }`}
+      >
+        Browse live on-site inventory
+      </Link>
+    </div>
+  );
 }
 function Eyebrow({ children }: { children: string }) { return <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#B83D27]">{children}</p>; }
 
@@ -48,7 +72,7 @@ export default function PublicShowroomsPage() {
         ].map(([title, body]) => <article key={title} className="rounded-2xl bg-[#F4F3EE] p-6"><h3 className="font-bold">{title}</h3><p className="mt-2 text-[13px] leading-relaxed text-[#45433E]">{body}</p></article>)}</div>
         <div className="mt-8 grid gap-4 md:grid-cols-2"><article className="rounded-2xl bg-[#F4F3EE] p-6"><Eyebrow>COMING SOON</Eyebrow><h3 className="mt-2 text-[20px] font-bold" style={DISPLAY_FONT}>Show your stone on your own website.</h3><p className="mt-2 text-[13px] leading-relaxed text-[#45433E]">Plugins are on the way, so your live inventory can sit right inside the site you already have.</p></article><article className="rounded-2xl bg-[#F4F3EE] p-6"><Eyebrow>COMING SOON</Eyebrow><h3 className="mt-2 text-[20px] font-bold" style={DISPLAY_FONT}>Let buyers pay over time.</h3><p className="mt-2 text-[13px] leading-relaxed text-[#45433E]">An Affirm integration is on the way, so homeowners can split a big stone purchase into payments at checkout, while Affirm handles the financing.</p></article></div>
       </div></section>
-      <section className="bg-[#141414] py-20 text-center text-white"><div className="mx-auto max-w-[1060px] px-5 sm:px-8"><h2 className="text-[36px] font-bold sm:text-[52px]" style={DISPLAY_FONT}>Your business, <span className="text-[#E0684E]">unsiloed.</span></h2><p className="mt-3 text-[15px] text-white/75">Every slab, every sale, every dollar, in one place.</p><div className="flex justify-center"><CTAs /></div></div></section>
+      <section className="bg-[#141414] py-20 text-center text-white"><div className="mx-auto max-w-[1060px] px-5 sm:px-8"><h2 className="text-[36px] font-bold sm:text-[52px]" style={DISPLAY_FONT}>Your business, <span className="text-[#E0684E]">unsiloed.</span></h2><p className="mt-3 text-[15px] text-white/75">Every slab, every sale, every dollar, in one place.</p><div className="flex justify-center"><CTAs dark /></div></div></section>
     </main>
       <LandingFooter copyrightText="© 2026 etch · The first OS for the natural stone industry" />
   </div>;

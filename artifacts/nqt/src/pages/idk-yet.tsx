@@ -1,9 +1,11 @@
 import { useEffect } from "react";
+import { Link } from "wouter";
 import { EtchPattern } from "@/components/etch-pattern";
 import { LandingFooter } from "@/components/landing-footer";
 import { LandingHeader } from "@/components/landing-header";
 
 const DISPLAY_FONT = { fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif" };
+const DEMO_URL = "https://calendar.notion.so/meet/stacybradford/chat";
 
 const SALES_CARDS = [
   {
@@ -79,12 +81,40 @@ export default function IdkYetPage() {
               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C83E2B]">
                 SALES, MOBILE QUOTING &amp; FINANCIAL REPORTING
               </p>
-              <h2
+              <h1
                 className="mt-3 max-w-[700px] text-[32px] sm:text-[44px] font-bold leading-[1.08] tracking-[-0.03em] text-[#161616]"
                 style={DISPLAY_FONT}
               >
                 Quote from iOS or Android, get paid natively, and know your numbers.
-              </h2>
+              </h1>
+              <div className="mt-6 flex flex-wrap items-center gap-3">
+                <a
+                  href={DEMO_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center rounded-full bg-[#161616] px-6 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#2A2927]"
+                >
+                  Book a Demo
+                </a>
+                <Link
+                  href="/sales-crm"
+                  className="inline-flex items-center justify-center rounded-full border border-black/15 bg-white px-5 py-2.5 text-[13.5px] font-medium text-[#161616] transition-colors hover:bg-black/5"
+                >
+                  Explore Sales CRM
+                </Link>
+                <Link
+                  href="/business-reporting"
+                  className="inline-flex items-center justify-center rounded-full border border-black/15 bg-white px-5 py-2.5 text-[13.5px] font-medium text-[#161616] transition-colors hover:bg-black/5"
+                >
+                  Explore Business Reporting
+                </Link>
+                <Link
+                  href="/byopp"
+                  className="inline-flex items-center justify-center rounded-full border border-black/15 bg-white px-5 py-2.5 text-[13.5px] font-medium text-[#161616] transition-colors hover:bg-black/5"
+                >
+                  Explore BYOPP
+                </Link>
+              </div>
 
               <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {SALES_CARDS.map((card) => (
@@ -134,6 +164,22 @@ export default function IdkYetPage() {
                     <p className="mt-2.5 text-[13px] leading-[1.58] text-[#4A4945]">{card.body}</p>
                   </div>
                 ))}
+              </div>
+              <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2">
+                <Link
+                  href="/fraud-prevention"
+                  className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#B83D27] transition-colors hover:text-[#982F1D]"
+                >
+                  <span>Explore NIGEL fraud prevention</span>
+                  <span aria-hidden="true">→</span>
+                </Link>
+                <Link
+                  href="/onsite-inventory"
+                  className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#161616] transition-colors hover:text-[#B83D27]"
+                >
+                  <span>Browse live on-site inventory</span>
+                  <span aria-hidden="true">→</span>
+                </Link>
               </div>
             </div>
           </div>
