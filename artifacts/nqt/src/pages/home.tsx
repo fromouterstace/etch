@@ -390,11 +390,15 @@ export default function Home() {
                 </p>
                 <h1
                   data-testid="heading-etch-brand"
-                  className="mt-3 max-w-[560px] text-[clamp(2.25rem,4.1vw,3.25rem)] font-bold leading-[1.06] tracking-[-0.035em] text-[#161616]"
+                  className="mt-3 select-none font-bold leading-[0.94] tracking-[-0.04em] text-[clamp(4.25rem,11vw,7.5rem)]"
                   style={DISPLAY_FONT}
                 >
-                  The first operating system for the natural stone industry.
+                  <span className="text-[#DF3E2E]">e</span>
+                  <span className="text-[#191919]">tch.</span>
                 </h1>
+                <p className="mt-2 max-w-[560px] text-[17px] font-semibold leading-tight tracking-[-0.02em] text-[#353430] sm:text-[20px]">
+                  The first operating system for the natural stone industry.
+                </p>
                 <div className="mt-5 h-[2.5px] w-14 bg-[#D4442C]" />
                 <p className="mt-5 max-w-[480px] text-[15px] sm:text-[16px] leading-[1.6] text-[#353430]">
                   Track every slab from container to customer. Etch connects your warehouse,
