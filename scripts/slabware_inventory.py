@@ -60,6 +60,35 @@ BROWSER_SNIPPET = r"""
 
 
 # --------------------------------------------------------------------------- fetch
+SLABWARE_REQUEST_PATHS = {
+    ('GET', '/FullInventory.aspx'),
+    ('POST', '/FullInventory.aspx/ObterListaBundles'),
+    ('POST', '/FullInventory.aspx/DetalheBundleNovo'),
+}
+
+
+def is_allowed_slabware_request(method, url):
+    try:
+        parsed = urlsplit(url)
+        host = (parsed.hostname or '').lower().rstrip('.')
+        standard_port = parsed.port in (None, 443)
+    except ValueError:
+        return False
+    labels = host.split('.')
+    valid_labels = all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label) for label in labels)
+    return (
+        parsed.scheme.lower() == 'https'
+        and standard_port
+        and not parsed.query
+        and not parsed.fragment
+        and not parsed.username
+        and not parsed.password
+        and host.endswith('.slabware.com')
+        and valid_labels
+        and (method.upper(), parsed.path) in SLABWARE_REQUEST_PATHS
+    )
+
+
 def norm_host(h):
     raw = h.strip()
     if '://' in raw:
@@ -79,11 +108,19 @@ def norm_host(h):
 
 def fetch(host, workers=6, pause=0.0):
     import requests
+
+    class SlabWareFirewallSession(requests.Session):
+        def request(self, method, url, *args, **kwargs):
+            if not is_allowed_slabware_request(method, url):
+                raise ValueError('SlabWare firewall blocked an unapproved host, method, or path.')
+            kwargs['allow_redirects'] = False
+            return super().request(method, url, *args, **kwargs)
+
     scheme = os.environ.get('SLABWARE_SCHEME', 'https')
     if scheme != 'https':
         raise ValueError('SlabWare portal requests must use HTTPS.')
     base = scheme + '://' + host
-    s = requests.Session()
+    s = SlabWareFirewallSession()
     s.trust_env = False
     s.headers.update({'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
                                     '(KHTML, like Gecko) Chrome/124.0 Safari/537.36',

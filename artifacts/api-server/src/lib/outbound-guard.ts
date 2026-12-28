@@ -16,6 +16,11 @@ const APPROVED_HTTPS_HOSTS = new Set([
   "sandbox-quickbooks.api.intuit.com",
   "storage.googleapis.com",
 ]);
+const SLABWARE_INVENTORY_METHODS = new Map([
+  ["/FullInventory.aspx", "GET"],
+  ["/FullInventory.aspx/ObterListaBundles", "POST"],
+  ["/FullInventory.aspx/DetalheBundleNovo", "POST"],
+]);
 
 function configuredHost(value: string | undefined, protocol = "https://"): string | null {
   if (!value?.trim()) return null;
@@ -55,7 +60,18 @@ function isTestLoopbackUrl(target: URL, env: NodeJS.ProcessEnv): boolean {
 function isApprovedHttpsUrl(target: URL, env: NodeJS.ProcessEnv): boolean {
   const hostname = target.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
   const standardPort = target.port === "" || target.port === "443";
-  return target.protocol === "https:" && standardPort && trustedHttpsHosts(env).has(hostname);
+  return target.protocol === "https:" && standardPort && (
+    trustedHttpsHosts(env).has(hostname) || isAllowedSlabwareInventoryTarget(target, hostname)
+  );
+}
+
+function isAllowedSlabwareInventoryTarget(target: URL, hostname: string): boolean {
+  const isSlabwareSubdomain = hostname.endsWith(".slabware.com") &&
+    hostname.split(".").every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label));
+  return isSlabwareSubdomain &&
+    SLABWARE_INVENTORY_METHODS.has(target.pathname) &&
+    target.search === "" &&
+    target.hash === "";
 }
 
 export function isAllowedServerFetchUrl(
@@ -84,6 +100,14 @@ export function createGuardedFetch(
     const request = new Request(input, init);
     if (!isAllowedServerFetchUrl(request.url, env)) {
       throw new Error("Outbound request blocked by the app's host allowlist.");
+    }
+    const target = new URL(request.url);
+    const expectedSlabwareMethod = SLABWARE_INVENTORY_METHODS.get(target.pathname);
+    if (
+      target.hostname.toLowerCase().endsWith(".slabware.com") &&
+      expectedSlabwareMethod !== request.method
+    ) {
+      throw new Error("Outbound SlabWare request blocked by the app's method allowlist.");
     }
 
     const response = await fetchImpl(request, { redirect: "manual" });

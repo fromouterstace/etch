@@ -50,11 +50,16 @@ export function formatUtcDate(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
+export function isSyntheticTestUserId(userId: string): boolean {
+  return userId.startsWith("test-user-");
+}
+
 export async function recordUserDailyActivity(
   organizationId: number,
   userId: string,
   now: Date = new Date(),
 ): Promise<void> {
+  if (isSyntheticTestUserId(userId)) return;
   const day = formatUtcDate(now);
   const key = `${organizationId}:${userId}:${day}`;
   if (recentActivityCache.has(key)) return;
@@ -109,6 +114,7 @@ export function computeActiveUserMetrics(
   >();
 
   for (const e of events) {
+    if (isSyntheticTestUserId(e.userId)) continue;
     if (e.activityDate < monthCutoff || e.activityDate > dayStart) continue;
     let bucket = orgSets.get(e.organizationId);
     if (!bucket) {

@@ -28,6 +28,7 @@ Redirects from ordinary server `fetch` calls are blocked. New integrations must 
 Inventory onboarding and SEO audits use a separate public-website fetcher. It rejects credentials, local/private/reserved addresses, nonstandard ports, DNS answers that include private addresses, unsafe redirects, HTTPS-to-HTTP redirects, oversized responses, and excessive redirects. It pins each resolved public address for the request and sends no cookies or authorization headers.
 
 SlabWare inventory reads are limited to HTTPS subdomains of `slabware.com`, reject redirects, and disable ambient proxy settings.
+The host allowlist only admits the three method/path pairs used by the importer: `GET /FullInventory.aspx`, `POST /FullInventory.aspx/ObterListaBundles`, and `POST /FullInventory.aspx/DetalheBundleNovo`. Other methods, query strings, redirects, and paths are blocked. Photo URLs are emitted as references; the importer does not download those images.
 
 ## Browser outbound access
 

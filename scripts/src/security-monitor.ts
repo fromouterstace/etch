@@ -150,7 +150,9 @@ async function fetchIncrementalDbEvents(
   pool: Pool,
   prev: SecurityDbSnapshot,
 ): Promise<SecurityFinding[]> {
+  // Static SQL strings keep all changing values in pg's separate bound-parameter arrays.
   const [newErrs, newImps, newAudits] = await Promise.all([
+    // nosemgrep: javascript.express.db.pg-express.pg-express
     pool.query<{
       id: number;
       request_id: string;
@@ -165,6 +167,7 @@ async function fetchIncrementalDbEvents(
        ORDER BY id ASC LIMIT 50`,
       [prev.maxAppErrorId],
     ),
+    // nosemgrep: javascript.express.db.pg-express.pg-express
     pool.query<{
       id: number;
       actor_email: string;
@@ -178,6 +181,7 @@ async function fetchIncrementalDbEvents(
        ORDER BY id ASC LIMIT 20`,
       [prev.maxImpersonationId],
     ),
+    // nosemgrep: javascript.express.db.pg-express.pg-express
     pool.query<{
       id: number;
       actor_email: string;

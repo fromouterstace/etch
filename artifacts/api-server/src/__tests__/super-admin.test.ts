@@ -10,7 +10,6 @@ import {
   platformAdminRolesTable,
   salesQuotesTable,
   superAdminSeoAuditsTable,
-  tenantSeoAuditsTable,
   userActivityEventsTable,
   usersTable,
 } from "@workspace/db";
@@ -20,6 +19,7 @@ import {
   computeActiveUserMetrics,
   isAbandonedCart,
   isMasterAdminIdentity,
+  isSyntheticTestUserId,
   SUPER_ADMIN_EMAIL,
 } from "../lib/superAdmin.js";
 import {
@@ -52,6 +52,18 @@ describe("Super-Admin Analytics — Pure DAU/WAU/MAU & Abandoned Carts", () => {
     assert.deepEqual(metrics.overall, { dau: 1, wau: 2, mau: 3 });
     assert.deepEqual(metrics.byOrganization.get(1), { dau: 1, wau: 2, mau: 2 });
     assert.deepEqual(metrics.byOrganization.get(2), { dau: 1, wau: 1, mau: 2 });
+  });
+
+  it("excludes synthetic test users from activity metrics", () => {
+    const metrics = computeActiveUserMetrics(
+      [
+        { organizationId: 1, userId: "real-user-1", activityDate: "2026-12-11" },
+        { organizationId: 1, userId: "test-user-fixture", activityDate: "2026-12-11" },
+      ],
+      NOW,
+    );
+    assert.equal(isSyntheticTestUserId("test-user-fixture"), true);
+    assert.deepEqual(metrics.overall, { dau: 1, wau: 1, mau: 1 });
   });
 
   it("identifies open unpaid quotes older than 24h as abandoned carts and excludes paid/cancelled/fresh quotes", () => {
@@ -189,7 +201,7 @@ describe("Super-Admin Console — Auth Guard, Overview, Suspend, Export & Delete
       };
       const row = overview.organizations.find((o) => o.id === targetOrg.id);
       assert.ok(row);
-      assert.equal(row.dau, 1);
+      assert.equal(row.dau, 0, "synthetic test-user activity must not count in operational metrics");
       assert.equal(row.abandonedCartsCount, 1);
       assert.equal(row.abandonedCartsValueUsd, 4200);
       assert.ok(!overview.organizations.some((o) => o.id === pendingOrg.id));
@@ -215,26 +227,25 @@ describe("Super-Admin Console — Auth Guard, Overview, Suspend, Export & Delete
       assert.equal(exported.organization.id, targetOrg.id);
       assert.equal(exported.salesQuotes.length, 1);
 
-      // 4.5. Run and list SEO / AEO / GEO audit for targetOrg (deterministic mode in test)
+      // 4.5. Reject a loopback SEO target instead of making the server fetch itself.
+      const auditTarget = `${baseUrl}/api/healthz`;
+      const auditsBefore = await db
+        .select({ id: superAdminSeoAuditsTable.id })
+        .from(superAdminSeoAuditsTable)
+        .where(eq(superAdminSeoAuditsTable.targetUrl, auditTarget));
       const runAuditRes = await fetch(`${baseUrl}/api/super-admin/seo-audits/run`, {
         method: "POST",
         headers: { ...superSession.headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ organizationId: targetOrg.id, targetUrl: `${baseUrl}/api/healthz`, useClaude: false, reason: ADMIN_REASON }),
+        body: JSON.stringify({ organizationId: targetOrg.id, targetUrl: auditTarget, useClaude: false, reason: ADMIN_REASON }),
       });
-      assert.equal(runAuditRes.status, 201);
-      const savedAudit = (await runAuditRes.json()) as { id: number; seoScore: number; aeoScore: number; geoScore: number };
-      assert.ok(savedAudit.id > 0);
-      assert.equal(typeof savedAudit.seoScore, "number");
-
-      const listAuditsRes = await fetch(`${baseUrl}/api/super-admin/seo-audits?reason=${encodeURIComponent(ADMIN_REASON)}`, {
-        headers: superSession.headers,
-      });
-      assert.equal(listAuditsRes.status, 200);
-      const listAudits = (await listAuditsRes.json()) as { audits: Array<{ id: number }> };
-      assert.ok(listAudits.audits.some((a) => a.id === savedAudit.id));
-      await db.delete(superAdminSeoAuditsTable).where(eq(superAdminSeoAuditsTable.id, savedAudit.id));
-      await db.delete(tenantSeoAuditsTable).where(eq(tenantSeoAuditsTable.id, savedAudit.id));
-
+      assert.equal(runAuditRes.status, 400);
+      const auditError = (await runAuditRes.json()) as { error?: string };
+      assert.match(auditError.error ?? "", /public website address/);
+      const auditsAfter = await db
+        .select({ id: superAdminSeoAuditsTable.id })
+        .from(superAdminSeoAuditsTable)
+        .where(eq(superAdminSeoAuditsTable.targetUrl, auditTarget));
+      assert.equal(auditsAfter.length, auditsBefore.length, "blocked loopback targets must not be stored as audit results");
       // 5. Delete targetOrg with matching confirmSlug
       const deleteRes = await fetch(`${baseUrl}/api/super-admin/organizations/${targetOrg.id}`, {
         method: "DELETE",
@@ -270,6 +281,14 @@ describe("Super-Admin Console — Auth Guard, Overview, Suspend, Export & Delete
       });
       assert.equal(immutableLogAttempt.status, 404);
     } finally {
+      for (const testOrg of [targetOrg, pendingOrg]) {
+        const cleanupRes = await fetch(`${baseUrl}/api/super-admin/organizations/${testOrg.id}`, {
+          method: "DELETE",
+          headers: { ...superSession.headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ confirmSlug: testOrg.slug, reason: ADMIN_REASON }),
+        });
+        assert.ok([200, 404].includes(cleanupRes.status), `test organization cleanup returned HTTP ${cleanupRes.status}`);
+      }
       await db.delete(platformAdminAuditEventsTable).where(eq(platformAdminAuditEventsTable.reason, ADMIN_REASON));
       await normalSession.cleanup();
       await superSession.cleanup();

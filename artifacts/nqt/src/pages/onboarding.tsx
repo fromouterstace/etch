@@ -46,7 +46,6 @@ type OnboardingDraft = {
   companyName?: string;
   employeeCount?: string;
   companyAddress?: string;
-  phoneNumber?: string;
   websiteUrl?: string;
   warehouses?: FacilityDraft[];
   storefronts?: FacilityDraft[];
@@ -55,7 +54,17 @@ type OnboardingDraft = {
 function readOnboardingDraft(): OnboardingDraft | null {
   try {
     const saved = sessionStorage.getItem(DRAFT_KEY);
-    return saved ? (JSON.parse(saved) as OnboardingDraft) : null;
+    if (!saved) return null;
+    const parsed = JSON.parse(saved) as Record<string, unknown>;
+    const draft: OnboardingDraft = {};
+    if (typeof parsed.companyName === "string") draft.companyName = parsed.companyName;
+    if (typeof parsed.employeeCount === "string") draft.employeeCount = parsed.employeeCount;
+    if (typeof parsed.companyAddress === "string") draft.companyAddress = parsed.companyAddress;
+    if (typeof parsed.websiteUrl === "string") draft.websiteUrl = parsed.websiteUrl;
+    if (Array.isArray(parsed.warehouses)) draft.warehouses = parsed.warehouses as FacilityDraft[];
+    if (Array.isArray(parsed.storefronts)) draft.storefronts = parsed.storefronts as FacilityDraft[];
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    return draft;
   } catch {
     return null;
   }
@@ -323,7 +332,6 @@ export default function OnboardingPage() {
     if (draft.companyName) setCompanyName(draft.companyName);
     if (draft.employeeCount) setEmployeeCount(draft.employeeCount);
     if (draft.companyAddress) setCompanyAddress(draft.companyAddress);
-    if (draft.phoneNumber) setPhoneNumber(draft.phoneNumber);
     if (draft.websiteUrl) setWebsiteUrl(draft.websiteUrl);
     if (draft.warehouses?.length) setWarehouses(draft.warehouses);
     if (draft.storefronts?.length) setStorefronts(draft.storefronts);
@@ -369,7 +377,7 @@ export default function OnboardingPage() {
     try {
       sessionStorage.setItem(
         DRAFT_KEY,
-        JSON.stringify({ companyName, employeeCount, companyAddress, phoneNumber, websiteUrl, warehouses, storefronts }),
+        JSON.stringify({ companyName, employeeCount, companyAddress, websiteUrl, warehouses, storefronts }),
       );
     } catch {
       // Draft persistence is a convenience only.

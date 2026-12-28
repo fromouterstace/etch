@@ -9,7 +9,7 @@ import {
   usersTable,
 } from "@workspace/db";
 import { logger } from "./logger";
-import { computeActiveUserMetrics, formatUtcDate } from "./superAdmin";
+import { computeActiveUserMetrics, formatUtcDate, isSyntheticTestUserId } from "./superAdmin";
 
 export const PROCESS_STARTED_AT = new Date();
 
@@ -241,7 +241,9 @@ export async function getPlatformOperationalMetrics(rangeDays: 7 | 30 | 90, now:
 
   const active = computeActiveUserMetrics(activityRows, now);
   const activeInRange = new Set(
-    activityRows.filter((row) => row.activityDate >= windowStartDate).map((row) => row.userId),
+    activityRows
+      .filter((row) => !isSyntheticTestUserId(row.userId) && row.activityDate >= windowStartDate)
+      .map((row) => row.userId),
   ).size;
   const totalErrors = errorSummary.reduce((sum, row) => sum + Number(row.count), 0);
 

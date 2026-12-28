@@ -46,6 +46,11 @@ test("DNS resolution rejects any private answer and pins an all-public result", 
 
 test("server fetch allows configured integrations and blocks unknown hosts and redirects", async () => {
   assert.equal(isAllowedServerFetchUrl("https://api.stripe.com/v1/account"), true);
+  assert.equal(isAllowedServerFetchUrl("https://portal.slabware.com/FullInventory.aspx"), true);
+  assert.equal(isAllowedServerFetchUrl("https://portal.slabware.com/FullInventory.aspx/ObterListaBundles"), true);
+  assert.equal(isAllowedServerFetchUrl("https://portal.slabware.com/FullInventory.aspx/DetalheBundleNovo"), true);
+  assert.equal(isAllowedServerFetchUrl("https://portal.slabware.com/unrelated"), false);
+  assert.equal(isAllowedServerFetchUrl("https://evilslabware.com/FullInventory.aspx"), false);
   assert.equal(isAllowedServerFetchUrl("https://evil.example/collect"), false);
   let called = 0;
   const guarded = createGuardedFetch(async () => {
@@ -54,6 +59,17 @@ test("server fetch allows configured integrations and blocks unknown hosts and r
   });
   await assert.rejects(guarded("https://api.stripe.com/v1/account"), /redirects are blocked/);
   assert.equal(called, 1);
+
+  const guardedSlabware = createGuardedFetch(async () => new Response(null, { status: 200 }));
+  await guardedSlabware("https://portal.slabware.com/FullInventory.aspx/ObterListaBundles", { method: "POST" });
+  await assert.rejects(
+    guardedSlabware("https://portal.slabware.com/FullInventory.aspx/ObterListaBundles"),
+    /method allowlist/,
+  );
+  await assert.rejects(
+    guardedSlabware("https://portal.slabware.com/FullInventory.aspx?redirect=https://example.com"),
+    /host allowlist/,
+  );
 });
 
 test("browser origin policy allows same-origin and exact configured origins only", () => {
