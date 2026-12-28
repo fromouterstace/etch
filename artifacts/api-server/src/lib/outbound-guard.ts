@@ -41,6 +41,23 @@ function trustedHttpsHosts(env: NodeJS.ProcessEnv): Set<string> {
   return hosts;
 }
 
+function isLocalStorageSidecar(target: URL): boolean {
+  const hostname = target.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  return target.protocol === "http:" && hostname === "127.0.0.1" && target.port === "1106";
+}
+
+function isTestLoopbackUrl(target: URL, env: NodeJS.ProcessEnv): boolean {
+  if (env.NODE_ENV !== "test" || target.protocol !== "http:") return false;
+  const hostname = target.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
+}
+
+function isApprovedHttpsUrl(target: URL, env: NodeJS.ProcessEnv): boolean {
+  const hostname = target.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  const standardPort = target.port === "" || target.port === "443";
+  return target.protocol === "https:" && standardPort && trustedHttpsHosts(env).has(hostname);
+}
+
 export function isAllowedServerFetchUrl(
   rawUrl: string,
   env: NodeJS.ProcessEnv = process.env,
@@ -52,29 +69,9 @@ export function isAllowedServerFetchUrl(
     return false;
   }
   if (target.username || target.password) return false;
-
-  const hostname = target.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
-  if (
-    target.protocol === "http:" &&
-    hostname === "127.0.0.1" &&
-    target.port === "1106"
-  ) {
-    return true;
-  }
-
-  if (
-    env.NODE_ENV === "test" &&
-    target.protocol === "http:" &&
-    (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1")
-  ) {
-    return true;
-  }
-
-  return (
-    target.protocol === "https:" &&
-    (target.port === "" || target.port === "443") &&
-    trustedHttpsHosts(env).has(hostname)
-  );
+  if (isLocalStorageSidecar(target)) return true;
+  if (isTestLoopbackUrl(target, env)) return true;
+  return isApprovedHttpsUrl(target, env);
 }
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -83,7 +80,7 @@ export function createGuardedFetch(
   fetchImpl: typeof fetch,
   env: NodeJS.ProcessEnv = process.env,
 ): typeof fetch {
-  return async (input: RequestInfo | URL, init?: RequestInit) => {
+  return async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
     if (!isAllowedServerFetchUrl(request.url, env)) {
       throw new Error("Outbound request blocked by the app's host allowlist.");
@@ -98,8 +95,9 @@ export function createGuardedFetch(
   };
 }
 
-const currentFetch = globalThis.fetch as typeof fetch & { __etchEgressGuard?: boolean };
-if (!currentFetch.__etchEgressGuard) {
+export function installServerEgressGuard(): void {
+  const currentFetch = globalThis.fetch as typeof fetch & { __etchEgressGuard?: boolean };
+  if (currentFetch.__etchEgressGuard) return;
   const guardedFetch = createGuardedFetch(currentFetch.bind(globalThis));
   Object.defineProperty(guardedFetch, "__etchEgressGuard", { value: true });
   globalThis.fetch = guardedFetch;

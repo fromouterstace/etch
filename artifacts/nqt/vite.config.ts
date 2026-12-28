@@ -27,12 +27,60 @@ if (!basePath) {
   );
 }
 
+function configuredOrigin(raw: string | undefined): string | null {
+  if (!raw?.trim()) return null;
+  try {
+    const url = new URL(raw.includes("://") ? raw : `https://${raw}`);
+    return url.protocol === "https:" ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+function connectSrcContent(): string {
+  const sources = new Set([
+    "'self'",
+    "https://storage.googleapis.com",
+    "https://www.googletagmanager.com",
+    "https://*.google-analytics.com",
+    "https://*.googletagmanager.com",
+    "https://*.doubleclick.net",
+    "https://us.i.posthog.com",
+    "https://us-assets.i.posthog.com",
+    "https://*.ingest.sentry.io",
+  ]);
+  for (const raw of [process.env.VITE_POSTHOG_HOST, process.env.VITE_SENTRY_DSN]) {
+    const origin = configuredOrigin(raw);
+    if (origin) sources.add(origin);
+  }
+  if (process.env.NODE_ENV !== "production") {
+    const previewOrigin = configuredOrigin(process.env.REPLIT_DEV_DOMAIN);
+    if (previewOrigin) sources.add(`wss://${new URL(previewOrigin).host}`);
+    sources.add(`ws://localhost:${port}`);
+    sources.add(`ws://127.0.0.1:${port}`);
+  }
+  return `connect-src ${[...sources].join(" ")};`;
+}
+
 export default defineConfig({
   base: basePath,
   plugins: [
     react(),
     tailwindcss(),
     runtimeErrorOverlay(),
+    {
+      name: "etch-browser-connect-policy",
+      transformIndexHtml() {
+        return [{
+          tag: "meta",
+          attrs: {
+            "http-equiv": "Content-Security-Policy",
+            content: connectSrcContent(),
+          },
+          injectTo: "head-prepend",
+        }];
+      },
+    },
     ...(process.env.NODE_ENV !== 'production' &&
     process.env.REPL_ID !== undefined
       ? [

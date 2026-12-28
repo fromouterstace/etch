@@ -30,6 +30,7 @@ How it works (see docs/slabware-inventory-sop.md for detail)
 import argparse, datetime, json, os, re, sys, time
 from collections import OrderedDict, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlsplit
 
 BROWSER_SNIPPET = r"""
 (async () => {
@@ -60,25 +61,46 @@ BROWSER_SNIPPET = r"""
 
 # --------------------------------------------------------------------------- fetch
 def norm_host(h):
-    h = re.sub(r'^https?://', '', h.strip()).split('/')[0]
-    return h if '.' in h else h + '.slabware.com'
+    raw = h.strip()
+    if '://' in raw:
+        parsed = urlsplit(raw)
+        if parsed.scheme.lower() != 'https' or parsed.username or parsed.password or parsed.port not in (None, 443):
+            raise ValueError('Only HTTPS SlabWare portals on the standard port are supported.')
+        host = parsed.hostname or ''
+    else:
+        host = raw.split('/')[0].split(':')[0]
+    host = host.lower().rstrip('.')
+    if '.' not in host:
+        host += '.slabware.com'
+    if not host.endswith('.slabware.com') or not re.fullmatch(r'[a-z0-9.-]+', host):
+        raise ValueError('Only public SlabWare portal hosts are supported.')
+    return host
 
 
 def fetch(host, workers=6, pause=0.0):
     import requests
     scheme = os.environ.get('SLABWARE_SCHEME', 'https')
+    if scheme != 'https':
+        raise ValueError('SlabWare portal requests must use HTTPS.')
     base = scheme + '://' + host
     s = requests.Session()
+    s.trust_env = False
     s.headers.update({'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
                                     '(KHTML, like Gecko) Chrome/124.0 Safari/537.36',
                       'X-Requested-With': 'XMLHttpRequest', 'Referer': base + '/FullInventory.aspx'})
-    s.get(base + '/FullInventory.aspx', timeout=60)  # session cookie
+    initial = s.get(base + '/FullInventory.aspx', timeout=60, allow_redirects=False)
+    if initial.is_redirect:
+        raise RuntimeError('SlabWare portal redirects are not followed.')
+    initial.raise_for_status()  # session cookie
 
     def post(path, body):
         for attempt in range(4):
             try:
                 r = s.post(base + path, json=body, timeout=60,
-                           headers={'Content-Type': 'application/json; charset=utf-8'})
+                           headers={'Content-Type': 'application/json; charset=utf-8'},
+                           allow_redirects=False)
+                if r.is_redirect:
+                    raise RuntimeError('SlabWare portal redirects are not followed.')
                 r.raise_for_status()
                 return r.json()['d']
             except Exception:

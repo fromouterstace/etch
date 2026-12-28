@@ -1,4 +1,5 @@
 import { callClaudeForPlatform } from "./tenant-claude";
+import { fetchPublicText } from "./safe-public-fetch";
 
 export interface SiteProbes {
   hasRobotsTxt: boolean;
@@ -233,17 +234,15 @@ function buildRecommendations(checks: SeoAeoGeoChecks): SeoAeoGeoRecommendation[
 
 async function probeEndpoint(url: string): Promise<boolean> {
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
-    try {
-      const res = await fetch(url, { signal: controller.signal });
-      if (!res.ok) return false;
-      const text = await res.text();
-      // Guard against SPA HTML fallback returning 200 for missing /llms.txt or /sitemap.xml
-      return text.trim().length > 0 && !/<!doctype html|<html\b/i.test(text.slice(0, 200));
-    } finally {
-      clearTimeout(timer);
-    }
+    const response = await fetchPublicText(url, {
+      timeoutMs: 4000,
+      maxBytes: 500_000,
+      maxRedirects: 3,
+      userAgent: "etch-seo-audit/1.0 (+https://etch.rocks)",
+    });
+    if (response.statusCode < 200 || response.statusCode >= 300) return false;
+    // Guard against SPA HTML fallback returning 200 for missing /llms.txt or /sitemap.xml
+    return response.text.trim().length > 0 && !/<!doctype html|<html\b/i.test(response.text.slice(0, 200));
   } catch {
     return false;
   }
@@ -284,14 +283,13 @@ export async function runSeoAeoGeoAudit(input: {
 
 async function fetchAuditTarget(url: string): Promise<{ html: string; httpStatus: number }> {
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6000);
-    try {
-      const response = await fetch(url, { signal: controller.signal });
-      return { httpStatus: response.status, html: await response.text() };
-    } finally {
-      clearTimeout(timer);
-    }
+    const response = await fetchPublicText(url, {
+      timeoutMs: 6000,
+      maxBytes: 5_000_000,
+      maxRedirects: 3,
+      userAgent: "etch-seo-audit/1.0 (+https://etch.rocks)",
+    });
+    return { httpStatus: response.statusCode, html: response.text };
   } catch {
     return { httpStatus: 0, html: "" };
   }

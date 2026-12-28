@@ -195,6 +195,30 @@ it("returns a request ID that can be correlated with server logs", async () => {
   assert.ok(response.headers.get("x-request-id"));
 });
 
+it("blocks cross-site browser writes while preserving same-origin API auth", async () => {
+  const crossSite = await fetch(`${baseUrl}/api/onboarding/audit-public-inventory`, {
+    method: "POST",
+    headers: {
+      Origin: "https://attacker.example",
+      "Sec-Fetch-Site": "cross-site",
+      "Content-Type": "application/json",
+    },
+    body: "{}",
+  });
+  assert.equal(crossSite.status, 403);
+
+  const sameOrigin = await fetch(`${baseUrl}/api/onboarding/audit-public-inventory`, {
+    method: "POST",
+    headers: {
+      Origin: baseUrl,
+      "Sec-Fetch-Site": "same-origin",
+      "Content-Type": "application/json",
+    },
+    body: "{}",
+  });
+  assert.equal(sameOrigin.status, 401);
+});
+
 it("keeps every OpenAPI operation mapped to a registered API route", () => {
   const root = (app as unknown as { router?: RouteLayer }).router;
   assert.ok(root, "Express app must expose its registered API router");

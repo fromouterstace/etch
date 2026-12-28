@@ -1,5 +1,6 @@
 import { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
 import { and, asc, desc, eq, gte, ilike, inArray, or, sql } from "drizzle-orm";
+import { normalizePublicHttpUrl } from "../lib/safe-public-fetch";
 import {
   aiExecutionLogsTable,
   aiProviderConfigsTable,
@@ -1405,15 +1406,9 @@ function parsePositiveOrgId(raw: unknown): number | null {
 }
 
 function validateHttpUrl(rawUrl: string): string | null {
-  try {
-    const u = new URL(rawUrl);
-    if (u.protocol !== "http:" && u.protocol !== "https:") {
-      return "targetUrl must use http:// or https://.";
-    }
-    return null;
-  } catch {
-    return "Enter a valid targetUrl.";
-  }
+  return normalizePublicHttpUrl(rawUrl)
+    ? null
+    : "targetUrl must use HTTP(S), a standard web port, and a public website address.";
 }
 
 function getRequestOrigin(req: { headers: Record<string, unknown>; protocol?: string }): string {
@@ -1453,6 +1448,7 @@ router.post("/super-admin/seo-audits/run", requireMasterAdminRole, async (req, r
       res.status(400).json({ error: urlError });
       return;
     }
+    targetUrl = normalizePublicHttpUrl(targetUrl)!.toString();
 
     const analysis = await runSeoAeoGeoAudit({ targetUrl, orgName, useClaude });
 

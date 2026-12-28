@@ -48,6 +48,7 @@ Multi-tenant SaaS natural stone inventory, warehouse Den tracking, 23-stage Move
 - `artifacts/nqt/src/pages/supplier-detail.tsx` — Supplier detail ledger (Site breakdown, Birthstones, Containers, Invoices, Packing Lists, Slabs)
 - `scripts/src/smoke.ts` — live API + Web + SSOT invariant smoke script
 - `docs/observability-and-logging.md` — logging coverage, privacy, Discord alerts, retention, and runbook
+- `docs/network-boundaries.md` — inbound access, outbound integration allowlists, public-URL fetch rules, and platform egress limits
 
 ## Architecture decisions
 
@@ -73,7 +74,7 @@ Multi-tenant SaaS natural stone inventory, warehouse Den tracking, 23-stage Move
 ## Gotchas
 
 - **OpenAPI Codegen Required:** Any change to `lib/api-spec/openapi.yaml` must be followed by `pnpm --filter @workspace/api-spec run codegen` before typechecking.
-- **CORS Credentials:** Keep `cors({ credentials: true, origin: true })` in `artifacts/api-server/src/app.ts` so session cookies work across preview origins.
+- **Connection Boundaries:** Keep browser API requests same-origin by default; deliberate cross-origin clients must use exact HTTPS origins in `CORS_ALLOWED_ORIGINS`. Keep server `fetch` calls behind the outbound host guard, and route user-supplied website reads through the DNS-pinned public fetch helper. Public pages and signature-verified webhooks remain intentionally reachable.
 - **Packing-List Revalidation Order:** Always preserve and sort by `rowNumber` before revalidating `slabItems` in `commit-packing-list`, or regrouped rows will fail the assignment hash check with HTTP 409.
 - **Site TCF Slab Count:** Count all slabs with `whId === 2` (including intake stages 12–14 at `2.0.0–2.0.2`), not just showroom + quoted slabs.
 - **Build Env Vars:** Building `@workspace/nqt` from the shell requires `PORT=25843 BASE_PATH=/`.

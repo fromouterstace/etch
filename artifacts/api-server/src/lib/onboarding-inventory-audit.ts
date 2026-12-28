@@ -1,3 +1,5 @@
+import { normalizePublicHttpUrl } from "./safe-public-fetch";
+
 export type AuditedInventoryItem = {
   stoneClassName: string;
   speciesName: string;
@@ -22,42 +24,18 @@ export type AuditedInventoryItem = {
   }>;
 };
 
-const PRIVATE_HOST_PATTERNS = [
-  /^localhost$/i,
-  /^127\./,
-  /^10\./,
-  /^192\.168\./,
-  /^169\.254\./,
-  /^0\./,
-  /^172\.(1[6-9]|2\d|3[0-1])\./,
-  /^\[?::1\]?$/i,
-  /^\[?fc/i,
-  /^\[?fd/i,
-  /^\[?fe80:/i,
-  /\.local$/i,
-  /\.internal$/i,
-];
-
 export function validatePublicInventoryUrl(rawUrl: string):
   | { ok: true; url: string }
   | { ok: false; error: string } {
-  const trimmed = String(rawUrl ?? "").trim();
-  if (!trimmed) {
+  if (!String(rawUrl ?? "").trim()) {
     return { ok: false, error: "Please enter a public inventory URL." };
   }
-  const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-  let parsed: URL;
-  try {
-    parsed = new URL(withProtocol);
-  } catch {
-    return { ok: false, error: "Please enter a valid http(s) URL." };
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    return { ok: false, error: "Only http:// and https:// URLs are supported." };
-  }
-  const host = parsed.hostname.toLowerCase();
-  if (!host || !host.includes(".") || PRIVATE_HOST_PATTERNS.some((re) => re.test(host))) {
-    return { ok: false, error: "URL must point to a public website (private/local addresses are not allowed)." };
+  const parsed = normalizePublicHttpUrl(rawUrl);
+  if (!parsed) {
+    return {
+      ok: false,
+      error: "URL must use HTTP(S), a standard web port, and a public website address.",
+    };
   }
   return { ok: true, url: parsed.toString() };
 }

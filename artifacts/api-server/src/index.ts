@@ -1,4 +1,4 @@
-import "./lib/outbound-guard";
+import "./lib/outbound-guard-bootstrap";
 import "./instrument";
 import { runMigrations } from "stripe-replit-sync";
 import { ensureTenantRlsPolicies } from "@workspace/db";

@@ -4,6 +4,7 @@ import { and, eq, inArray, like, or, sql } from "drizzle-orm";
 import { promisify } from "node:util";
 import { resolve } from "node:path";
 import { auditInventorySections } from "../lib/onboarding-claude-audit";
+import { fetchPublicText, resolvePublicAddress } from "../lib/safe-public-fetch";
 import {
   appSettingsTable,
   birthstonesTable,
@@ -1533,9 +1534,16 @@ type SlabWareOnboardingResult = {
 
 async function runSlabWareOnboardingScript(url: string): Promise<SlabWareOnboardingResult> {
   const parsedUrl = new URL(url);
-  if (!parsedUrl.hostname.toLowerCase().endsWith(".slabware.com")) {
+  if (
+    parsedUrl.protocol !== "https:" ||
+    parsedUrl.port ||
+    parsedUrl.username ||
+    parsedUrl.password ||
+    !parsedUrl.hostname.toLowerCase().endsWith(".slabware.com")
+  ) {
     throw new Error("The deterministic SlabWare script only supports public SlabWare portals.");
   }
+  await resolvePublicAddress(parsedUrl.hostname);
   const scriptPath = resolve(process.cwd(), "scripts/slabware_inventory.py");
   const { stdout } = await execFileAsync(
     "python3",
@@ -1554,36 +1562,33 @@ async function fetchInventoryHtml(
   suppliedContent: string,
 ): Promise<InventoryFetchResult> {
   if (suppliedContent) return { ok: true, html: suppliedContent };
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 60_000);
   try {
-    const response = await fetch(normalizedUrl, {
-      signal: controller.signal,
-      redirect: "follow",
+    const response = await fetchPublicText(normalizedUrl, {
+      timeoutMs: 60_000,
+      maxBytes: 10_000_000,
+      maxRedirects: 3,
+      userAgent: "etch-inventory-auditor/1.0 (+https://etch.rocks)",
       headers: {
-        "User-Agent": "etch-inventory-auditor/1.0 (+https://etch.rocks)",
-        Accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
+        accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
       },
     });
-    if (!response.ok) {
-      const blocked = response.status === 401 || response.status === 403;
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      const blocked = response.statusCode === 401 || response.statusCode === 403;
       return {
         ok: false,
         error: blocked
-          ? `The inventory site blocked automated access (HTTP ${response.status}). Download its CSV inventory export and upload it here, or paste the inventory text below.`
-          : `Could not fetch ${normalizedUrl} (HTTP ${response.status}). Verify the page is publicly accessible, or upload its CSV export below.`,
+          ? `The inventory site blocked automated access (HTTP ${response.statusCode}). Download its CSV inventory export and upload it here, or paste the inventory text below.`
+          : `Could not fetch ${normalizedUrl} (HTTP ${response.statusCode}). Verify the page is publicly accessible, or upload its CSV export below.`,
         code: blocked ? "INVENTORY_SITE_BLOCKED" : "INVENTORY_FETCH_FAILED",
       };
     }
-    return { ok: true, html: await response.text() };
+    return { ok: true, html: response.text };
   } catch (error) {
     return {
       ok: false,
       error: `Could not reach ${normalizedUrl}: ${error instanceof Error ? error.message : "network timeout"}. Upload a CSV inventory export or paste the inventory text below instead.`,
       code: "INVENTORY_FETCH_FAILED",
     };
-  } finally {
-    clearTimeout(timeout);
   }
 }
 

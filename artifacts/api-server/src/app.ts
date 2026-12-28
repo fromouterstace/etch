@@ -1,4 +1,3 @@
-import "./lib/outbound-guard";
 import * as Sentry from "@sentry/node";
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
@@ -11,8 +10,29 @@ import { securityTelemetryMiddleware } from "./middlewares/securityTelemetryMidd
 import { WebhookHandlers } from "./lib/webhookHandlers";
 import { handleMerchantPaymentWebhook } from "./lib/payment-webhooks";
 import { recordApplicationError } from "./lib/platformOperations";
+import {
+  isAllowedBrowserOrigin,
+  parseAllowedBrowserOrigins,
+  shouldBlockBrowserRequest,
+} from "./lib/browser-origin-policy";
 
 const app: Express = express();
+const allowedBrowserOrigins = parseAllowedBrowserOrigins(process.env.CORS_ALLOWED_ORIGINS);
+
+function getForwardedOrigin(req: Request): string | null {
+  const firstHeaderValue = (value: string | string[] | undefined): string | null => {
+    const raw = Array.isArray(value) ? value[0] : value;
+    return raw?.split(",")[0]?.trim() || null;
+  };
+  const host = firstHeaderValue(req.headers["x-forwarded-host"]) ?? req.get("host");
+  const protocol = firstHeaderValue(req.headers["x-forwarded-proto"]) ?? (req.secure ? "https" : "http");
+  if (!host || (protocol !== "http" && protocol !== "https")) return null;
+  try {
+    return new URL(`${protocol}://${host}`).origin;
+  } catch {
+    return null;
+  }
+}
 
 // Raw-body webhook routes MUST be registered before express.json() so cryptographic signatures verify exact bytes.
 app.post(
@@ -74,7 +94,27 @@ app.use((req, res, next) => {
   res.setHeader("X-Request-Id", String(req.id ?? "unknown"));
   next();
 });
-app.use(cors({ credentials: true, origin: true, exposedHeaders: ["X-Request-Id"] }));
+app.use((req, res, next) => {
+  const origin = req.get("Origin") ?? null;
+  const fetchSite = req.get("Sec-Fetch-Site") ?? null;
+  const expectedOrigin = getForwardedOrigin(req);
+  if (shouldBlockBrowserRequest(req.method, origin, fetchSite, allowedBrowserOrigins, expectedOrigin)) {
+    res.status(403).json({ error: "Cross-origin requests are not allowed." });
+    return;
+  }
+  next();
+});
+app.use(cors((req, callback) => {
+  const origin = req.get("Origin") ?? null;
+  const fetchSite = req.get("Sec-Fetch-Site") ?? null;
+  const expectedOrigin = getForwardedOrigin(req);
+  const allowed = isAllowedBrowserOrigin(origin, fetchSite, allowedBrowserOrigins, expectedOrigin);
+  callback(null, {
+    origin: origin && allowed ? origin : false,
+    credentials: true,
+    exposedHeaders: ["X-Request-Id"],
+  });
+}));
 app.use(cookieParser());
 app.use(securityTelemetryMiddleware);
 const standardJsonParser = express.json({ limit: "30mb" });
