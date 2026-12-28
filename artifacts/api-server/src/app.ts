@@ -1,3 +1,4 @@
+import "./lib/outbound-guard";
 import * as Sentry from "@sentry/node";
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
