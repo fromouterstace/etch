@@ -397,11 +397,11 @@ export default function Home() {
                   <span className="text-[#191919]">tch.</span>
                 </h1>
                 <p className="mt-2 max-w-[560px] text-[17px] font-semibold leading-tight tracking-[-0.02em] text-[#353430] sm:text-[20px]">
-                  The first operating system for the natural stone industry.
+                  Your business, unsiloed.
                 </p>
                 <div className="mt-5 h-[2.5px] w-14 bg-[#D4442C]" />
                 <p className="mt-5 max-w-[480px] text-[15px] sm:text-[16px] leading-[1.6] text-[#353430]">
-                  Track every slab from container to customer. Etch connects your warehouse,
+                  Track every slab from container to client. Etch connects your warehouse,
                   showroom, sales, and books, so your whole team moves as one.
                 </p>
                 <div className="mt-6 flex flex-wrap items-center gap-3">
