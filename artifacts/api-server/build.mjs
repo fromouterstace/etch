@@ -19,6 +19,7 @@ async function buildAll() {
     platform: "node",
     bundle: true,
     format: "esm",
+    splitting: true,
     minify: true,
     outdir: distDir,
     outExtension: { ".js": ".mjs" },
