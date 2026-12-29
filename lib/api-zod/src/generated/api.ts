@@ -9,6 +9,14 @@ import * as zod from 'zod';
 
 
 /**
+ * @summary Health check for API service probes
+ */
+export const ApiRootHealthCheckResponse = zod.object({
+  "status": zod.string()
+})
+
+
+/**
  * @summary Health check
  */
 export const HealthCheckResponse = zod.object({

@@ -41,6 +41,7 @@ const OPENAPI_EXCLUDED_PREFIXES = [
 ] as const;
 
 const PUBLIC_ROUTES = new Set([
+  "GET /api/",
   "GET /api/healthz",
   "GET /api/announcements/active",
   "GET /api/public/showroom/:slug/bundle-photos/:photoId",
@@ -120,7 +121,7 @@ function readOpenApiSpec(): {
       continue;
     }
     if (!inPaths) continue;
-    const pathMatch = line.match(/^ {2}(\/[^:]+):$/);
+    const pathMatch = line.match(/^ {2}(\/[^:]*):$/);
     if (pathMatch) {
       path = pathMatch[1]!;
       current = null;

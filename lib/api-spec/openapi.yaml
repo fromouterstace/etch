@@ -36,6 +36,20 @@ tags:
   - name: onboarding
     description: Vanessa voice-and-text organization onboarding
 paths:
+  /:
+    get:
+      operationId: apiRootHealthCheck
+      tags: [health]
+      summary: Health check for API service probes
+      security: []
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+
   /healthz:
     get:
       operationId: healthCheck

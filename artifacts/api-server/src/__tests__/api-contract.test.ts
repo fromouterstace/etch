@@ -34,6 +34,14 @@ after(async () => {
 });
 
 describe("API Contract — Health & Auth Boundaries", () => {
+  it("reports healthy status from GET /api for deployment probes", async () => {
+    const res = await nativeFetch(`${baseUrl}/api`);
+    const body = (await res.json()) as { status: string };
+
+    assert.equal(res.status, 200);
+    assert.equal(body.status, "ok");
+  });
+
   it("reports healthy status from GET /api/healthz", async () => {
     const res = await nativeFetch(`${baseUrl}/api/healthz`);
     const body = (await res.json()) as { status: string };
