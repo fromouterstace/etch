@@ -9,6 +9,7 @@ import {
   type SignupRunningCounts,
   type UserSignupRow,
 } from "./new-signups-monitor-core.js";
+import { logSentEvents } from "./monitor-event-log.js";
 import { resolveMonitorActorContext } from "./monitor-context.js";
 
 const POLL_MS = Math.max(
@@ -206,9 +207,13 @@ async function runDaemon(pool: Pool): Promise<void> {
           ...actor,
         });
         await postToDiscord(webhookUrl, payload);
-        console.log(
-          `[new-signups-monitor] Sent +${newUsers.length} user(s), +${newOrgs.length} org(s) to Discord #new (running: +${sessionNewUsers} users, +${sessionNewOrgs} orgs)`,
-        );
+        logSentEvents("new-signups-monitor", "#new", [
+          ...newUsers.map((u) => ({ what: "new user account", initiatedBy: `user ${u.email ?? u.id}` })),
+          ...newOrgs.map((o) => ({
+            what: `new organization "${o.name}" (${o.planTier})`,
+            initiatedBy: `owner at ${o.ownerEmailDomain ?? "unknown domain"}`,
+          })),
+        ]);
       }
 
       seenUserIds = new Set(next.users.map((u) => u.id));

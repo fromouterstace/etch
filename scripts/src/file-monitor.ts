@@ -18,6 +18,7 @@ import {
   type FileChangeEvent,
   type FileChangeKind,
 } from "./file-monitor-core.js";
+import { logSentEvents } from "./monitor-event-log.js";
 import { resolveMonitorActorContext } from "./monitor-context.js";
 
 const execFileAsync = promisify(execFile);
@@ -362,8 +363,13 @@ async function runWatcher(): Promise<void> {
   let flushing = false;
 
   const sendAlertSafe = (payload: DiscordEmbedPayload, label: string) => {
+    const { title, description } = payload.embeds[0];
     void postToDiscord(payload)
-      .then(() => console.log(`[file-monitor] ${label} sent to Discord #alerts`))
+      .then(() =>
+        logSentEvents("file-monitor", "#alerts", [
+          { what: `${label}: ${title}. ${description}`, initiatedBy: "git author shown in the event, if any" },
+        ]),
+      )
       .catch((err) =>
         console.error(`[file-monitor] Failed to deliver ${label}:`, err),
       );
@@ -382,8 +388,13 @@ async function runWatcher(): Promise<void> {
         ...actor,
       });
       await postToDiscord(payload);
-      console.log(
-        `[file-monitor] File alert sent to Discord #alerts (${batch.length} event(s))`,
+      logSentEvents(
+        "file-monitor",
+        "#alerts",
+        batch.map((e) => ({
+          what: `file ${e.kind}: ${e.relativePath}`,
+          initiatedBy: "not recorded (file watching cannot see which process wrote)",
+        })),
       );
     } catch (err) {
       console.error("[file-monitor] Failed to deliver file alert:", err);

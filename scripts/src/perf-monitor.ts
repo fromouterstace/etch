@@ -11,6 +11,7 @@ import {
   type DiscordPerfEmbedPayload,
   type HttpProbeResult,
 } from "./perf-monitor-core.js";
+import { logSentEvents } from "./monitor-event-log.js";
 import { resolveMonitorActorContext } from "./monitor-context.js";
 
 const POLL_MS = Math.max(
@@ -312,7 +313,14 @@ async function runDaemon(pool: Pool): Promise<void> {
           ...actor,
         });
         await postToDiscord(webhookUrl, payload);
-        console.log(`[perf-monitor] Sent ${toEmit.length} finding(s) to Discord #performance`);
+        logSentEvents(
+          "perf-monitor",
+          "#performance",
+          toEmit.map((f) => ({
+            what: `[${f.severity}/${f.category}] ${f.summary}: ${f.detail}`,
+            initiatedBy: "perf-monitor scheduled check",
+          })),
+        );
       }
     } catch (err) {
       console.error("[perf-monitor] Poll error:", err);

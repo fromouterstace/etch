@@ -9,6 +9,7 @@ import {
   type DiscordLoginEmbedPayload,
   type LiveHttpAuthEvent,
 } from "./logins-monitor-core.js";
+import { logSentEvents } from "./monitor-event-log.js";
 import { resolveMonitorActorContext } from "./monitor-context.js";
 
 const POLL_MS = Math.max(
@@ -225,7 +226,14 @@ async function runDaemon(pool: Pool): Promise<void> {
           ...actor,
         });
         await postToDiscord(webhookUrl, payload);
-        console.log(`[logins-monitor] Sent ${combined.length} login/logout event(s) to Discord #logins`);
+        logSentEvents(
+          "logins-monitor",
+          "#logins",
+          combined.map((e) => ({
+            what: `${e.kind} via ${e.provider} (seen in ${e.source === "http" ? `request ${e.path ?? ""}` : "session table"})`,
+            initiatedBy: `user ${e.email ?? e.userId}`,
+          })),
+        );
       }
     } catch (err) {
       console.error("[logins-monitor] Poll error:", err);

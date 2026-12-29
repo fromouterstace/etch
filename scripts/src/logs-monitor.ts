@@ -11,6 +11,7 @@ import {
   type DiscordLogsEmbedPayload,
   type DocumentationSnapshot,
 } from "./logs-monitor-core.js";
+import { logSentEvents } from "./monitor-event-log.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -180,6 +181,22 @@ async function sendTestAlert(): Promise<void> {
   console.log("PASS  Sent test alert to Discord #logs.");
 }
 
+function describeSentLogs(events: AppLogEvent[], changes: string[], includeIssues: boolean, issues: string[]) {
+  const documentation = includeIssues ? [...changes, ...issues] : changes;
+  return [
+    ...events.map((e) => ({
+      what: `app ${e.severity}: ${e.errorType ?? ""} ${e.message} ${e.statusCode ?? ""}`,
+      initiatedBy: e.route
+        ? `${e.method ?? ""} ${e.route} (request ${e.requestId ?? "unknown"})`
+        : "API server, no request attached",
+    })),
+    ...documentation.map((change) => ({
+      what: `logging documentation: ${change}`,
+      initiatedBy: "documentation check",
+    })),
+  ];
+}
+
 async function runDaemon(): Promise<void> {
   const webhookUrl = getWebhookUrl();
   if (!webhookUrl) {
@@ -229,9 +246,7 @@ async function runDaemon(): Promise<void> {
         await postToDiscord(webhookUrl, payload);
         const sentAt = Date.now();
         for (const key of filtered.keys) lastSentByKey.set(key, sentAt);
-        console.log(
-          `[logs-monitor] Sent ${filtered.events.length} log event(s), ${allDocChanges.length} documentation change(s) to Discord #logs`,
-        );
+        logSentEvents("logs-monitor", "#logs", describeSentLogs(filtered.events, allDocChanges, reportDocIssue, docIssues));
       }
 
       pendingEvents = [];

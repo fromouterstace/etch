@@ -17,6 +17,7 @@ import {
   type SchemaColumnRow,
   type TableStatRow,
 } from "./db-monitor-core.js";
+import { logSentEvents } from "./monitor-event-log.js";
 import { resolveMonitorActorContext } from "./monitor-context.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -263,9 +264,14 @@ async function runDaemon(pool: Pool): Promise<void> {
   let prev = await captureDbSnapshot(pool);
   let polling = false;
 
-  const sendSafe = (payload: DiscordBackendEmbedPayload, label: string) => {
+  const sendSafe = (
+    payload: DiscordBackendEmbedPayload,
+    label: string,
+    events = [`${label}: ${payload.embeds[0].title}. ${payload.embeds[0].description}`],
+  ) => {
+    const initiatedBy = "not recorded (the database statistics and file watch name no actor)";
     void postToDiscord(payload)
-      .then(() => console.log(`[db-monitor] ${label} sent to Discord #backend`))
+      .then(() => logSentEvents("db-monitor", "#backend", events.map((what) => ({ what, initiatedBy }))))
       .catch((err) => console.error(`[db-monitor] Failed to deliver ${label}:`, err));
   };
 
@@ -289,10 +295,12 @@ async function runDaemon(pool: Pool): Promise<void> {
           ...actor,
         };
         if (schemaChanges.length > 0) {
-          sendSafe(buildDbSchemaAlertPayload(schemaChanges, opts), `${schemaChanges.length} schema/RLS change(s)`);
+          sendSafe(buildDbSchemaAlertPayload(schemaChanges, opts), `${schemaChanges.length} schema/RLS change(s)`,
+            schemaChanges.map((c) => `${c.kind} ${c.target}: ${c.detail}`));
         }
         if (dataDeltas.length > 0) {
-          sendSafe(buildDbDataAlertPayload(dataDeltas, opts), `${dataDeltas.length} table data change(s)`);
+          sendSafe(buildDbDataAlertPayload(dataDeltas, opts), `${dataDeltas.length} table data change(s)`,
+            dataDeltas.map((d) => `${d.fqName} rows: ${d.insertsDelta} inserted, ${d.updatesDelta} updated, ${d.deletesDelta} deleted`));
         }
       }
       prev = next;

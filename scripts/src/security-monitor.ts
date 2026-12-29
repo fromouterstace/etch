@@ -21,6 +21,7 @@ import {
   type SessionRecord,
   type SuperAdminUserRow,
 } from "./security-monitor-core.js";
+import { describeConnectionOwner, describeProcess, logSentEvents } from "./monitor-event-log.js";
 import { resolveMonitorActorContext } from "./monitor-context.js";
 
 const POLL_MS = Math.max(
@@ -318,6 +319,28 @@ function connectionKey(conn: ActiveTcpConnection): string {
   return `${conn.localPort}->${conn.remoteIp}:${conn.remotePort}`;
 }
 
+function findInitiators(
+  findings: SecurityFinding[],
+  processes: RunningProcessInfo[],
+  connections: ActiveTcpConnection[],
+): Map<string, string> {
+  const initiators = new Map<string, string>();
+  for (const conn of connections) {
+    const key = `outside_conn:${connectionKey(conn)}`;
+    if (findings.some((f) => f.key === key)) {
+      initiators.set(key, describeConnectionOwner(conn.localPort, conn.remotePort));
+    }
+  }
+  for (const proc of processes) {
+    for (const f of findings) {
+      if (f.category === "shell_execution" && f.key.endsWith(`:${proc.pid}`)) {
+        initiators.set(f.key, `parent ${describeProcess(proc.ppid)}`);
+      }
+    }
+  }
+  return initiators;
+}
+
 function createPool(): Pool {
   const connectionString = process.env.DATABASE_URL?.trim();
   if (!connectionString) {
@@ -400,6 +423,7 @@ async function runDaemon(pool: Pool): Promise<void> {
         ...detectUnexpectedShellProcesses(prevPids, currProcs),
         ...detectOutsideConnections(prevConnKeys, currConns),
       ];
+      const initiators = findInitiators(findings, currProcs, currConns);
       prev = next;
       prevPids = new Set(currProcs.map((p) => p.pid));
       prevConnKeys = new Set(
@@ -415,7 +439,14 @@ async function runDaemon(pool: Pool): Promise<void> {
           ...actor,
         });
         await postToDiscord(webhookUrl, payload);
-        console.log(`[security-monitor] Sent ${findings.length} event(s) to Discord #security`);
+        logSentEvents(
+          "security-monitor",
+          "#security",
+          findings.map((f) => ({
+            what: `[${f.severity}/${f.category}] ${f.summary}: ${f.detail}`,
+            initiatedBy: initiators.get(f.key) ?? "see event details",
+          })),
+        );
       }
     } catch (err) {
       console.error("[security-monitor] Poll error:", err);
