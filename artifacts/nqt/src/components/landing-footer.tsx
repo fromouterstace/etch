@@ -1,6 +1,5 @@
 import { Link } from "wouter";
-
-const DISPLAY_FONT = { fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif" };
+import { EtchWordmark } from "@/components/etch-wordmark";
 
 const FOOTER_FEATURE_LINKS = [
   { label: "Inventory Tracking", href: "/inventory-tracking" },
@@ -27,11 +26,10 @@ export function LandingFooter({
         <div className="flex flex-col items-center gap-3 lg:items-start">
           <Link
             href="/"
-            className="text-[16px] font-bold tracking-[-0.04em] leading-none"
-            style={DISPLAY_FONT}
+            aria-label="Etch home"
+            className="text-[16px] font-bold tracking-[-0.04em] leading-none text-white"
           >
-            <span className="text-[#E13D2A]">e</span>
-            <span className="text-white">tch.</span>
+            <EtchWordmark />
           </Link>
           <p className="text-center lg:text-left">{copyrightText}</p>
         </div>

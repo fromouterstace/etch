@@ -3,6 +3,7 @@ import { Link } from "wouter";
 import { ArrowRight, LogOut, ShieldCheck } from "lucide-react";
 import { useAuth } from "@workspace/replit-auth-web";
 import { EtchPattern } from "@/components/etch-pattern";
+import { EtchWordmark } from "@/components/etch-wordmark";
 import { LandingFooter } from "@/components/landing-footer";
 import { LandingHeader } from "@/components/landing-header";
 
@@ -390,11 +391,11 @@ export default function Home() {
                 </p>
                 <h1
                   data-testid="heading-etch-brand"
+                  aria-label="etch."
                   className="mt-3 select-none font-bold leading-[0.94] tracking-[-0.04em] text-[clamp(4.25rem,11vw,7.5rem)]"
                   style={DISPLAY_FONT}
                 >
-                  <span className="text-[#DF3E2E]">e</span>
-                  <span className="text-[#191919]">tch.</span>
+                  <EtchWordmark />
                 </h1>
                 <p className="mt-2 max-w-[560px] text-[17px] font-semibold leading-tight tracking-[-0.02em] text-[#353430] sm:text-[20px]">
                   Your business, unsiloed.

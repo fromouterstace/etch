@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, Menu, X } from "lucide-react";
 import { Link } from "wouter";
-
-const DISPLAY_FONT = { fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif" };
+import { EtchWordmark } from "@/components/etch-wordmark";
 
 interface FeatureMenuItem {
   label: string;
@@ -116,11 +115,10 @@ export function LandingHeader() {
       <div className="mx-auto flex h-16 max-w-[1060px] items-center justify-between px-5 sm:px-8">
         <Link
           href="/"
-          className="text-[22px] font-bold tracking-[-0.04em] leading-none"
-          style={DISPLAY_FONT}
+          aria-label="Etch home"
+          className="text-[22px] font-bold tracking-[-0.04em] leading-none text-white"
         >
-          <span className="text-[#E13D2A]">e</span>
-          <span className="text-white">tch.</span>
+          <EtchWordmark />
         </Link>
 
         <nav
