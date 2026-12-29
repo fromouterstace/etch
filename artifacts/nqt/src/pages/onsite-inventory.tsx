@@ -9,10 +9,7 @@ import {
   Layers,
   MapPin,
   Ruler,
-  Copy,
-  Check,
   Sparkles,
-  Code2,
   Maximize2,
   X,
 } from "lucide-react";
@@ -749,39 +746,19 @@ function OnsiteBundleCard({
 function OnsiteFooter({
   companyName,
   companyWebsiteUrl,
-  locationContainersLabel,
-  showEmbed,
-  onToggleEmbed,
-  copied,
-  embedSnippet,
-  onCopyEmbed,
 }: {
   companyName: string;
   companyWebsiteUrl: string;
-  locationContainersLabel: string;
-  showEmbed: boolean;
-  onToggleEmbed: () => void;
-  copied: boolean;
-  embedSnippet: string;
-  onCopyEmbed: () => void;
 }) {
   return (
     <footer className="border-t border-black/10 bg-white mt-12">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-6 space-y-4">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#666057]">
           <div>
             <span className="font-semibold text-[#171614]">{companyName}</span> · Live showroom inventory powered by{" "}
             <span className="font-mono font-semibold text-[#171614]">etch</span>
           </div>
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={onToggleEmbed}
-              className="inline-flex items-center gap-1 text-[#171614] hover:underline font-medium"
-            >
-              <Code2 className="h-3.5 w-3.5" />
-              {showEmbed ? "Hide website embed code" : "Embed on company website"}
-            </button>
+          {companyWebsiteUrl && (
             <a
               href={companyWebsiteUrl}
               target="_blank"
@@ -791,25 +768,8 @@ function OnsiteFooter({
               {companyWebsiteUrl.replace(/^https?:\/\//, "")}
               <ExternalLink className="h-3 w-3" />
             </a>
-          </div>
+          )}
         </div>
-
-        {showEmbed && (
-          <div className="rounded-lg border border-black/10 bg-[#f7f5f0] p-3 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium text-[#171614]">
-                Drop this iframe onto your company website to show live Retail Storefront Dens ({locationContainersLabel}):
-              </span>
-              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={onCopyEmbed}>
-                {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                {copied ? "Copied" : "Copy embed"}
-              </Button>
-            </div>
-            <pre className="overflow-x-auto rounded bg-white border border-black/10 p-2 font-mono text-[11px] text-[#171614]">
-              {embedSnippet}
-            </pre>
-          </div>
-        )}
       </div>
     </footer>
   );
@@ -881,19 +841,9 @@ function OnsiteResultsArea({
   );
 }
 
-function buildOnsiteEmbedSnippet(resolvedSlug: string, companyName: string) {
-  const showroomPath = `/showroom/${resolvedSlug}`;
-  const embedSrc =
-    typeof window !== "undefined"
-      ? `${window.location.origin}${apiUrl(showroomPath)}?embed=1`
-      : `${showroomPath}?embed=1`;
-  return `<iframe src="${embedSrc}" title="${companyName} On-Site Stone Inventory" width="100%" height="900" style="border:0;border-radius:12px;" loading="lazy"></iframe>`;
-}
-
-function deriveOnsiteViewMeta(data: PublicInventoryPayload | undefined, normalizedSlug: string) {
+function deriveOnsiteViewMeta(data: PublicInventoryPayload | undefined) {
   const slabs = data?.slabs ?? [];
   const storefronts = data?.storefronts ?? [];
-  const resolvedSlug = data?.organizationSlug || normalizedSlug || "tcf";
   const companyName = data?.companyName ?? "Showroom";
   return {
     slabs,
@@ -906,7 +856,6 @@ function deriveOnsiteViewMeta(data: PublicInventoryPayload | undefined, normaliz
     companyName,
     companyLogoUrl: data?.companyLogoUrl ?? null,
     companyWebsiteUrl: data?.companyWebsiteUrl ?? "",
-    embedSnippet: buildOnsiteEmbedSnippet(resolvedSlug, companyName),
   };
 }
 
@@ -953,18 +902,12 @@ function OnsiteHeroBanner({
 }
 
 export default function OnsiteInventory({ slug }: { slug?: string } = {}) {
-  const isEmbed =
-    typeof window !== "undefined" &&
-    new URLSearchParams(window.location.search).get("embed") === "1";
-
   const [search, setSearch] = useState("");
   const [selectedStorefront, setSelectedStorefront] = useState("all");
   const [selectedClass, setSelectedClass] = useState("all");
   const [selectedThickness, setSelectedThickness] = useState("all");
   const [selectedOrigin, setSelectedOrigin] = useState("all");
   const [selectedFinish, setSelectedFinish] = useState("all");
-  const [showEmbed, setShowEmbed] = useState(false);
-  const [copied, setCopied] = useState(false);
 
   const normalizedSlug = slug?.trim().toLowerCase() || "";
   const endpoint = normalizedSlug
@@ -993,8 +936,7 @@ export default function OnsiteInventory({ slug }: { slug?: string } = {}) {
     companyName,
     companyLogoUrl,
     companyWebsiteUrl,
-    embedSnippet,
-  } = deriveOnsiteViewMeta(data, normalizedSlug);
+  } = deriveOnsiteViewMeta(data);
 
   const stoneClasses = useMemo(
     () => Array.from(new Set(slabs.map((s) => s.stoneClassName))).sort(),
@@ -1029,26 +971,14 @@ export default function OnsiteInventory({ slug }: { slug?: string } = {}) {
     [slabs, search, selectedStorefront, selectedClass, selectedFinish, selectedThickness, selectedOrigin],
   );
 
-  const copyEmbed = async () => {
-    try {
-      await navigator.clipboard.writeText(embedSnippet);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
-    }
-  };
-
   return (
     <div className="min-h-screen bg-[#f7f5f0] text-[#171614] flex flex-col">
-      {!isEmbed && (
-        <OnsiteTopBar
-          companyName={companyName}
-          companyLogoUrl={companyLogoUrl}
-          companyWebsiteUrl={companyWebsiteUrl}
-          locationContainersLabel={locationContainersLabel}
-        />
-      )}
+      <OnsiteTopBar
+        companyName={companyName}
+        companyLogoUrl={companyLogoUrl}
+        companyWebsiteUrl={companyWebsiteUrl}
+        locationContainersLabel={locationContainersLabel}
+      />
 
       <main className="flex-1 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 py-8 space-y-6">
         <OnsiteHeroBanner
@@ -1103,18 +1033,7 @@ export default function OnsiteInventory({ slug }: { slug?: string } = {}) {
         />
       </main>
 
-      {!isEmbed && (
-        <OnsiteFooter
-          companyName={companyName}
-          companyWebsiteUrl={companyWebsiteUrl}
-          locationContainersLabel={locationContainersLabel}
-          showEmbed={showEmbed}
-          onToggleEmbed={() => setShowEmbed((v) => !v)}
-          copied={copied}
-          embedSnippet={embedSnippet}
-          onCopyEmbed={() => void copyEmbed()}
-        />
-      )}
+      <OnsiteFooter companyName={companyName} companyWebsiteUrl={companyWebsiteUrl} />
     </div>
   );
 }

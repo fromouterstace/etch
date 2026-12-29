@@ -58,6 +58,13 @@ interface HealthResponse {
   lastMigration: { status: "known" | "unknown"; timestamp: string | null; source: string | null };
 }
 
+interface DatabaseRoleResponse {
+  role: string;
+  isSuperuser: boolean;
+  bypassesRls: boolean;
+  checkedAt: string;
+}
+
 const apiUrl = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`;
 const withReason = (path: string, reason: string) =>
   `${path}${path.includes("?") ? "&" : "?"}reason=${encodeURIComponent(reason.trim())}`;
@@ -265,7 +272,61 @@ function BackgroundJobsCard({
   );
 }
 
-function SystemHealthCard({ hasReason, health }: { hasReason: boolean; health: HealthResponse | undefined }) {
+function DatabaseRuntimeRoleCard({
+  databaseRole,
+  error,
+}: {
+  databaseRole: DatabaseRoleResponse | undefined;
+  error: string | undefined;
+}) {
+  if (error) {
+    return (
+      <div className="rounded-md border border-border p-3 space-y-1">
+        <div className="text-muted-foreground">API Runtime Database Role</div>
+        <div className="font-medium text-destructive">{error}</div>
+      </div>
+    );
+  }
+
+  if (!databaseRole) {
+    return (
+      <div className="rounded-md border border-border p-3 space-y-1">
+        <div className="text-muted-foreground">API Runtime Database Role</div>
+        <div className="text-muted-foreground">Checking runtime role…</div>
+      </div>
+    );
+  }
+
+  const canBypassRls = databaseRole.bypassesRls || databaseRole.isSuperuser;
+  return (
+    <div className="rounded-md border border-border p-3 space-y-1">
+      <div className="text-muted-foreground">API Runtime Database Role</div>
+      <div className="font-mono font-medium">{databaseRole.role}</div>
+      <div className={databaseRole.bypassesRls ? "font-semibold text-destructive" : "font-semibold text-emerald-600"}>
+        BYPASSRLS: {databaseRole.bypassesRls ? "enabled" : "disabled"}
+      </div>
+      <div className={databaseRole.isSuperuser ? "font-semibold text-destructive" : "text-muted-foreground"}>
+        Superuser: {databaseRole.isSuperuser ? "yes" : "no"}
+      </div>
+      {canBypassRls && <div className="font-medium text-destructive">RLS cannot isolate this role.</div>}
+      <div className="text-muted-foreground">Checked {new Date(databaseRole.checkedAt).toLocaleString()}</div>
+    </div>
+  );
+}
+
+function SystemHealthCard({
+  hasReason,
+  health,
+  databaseRole,
+  databaseRoleError,
+  isMasterAdmin,
+}: {
+  hasReason: boolean;
+  health: HealthResponse | undefined;
+  databaseRole: DatabaseRoleResponse | undefined;
+  databaseRoleError: string | undefined;
+  isMasterAdmin: boolean;
+}) {
   return (
     <Card className="p-4 space-y-3">
       <div className="flex items-center gap-2">
@@ -277,7 +338,7 @@ function SystemHealthCard({ hasReason, health }: { hasReason: boolean; health: H
         <p className="text-xs text-muted-foreground">Apply a reason above to check live app uptime, database latency, and deploy/migration history.</p>
       )}
       {hasReason && health && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+        <div className={`grid gap-3 sm:grid-cols-2 ${isMasterAdmin ? "lg:grid-cols-5" : "lg:grid-cols-4"} text-xs`}>
           <div className="rounded-md border border-border p-3 space-y-1">
             <div className="text-muted-foreground">Application</div>
             <div className="font-semibold text-emerald-600 uppercase">{health.app.status}</div>
@@ -299,6 +360,9 @@ function SystemHealthCard({ hasReason, health }: { hasReason: boolean; health: H
             <div className="text-muted-foreground">Last Known Schema Migration</div>
             <div className="font-medium">{formatTimestampStatus(health.lastMigration)}</div>
           </div>
+          {isMasterAdmin && (
+            <DatabaseRuntimeRoleCard databaseRole={databaseRole} error={databaseRoleError} />
+          )}
         </div>
       )}
     </Card>
@@ -348,6 +412,19 @@ export function AdminOperationsPanel({
     enabled: hasReason,
   });
 
+  const databaseRole = useQuery<DatabaseRoleResponse>({
+    queryKey: ["super-admin-ops-database-role", reason],
+    queryFn: async () => {
+      const res = await fetch(apiUrl(withReason("/api/super-admin/operations/database-role", reason)), { credentials: "include" });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(body.error || `Failed to inspect runtime database role (HTTP ${res.status})`);
+      }
+      return (await res.json()) as DatabaseRoleResponse;
+    },
+    enabled: hasReason && role === "master_admin",
+  });
+
   return (
     <div className="space-y-4">
       <OperationalMetricsCard hasReason={hasReason} metrics={metrics.data} range={range} onRangeChange={setRange} />
@@ -361,7 +438,13 @@ export function AdminOperationsPanel({
           onAuditChanged();
         }}
       />
-      <SystemHealthCard hasReason={hasReason} health={health.data} />
+      <SystemHealthCard
+        hasReason={hasReason}
+        health={health.data}
+        databaseRole={databaseRole.data}
+        databaseRoleError={databaseRole.error ? errMsg(databaseRole.error) : undefined}
+        isMasterAdmin={role === "master_admin"}
+      />
     </div>
   );
 }

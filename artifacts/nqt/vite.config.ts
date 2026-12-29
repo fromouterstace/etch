@@ -82,7 +82,11 @@ function contentSecurityPolicy(
     "manifest-src 'self'",
     "upgrade-insecure-requests",
   ];
-  if (includeFrameAncestors) directives.splice(4, 0, "frame-ancestors 'self' https:");
+  if (includeFrameAncestors) {
+    const devPreviewAncestors =
+      process.env.NODE_ENV === "production" ? "" : " https://*.replit.com https://*.replit.dev";
+    directives.splice(4, 0, `frame-ancestors 'self'${devPreviewAncestors}`);
+  }
   return directives.join("; ");
 }
 

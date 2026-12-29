@@ -1,10 +1,10 @@
 ---
-name: CSP for customer embeds
-description: Current CSP framing tradeoff for tenant public showroom and onsite-inventory iframe embeds.
+name: CSP framing policy
+description: Production framing boundary for public showrooms and authenticated app pages.
 ---
 
-The deployment CSP permits HTTPS sites to frame the app because onboarding generates iframe snippets for tenant showroom and onsite-inventory pages, while customer-owned website origins are not currently allowlisted in organization settings.
+Production uses `frame-ancestors 'self'`. Public showroom pages remain reachable by direct URL, but customer-owned sites cannot embed them in iframes. Development CSP may additionally allow Replit preview origins so the workspace preview continues to load.
 
-**Why:** The app is a static deployment and needs to embed on customer-owned sites with unknown origins. A self-only `frame-ancestors` policy would break that product flow; deployment header rules cannot safely express a tenant-specific parent origin here.
+**Why:** The user chose self-origin-only framing to reduce clickjacking exposure on authenticated pages, accepting that external showroom embeds stop working.
 
-**How to apply:** Keep the HTTPS ancestor allowance until validated tenant embed origins can be persisted and served per public embed response. Then narrow framing to that tenant's origin and keep authenticated app routes self-only.
+**How to apply:** Keep public pages shareable as links, do not emit iframe snippets or promise customer-site embedding, and keep production `frame-ancestors` self-only. If embeds are reconsidered, do not restore a wildcard HTTPS ancestor; first build validated per-tenant origins and per-response framing.

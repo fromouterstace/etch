@@ -115,6 +115,28 @@ describe("Platform Product Controls & Operations — API Safeguards", () => {
       assert.ok(["known", "unknown"].includes(healthBody.lastDeploy.status));
       assert.ok(["known", "unknown"].includes(healthBody.lastMigration.status));
 
+      const supportDatabaseRole = await fetch(
+        `${baseUrl}/api/super-admin/operations/database-role?reason=${encodeURIComponent(reason)}`,
+        { headers: support.headers },
+      );
+      assert.equal(supportDatabaseRole.status, 403);
+
+      const masterDatabaseRole = await fetch(
+        `${baseUrl}/api/super-admin/operations/database-role?reason=${encodeURIComponent(reason)}`,
+        { headers: master.headers },
+      );
+      assert.equal(masterDatabaseRole.status, 200);
+      const roleBody = (await masterDatabaseRole.json()) as {
+        role: string;
+        isSuperuser: boolean;
+        bypassesRls: boolean;
+        checkedAt: string;
+      };
+      assert.ok(roleBody.role.length > 0);
+      assert.equal(typeof roleBody.isSuperuser, "boolean");
+      assert.equal(typeof roleBody.bypassesRls, "boolean");
+      assert.ok(Number.isFinite(Date.parse(roleBody.checkedAt)));
+
       const supportWriteFlag = await fetch(`${baseUrl}/api/super-admin/operations/feature-flags`, {
         method: "PUT",
         headers: supportJson,

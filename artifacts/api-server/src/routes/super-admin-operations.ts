@@ -765,6 +765,32 @@ router.get("/super-admin/operations/health", async (_req, res, next) => {
   }
 });
 
+router.get("/super-admin/operations/database-role", requireMasterAdminRole, async (_req, res, next) => {
+  try {
+    const result = await db.execute(sql`
+      SELECT current_user::text AS role,
+             pg_roles.rolsuper AS "isSuperuser",
+             pg_roles.rolbypassrls AS "bypassesRls"
+      FROM pg_roles
+      WHERE pg_roles.rolname = current_user
+    `);
+    const row = result.rows[0] as {
+      role: string;
+      isSuperuser: boolean;
+      bypassesRls: boolean;
+    } | undefined;
+
+    if (!row) {
+      res.status(503).json({ error: "The database runtime role could not be resolved." });
+      return;
+    }
+
+    res.json({ ...row, checkedAt: new Date().toISOString() });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get("/super-admin/operations/pricing", async (_req, res, next) => {
   try {
     res.json(await listLiveStripeBillingPlans());

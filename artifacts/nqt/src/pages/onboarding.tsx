@@ -222,18 +222,14 @@ function readInitialOnboardingSearchParams() {
 }
 
 function buildOnboardingShareUrls(input: {
-  createdOrg: { name: string; slug: string } | null;
+  createdOrg: { slug: string } | null;
   slug: string;
-  companyName: string;
   paymentProvider: string;
 }) {
   const effectiveSlug = input.createdOrg?.slug || input.slug || "your-company";
   const publicUrl = `${window.location.origin}/showroom/${encodeURIComponent(effectiveSlug)}`;
-  const embedUrl = `${publicUrl}?embed=1`;
-  const title = input.createdOrg?.name || input.companyName || "Stone showroom";
-  const embedCode = `<iframe src="${embedUrl}" title="${title}" loading="lazy" style="width:100%;min-height:720px;border:0"></iframe>`;
   const paymentWebhookUrl = `${window.location.origin}${apiUrl(`/api/webhooks/payments/${input.paymentProvider}/${effectiveSlug}`)}`;
-  return { publicUrl, embedUrl, embedCode, paymentWebhookUrl };
+  return { publicUrl, paymentWebhookUrl };
 }
 
 export default function OnboardingPage() {
@@ -325,7 +321,7 @@ export default function OnboardingPage() {
   const stripeConnected = stripeResult === "connected";
   const resumed = useRef<string | null>(null);
   const [savingWebsite, setSavingWebsite] = useState(false);
-  const [copied, setCopied] = useState<"url" | "embed" | null>(null);
+  const [copied, setCopied] = useState<"showroom" | "webhook" | null>(null);
 
   const restoreOnboardingDraft = (draft: OnboardingDraft | null) => {
     if (!draft) return;
@@ -704,20 +700,19 @@ export default function OnboardingPage() {
     setter((current) => current.map((facility, i) => (i === index ? { ...facility, ...patch } : facility)));
   };
 
-  const { publicUrl, embedCode, paymentWebhookUrl } = buildOnboardingShareUrls({
+  const { publicUrl, paymentWebhookUrl } = buildOnboardingShareUrls({
     createdOrg,
     slug,
-    companyName,
     paymentProvider,
   });
   const totalSlabs = auditedItems.reduce((total, item) => total + Math.max(1, Number(item.slabCount) || 1), 0);
 
-  const copyValue = async (value: string, type: "url" | "embed") => {
+  const copyValue = async (value: string, type: "showroom" | "webhook") => {
     try {
       await navigator.clipboard.writeText(value);
       setCopied(type);
       window.setTimeout(() => setCopied(null), 1800);
-      toast({ title: type === "url" ? "Showroom link copied" : "Embed code copied" });
+      toast({ title: type === "showroom" ? "Showroom link copied" : "Webhook endpoint copied" });
     } catch {
       toast({ title: "Couldn't copy automatically", description: "Select the text and copy it manually.", variant: "destructive" });
     }
@@ -1464,10 +1459,10 @@ export default function OnboardingPage() {
                                 type="button"
                                 variant="outline"
                                 className="h-9 shrink-0 rounded-lg border-[#d9ddd4] text-xs"
-                                onClick={() => void copyValue(paymentWebhookUrl, "url")}
+                                onClick={() => void copyValue(paymentWebhookUrl, "webhook")}
                                 data-testid="button-copy-stripe-webhook-url"
                               >
-                                {copied === "url" ? <Check className="mr-1.5 h-3.5 w-3.5" /> : <Copy className="mr-1.5 h-3.5 w-3.5" />}
+                                {copied === "webhook" ? <Check className="mr-1.5 h-3.5 w-3.5" /> : <Copy className="mr-1.5 h-3.5 w-3.5" />}
                                 Copy endpoint
                               </Button>
                             </div>
@@ -1532,7 +1527,7 @@ export default function OnboardingPage() {
                 if (step !== 4) return null;
                 return (
                 <div className="rise flex flex-1 flex-col">
-                  <p className="mb-6 max-w-xl text-sm leading-6 text-[#6d7c74]">Add your business website to finish your public showroom setup. We&apos;ll save it to your organization, then give you a link and embed code.</p>
+                  <p className="mb-6 max-w-xl text-sm leading-6 text-[#6d7c74]">Add your business website to finish your public showroom setup. We&apos;ll save it to your organization and give you a public link to share.</p>
                   <Field label="Business website" htmlFor="onb-website" hint="Optional. Paste your homepage URL, including https://.">
                     <div className="relative">
                       <Globe className="absolute left-3 top-3.5 h-4 w-4 text-[#829087]" />
@@ -1556,43 +1551,8 @@ export default function OnboardingPage() {
                     </Field>
                   </div>
                   <div className="mt-7 rounded-2xl border border-[#dce2d7] bg-[#f4f6ef] p-4 sm:p-5">
-                    <div className="flex items-center gap-2 text-sm font-semibold text-[#354c44]"><Globe className="h-4 w-4 text-[#678175]" />Add etch to your site</div>
-                    <p className="mt-2 text-xs leading-5 text-[#75847c]">Your public page is <span className="font-mono text-[#4f695d]">/showroom/{createdOrg?.slug || slug || "your-company"}</span>. Use the embed version with <span className="font-mono text-[#4f695d">?embed=1</span>.</p>
-                    <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                      {[
-                        {
-                          platform: "Squarespace",
-                          instruction: "Edit the page → Add Block → Code. Paste the iframe, apply, then save.",
-                          help: "https://support.squarespace.com/hc/en-us/articles/206543167-Add-custom-code-to-a-page-with-code-blocks",
-                        },
-                        {
-                          platform: "Wix",
-                          instruction: "Add Elements → Embed Code → Popular Embeds → Embed HTML. Paste, update, and resize.",
-                          help: "https://support.wix.com/en/article/wix-editor-embedding-a-site-or-a-widget",
-                        },
-                        {
-                          platform: "Shopify",
-                          instruction: "Online Store → Pages → edit a page → Edit code. Paste the iframe in Content and save.",
-                          help: "https://help.shopify.com/en/manual/online-store/add-edit-pages",
-                        },
-                        {
-                          platform: "WooCommerce",
-                          instruction: "Edit a WordPress page → add a Custom HTML block → paste the iframe and update.",
-                          help: "https://wordpress.com/support/wordpress-editor/blocks/custom-html-block/",
-                        },
-                      ].map(({ platform, instruction, help }) => (
-                        <div key={platform} className="rounded-xl border border-[#e4e8df] bg-white p-3">
-                          <p className="text-xs font-semibold text-[#435a51]">{platform}</p>
-                          <p className="mt-1 text-[11px] leading-4 text-[#7b8981]">{instruction}</p>
-                          <a href={help} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-[10px] font-semibold text-[#55766a] underline decoration-[#b3c3b6] underline-offset-4" data-testid={`link-showroom-help-${platform.toLowerCase()}`}>
-                            Platform help <ExternalLink className="h-3 w-3" />
-                          </a>
-                        </div>
-                      ))}
-                    </div>
-                    <p className="mt-3 text-[11px] leading-5 text-[#75847c]">
-                      You can also add a regular link to the public showroom. Some themes limit embedded HTML.
-                    </p>
+                    <div className="flex items-center gap-2 text-sm font-semibold text-[#354c44]"><Globe className="h-4 w-4 text-[#678175]" />Share your public showroom</div>
+                    <p className="mt-2 text-xs leading-5 text-[#75847c]">Your standalone showroom page stays public. Add its link to your website; external iframe embedding is disabled to protect signed-in pages.</p>
                     <div className="mt-4 space-y-3">
                       <div className="flex flex-col gap-2 sm:flex-row">
                         <Input
@@ -1606,31 +1566,11 @@ export default function OnboardingPage() {
                           type="button"
                           variant="outline"
                           className="h-10 shrink-0 rounded-lg border-[#d9ddd4]"
-                          onClick={() => void copyValue(publicUrl, "url")}
+                          onClick={() => void copyValue(publicUrl, "showroom")}
                           data-testid="button-copy-showroom-url"
                         >
-                          {copied === "url" ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}
-                          {copied === "url" ? "Copied" : "Copy link"}
-                        </Button>
-                      </div>
-                      <div className="flex flex-col gap-2 sm:flex-row">
-                        <textarea
-                          readOnly
-                          value={embedCode}
-                          aria-label="Showroom embed code"
-                          rows={3}
-                          className="min-w-0 flex-1 resize-y rounded-lg border border-[#d9ddd4] bg-white px-3 py-2 font-mono text-[10px] leading-4 text-[#718078]"
-                          data-testid="textarea-onboarding-showroom-embed"
-                        />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className="h-10 shrink-0 rounded-lg border-[#d9ddd4]"
-                          onClick={() => void copyValue(embedCode, "embed")}
-                          data-testid="button-copy-showroom-embed"
-                        >
-                          {copied === "embed" ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}
-                          {copied === "embed" ? "Copied" : "Copy embed"}
+                          {copied === "showroom" ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}
+                          {copied === "showroom" ? "Copied" : "Copy link"}
                         </Button>
                       </div>
                     </div>
@@ -1662,16 +1602,11 @@ export default function OnboardingPage() {
                       <p className="mb-2 flex items-center gap-2 text-xs font-semibold text-[#435a51]"><Globe className="h-4 w-4 text-[#678175]" />Public showroom</p>
                       <div className="flex flex-col gap-2 sm:flex-row">
                         <Input readOnly value={publicUrl} aria-label="Public showroom URL" className="h-10 min-w-0 rounded-lg border-[#e1e5dc] bg-[#fafbf8] font-mono text-xs text-[#5f7067]" data-testid="input-public-showroom-url" />
-                        <Button type="button" variant="outline" className="h-10 shrink-0 rounded-lg border-[#d9ddd4]" onClick={() => void copyValue(publicUrl, "url")} data-testid="button-copy-public-url">
-                          {copied === "url" ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}{copied === "url" ? "Copied" : "Copy link"}
+                        <Button type="button" variant="outline" className="h-10 shrink-0 rounded-lg border-[#d9ddd4]" onClick={() => void copyValue(publicUrl, "showroom")} data-testid="button-copy-public-url">
+                          {copied === "showroom" ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}{copied === "showroom" ? "Copied" : "Copy link"}
                         </Button>
                       </div>
-                      <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-                        <Input readOnly value={embedCode} aria-label="Showroom embed code" className="h-10 min-w-0 rounded-lg border-[#e1e5dc] bg-[#fafbf8] font-mono text-[10px] text-[#718078]" data-testid="input-showroom-embed-code" />
-                        <Button type="button" variant="outline" className="h-10 shrink-0 rounded-lg border-[#d9ddd4]" onClick={() => void copyValue(embedCode, "embed")} data-testid="button-copy-embed">
-                          {copied === "embed" ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}{copied === "embed" ? "Copied" : "Copy embed"}
-                        </Button>
-                      </div>
+                      <p className="mt-3 text-xs text-[#718078]">Share the link directly; external iframe embedding is disabled for security.</p>
                       <a href={publicUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-[#55766a] underline decoration-[#b3c3b6] underline-offset-4 hover:text-[#315447]" data-testid="link-public-showroom">
                         Preview public page <ExternalLink className="h-3 w-3" />
                       </a>

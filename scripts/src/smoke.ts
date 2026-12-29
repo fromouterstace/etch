@@ -68,6 +68,7 @@ const PROTECTED_API_ROUTES = [
   "/api/super-admin/operations/metrics",
   "/api/super-admin/operations/jobs",
   "/api/super-admin/operations/health",
+  "/api/super-admin/operations/database-role",
   "/api/super-admin/operations/pricing",
   "/api/super-admin/operations/storage-costs",
   "/api/files",
@@ -324,6 +325,25 @@ async function main() {
       }
     }
     return `${CORE_WEB_ROUTES.length}/${CORE_WEB_ROUTES.length} core routes return 200 HTML with etch branding`;
+  });
+
+  await check("Production and development framing policies", async () => {
+    const replConfig = readFileSync(join(ROOT, ".replit"), "utf8");
+    const productionAncestors = replConfig.match(/frame-ancestors\s+([^;]+);/)?.[1]?.trim();
+    if (productionAncestors !== "'self'") {
+      throw new Error(`Production frame-ancestors must be self-only; found ${productionAncestors ?? "none"}`);
+    }
+
+    const webResponse = await fetch(`${WEB_BASE}/`);
+    const policy = webResponse.headers.get("content-security-policy") ?? "";
+    const developmentAncestors = policy.split(";").map((part) => part.trim())
+      .find((part) => part.startsWith("frame-ancestors "));
+    const ancestorSources = new Set(developmentAncestors?.replace(/^frame-ancestors\s+/, "").split(/\s+/) ?? []);
+    const allowedDevelopmentSources = new Set(["'self'", "https://*.replit.com", "https://*.replit.dev"]);
+    if (!ancestorSources.has("'self'") || [...ancestorSources].some((source) => !allowedDevelopmentSources.has(source))) {
+      throw new Error(`Development framing may only allow self and Replit preview origins; found ${developmentAncestors ?? "none"}`);
+    }
+    return `production is self-only; development allows only Replit preview origins`;
   });
 
   await check("Database SSOT & forced RLS invariants", async () => {
