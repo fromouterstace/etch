@@ -47,16 +47,25 @@ import {
   upsertSocialUser,
   type SocialProvider,
 } from '../lib/socialOAuth';
+import {
+  redirectToInternalPath,
+  redirectToOAuthProvider,
+  resolveTrustedAppOrigin,
+  safeInternalPath,
+} from '../lib/safe-redirect';
 
 const OIDC_COOKIE_TTL = 10 * 60 * 1000;
 
 const router: IRouter = Router();
 
-function getOrigin(req: Request): string {
-  const proto = req.headers['x-forwarded-proto'] || 'https';
-  const host =
-    req.headers['x-forwarded-host'] || req.headers['host'] || 'localhost';
-  return `${proto}://${host}`;
+function getOrigin(req: Request): string | null {
+  return resolveTrustedAppOrigin({
+    forwardedHost: req.headers['x-forwarded-host'],
+    forwardedProto: req.headers['x-forwarded-proto'],
+    host: req.get('host'),
+    protocol: req.protocol,
+    secure: req.secure,
+  });
 }
 
 function setSessionCookie(res: Response, sid: string) {
@@ -80,14 +89,7 @@ function setOidcCookie(res: Response, name: string, value: string) {
 }
 
 function getSafeReturnTo(value: unknown): string {
-  if (
-    typeof value !== 'string' ||
-    !value.startsWith('/') ||
-    value.startsWith('//')
-  ) {
-    return '/';
-  }
-  return value;
+  return safeInternalPath(value);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -293,6 +295,10 @@ for (const provider of ['google', 'microsoft'] as const satisfies readonly Socia
     }
 
     const origin = getOrigin(req);
+    if (!origin) {
+      res.status(400).json({ error: 'Untrusted application host.' });
+      return;
+    }
     const redirectUri = `${origin}/api/auth/${provider}/callback`;
     const returnTo = getSafeReturnTo(req.query.returnTo);
     const state = oidc.randomState();
@@ -318,7 +324,10 @@ for (const provider of ['google', 'microsoft'] as const satisfies readonly Socia
       codeChallenge,
       tenantId: config.tenantId,
     });
-    res.redirect(authorizeUrl);
+    const providerOrigin = provider === 'google'
+      ? 'https://accounts.google.com'
+      : 'https://login.microsoftonline.com';
+    redirectToOAuthProvider(res, authorizeUrl, providerOrigin);
   });
 
   router.get(`/auth/${provider}/callback`, async (req: Request, res: Response) => {
@@ -345,6 +354,10 @@ for (const provider of ['google', 'microsoft'] as const satisfies readonly Socia
 
     try {
       const origin = getOrigin(req);
+      if (!origin) {
+        res.status(400).send('Untrusted application host.');
+        return;
+      }
       const redirectUri = `${origin}/api/auth/${provider}/callback`;
       const profile = await exchangeSocialCodeForProfile({
         config,
@@ -371,7 +384,7 @@ for (const provider of ['google', 'microsoft'] as const satisfies readonly Socia
       });
 
       setSessionCookie(res, sessionId);
-      res.redirect(returnTo);
+      redirectToInternalPath(res, returnTo);
     } catch (err) {
       req.log.error({ err, provider }, 'Social OAuth callback failed');
       res.redirect(`/login?auth_error=${encodeURIComponent(`${provider}_login_failed`)}`);
@@ -381,7 +394,12 @@ for (const provider of ['google', 'microsoft'] as const satisfies readonly Socia
 
 router.get('/login', async (req: Request, res: Response) => {
   const config = await getOidcConfig();
-  const callbackUrl = `${getOrigin(req)}/api/callback`;
+  const origin = getOrigin(req);
+  if (!origin) {
+    res.status(400).json({ error: 'Untrusted application host.' });
+    return;
+  }
+  const callbackUrl = `${origin}/api/callback`;
 
   const returnTo = getSafeReturnTo(req.query.returnTo);
 
@@ -405,14 +423,19 @@ router.get('/login', async (req: Request, res: Response) => {
   setOidcCookie(res, 'state', state);
   setOidcCookie(res, 'return_to', returnTo);
 
-  res.redirect(redirectTo.href);
+  redirectToOAuthProvider(res, redirectTo.href, new URL(ISSUER_URL).origin);
 });
 
 // Query params are not validated because the OIDC provider may include
 // parameters not expressed in the schema.
 router.get('/callback', async (req: Request, res: Response) => {
   const config = await getOidcConfig();
-  const callbackUrl = `${getOrigin(req)}/api/callback`;
+  const origin = getOrigin(req);
+  if (!origin) {
+    res.status(400).send('Untrusted application host.');
+    return;
+  }
+  const callbackUrl = `${origin}/api/callback`;
 
   const codeVerifier = req.cookies?.code_verifier;
   const nonce = req.cookies?.nonce;
@@ -424,7 +447,7 @@ router.get('/callback', async (req: Request, res: Response) => {
   }
 
   const currentUrl = new URL(
-    `${callbackUrl}?${new URL(req.url, `http://${req.headers.host}`).searchParams}`,
+    `${callbackUrl}?${new URL(req.url, origin).searchParams}`,
   );
 
   let tokens: oidc.TokenEndpointResponse & oidc.TokenEndpointResponseHelpers;
@@ -475,14 +498,13 @@ router.get('/callback', async (req: Request, res: Response) => {
 
   const sid = await createSession(sessionData);
   setSessionCookie(res, sid);
-  res.redirect(returnTo);
+  redirectToInternalPath(res, returnTo);
 });
 
 router.get('/logout', async (req: Request, res: Response) => {
   const config = await getOidcConfig();
   const origin = getOrigin(req);
   const returnTo = getSafeReturnTo(req.query.returnTo);
-  const postLogoutRedirectUrl = new URL(returnTo, `${origin}/`).href;
 
   const sid = getSessionId(req);
   const session = sid ? await getSession(sid) : null;
@@ -521,12 +543,17 @@ router.get('/logout', async (req: Request, res: Response) => {
   }
   await clearSession(res, sid);
 
+  if (!origin) {
+    redirectToInternalPath(res, '/');
+    return;
+  }
+  const postLogoutRedirectUrl = new URL(returnTo, `${origin}/`).href;
   const endSessionUrl = oidc.buildEndSessionUrl(config, {
     client_id: process.env.REPL_ID!,
     post_logout_redirect_uri: postLogoutRedirectUrl,
   });
 
-  res.redirect(endSessionUrl.href);
+  redirectToOAuthProvider(res, endSessionUrl.href, new URL(ISSUER_URL).origin);
 });
 
 router.post(

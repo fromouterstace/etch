@@ -4,6 +4,11 @@ import { db, quickbooksConnectionsTable, withTenantTransaction } from "@workspac
 import { encryptCredentials } from "../lib/payment-providers";
 import { requireFinanceAccess } from "../lib/finance-rbac";
 import {
+  redirectToInternalPath,
+  redirectToOAuthProvider,
+  resolveTrustedAppOrigin,
+} from "../lib/safe-redirect";
+import {
   buildQuickbooksAuthorizeUrl,
   exchangeQuickbooksAuthCode,
   getQuickbooksOAuthConfig,
@@ -15,15 +20,15 @@ import {
 const router: IRouter = Router();
 
 function resolveQuickbooksCallbackUrl(req: Request): string {
-  const proto =
-    (req.headers["x-forwarded-proto"] as string | undefined)?.split(",")[0]?.trim() ||
-    req.protocol ||
-    "https";
-  const host =
-    (req.headers["x-forwarded-host"] as string | undefined)?.split(",")[0]?.trim() ||
-    req.get("host") ||
-    "";
-  return `${proto}://${host}/api/oauth/quickbooks/callback`;
+  const origin = resolveTrustedAppOrigin({
+    forwardedHost: req.headers["x-forwarded-host"],
+    forwardedProto: req.headers["x-forwarded-proto"],
+    host: req.get("host"),
+    protocol: req.protocol,
+    secure: req.secure,
+  });
+  if (!origin) throw new Error("Untrusted application host.");
+  return `${origin}/api/oauth/quickbooks/callback`;
 }
 
 router.get("/oauth/quickbooks/status", requireFinanceAccess, async (req, res, next) => {
@@ -90,7 +95,7 @@ router.get("/oauth/quickbooks/start", requireFinanceAccess, async (req, res, nex
       res.json({ authorizeUrl, callbackUrl: redirectUri, environment: config.environment });
       return;
     }
-    res.redirect(authorizeUrl);
+    redirectToOAuthProvider(res, authorizeUrl, "https://appcenter.intuit.com");
   } catch (err) {
     next(err);
   }
@@ -108,18 +113,18 @@ quickbooksOAuthCallbackRouter.get("/oauth/quickbooks/callback", async (req, res)
   const fallbackRedirect = payload?.returnTo ?? "/payments";
 
   if (oauthError) {
-    res.redirect(`${fallbackRedirect}?tab=books&qb_error=${encodeURIComponent(oauthError)}`);
+    redirectToInternalPath(res, `${fallbackRedirect}?tab=books&qb_error=${encodeURIComponent(oauthError)}`);
     return;
   }
   if (!payload || !code || !realmId) {
-    res.redirect(`${fallbackRedirect}?tab=books&qb_error=invalid_oauth_state`);
+    redirectToInternalPath(res, `${fallbackRedirect}?tab=books&qb_error=invalid_oauth_state`);
     return;
   }
 
   try {
     const config = getQuickbooksOAuthConfig(payload.environment);
     if (!config.configured) {
-      res.redirect(`${fallbackRedirect}?tab=books&qb_error=not_configured`);
+      redirectToInternalPath(res, `${fallbackRedirect}?tab=books&qb_error=not_configured`);
       return;
     }
 
@@ -165,10 +170,10 @@ quickbooksOAuthCallbackRouter.get("/oauth/quickbooks/callback", async (req, res)
         });
     });
 
-    res.redirect(`${payload.returnTo}?tab=books&qb=connected`);
+    redirectToInternalPath(res, `${payload.returnTo}?tab=books&qb=connected`);
   } catch (err) {
     req.log?.error({ err }, "QuickBooks OAuth callback failed");
-    res.redirect(`${fallbackRedirect}?tab=books&qb_error=token_exchange_failed`);
+    redirectToInternalPath(res, `${fallbackRedirect}?tab=books&qb_error=token_exchange_failed`);
   }
 });
 

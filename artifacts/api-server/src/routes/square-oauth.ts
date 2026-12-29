@@ -3,6 +3,11 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { db, paymentProviderConfigsTable } from "@workspace/db";
 import { encryptCredentials, maskSecret, type ProviderMode } from "../lib/payment-providers";
+import {
+  redirectToInternalPath,
+  redirectToOAuthProvider,
+  resolveTrustedAppOrigin,
+} from "../lib/safe-redirect";
 import { getOrCreatePaymentProviderConfig } from "./settings";
 import { getSquareOAuthConfig, exchangeSquareOAuthCode, fetchPrimarySquareLocationId, SQUARE_OAUTH_SCOPES } from "../lib/squareOAuth";
 
@@ -96,9 +101,15 @@ export function buildSquareAuthorizeUrl(input: {
 }
 
 function resolveCallbackUrl(req: Request): string {
-  const proto = (req.headers["x-forwarded-proto"] as string | undefined)?.split(",")[0]?.trim() || req.protocol || "https";
-  const host = (req.headers["x-forwarded-host"] as string | undefined)?.split(",")[0]?.trim() || req.get("host") || "";
-  return `${proto}://${host}/api/oauth/square/callback`;
+  const origin = resolveTrustedAppOrigin({
+    forwardedHost: req.headers["x-forwarded-host"],
+    forwardedProto: req.headers["x-forwarded-proto"],
+    host: req.get("host"),
+    protocol: req.protocol,
+    secure: req.secure,
+  });
+  if (!origin) throw new Error("Untrusted application host.");
+  return `${origin}/api/oauth/square/callback`;
 }
 
 router.get("/oauth/square/status", async (req, res, next) => {
@@ -160,12 +171,12 @@ router.get("/oauth/square/start", (req, res) => {
   });
   res.cookie("etch_square_state", state, {
     httpOnly: true, sameSite: "lax", path: "/api/oauth/square",
-    secure: req.secure || req.headers["x-forwarded-proto"] === "https",
+    secure: process.env.NODE_ENV === "production" || req.secure || req.headers["x-forwarded-proto"] === "https",
     maxAge: 15 * 60 * 1000,
   });
   const redirectUri = resolveCallbackUrl(req);
   const authorizeUrl = buildSquareAuthorizeUrl({ clientId: config.clientId, redirectUri, mode, state });
-  res.redirect(302, authorizeUrl);
+  redirectToOAuthProvider(res, authorizeUrl, squareBaseUrl(mode));
 });
 
 router.get("/oauth/square/callback", async (req, res) => {
@@ -193,19 +204,19 @@ router.get("/oauth/square/callback", async (req, res) => {
     `${destination}${destination.includes("?") ? "&" : "?"}square_oauth=${result}`;
   const errParam = typeof req.query.error === "string" ? req.query.error : "";
   if (errParam) {
-    res.redirect(302, resultUrl("denied"));
+    redirectToInternalPath(res, resultUrl("denied"));
     return;
   }
 
   const code = typeof req.query.code === "string" ? req.query.code.trim() : "";
   if (!code) {
-    res.redirect(302, resultUrl("error"));
+    redirectToInternalPath(res, resultUrl("error"));
     return;
   }
 
   const config = getSquareOAuthConfig(verified.mode);
   if (!config.configured) {
-    res.redirect(302, resultUrl("error"));
+    redirectToInternalPath(res, resultUrl("error"));
     return;
   }
 
@@ -246,10 +257,10 @@ router.get("/oauth/square/callback", async (req, res) => {
       ));
 
     req.log.info({ organizationId: verified.organizationId }, "Square OAuth connection saved");
-    res.redirect(302, resultUrl("connected"));
+    redirectToInternalPath(res, resultUrl("connected"));
   } catch {
     req.log.warn({ organizationId: verified.organizationId }, "Square OAuth connection failed");
-    res.redirect(302, resultUrl("error"));
+    redirectToInternalPath(res, resultUrl("error"));
   }
 });
 

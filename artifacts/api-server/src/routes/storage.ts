@@ -28,6 +28,7 @@ import {
   registerPendingTenantFile,
 } from '../lib/tenant-files';
 import { getTenantOrgId } from '../middlewares/tenantMiddleware';
+import { redirectToInternalPath, safeInternalPath } from '../lib/safe-redirect';
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
@@ -171,10 +172,10 @@ router.get(
 router.get('/storage/invoices/:invoiceId/document', async (req: Request, res: Response) => {
   try {
     if (!req.isAuthenticated()) {
-      const returnTo = req.originalUrl.startsWith('/api/storage/invoices/')
+      const returnTo = safeInternalPath(req.originalUrl.startsWith('/api/storage/invoices/')
         ? req.originalUrl
-        : '/';
-      res.redirect(`/api/login?returnTo=${encodeURIComponent(returnTo)}`);
+        : '/');
+      redirectToInternalPath(res, `/api/login?returnTo=${encodeURIComponent(returnTo)}`);
       return;
     }
 
@@ -248,10 +249,10 @@ router.get('/storage/invoices/:invoiceId/document', async (req: Request, res: Re
 router.get('/storage/packing-lists/:packingListId/document', async (req: Request, res: Response) => {
   try {
     if (!req.isAuthenticated()) {
-      const returnTo = req.originalUrl.startsWith('/api/storage/packing-lists/')
+      const returnTo = safeInternalPath(req.originalUrl.startsWith('/api/storage/packing-lists/')
         ? req.originalUrl
-        : '/';
-      res.redirect(`/api/login?returnTo=${encodeURIComponent(returnTo)}`);
+        : '/');
+      redirectToInternalPath(res, `/api/login?returnTo=${encodeURIComponent(returnTo)}`);
       return;
     }
 
@@ -323,10 +324,10 @@ router.get('/storage/packing-lists/:packingListId/document', async (req: Request
 router.get('/storage/bundle-photos/:photoId', async (req: Request, res: Response) => {
   try {
     if (!req.isAuthenticated()) {
-      const returnTo = req.originalUrl.startsWith('/api/storage/bundle-photos/')
+      const returnTo = safeInternalPath(req.originalUrl.startsWith('/api/storage/bundle-photos/')
         ? req.originalUrl
-        : '/';
-      res.redirect(`/api/login?returnTo=${encodeURIComponent(returnTo)}`);
+        : '/');
+      redirectToInternalPath(res, `/api/login?returnTo=${encodeURIComponent(returnTo)}`);
       return;
     }
 

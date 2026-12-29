@@ -5,6 +5,7 @@
 - The public landing page, public showrooms, and verified webhook endpoints remain reachable.
 - Browser API requests are same-origin by default. Additional browser origins must be listed as exact HTTPS origins in `CORS_ALLOWED_ORIGINS`.
 - Cross-site browser requests with an unapproved `Origin` are rejected before route handling. Protected API routes still require their existing authentication and tenant checks.
+- OAuth callback URLs use only hosts listed in `REPLIT_DOMAINS` or `REPLIT_DEV_DOMAIN`; unrecognized `Host` and forwarded-host values are rejected. Return paths are restricted to same-origin paths, and provider redirects must match the provider's exact HTTPS origin.
 
 ## Server outbound access
 

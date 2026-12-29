@@ -9,6 +9,11 @@ import {
   exchangeStripeOAuthCode,
   getStripeOAuthConfig,
 } from "../lib/stripeOAuth";
+import {
+  redirectToInternalPath,
+  redirectToOAuthProvider,
+  resolveTrustedAppOrigin,
+} from "../lib/safe-redirect";
 import { getOrCreatePaymentProviderConfig } from "./settings";
 
 const router: IRouter = Router();
@@ -84,9 +89,15 @@ export function verifyStripeOAuthState(
 }
 
 export function resolveStripeCallbackUrl(req: Request): string {
-  const proto = (req.headers["x-forwarded-proto"] as string | undefined)?.split(",")[0]?.trim() || req.protocol || "https";
-  const host = (req.headers["x-forwarded-host"] as string | undefined)?.split(",")[0]?.trim() || req.get("host") || "";
-  return `${proto}://${host}/api/oauth/stripe/callback`;
+  const origin = resolveTrustedAppOrigin({
+    forwardedHost: req.headers["x-forwarded-host"],
+    forwardedProto: req.headers["x-forwarded-proto"],
+    host: req.get("host"),
+    protocol: req.protocol,
+    secure: req.secure,
+  });
+  if (!origin) throw new Error("Untrusted application host.");
+  return `${origin}/api/oauth/stripe/callback`;
 }
 
 router.get("/oauth/stripe/status", async (req, res, next) => {
@@ -146,18 +157,19 @@ router.get("/oauth/stripe/start", (req, res) => {
     returnTo: req.query.returnTo === "onboarding" ? "/onboarding" : "/settings",
     mode,
   });
+  // nosemgrep: javascript.express.session-fixation.session-fixation -- state is server-generated and HMAC-signed; this host-only cookie is HttpOnly, SameSite=Lax, and Secure in production.
   res.cookie("etch_stripe_state", state, {
     httpOnly: true,
     sameSite: "lax",
     path: "/api/oauth/stripe",
-    secure: req.secure || req.headers["x-forwarded-proto"] === "https",
+    secure: process.env.NODE_ENV === "production" || req.secure || req.headers["x-forwarded-proto"] === "https",
     maxAge: 15 * 60_000,
   });
-  res.redirect(302, buildStripeAuthorizeUrl({
+  redirectToOAuthProvider(res, buildStripeAuthorizeUrl({
     clientId: config.clientId,
     redirectUri: resolveStripeCallbackUrl(req),
     state,
-  }));
+  }), "https://connect.stripe.com");
 });
 
 router.get("/oauth/stripe/callback", async (req, res): Promise<void> => {
@@ -170,7 +182,7 @@ router.get("/oauth/stripe/callback", async (req, res): Promise<void> => {
     return `${returnTo}${returnTo.includes("?") ? "&" : "?"}stripe_oauth=${result}&stripe_mode=${verified?.mode ?? "live"}`;
   };
   if (!verified) {
-    res.redirect(302, "/onboarding?stripe_oauth=error");
+    redirectToInternalPath(res, "/onboarding?stripe_oauth=error");
     return;
   }
   const callbackStateMatches = () =>
@@ -180,21 +192,21 @@ router.get("/oauth/stripe/callback", async (req, res): Promise<void> => {
     && verified.organizationKey === req.tenant!.organizationSlug
     && ["owner", "admin"].includes(req.tenant!.role);
   if (!callbackStateMatches()) {
-    res.redirect(302, "/onboarding?stripe_oauth=error");
+    redirectToInternalPath(res, "/onboarding?stripe_oauth=error");
     return;
   }
   if (typeof req.query.error === "string") {
-    res.redirect(302, resultUrl("denied"));
+    redirectToInternalPath(res, resultUrl("denied"));
     return;
   }
   const code = typeof req.query.code === "string" ? req.query.code.trim() : "";
   if (!code) {
-    res.redirect(302, resultUrl("error"));
+    redirectToInternalPath(res, resultUrl("error"));
     return;
   }
   const config = getStripeOAuthConfig(verified.mode);
   if (!config.configured) {
-    res.redirect(302, resultUrl("error"));
+    redirectToInternalPath(res, resultUrl("error"));
     return;
   }
   try {
@@ -223,13 +235,13 @@ router.get("/oauth/stripe/callback", async (req, res): Promise<void> => {
       eq(paymentProviderConfigsTable.organizationId, verified.organizationId),
     ));
     req.log.info({ organizationId: verified.organizationId }, "Stripe OAuth connection saved");
-    res.redirect(302, resultUrl("connected"));
+    redirectToInternalPath(res, resultUrl("connected"));
   } catch (error) {
     req.log.warn({
       organizationId: verified.organizationId,
       error: error instanceof Error ? error.message : "Unknown Stripe OAuth error",
     }, "Stripe OAuth connection failed");
-    res.redirect(302, resultUrl("error"));
+    redirectToInternalPath(res, resultUrl("error"));
   }
 });
 
