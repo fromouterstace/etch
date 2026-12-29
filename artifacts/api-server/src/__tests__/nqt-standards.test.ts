@@ -5,7 +5,6 @@ import {
   buildMaterialCode,
   buildMaterialOrderCode,
   buildMaterialOrderId,
-  buildQbrIdentity,
   buildBundleQbr,
   buildInvoiceCode,
   buildQuoteCode,
@@ -37,7 +36,6 @@ describe("etch Standards — Birthstones & QBR IDs", () => {
     assert.equal(bundle.qbrLeftRef, "FCIU6384095_126.3.THRQTETAJPOL.2");
     assert.equal(slab.qbrSlabId, "126.3.THRQTETAJPOL.2.1");
     assert.equal(slab.qbrRightRef, "FCIU6384095_126.3.THRQTETAJPOL.2.1");
-    assert.equal(buildQbrIdentity("FCIU6384095", slab.qbrSlabId), slab.qbrRightRef);
   });
 });
 

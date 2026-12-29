@@ -22,6 +22,7 @@ import {
   type SuperAdminUserRow,
 } from "./security-monitor-core.js";
 import { describeConnectionOwner, describeProcess, logSentEvents } from "./monitor-event-log.js";
+import { postToDiscordWithRetry, stopOnSignal } from "./monitor-runtime.js";
 import { resolveMonitorActorContext } from "./monitor-context.js";
 
 const POLL_MS = Math.max(
@@ -42,38 +43,8 @@ function getWebhookUrl(): string | null {
   return url && url.length > 0 ? url : null;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function parseRetryAfterMs(res: Response): Promise<number> {
-  try {
-    const data = (await res.json()) as { retry_after?: number };
-    if (typeof data.retry_after === "number" && data.retry_after > 0) {
-      return Math.ceil(data.retry_after * 1000) + 150;
-    }
-  } catch {
-    // Fallback
-  }
-  return 2150;
-}
-
 async function postToDiscord(url: string, payload: DiscordSecurityEmbedPayload): Promise<void> {
-  const body = JSON.stringify(payload);
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body,
-    });
-    if (res.ok) return;
-    if (res.status === 429 && attempt < 3) {
-      await sleep(await parseRetryAfterMs(res));
-      continue;
-    }
-    const detail = (await res.text()).slice(0, 300);
-    throw new Error(`Discord security alert failed (HTTP ${res.status}): ${detail}`);
-  }
+  await postToDiscordWithRetry(url, payload, "Discord security alert");
 }
 
 interface SecurityDbSnapshot {
@@ -463,15 +434,10 @@ async function runDaemon(pool: Pool): Promise<void> {
     `[security-monitor] Watching sessions (${prev.sessions.size}), privileged roles (${prev.privilegedMembers.length}), 5xx errors, & live HTTP telemetry (poll=${POLL_MS}ms) -> Discord #security`,
   );
 
-  const shutdown = () => {
+  stopOnSignal("security-monitor", () => {
     clearInterval(timer);
-    void pool.end().finally(() => {
-      console.log("[security-monitor] Stopped.");
-      process.exit(0);
-    });
-  };
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
+    return pool.end();
+  });
 }
 
 async function main(): Promise<void> {

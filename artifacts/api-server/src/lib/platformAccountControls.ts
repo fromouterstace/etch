@@ -1,8 +1,7 @@
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import {
   db,
   platformAdminAccountControlsTable,
-  sessionsTable,
   type PlatformAccountStatus,
 } from "@workspace/db";
 
@@ -40,21 +39,4 @@ export async function getPlatformAccountStatus(userId: string): Promise<Platform
   }
   accountStatusCache.set(userId, { status, expiresAt: now + ACCOUNT_STATUS_CACHE_TTL_MS });
   return status;
-}
-
-export async function getPlatformAccountControl(userId: string) {
-  const [row] = await db
-    .select()
-    .from(platformAdminAccountControlsTable)
-    .where(eq(platformAdminAccountControlsTable.userId, userId))
-    .limit(1);
-  return row ?? null;
-}
-
-export async function revokeUserSessions(userId: string): Promise<number> {
-  const deleted = await db
-    .delete(sessionsTable)
-    .where(sql`${sessionsTable.sess}->'user'->>'id' = ${userId}`)
-    .returning({ sid: sessionsTable.sid });
-  return deleted.length;
 }

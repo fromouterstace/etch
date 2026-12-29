@@ -62,10 +62,6 @@ export function initPostHog(): void {
   loadPostHog();
 }
 
-export function isPostHogReady(): boolean {
-  return initialized;
-}
-
 export function capturePageview(path: string): void {
   const currentUrl = typeof window === "undefined" ? "" : window.location.href;
   runWhenReady((posthog) => {
@@ -105,11 +101,4 @@ export function identifyPostHogUser(input: {
 
 export function resetPostHog(): void {
   runWhenReady((posthog) => posthog.reset());
-}
-
-export function capturePostHogEvent(
-  event: string,
-  properties?: Record<string, unknown>,
-): void {
-  runWhenReady((posthog) => posthog.capture(event, properties));
 }

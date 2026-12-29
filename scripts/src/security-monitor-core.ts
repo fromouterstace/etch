@@ -124,51 +124,6 @@ function isPrivateOrLoopbackIp(ip: string): boolean {
   );
 }
 
-export function detectIpSpoofingHeaders(
-  headers: Record<string, string | string[] | undefined>,
-): string | null {
-  const read = (name: string): string => {
-    const val = headers[name];
-    return (Array.isArray(val) ? val.join(",") : val ?? "").trim();
-  };
-
-  const xff = read("x-forwarded-for");
-  const xRealIp = read("x-real-ip");
-  const xClientIp = read("x-client-ip");
-  const xOrigIp = read("x-originating-ip");
-  const trueClientIp = read("true-client-ip");
-  const xForwardedHost = read("x-forwarded-host");
-  const host = read("host");
-
-  if (xff) {
-    const parts = xff.split(",").map((p) => p.trim()).filter(Boolean);
-    if (parts.length > 5) {
-      return `Excessive X-Forwarded-For chain (${parts.length} hops): ${truncate(xff, 100)}`;
-    }
-    if (parts.length >= 2 && isPrivateOrLoopbackIp(parts[0])) {
-      return `Spoofed private/loopback origin IP in X-Forwarded-For: ${truncate(xff, 100)}`;
-    }
-    if (parts.some((p) => /[\r\n;'"<>]/.test(p))) {
-      return `Malformed/injected characters in X-Forwarded-For: ${truncate(xff, 100)}`;
-    }
-    const primary = parts[0];
-    const conflicting = [xRealIp, xClientIp, xOrigIp, trueClientIp].find(
-      (candidate) => candidate && candidate !== primary,
-    );
-    if (conflicting) {
-      return `Conflicting client IP headers (XFF=${primary} vs alternate=${conflicting})`;
-    }
-  }
-
-  if (xForwardedHost && host && xForwardedHost.toLowerCase() !== host.toLowerCase()) {
-    if (/[\r\n\s@]/.test(xForwardedHost)) {
-      return `Suspicious X-Forwarded-Host header: ${truncate(xForwardedHost, 80)}`;
-    }
-  }
-
-  return null;
-}
-
 export function detectSessionTakeoverAnomalies(
   prevSessions: Map<string, SessionRecord>,
   currSessions: Map<string, SessionRecord>,

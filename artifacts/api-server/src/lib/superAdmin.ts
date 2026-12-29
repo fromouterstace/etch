@@ -27,21 +27,6 @@ export async function getPlatformAdminRole(
   return row?.role ?? null;
 }
 
-export async function isMasterAdminUser(
-  userId: string,
-  email?: string | null,
-): Promise<boolean> {
-  return (await getPlatformAdminRole(userId, email)) === "master_admin";
-}
-
-export async function hasPlatformAdminAccess(
-  userId: string,
-  email?: string | null,
-): Promise<boolean> {
-  const role = await getPlatformAdminRole(userId, email);
-  return role === "master_admin" || role === "support" || role === "read_only";
-}
-
 /* Existing analytics helpers continue below. */
 
 const recentActivityCache = new Set<string>();

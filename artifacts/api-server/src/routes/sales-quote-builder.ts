@@ -40,7 +40,6 @@ import { commitRequestRlsTransaction } from "../middlewares/rlsContextMiddleware
 
 const router: IRouter = Router();
 
-const SHOWROOM_DEN_PATTERN = /^2\.([1-9]|10)\.[0-9]$/;
 
 export function computeQuotePricing(input: {
   subtotal: number;
@@ -82,18 +81,6 @@ export function computeQuotePricing(input: {
     processingFeeAmount,
     totalAmount,
   };
-}
-
-export function parseShowroomDen(denCode: string | null | undefined): {
-  denCode: string;
-  whLocationId: number;
-  whSlot: number;
-} {
-  if (denCode && SHOWROOM_DEN_PATTERN.test(denCode)) {
-    const [, loc, slot] = denCode.split(".").map(Number);
-    return { denCode, whLocationId: loc!, whSlot: slot! };
-  }
-  return { denCode: "2.1.0", whLocationId: 1, whSlot: 0 };
 }
 
 export function nextQuoteSequenceForRepDate(

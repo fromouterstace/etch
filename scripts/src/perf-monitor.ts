@@ -12,6 +12,7 @@ import {
   type HttpProbeResult,
 } from "./perf-monitor-core.js";
 import { logSentEvents } from "./monitor-event-log.js";
+import { postToDiscordWithRetry, stopOnSignal } from "./monitor-runtime.js";
 import { resolveMonitorActorContext } from "./monitor-context.js";
 
 const POLL_MS = Math.max(
@@ -41,38 +42,8 @@ function getWebhookUrl(): string | null {
   return url && url.length > 0 ? url : null;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function parseRetryAfterMs(res: Response): Promise<number> {
-  try {
-    const data = (await res.json()) as { retry_after?: number };
-    if (typeof data.retry_after === "number" && data.retry_after > 0) {
-      return Math.ceil(data.retry_after * 1000) + 150;
-    }
-  } catch {
-    // Fallback
-  }
-  return 2150;
-}
-
 async function postToDiscord(url: string, payload: DiscordPerfEmbedPayload): Promise<void> {
-  const body = JSON.stringify(payload);
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body,
-    });
-    if (res.ok) return;
-    if (res.status === 429 && attempt < 3) {
-      await sleep(await parseRetryAfterMs(res));
-      continue;
-    }
-    const detail = (await res.text()).slice(0, 300);
-    throw new Error(`Discord performance alert failed (HTTP ${res.status}): ${detail}`);
-  }
+  await postToDiscordWithRetry(url, payload, "Discord performance alert");
 }
 
 async function probeEndpoint(name: string, url: string): Promise<HttpProbeResult> {
@@ -337,15 +308,10 @@ async function runDaemon(pool: Pool): Promise<void> {
     `[perf-monitor] Monitoring ${PROBE_TARGETS.length} HTTP endpoints + Postgres stats + host resources (poll=${POLL_MS}ms) -> Discord #performance`,
   );
 
-  const shutdown = () => {
+  stopOnSignal("perf-monitor", () => {
     clearInterval(timer);
-    void pool.end().finally(() => {
-      console.log("[perf-monitor] Stopped.");
-      process.exit(0);
-    });
-  };
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
+    return pool.end();
+  });
 }
 
 async function main(): Promise<void> {

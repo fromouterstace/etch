@@ -57,13 +57,3 @@ export function requireFinanceAccess(req: Request, res: Response, next: NextFunc
   }
   next();
 }
-
-export function requireManagerApproval(req: Request, res: Response, next: NextFunction): void {
-  if (!canApproveManagerOverride(req.tenant)) {
-    res.status(403).json({
-      error: "A manager or owner role is required to approve a three-way match override.",
-    });
-    return;
-  }
-  next();
-}

@@ -16,8 +16,6 @@ type SpeechRecognitionLike = {
 };
 type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
 
-const stageText = "In, Delta, Hold-in, Location available, Hold-out, Out, Onward.";
-const railsText = "The 1-3-7 Double Play financial rails are separate: 0.0.0 and 0.0.1, plus 3.0.0 and 3.0.1. 0.0.1 is Accounts Payable and 3.0.1 is Accounts Receivable. These are financial rails, not physical locations.";
 const checklistSteps = [
   ["intro", "Your company"],
   ["payments", "Payments"],
@@ -333,6 +331,3 @@ export function VanessaAssistant() {
     </>
   );
 }
-
-export const VANESSA_OPERATIONAL_LIFECYCLE = stageText;
-export const VANESSA_FINANCIAL_RAILS = railsText;

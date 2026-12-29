@@ -1,4 +1,4 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request } from "express";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import {
   db,
@@ -269,6 +269,36 @@ async function appendPlanMemo(input: {
   });
 }
 
+/** The `:id` route parameter in the shape the request schemas expect. */
+function planIdParam(req: Request) {
+  return { id: Number(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) };
+}
+
+async function findTenantPlan(orgId: number, planId: number) {
+  const [plan] = await db
+    .select()
+    .from(procurementPlansTable)
+    .where(and(eq(procurementPlansTable.organizationId, orgId), eq(procurementPlansTable.id, planId)));
+  return plan;
+}
+
+/** Plan code built from the lines already saved for the plan. */
+async function buildStoredPlanCode(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  plan: typeof procurementPlansTable.$inferSelect,
+) {
+  const rows = await tx
+    .select({ line: procurementPlanLinesTable, stone: birthstonesTable })
+    .from(procurementPlanLinesTable)
+    .innerJoin(birthstonesTable, eq(procurementPlanLinesTable.birthstoneId, birthstonesTable.id))
+    .where(eq(procurementPlanLinesTable.planId, plan.id));
+  return buildProcurementPlanCode({
+    orderOrdinal: plan.orderOrdinal ?? buildOrderOrdinal(plan.id, plan.createdAt),
+    supplierCode: plan.supplierCode,
+    lines: rows.map(({ line, stone }) => ({ bundleCount: line.bundleCount, birthstoneCode: stone.birthstoneCode })),
+  });
+}
+
 router.get("/procurement/plans", async (req, res, next): Promise<void> => {
   try {
     const plans = await db
@@ -381,9 +411,7 @@ router.patch(
   "/procurement/plans/:id",
   async (req, res, next): Promise<void> => {
     try {
-      const params = UpdateProcurementPlanParams.safeParse({
-        id: Number(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id),
-      });
+      const params = UpdateProcurementPlanParams.safeParse(planIdParam(req));
       const parsed = UpdateProcurementPlanBody.safeParse(req.body);
       if (!params.success) {
         res.status(400).json({ error: params.error.message });
@@ -394,10 +422,7 @@ router.patch(
         return;
       }
       const orgId = req.tenant!.organizationId;
-      const [current] = await db
-        .select()
-        .from(procurementPlansTable)
-        .where(and(eq(procurementPlansTable.organizationId, orgId), eq(procurementPlansTable.id, params.data.id)));
+      const current = await findTenantPlan(orgId, params.data.id);
       if (!current) {
         res.status(404).json({ error: "Procurement plan not found" });
         return;
@@ -482,9 +507,7 @@ router.post(
   "/procurement/plans/:id/approve",
   async (req, res, next): Promise<void> => {
     try {
-      const params = ApproveProcurementPlanParams.safeParse({
-        id: Number(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id),
-      });
+      const params = ApproveProcurementPlanParams.safeParse(planIdParam(req));
       const parsed = ApproveProcurementPlanBody.safeParse(req.body);
       if (!params.success) {
         res.status(400).json({ error: params.error.message });
@@ -495,10 +518,7 @@ router.post(
         return;
       }
       const orgId = req.tenant!.organizationId;
-      const [current] = await db
-        .select()
-        .from(procurementPlansTable)
-        .where(and(eq(procurementPlansTable.organizationId, orgId), eq(procurementPlansTable.id, params.data.id)));
+      const current = await findTenantPlan(orgId, params.data.id);
       if (!current) {
         res.status(404).json({ error: "Procurement plan not found" });
         return;
@@ -527,24 +547,11 @@ router.post(
           )
           .returning();
         if (!plan) return null;
-        const planLineRows = await tx
-          .select({ line: procurementPlanLinesTable, stone: birthstonesTable })
-          .from(procurementPlanLinesTable)
-          .innerJoin(birthstonesTable, eq(procurementPlanLinesTable.birthstoneId, birthstonesTable.id))
-          .where(eq(procurementPlanLinesTable.planId, plan.id));
-        const orderOrdinal = plan.orderOrdinal ?? buildOrderOrdinal(plan.id, plan.createdAt);
         await appendPlanMemo({
           tx,
           orgId,
           planId: plan.id,
-          planCode: buildProcurementPlanCode({
-            orderOrdinal,
-            supplierCode: plan.supplierCode,
-            lines: planLineRows.map(({ line, stone }) => ({
-              bundleCount: line.bundleCount,
-              birthstoneCode: stone.birthstoneCode,
-            })),
-          }),
+          planCode: await buildStoredPlanCode(tx, plan),
           fromDen: from.denCode,
           toDen: to.denCode,
           fromStage: from.movementStage,
@@ -571,9 +578,7 @@ router.post(
   "/procurement/plans/:id/reject",
   async (req, res, next): Promise<void> => {
     try {
-      const params = RejectProcurementPlanParams.safeParse({
-        id: Number(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id),
-      });
+      const params = RejectProcurementPlanParams.safeParse(planIdParam(req));
       const parsed = RejectProcurementPlanBody.safeParse(req.body);
       if (!params.success) {
         res.status(400).json({ error: params.error.message });
@@ -589,15 +594,7 @@ router.post(
         return;
       }
       const orgId = req.tenant!.organizationId;
-      const [current] = await db
-        .select()
-        .from(procurementPlansTable)
-        .where(
-          and(
-            eq(procurementPlansTable.organizationId, orgId),
-            eq(procurementPlansTable.id, params.data.id),
-          ),
-        );
+      const current = await findTenantPlan(orgId, params.data.id);
       if (!current || current.status === "archived") {
         res.status(404).json({ error: "Procurement plan not found" });
         return;
@@ -626,24 +623,11 @@ router.post(
           )
           .returning();
         if (!plan) return null;
-        const planLineRows = await tx
-          .select({ line: procurementPlanLinesTable, stone: birthstonesTable })
-          .from(procurementPlanLinesTable)
-          .innerJoin(birthstonesTable, eq(procurementPlanLinesTable.birthstoneId, birthstonesTable.id))
-          .where(eq(procurementPlanLinesTable.planId, plan.id));
-        const orderOrdinal = plan.orderOrdinal ?? buildOrderOrdinal(plan.id, plan.createdAt);
         await appendPlanMemo({
           tx,
           orgId,
           planId: plan.id,
-          planCode: buildProcurementPlanCode({
-            orderOrdinal,
-            supplierCode: plan.supplierCode,
-            lines: planLineRows.map(({ line, stone }) => ({
-              bundleCount: line.bundleCount,
-              birthstoneCode: stone.birthstoneCode,
-            })),
-          }),
+          planCode: await buildStoredPlanCode(tx, plan),
           fromDen: from.denCode,
           toDen: to.denCode,
           fromStage: from.movementStage,
@@ -671,23 +655,13 @@ router.delete(
   "/procurement/plans/:id",
   async (req, res, next): Promise<void> => {
     try {
-      const params = DeleteProcurementPlanParams.safeParse({
-        id: Number(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id),
-      });
+      const params = DeleteProcurementPlanParams.safeParse(planIdParam(req));
       if (!params.success) {
         res.status(400).json({ error: params.error.message });
         return;
       }
       const orgId = req.tenant!.organizationId;
-      const [current] = await db
-        .select()
-        .from(procurementPlansTable)
-        .where(
-          and(
-            eq(procurementPlansTable.organizationId, orgId),
-            eq(procurementPlansTable.id, params.data.id),
-          ),
-        );
+      const current = await findTenantPlan(orgId, params.data.id);
       if (!current || current.status === "archived") {
         res.status(404).json({ error: "Procurement plan not found" });
         return;
@@ -732,20 +706,7 @@ router.delete(
           )
           .returning();
         if (!plan) return null;
-        const planLineRows = await tx
-          .select({ line: procurementPlanLinesTable, stone: birthstonesTable })
-          .from(procurementPlanLinesTable)
-          .innerJoin(birthstonesTable, eq(procurementPlanLinesTable.birthstoneId, birthstonesTable.id))
-          .where(eq(procurementPlanLinesTable.planId, plan.id));
-        const orderOrdinal = plan.orderOrdinal ?? buildOrderOrdinal(plan.id, plan.createdAt);
-        const planCode = buildProcurementPlanCode({
-          orderOrdinal,
-          supplierCode: plan.supplierCode,
-          lines: planLineRows.map(({ line, stone }) => ({
-            bundleCount: line.bundleCount,
-            birthstoneCode: stone.birthstoneCode,
-          })),
-        });
+        const planCode = await buildStoredPlanCode(tx, plan);
         await appendPlanMemo({
           tx,
           orgId,

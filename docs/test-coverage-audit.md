@@ -55,7 +55,7 @@ Evidence was located by test names and targeted searches; it is not a line-by-li
 | §8 Plans, quotas, trial | `usage-quotas.test.ts` | Covered |
 | §9 Super-admin, anchor protection, SEO scoring | `super-admin.test.ts`, `platform-operations.test.ts`, `destructive-guardrails.test.ts` | Covered |
 | §10 Reporting, finance, unit conversion | `reporting.test.ts`, `finance-cogs.test.ts`, `unit-conversions.unit.test.ts` | Covered |
-| §11 Brand | `canon-check` | Partial: tagline and new retyped wordmarks are checked; three older screens still retype the logo, and header/footer colour is not checked |
+| §11 Brand | `canon-check` | Partial: tagline and new retyped wordmarks are checked; two older screens still retype the logo, and header/footer colour is not checked |
 | §12-§13 Build and dependencies | `api-route-auth.test.ts`, `canon-check` | Covered for startup loading, externals, source maps, registry, release age, and undeclared imports; bundle-size warnings are reviewed by hand |
 | §14 Monitor logs | `monitor-event-log.test.ts`, `monitor-initiator.test.ts`, `canon-check` | Covered |
 

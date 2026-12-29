@@ -10,7 +10,6 @@ import {
 import {
   buildSecurityAlertPayload,
   detect5xxAlerts,
-  detectIpSpoofingHeaders,
   detectOutsideConnections,
   detectPrivilegeEscalations,
   detectSessionTakeoverAnomalies,
@@ -75,18 +74,6 @@ test("filterFindingsByCooldown suppresses repeats within window and resets after
   assert.equal(filterFindingsByCooldown([finding], cache, 2000, 60_000).length, 0);
   assert.equal(filterFindingsByCooldown([], cache, 3000, 60_000).length, 0);
   assert.equal(filterFindingsByCooldown([finding], cache, 4000, 60_000).length, 1);
-});
-
-test("detectIpSpoofingHeaders catches conflicting IP headers and spoofed loopback origin", () => {
-  assert.equal(detectIpSpoofingHeaders({ "x-forwarded-for": "203.0.113.5" }), null);
-  assert.match(
-    detectIpSpoofingHeaders({ "x-forwarded-for": "127.0.0.1, 203.0.113.5" }) ?? "",
-    /private\/loopback/i,
-  );
-  assert.match(
-    detectIpSpoofingHeaders({ "x-forwarded-for": "203.0.113.5", "x-real-ip": "198.51.100.9" }) ?? "",
-    /Conflicting/i,
-  );
 });
 
 test("detectSessionTakeoverAnomalies catches mid-session IP flips and multi-IP concurrency", () => {

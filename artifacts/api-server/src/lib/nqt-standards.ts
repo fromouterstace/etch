@@ -268,14 +268,6 @@ export function buildMaterialOrderCode(stoneSupplierId: string, materialCode: st
   return `${supplier}${material}`;
 }
 
-export function buildQbrIdentity(containerId: string, slabId: string): string {
-  const normalizedContainerId = containerId.trim().toUpperCase();
-  if (!/^[A-Z]{4}[0-9]{7}$/.test(normalizedContainerId)) {
-    throw new Error("container_id must be 4 letters followed by 7 digits.");
-  }
-  return `${normalizedContainerId}_${slabId}`;
-}
-
 export function buildMaterialOrderId(
   orderOrdinal: number,
   bundleCount: number,
@@ -331,25 +323,6 @@ export function buildSlabQbr(
   return {
     qbrSlabId,
     qbrRightRef: `${containerNumber}_${qbrSlabId}`,
-  };
-}
-
-export function getVirtualDenLocations(zoneCount = 10): {
-  holdOut: number;
-  out: number;
-  enRoute: number;
-  quote: number;
-  invoice: number;
-  inPayment: number;
-} {
-  const base = Math.max(1, Math.floor(Number.isFinite(zoneCount) ? zoneCount : 10));
-  return {
-    holdOut: base + 1,
-    out: base + 2,
-    enRoute: base + 3,
-    quote: base + 1,
-    invoice: base + 2,
-    inPayment: base + 3,
   };
 }
 

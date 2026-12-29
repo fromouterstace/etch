@@ -18,6 +18,7 @@ import {
   type TableStatRow,
 } from "./db-monitor-core.js";
 import { logSentEvents } from "./monitor-event-log.js";
+import { postToDiscordWithRetry, stopOnSignal } from "./monitor-runtime.js";
 import { resolveMonitorActorContext } from "./monitor-context.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -43,39 +44,8 @@ function getWebhookUrl(): string {
   return url;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function parseRetryAfterMs(res: Response): Promise<number> {
-  try {
-    const data = (await res.json()) as { retry_after?: number };
-    if (typeof data.retry_after === "number" && data.retry_after > 0) {
-      return Math.ceil(data.retry_after * 1000) + 150;
-    }
-  } catch {
-    // Fallback
-  }
-  return 2150;
-}
-
 async function postToDiscord(payload: DiscordBackendEmbedPayload): Promise<void> {
-  const url = getWebhookUrl();
-  const body = JSON.stringify(payload);
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body,
-    });
-    if (res.ok) return;
-    if (res.status === 429 && attempt < 3) {
-      await sleep(await parseRetryAfterMs(res));
-      continue;
-    }
-    const detail = (await res.text()).slice(0, 300);
-    throw new Error(`Discord backend alert failed (HTTP ${res.status}): ${detail}`);
-  }
+  await postToDiscordWithRetry(getWebhookUrl(), payload, "Discord backend alert");
 }
 
 function hashFileSafe(absPath: string): { hash: string | null; size: number | null } {
@@ -320,16 +290,11 @@ async function runDaemon(pool: Pool): Promise<void> {
     `[db-monitor] Watching ${prev.tableStats.size} table(s), ${prev.policies.length} RLS policies (poll=${POLL_MS}ms) + ${WATCHDOG_MONITORED_FILES.length} watchdog file(s) -> Discord #backend`,
   );
 
-  const shutdown = () => {
+  stopOnSignal("db-monitor", () => {
     clearInterval(timer);
     for (const w of watchers) w.close();
-    void pool.end().finally(() => {
-      console.log("[db-monitor] Stopped.");
-      process.exit(0);
-    });
-  };
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
+    return pool.end();
+  });
 }
 
 async function main(): Promise<void> {

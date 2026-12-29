@@ -27,6 +27,7 @@ import {
   computeAgingBuckets,
   DEFAULT_COST_SPLIT_SETTINGS,
   DEFAULT_STONE_DENSITY_KG_PER_M3,
+  evaluatePriceVariance,
   evaluateThreeWayMatch,
   type OrderCostBucketsCents,
   type SlabLandedAllocation,
@@ -427,7 +428,7 @@ async function syncInvoicePurchasePriceVariances(
   for (const mo of nonZeroLines) {
     const expectedCents = toCents(mo.proformaCost);
     const actualCents = toCents(mo.fobCost);
-    const varianceCents = actualCents - expectedCents;
+    const { varianceCents } = evaluatePriceVariance({ expectedCents, actualCents });
     if (varianceCents === 0) continue;
     await db.insert(pricingVariancesTable).values({
       organizationId: orgId,

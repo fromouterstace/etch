@@ -191,11 +191,6 @@ export async function resolveUserAuthTenantState(
   };
 }
 
-export async function listUserOrganizations(userId: string): Promise<UserOrganizationSummary[]> {
-  const { organizations } = await resolveUserAuthTenantState(userId);
-  return organizations;
-}
-
 export async function resolveTenantContextForUser(
   userId: string,
   preferredOrgId?: number,

@@ -12,7 +12,7 @@ import {
 } from "@workspace/db";
 import app from "../app.js";
 import {
-  listUserOrganizations,
+  resolveUserAuthTenantState,
   resolveTenantContextForUser,
 } from "../middlewares/tenantMiddleware.js";
 import {
@@ -87,9 +87,9 @@ describe("Tenant Membership & Seat Guardrails — DB, Runtime & Cache Contracts"
         .set({ isActive: false })
         .where(eq(systemUsersTable.id, beforeCtx!.systemUserId!));
 
-      const [afterCtx, visibleOrgs] = await Promise.all([
+      const [afterCtx, { organizations: visibleOrgs }] = await Promise.all([
         resolveTenantContextForUser(session.userId),
-        listUserOrganizations(session.userId),
+        resolveUserAuthTenantState(session.userId),
       ]);
       assert.equal(afterCtx, null, "Deactivated seat must return null tenant context");
       assert.equal(visibleOrgs.length, 0, "Deactivated seat must not list any active organizations");

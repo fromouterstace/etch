@@ -92,7 +92,7 @@ function detectXffSpoofing(req: Request, xff: string): string | null {
   return null;
 }
 
-function detectSpoofingHeader(req: Request): string | null {
+export function detectSpoofingHeader(req: Request): string | null {
   const xff = readHeader(req, "x-forwarded-for");
   if (xff) {
     const reason = detectXffSpoofing(req, xff);

@@ -12,6 +12,7 @@ import {
   type DocumentationSnapshot,
 } from "./logs-monitor-core.js";
 import { logSentEvents } from "./monitor-event-log.js";
+import { postToDiscordWithRetry, stopOnSignal } from "./monitor-runtime.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -36,36 +37,8 @@ function getWebhookUrl(): string | null {
   return url || null;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function parseRetryAfterMs(res: Response): Promise<number> {
-  try {
-    const body = (await res.json()) as { retry_after?: number };
-    if (typeof body.retry_after === "number" && body.retry_after > 0) {
-      return Math.ceil(body.retry_after * 1000) + 150;
-    }
-  } catch {
-    // Use the conservative fallback below.
-  }
-  return 2150;
-}
-
 async function postToDiscord(url: string, payload: DiscordLogsEmbedPayload): Promise<void> {
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (response.ok) return;
-    if (response.status === 429 && attempt < 3) {
-      await sleep(await parseRetryAfterMs(response));
-      continue;
-    }
-    throw new Error(`Discord #logs alert failed (HTTP ${response.status})`);
-  }
+  await postToDiscordWithRetry(url, payload, "Discord #logs alert");
 }
 
 function readDocumentationSnapshot(): DocumentationSnapshot {
@@ -268,13 +241,9 @@ async function runDaemon(): Promise<void> {
     `[logs-monitor] Watching ${LOG_FILE_PATH} + ${DOC_FILES.length} documentation files (poll=${POLL_MS}ms) -> Discord #logs`,
   );
 
-  const shutdown = () => {
+  stopOnSignal("logs-monitor", () => {
     clearInterval(timer);
-    console.log("[logs-monitor] Stopped.");
-    process.exit(0);
-  };
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
+  });
 }
 
 async function main(): Promise<void> {

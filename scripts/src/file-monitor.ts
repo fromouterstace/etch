@@ -19,6 +19,7 @@ import {
   type FileChangeKind,
 } from "./file-monitor-core.js";
 import { logSentEvents } from "./monitor-event-log.js";
+import { postToDiscordWithRetry, stopOnSignal } from "./monitor-runtime.js";
 import { resolveMonitorActorContext } from "./monitor-context.js";
 
 const execFileAsync = promisify(execFile);
@@ -73,22 +74,6 @@ function getDiscordTransport(): DiscordTransport | null {
   return null;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function parseRetryAfterMs(res: Response): Promise<number> {
-  try {
-    const data = (await res.json()) as { retry_after?: number };
-    if (typeof data.retry_after === "number" && data.retry_after > 0) {
-      return Math.ceil(data.retry_after * 1000) + 150;
-    }
-  } catch {
-    // Fallback to default backoff
-  }
-  return 2150;
-}
-
 async function postToDiscord(payload: DiscordEmbedPayload): Promise<void> {
   const transport = getDiscordTransport();
   if (!transport) {
@@ -104,18 +89,7 @@ async function postToDiscord(payload: DiscordEmbedPayload): Promise<void> {
   const headers: Record<string, string> = isWebhook
     ? { "Content-Type": "application/json" }
     : { "Content-Type": "application/json", Authorization: `Bot ${transport.token}` };
-  const body = JSON.stringify(isWebhook ? payload : { embeds: payload.embeds });
-
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    const res = await fetch(url, { method: "POST", headers, body });
-    if (res.ok) return;
-    if (res.status === 429 && attempt < 3) {
-      await sleep(await parseRetryAfterMs(res));
-      continue;
-    }
-    const detail = (await res.text()).slice(0, 300);
-    throw new Error(`Discord alert failed (HTTP ${res.status}): ${detail}`);
-  }
+  await postToDiscordWithRetry(url, isWebhook ? payload : { embeds: payload.embeds }, "Discord alert", headers);
 }
 
 function statSafe(absPath: string): fs.Stats | null {
@@ -445,15 +419,11 @@ async function runWatcher(): Promise<void> {
     `[file-monitor] Watching ${targets.length} app path(s) (${knownFiles.size} files) + GitHub (${repoSlug ?? "origin"}, poll=${GITHUB_POLL_MS}ms) via Discord ${transport.kind}`,
   );
 
-  const shutdown = () => {
+  stopOnSignal("file-monitor", () => {
     if (flushTimer) clearTimeout(flushTimer);
     clearInterval(remotePoller);
     for (const watcher of watchers) watcher.close();
-    console.log("[file-monitor] Stopped.");
-    process.exit(0);
-  };
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
+  });
 }
 
 async function main(): Promise<void> {

@@ -21,7 +21,6 @@ const DYNAMIC_FACILITY_FILES = [
   "artifacts/nqt/src/pages/inventory.tsx",
   "artifacts/nqt/src/pages/stone-inventory.tsx",
   "artifacts/nqt/src/pages/supplier-detail.tsx",
-  "artifacts/nqt/src/pages/quotes.tsx",
   "artifacts/nqt/src/pages/sales-invoicing.tsx",
   "artifacts/nqt/src/pages/sales-quote-builder.tsx",
   "artifacts/nqt/src/pages/settings.tsx",
@@ -829,7 +828,7 @@ for (const dir of workspacePackages) {
 }
 
 // Guardrail (brand): the tagline is exact, and new screens use the shared wordmark instead of retyping it.
-const RETYPED_WORDMARK_ALLOWED = ["pages/home.tsx", "pages/onboarding.tsx", "pages/vanessa-onboarding.tsx", "components/etch-wordmark.tsx"];
+const RETYPED_WORDMARK_ALLOWED = ["pages/home.tsx", "pages/vanessa-onboarding.tsx", "components/etch-wordmark.tsx"];
 for (const file of walk(join(ROOT, "artifacts/nqt/src"))) {
   const text = readFileSync(file, "utf8").replace(/<\/?span[^>]*>/g, "");
   const rel = file.slice(ROOT.length + 1);

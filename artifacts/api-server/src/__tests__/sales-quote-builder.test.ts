@@ -8,9 +8,9 @@ import {
 import {
   computeQuotePricing,
   nextQuoteSequenceForRepDate,
-  parseShowroomDen,
 } from "../routes/sales-quote-builder.js";
 import { buildQuoteEmailRaw } from "../lib/gmail-sender.js";
+import { parsePhysicalShowroomBay } from "../lib/slab-reservation.js";
 
 const SEEDED_DATE = new Date("2026-12-10T16:00:00.000Z");
 
@@ -60,9 +60,8 @@ describe("Sales Quote Builder — Canonical IDs, Hold Rollback & Gmail Payload",
   });
 
   it("parses saved originalDenCode for clean rollback from 2.0.2 to 2.(1-10).(0-9)", () => {
-    const restored = parseShowroomDen("2.1.5");
+    const restored = parsePhysicalShowroomBay("2.1.5")!;
 
-    assert.equal(restored.denCode, "2.1.5");
     assert.equal(restored.whLocationId, 1);
     assert.equal(restored.whSlot, 5);
   });
