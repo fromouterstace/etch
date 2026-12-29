@@ -16,3 +16,4 @@
 - [Canonical etch IDs for file & folder organization](canonical-document-ids.md) — Always use order_id, supplier_invoice_id, and supplier_packing_list_id (never vendor invoice numbers) in Drive paths and document references.
 - [Order ordinal N-one is per-supplier](order-ordinal-per-supplier.md) — N-one (<ordinal><YY>) is scoped per (organization_id, supplier_code, calendar year), not org-wide.
 - [Tenant-local quote dates](tenant-local-quote-dates.md) — Sales quote ID calendar dates must use the tenant's configured IANA timezone, not server or browser time.
+- [CSP for customer embeds](content-security-policy-embedding.md) — Keep public tenant iframe embeds working; narrow framing to verified tenant origins when the deployment can supply them safely.

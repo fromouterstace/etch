@@ -76,9 +76,9 @@ function contentSecurityPolicy(
     "img-src 'self' data: blob: https:",
     "font-src 'self' data: https://fonts.gstatic.com",
     `connect-src ${connectSrcSources().join(" ")}`,
-    "frame-src 'self' blob: data: https:",
+    "frame-src 'self' blob: data: https://storage.googleapis.com",
     "worker-src 'self' blob:",
-    "media-src 'self' blob: data: https:",
+    "media-src 'self' blob: data: https://storage.googleapis.com",
     "manifest-src 'self'",
     "upgrade-insecure-requests",
   ];

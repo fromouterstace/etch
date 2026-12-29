@@ -30,12 +30,11 @@ export function installApiCsrfFetch(): void {
     }
 
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
-    if (
-      url.origin !== window.location.origin ||
-      !url.pathname.startsWith('/api/') ||
-      SAFE_METHODS.has(method)
-    ) {
-      return rememberToken(await originalFetch(input, init));
+    const isSameOriginApi = url.origin === window.location.origin &&
+      url.pathname.startsWith('/api/');
+    if (!isSameOriginApi || SAFE_METHODS.has(method)) {
+      const response = await originalFetch(input, init);
+      return isSameOriginApi ? rememberToken(response) : response;
     }
 
     csrfToken ??= await loadToken();
