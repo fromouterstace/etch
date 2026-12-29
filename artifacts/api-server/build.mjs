@@ -19,6 +19,7 @@ async function buildAll() {
     platform: "node",
     bundle: true,
     format: "esm",
+    minify: true,
     outdir: distDir,
     outExtension: { ".js": ".mjs" },
     logLevel: "info",
@@ -29,6 +30,10 @@ async function buildAll() {
     // - use path traversal to read files (e.g. @google-cloud/secret-manager loads sibling .proto files)
     external: [
       "*.node",
+      "@anthropic-ai/sdk",
+      "drizzle-orm",
+      "express",
+      "pg",
       "sharp",
       "better-sqlite3",
       "sqlite3",
@@ -67,6 +72,7 @@ async function buildAll() {
       "@google/*",
       "googleapis",
       "firebase-admin",
+      "zod",
       "@parcel/watcher",
       "@sentry/node",
       "@sentry/profiling-node",

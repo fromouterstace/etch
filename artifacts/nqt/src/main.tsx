@@ -1,22 +1,23 @@
-import './instrument';
-import * as Sentry from '@sentry/react';
 import { createRoot } from 'react-dom/client';
 
 import App from './App';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { installApiCsrfFetch } from '@/lib/csrf-fetch';
+import { initializeSentry, reportReactError } from './instrument';
 
 import './index.css';
 
 installApiCsrfFetch();
+initializeSentry();
 
 createRoot(document.getElementById('root')!, {
-  onUncaughtError: Sentry.reactErrorHandler(),
+  onUncaughtError: reportReactError,
   // Keeps caught errors off reportError(), which would raise the dev overlay.
-  onCaughtError: Sentry.reactErrorHandler((error, errorInfo) => {
+  onCaughtError: (error, errorInfo) => {
     console.error(error, errorInfo.componentStack);
-  }),
-  onRecoverableError: Sentry.reactErrorHandler(),
+    reportReactError(error, errorInfo);
+  },
+  onRecoverableError: reportReactError,
 }).render(
   <ErrorBoundary>
     <App />
