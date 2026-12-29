@@ -65,7 +65,7 @@ Every invariant below must have at least one direct test or gate mapped in `docs
 - `pnpm run canon-check` — automated secret hygiene, test focus/skip, tenant gate, schema-to-RLS coverage, startup fail-closed, and dynamic facility/prompt guardrail check
 - `pnpm run lint` — ESLint rules for JavaScript/TypeScript, including complexity limits
 - `pnpm run typecheck` — full workspace TypeScript project check
-- `pnpm run test` — unit and API contract test suite (`node:test` + `tsx`)
+- `pnpm run test` — unit and API contract test suite (`node:test` + `tsx`) plus web screen tests (`*.ui.test.tsx`, Vitest + jsdom)
 - `pnpm run smoke` — live API (`8080`), Web (`25843`), and PostgreSQL SSOT + forced-RLS invariant smoke check
 - `pnpm run build` — production build check for API server and web app
 - `pnpm run check` — runs all six gates in sequence (`canon-check`, `lint`, `typecheck`, `test`, `smoke`, `build`)

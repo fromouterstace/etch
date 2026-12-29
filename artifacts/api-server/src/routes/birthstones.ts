@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
-import { and, asc, desc, eq, inArray, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or } from "drizzle-orm";
 import {
   db,
   suppliersTable,
@@ -15,8 +15,6 @@ import {
   bundlesTable,
   slabsTable,
   salesQuotesTable,
-  quoteLineItemsTable,
-  salesInvoiceItemsTable,
   procurementPlansTable,
   procurementPlanLinesTable,
   ordersTable,
@@ -338,8 +336,8 @@ router.delete("/suppliers/:id", async (req, res, next) => {
     const birthstoneIds = supplierBirthstones.map((b) => b.id);
 
     const [
-      activeSlabs,
-      activeContainers,
+      recordedSlabs,
+      recordedContainers,
       activePlans,
       invoices,
       orders,
@@ -351,7 +349,6 @@ router.delete("/suppliers/:id", async (req, res, next) => {
             .where(
               and(
                 eq(slabsTable.organizationId, orgId),
-                eq(slabsTable.status, 1),
                 inArray(slabsTable.birthstoneId, birthstoneIds),
               ),
             )
@@ -364,7 +361,6 @@ router.delete("/suppliers/:id", async (req, res, next) => {
             .where(
               and(
                 eq(containersTable.organizationId, orgId),
-                eq(containersTable.status, 1),
                 inArray(containersTable.birthstoneId, birthstoneIds),
               ),
             )
@@ -409,9 +405,10 @@ router.delete("/suppliers/:id", async (req, res, next) => {
         .limit(1),
     ]);
 
-    if (activeSlabs.length > 0 || activeContainers.length > 0) {
+    // Inventory is soft-deleted only, so any recorded stock (active or not) keeps its supplier.
+    if (recordedSlabs.length > 0 || recordedContainers.length > 0) {
       res.status(409).json({
-        error: `Cannot delete ${supplier.supplierCode} while it has active inventory in the warehouse.`,
+        error: `Cannot delete ${supplier.supplierCode} because it has inventory records.`,
       });
       return;
     }
@@ -455,49 +452,6 @@ router.delete("/suppliers/:id", async (req, res, next) => {
       }
 
       if (birthstoneIds.length > 0) {
-        const inactiveSlabs = await tx
-          .select({ id: slabsTable.id })
-          .from(slabsTable)
-          .where(
-            and(
-              eq(slabsTable.organizationId, orgId),
-              ne(slabsTable.status, 1),
-              inArray(slabsTable.birthstoneId, birthstoneIds),
-            ),
-          );
-        if (inactiveSlabs.length > 0) {
-          const inactiveSlabIds = inactiveSlabs.map((s) => s.id);
-          await tx
-            .update(quoteLineItemsTable)
-            .set({ slabId: null })
-            .where(inArray(quoteLineItemsTable.slabId, inactiveSlabIds));
-          await tx
-            .update(salesInvoiceItemsTable)
-            .set({ slabId: null })
-            .where(inArray(salesInvoiceItemsTable.slabId, inactiveSlabIds));
-          await tx.delete(slabsTable).where(inArray(slabsTable.id, inactiveSlabIds));
-        }
-
-        const inactiveContainers = await tx
-          .select({ id: containersTable.id })
-          .from(containersTable)
-          .where(
-            and(
-              eq(containersTable.organizationId, orgId),
-              ne(containersTable.status, 1),
-              inArray(containersTable.birthstoneId, birthstoneIds),
-            ),
-          );
-        if (inactiveContainers.length > 0) {
-          const inactiveContainerIds = inactiveContainers.map((c) => c.id);
-          await tx
-            .delete(bundlesTable)
-            .where(inArray(bundlesTable.containerId, inactiveContainerIds));
-          await tx
-            .delete(containersTable)
-            .where(inArray(containersTable.id, inactiveContainerIds));
-        }
-
         await tx
           .delete(birthstonesTable)
           .where(

@@ -34,7 +34,7 @@ At this audit snapshot, Express registers 220 unique API method/path operations.
 | 24 | Invoice step order, edit audit, and payment/refund protections | `sales-invoicing.test.ts`, `rls-and-composite-uniques.test.ts`, `payment-providers.test.ts`, `quotes-settings-api.test.ts`, Stagehand browser verification (`/sales-invoicing`, `/quotes/521`) | Covered |
 | 25 | Cross-origin, CSRF, session rotation, and framing boundaries | `session-security.test.ts`, `network-boundaries.test.ts`, `security-and-db-contracts.test.ts`, `social-oauth.test.ts`, `api-route-auth.test.ts`, `canon-check`, `smoke` | Covered for Google web login, expiry, and logout; other providers share the cookie code but are not exercised |
 | 26 | Startup route loading, direct externals, no web source maps, registry-only packages | `api-route-auth.test.ts`, `canon-check` | Covered |
-| 27 | Monitor logs name events and initiators, redacted | `monitor-event-log.test.ts`, `canon-check` | Partial: redaction is tested; initiator lookup is not |
+| 27 | Monitor logs name events and initiators, redacted | `monitor-event-log.test.ts`, `monitor-initiator.test.ts`, `canon-check` | Covered |
 
 ## Domain Canon Traceability
 
@@ -44,24 +44,24 @@ Evidence was located by test names and targeted searches; it is not a line-by-li
 | --- | --- | --- |
 | §1 Identifier formats | `nqt-standards.test.ts`, `nqt-boundaries.test.ts`, `sales-quote-builder.test.ts` | Covered |
 | §2 Den taxonomy and procurement milestones | `nqt-standards.test.ts`, `container-plan-api.test.ts`, `canon-check` | Covered |
-| §3 Den drawer layouts and page actions | `warehouse-grid.test.ts` | Not covered: no component or browser tests for drawer cards, sorting, or action buttons |
+| §3 Den drawer layouts and page actions | `warehouse-drawer.ui.test.tsx`, `warehouse-grid.test.ts` | Partial: Dens `1.0.0`, `1.0.1`, `1.0.2`, `2.0.0`, `2.0.2` are tested; physical bays, sales-order Dens, `2.0.1` confirmation, and quote and invoice screens are not |
 | §3 Quote and invoice flows, public showroom | `sales-quote-builder.test.ts`, `sales-invoicing.test.ts`, `public-inventory.test.ts`, `smoke` | Covered at the API |
-| §3 Signed payment webhooks and tenant email | `billing-email-webhooks.test.ts`, `payment-webhook-reconcile.test.ts` | Partial: Stripe paid event to `3.0.0` is tested; Square end to end and live email sending are not |
-| §4 Hierarchy and soft delete | `inventory-rollups.test.ts`, `supplier-delete-api.test.ts`, `canon-check`, `smoke` | Covered, with the documented hard-delete exceptions |
-| §5 Stage 6 to 7 packing-list gate | `destructive-guardrails.test.ts` | Partial: the gate requires some mapped items, not 100% of active slabs, and skips containers with no supplier invoice |
+| §3 Signed payment webhooks and tenant email | `billing-email-webhooks.test.ts`, `payment-webhook-reconcile.test.ts`, `tenant-email-delivery.test.ts` | Covered against stand-in providers for Stripe, Square, Resend, and Postmark; workspace Gmail and real provider accounts are not exercised |
+| §4 Hierarchy and soft delete | `inventory-rollups.test.ts`, `supplier-delete-api.test.ts`, `destructive-guardrails.test.ts`, `canon-check`, `smoke` | Covered; permanent tenant deletion is the one documented exception |
+| §5 Stage 6 to 7 packing-list gate | `destructive-guardrails.test.ts` | Covered for supplier-invoice orders. Open decision: hand-added stock has no invoice, cannot have a packing list, and is not gated |
 | §5 Packing-list mapping, AI gateway, bundle photos | `packing-list-validation.test.ts`, `tenant-claude.unit.test.ts`, `bundle-photos.test.ts`, `canon-check` | Covered |
 | §6 Auth, sessions, origins | `session-security.test.ts`, `social-oauth.test.ts`, `network-boundaries.test.ts` | Covered; HSTS and MFA are outside repository tests |
 | §7 Tenant isolation and file storage | `tenant-isolation.test.ts`, `rls-and-composite-uniques.test.ts`, `tenant-files-storage-cost.test.ts` | Covered |
 | §8 Plans, quotas, trial | `usage-quotas.test.ts` | Covered |
 | §9 Super-admin, anchor protection, SEO scoring | `super-admin.test.ts`, `platform-operations.test.ts`, `destructive-guardrails.test.ts` | Covered |
 | §10 Reporting, finance, unit conversion | `reporting.test.ts`, `finance-cogs.test.ts`, `unit-conversions.unit.test.ts` | Covered |
-| §11 Brand | None | Not covered: written rule only |
-| §12-§13 Build and dependencies | `api-route-auth.test.ts`, `canon-check` | Partial: unused and undeclared imports are not checked automatically |
-| §14 Monitor logs | `monitor-event-log.test.ts`, `canon-check` | Partial: initiator lookup is not tested |
+| §11 Brand | `canon-check` | Partial: tagline and new retyped wordmarks are checked; three older screens still retype the logo, and header/footer colour is not checked |
+| §12-§13 Build and dependencies | `api-route-auth.test.ts`, `canon-check` | Covered for startup loading, externals, source maps, registry, release age, and undeclared imports; bundle-size warnings are reviewed by hand |
+| §14 Monitor logs | `monitor-event-log.test.ts`, `monitor-initiator.test.ts`, `canon-check` | Covered |
 
 ## Verified Gaps
 
-1. **Frontend interaction coverage:** the web app has four utility test suites (`dens-fmt`, `operator-selection`, `warehouse-grid`, `quote-draft-exit`) and no permanent React component test runner in `pnpm run test`. Live-browser verification confirmed the expanded-client Ship To section, 5-step invoice stepper disabled states, and three-action invoice detail dialogs (Payments and Edit) with zero console/API errors; automated CI browser coverage remains optional.
+1. **Frontend interaction coverage:** screen tests (`*.ui.test.tsx`, Vitest with jsdom) cover the main warehouse drawer actions. Other pages, including the invoice stepper and Ship To, have no permanent screen tests.
 2. **Draft exit/cancellation boundary:** `quote-draft-exit.test.ts` now verifies `pagehide`/unmount `keepalive` cancellation, deduplication, and finalize/cancel suppression, and `quotes-settings-api.test.ts` proves `POST /api/quotes/:id/cancel-draft` releases held showroom slabs to their original bay and writes a Movement Memo. Only a live-browser `pagehide` run remains uncovered.
 3. **OpenAPI/runtime parity:** all 110 operations declared in `openapi.yaml` (including Ship To contacts, Quote Builder, and Invoice Builder routes) map to mounted runtime operations and carry explicit `security` rules (`sessionCookie` / `bearerAuth` default, `security: []` on public routes) verified against runtime auth enforcement in `api-route-auth.test.ts`. The remaining 110 runtime operations (OAuth redirects, raw-body webhooks, binary streams, public feeds, and internal settings/finance/reporting/super-admin groups) are explicitly categorized in `OPENAPI_EXCLUDED_PREFIXES`, so new undocumented routes fail `pnpm run test`.
 4. **Test-structure enforcement:** `docs/testing-canon.md` sets unit-test purity, line-count, and focused-case limits, but the current gates do not automatically enforce those limits. ESLint checks code quality and complexity, not test-body size or I/O.
@@ -76,6 +76,6 @@ Evidence was located by test names and targeted searches; it is not a line-by-li
 
 ## Recommended Follow-Up Order
 
-1. Add a browser test harness for the invoice and Ship To workflows.
+1. Add screen tests for the invoice and Ship To workflows.
 2. Close the open items in the domain canon traceability table.
 3. Decide whether test-body purity and size limits should become enforceable lint rules.

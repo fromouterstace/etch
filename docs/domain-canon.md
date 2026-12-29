@@ -113,7 +113,7 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
    - `/inventory`, `/warehouse`, `/suppliers/:supplierName`, and `/reporting` use the shared tenant-scoped rollup rules for physical orders, material orders, bundles, active slabs, and slab square footage.
    - Slab area comes from the canonical `slab_sqft` field; warehouse-level counts include Site 2 intake stages and keep sold slabs in Site 3.
 3. **Soft-Delete Only (`status = -1`):**
-   - Never hard-delete inventory rows. Current exceptions, both enforced by `canon-check`: permanent tenant deletion (`super-admin.ts`), and supplier deletion purging already-inactive rows for a supplier with no invoices or orders (`birthstones.ts`; pending an owner decision).
+   - Never hard-delete inventory rows. The only exception, enforced by `canon-check`, is permanent tenant deletion (`super-admin.ts`). A supplier with any inventory record, active or not, cannot be deleted.
    - Never leave an active (`status = 1`) bundle with `0` active slabs or an active container with `0` active bundles/slabs.
 4. **Supplier Page Document Parity:**
    - Both **Invoices** and **Packing Lists** must have dedicated tabs and KPI counts on `/suppliers/:supplierName`, each linking to its stored PDF via its canonical ID (`supplierInvoiceRef` / `supplierPackingListRef`).

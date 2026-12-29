@@ -9,7 +9,7 @@ Multi-tenant SaaS natural stone inventory, warehouse Den tracking, 23-stage Move
 - `pnpm run canon-check` — automated secret hygiene, invariant/test-matrix and gate-list sync, RLS registry, tenant gate, route-module, and dynamic facility guardrail checks
 - `pnpm run lint` — ESLint checks for JavaScript/TypeScript and cyclomatic/cognitive complexity
 - `pnpm run typecheck` — full TypeScript check across libs, artifacts, and scripts
-- `pnpm run test` — run unit, API contract, and monitor tests (`node:test` + `tsx`)
+- `pnpm run test` — run unit, API contract, and monitor tests (`node:test` + `tsx`) and web screen tests (Vitest, `artifacts/nqt/src/**/*.ui.test.tsx`)
 - `pnpm run monitors` — run seven local Discord monitors, including app logs and logging documentation
 - `pnpm run logs-monitor` — run only the app logs and documentation monitor
 - `pnpm run smoke` — run live smoke checks against running API (`8080`), web (`25843`), and PostgreSQL SSOT/RLS invariants

@@ -300,7 +300,7 @@ const squareAdapter: PaymentProviderAdapter = {
         body: JSON.stringify({
           idempotency_key: `etch-${req.invoiceCode}-${Date.now()}`,
           quick_pay: {
-            name: `Texas Counter Fitters — Sales Invoice ${req.invoiceCode}`,
+            name: `Sales Invoice ${req.invoiceCode}`,
             price_money: {
               amount: Math.round(req.totalAmountUsd * 100),
               currency: "USD",

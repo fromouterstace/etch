@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
+import { builtinModules } from "node:module";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(process.cwd(), "..");
@@ -791,12 +792,52 @@ for (const file of walk(join(ROOT, "artifacts/nqt/src"))) {
   }
 }
 
-// Guardrail: inventory is soft-deleted; only the documented tenant and supplier purges may hard-delete.
-const hardDeleteAllowed = ["routes/super-admin.ts", "routes/birthstones.ts"];
+// Guardrail: inventory is soft-deleted; only the documented tenant purge may hard-delete.
+const hardDeleteAllowed = ["routes/super-admin.ts"];
 for (const file of walk(join(ROOT, "artifacts/api-server/src"))) {
   if (file.includes("__tests__") || hardDeleteAllowed.some((allowed) => file.endsWith(allowed))) continue;
   if (/\.delete\((slabs|bundles|containers|materialOrders|physicalContainers)Table\)/.test(readFileSync(file, "utf8"))) {
     failures.push(`Soft-delete violation: ${file.slice(ROOT.length + 1)} hard-deletes inventory rows; set status = -1`);
+  }
+}
+
+// Guardrail: every import is a dependency declared by its own package or the workspace root.
+const manifestNames = (path: string) => {
+  const manifest = JSON.parse(read(path)) as Record<string, Record<string, string> | string | undefined>;
+  return ["dependencies", "devDependencies", "peerDependencies"].flatMap((key) => Object.keys(manifest[key] ?? {}));
+};
+const rootDependencies = manifestNames("package.json");
+const IMPORT_PATTERN = /(?:^\s*(?:import|export)\b[^'"`;]*?\bfrom\s*|^\s*import\s*|\bimport\(\s*)["']([^"'.][^"']*)["']/gm;
+const isExternalPackage = (specifier: string) =>
+  !/^(node:|@\/|@assets\/|virtual:|bun:)/.test(specifier) && !builtinModules.includes(specifier.split("/")[0]!);
+const workspacePackages = ["artifacts", "lib", "lib/integrations"]
+  .flatMap((parent) => (existsSync(join(ROOT, parent)) ? readdirSync(join(ROOT, parent)).map((name) => `${parent}/${name}`) : []))
+  .concat("scripts")
+  .filter((dir) => existsSync(join(ROOT, dir, "package.json")));
+for (const dir of workspacePackages) {
+  const declared = new Set([...rootDependencies, ...manifestNames(`${dir}/package.json`)]);
+  const srcDir = join(ROOT, dir, "src");
+  for (const file of existsSync(srcDir) ? walk(srcDir) : []) {
+    if (!/\.[cm]?[jt]sx?$/.test(file)) continue;
+    for (const [, specifier] of readFileSync(file, "utf8").matchAll(IMPORT_PATTERN)) {
+      const name = specifier!.split("/").slice(0, specifier!.startsWith("@") ? 2 : 1).join("/");
+      if (isExternalPackage(specifier!) && !declared.has(name)) {
+        failures.push(`Dependency violation: ${file.slice(ROOT.length + 1)} imports "${name}", which ${dir}/package.json does not declare`);
+      }
+    }
+  }
+}
+
+// Guardrail (brand): the tagline is exact, and new screens use the shared wordmark instead of retyping it.
+const RETYPED_WORDMARK_ALLOWED = ["pages/home.tsx", "pages/onboarding.tsx", "pages/vanessa-onboarding.tsx", "components/etch-wordmark.tsx"];
+for (const file of walk(join(ROOT, "artifacts/nqt/src"))) {
+  const text = readFileSync(file, "utf8").replace(/<\/?span[^>]*>/g, "");
+  const rel = file.slice(ROOT.length + 1);
+  if ((text.match(/unsiloed/gi)?.length ?? 0) !== (text.match(/Your business, unsiloed\./g)?.length ?? 0)) {
+    failures.push(`Brand violation: ${rel} must use the exact tagline "Your business, unsiloed."`);
+  }
+  if (/>\s*tch\b|^\s*tch\.?\s*$/m.test(text) && !RETYPED_WORDMARK_ALLOWED.some((allowed) => file.endsWith(allowed))) {
+    failures.push(`Brand violation: ${rel} must use EtchWordmark instead of retyping the logo`);
   }
 }
 

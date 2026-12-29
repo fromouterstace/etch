@@ -1216,6 +1216,29 @@ router.post("/containers", async (req, res, next) => {
   }
 });
 
+/** True only when the invoice's packing list maps every active slab in the order. */
+async function isPackingListComplete(supplierInvoiceId: number): Promise<boolean> {
+  const slabs = await db
+    .select({ id: slabsTable.id })
+    .from(slabsTable)
+    .innerJoin(containersTable, eq(containersTable.id, slabsTable.containerId))
+    .where(and(
+      eq(containersTable.supplierInvoiceId, supplierInvoiceId),
+      eq(containersTable.status, 1),
+      eq(slabsTable.status, 1),
+    ));
+  const mapped = await db
+    .select({ slabId: supplierPackingListItemsTable.slabId })
+    .from(supplierPackingListItemsTable)
+    .innerJoin(
+      supplierPackingListsTable,
+      eq(supplierPackingListsTable.id, supplierPackingListItemsTable.supplierPackingListId),
+    )
+    .where(eq(supplierPackingListsTable.supplierInvoiceId, supplierInvoiceId));
+  const mappedIds = new Set(mapped.map((item) => item.slabId));
+  return slabs.length > 0 && slabs.every((slab) => mappedIds.has(slab.id));
+}
+
 async function validateContainerAdvancePreconditions(
   container: typeof containersTable.$inferSelect,
   data: { invoiceReviewConfirmed?: boolean; whLocationId?: number | null; whSlot?: number | null },
@@ -1226,23 +1249,12 @@ async function validateContainerAdvancePreconditions(
   if (container.movementStage === 5 && !data.invoiceReviewConfirmed) {
     return { status: 400, error: "Review the supplier invoice at Den 1.0.0 and confirm before unpacking into Den 1.0.1." };
   }
-  if (container.movementStage === 6 && container.supplierInvoiceId != null) {
-    const [packingList] = await db
-      .select({ id: supplierPackingListsTable.id })
-      .from(supplierPackingListsTable)
-      .where(eq(supplierPackingListsTable.supplierInvoiceId, container.supplierInvoiceId));
-    const mappedItems = packingList
-      ? await db
-          .select({ id: supplierPackingListItemsTable.id })
-          .from(supplierPackingListItemsTable)
-          .where(eq(supplierPackingListItemsTable.supplierPackingListId, packingList.id))
-      : [];
-    if (!packingList || mappedItems.length === 0) {
-      return {
-        status: 409,
-        error: "Ingest the supplier packing list with Claude first to assign bundle_id and slab_id to every item before moving to Den 1.0.2.",
-      };
-    }
+  if (container.movementStage === 6 && container.supplierInvoiceId != null
+    && !(await isPackingListComplete(container.supplierInvoiceId))) {
+    return {
+      status: 409,
+      error: "Ingest the supplier packing list with Claude first to assign bundle_id and slab_id to every item before moving to Den 1.0.2.",
+    };
   }
   if (container.movementStage === 7 && container.supplierInvoiceId != null) {
     return { status: 400, error: "At Den 1.0.2, move each bundle with its nested slabs from the Warehouse order drawer." };
@@ -1918,7 +1930,7 @@ async function validateBundleAdvance(input: {
   bundleSlabs: Array<typeof slabsTable.$inferSelect>;
 }): Promise<{ status: number; error: string } | null> {
   const { bundle, nextStage, whLocationId, whSlot, container, bundleSlabs } = input;
-  if (bundle.movementStage >= 5 && bundle.movementStage < 7) {
+  if (bundle.movementStage < 7) {
     return {
       status: 400,
       error: "This bundle is still nested in a material order. Advance the order to Den 1.0.2 before moving bundles individually.",

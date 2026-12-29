@@ -96,6 +96,16 @@ export function extractInvoiceReconciliationTarget(
     : extractStripeReconciliationTarget(eventType, event);
 }
 
+/** Our payment links copy "Sales Invoice <code>" or "Sales Quote <code>" into the Square payment note. */
+function squareDocumentCodes(refId: string | null, note: string | null) {
+  const [, documentType, documentCode = null] = /^Sales (Invoice|Quote) ([A-Za-z0-9_-]+)/.exec(note ?? "") ?? [];
+  const legacyCode = extractInvoiceCodeFromText(refId) ?? extractInvoiceCodeFromText(note);
+  return {
+    invoiceCode: legacyCode ?? (documentType === "Invoice" ? documentCode : refId),
+    quoteCode: documentType === "Quote" ? documentCode : null,
+  };
+}
+
 function extractSquareReconciliationTarget(
   eventType: string,
   event: Record<string, unknown>,
@@ -105,13 +115,12 @@ function extractSquareReconciliationTarget(
   const status = String(payment?.status ?? "").toUpperCase();
   const note = typeof payment?.note === "string" ? payment.note : null;
   const refId = typeof payment?.reference_id === "string" ? payment.reference_id : null;
-  const invoiceCode = extractInvoiceCodeFromText(refId) ?? extractInvoiceCodeFromText(note) ?? refId;
+  const codes = squareDocumentCodes(refId, note);
   return {
     eventType,
     isPaid: (eventType === "payment.updated" || eventType === "payment.created") && status === "COMPLETED",
     externalPaymentId: payment?.id ? String(payment.id) : null,
-    invoiceCode,
-    quoteCode: null,
+    ...codes,
   };
 }
 
@@ -478,7 +487,8 @@ export async function handleMerchantPaymentWebhook(req: Request, res: Response):
     return;
   }
 
-  await withTenantTransaction(org.id, async () => {
+  // Reply only after the transaction commits, so a provider is never told "processed" before the sale is saved.
+  const reply = await withTenantTransaction(org.id, async () => {
     const [configRow] = await db
       .select()
       .from(paymentProviderConfigsTable)
@@ -486,16 +496,14 @@ export async function handleMerchantPaymentWebhook(req: Request, res: Response):
       .limit(1);
 
     if (!configRow?.encryptedCredentials) {
-      res.status(401).json({ error: "Webhook signing secret is not configured for this organization." });
-      return;
+      return { status: 401, body: { error: "Webhook signing secret is not configured for this organization." } };
     }
 
     let creds: Record<string, string>;
     try {
       creds = decryptCredentials(configRow.encryptedCredentials);
     } catch {
-      res.status(500).json({ error: "Failed to decrypt webhook credentials." });
-      return;
+      return { status: 500, body: { error: "Failed to decrypt webhook credentials." } };
     }
 
     const rawBody = req.body.toString("utf8");
@@ -520,22 +528,19 @@ export async function handleMerchantPaymentWebhook(req: Request, res: Response):
         });
 
     if (!verified) {
-      res.status(401).json({ error: "Invalid webhook signature." });
-      return;
+      return { status: 401, body: { error: "Invalid webhook signature." } };
     }
 
     let event: Record<string, unknown>;
     try {
       event = JSON.parse(rawBody) as Record<string, unknown>;
     } catch {
-      res.status(400).json({ error: "Invalid JSON payload." });
-      return;
+      return { status: 400, body: { error: "Invalid JSON payload." } };
     }
 
     const target = extractInvoiceReconciliationTarget(provider, event);
     if (!target.isPaid) {
-      res.status(200).json({ received: true, reconciled: false, eventType: target.eventType });
-      return;
+      return { status: 200, body: { received: true, reconciled: false, eventType: target.eventType } };
     }
 
     const result = await reconcilePaidInvoiceForTenant({
@@ -546,6 +551,7 @@ export async function handleMerchantPaymentWebhook(req: Request, res: Response):
       quoteCode: target.quoteCode,
     });
 
-    res.status(200).json({ received: true, eventType: target.eventType, ...result });
+    return { status: 200, body: { received: true, eventType: target.eventType, ...result } };
   });
+  res.status(reply.status).json(reply.body);
 }
