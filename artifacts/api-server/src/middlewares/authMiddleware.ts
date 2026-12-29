@@ -14,9 +14,11 @@ import {
   getOidcConfig,
   getSession,
   getSessionId,
+  SESSION_COOKIE,
   updateSession,
   type SessionData,
 } from '../lib/auth';
+import { randomBytes } from 'node:crypto';
 import { getPlatformAdminRole } from '../lib/superAdmin';
 import { getPlatformAccountStatus } from '../lib/platformAccountControls';
 
@@ -209,6 +211,16 @@ export async function authMiddleware(
   }
 
   req.user = refreshed.user;
+  const isCookieSession = !req.headers.authorization?.startsWith('Bearer ') &&
+    req.cookies?.[SESSION_COOKIE] === sid;
+  if (isCookieSession) {
+    if (!refreshed.csrfToken) {
+      refreshed.csrfToken = randomBytes(32).toString('base64url');
+      await updateSession(sid, refreshed);
+    }
+    res.setHeader('X-CSRF-Token', refreshed.csrfToken);
+    (res.locals as { csrfToken?: string }).csrfToken = refreshed.csrfToken;
+  }
   await applySupportImpersonation(req, sid, refreshed);
   next();
 }

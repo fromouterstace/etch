@@ -2391,6 +2391,10 @@ export const LogoutSuccessValue = {
 } as const;
 export type LogoutSuccess = typeof LogoutSuccessValue;
 
+export interface LogoutRedirectResponse {
+  redirectUrl: string;
+}
+
 export interface ErrorEnvelope {
   error: string;
 }

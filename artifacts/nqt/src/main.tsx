@@ -4,8 +4,11 @@ import { createRoot } from 'react-dom/client';
 
 import App from './App';
 import { ErrorBoundary } from '@/components/error-boundary';
+import { installApiCsrfFetch } from '@/lib/csrf-fetch';
 
 import './index.css';
+
+installApiCsrfFetch();
 
 createRoot(document.getElementById('root')!, {
   onUncaughtError: Sentry.reactErrorHandler(),

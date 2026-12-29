@@ -99,6 +99,7 @@ export * from './listShipToContacts200Item';
 export * from './listShipToContactsParams';
 export * from './listSlabsParams';
 export * from './logoutBrowserSessionParams';
+export * from './logoutRedirectResponse';
 export * from './logoutSuccess';
 export * from './materialOrder';
 export * from './mobileTokenExchangeRequest';

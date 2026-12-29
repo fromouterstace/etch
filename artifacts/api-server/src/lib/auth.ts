@@ -15,6 +15,7 @@ export interface SessionData {
   refresh_token?: string;
   expires_at?: number;
   supportImpersonationId?: number;
+  csrfToken?: string;
 }
 
 let oidcConfig: client.Configuration | null = null;
@@ -29,12 +30,21 @@ export async function getOidcConfig(): Promise<client.Configuration> {
   return oidcConfig;
 }
 
-export async function createSession(data: SessionData): Promise<string> {
+export async function createSession(data: SessionData, previousSid?: string): Promise<string> {
   const sid = crypto.randomBytes(32).toString('hex');
-  await db.insert(sessionsTable).values({
-    sid,
-    sess: data as unknown as Record<string, unknown>,
-    expire: new Date(Date.now() + SESSION_TTL),
+  const sessionData: SessionData = {
+    ...data,
+    csrfToken: crypto.randomBytes(32).toString('base64url'),
+  };
+  await db.transaction(async (tx) => {
+    await tx.insert(sessionsTable).values({
+      sid,
+      sess: sessionData as unknown as Record<string, unknown>,
+      expire: new Date(Date.now() + SESSION_TTL),
+    });
+    if (previousSid && previousSid !== sid) {
+      await tx.delete(sessionsTable).where(eq(sessionsTable.sid, previousSid));
+    }
   });
   return sid;
 }

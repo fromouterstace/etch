@@ -1,7 +1,7 @@
 import path from 'path';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 
 import runtimeErrorOverlay from '@replit/vite-plugin-runtime-error-modal';
 
@@ -37,7 +37,7 @@ function configuredOrigin(raw: string | undefined): string | null {
   }
 }
 
-function connectSrcContent(): string {
+function connectSrcSources(): string[] {
   const sources = new Set([
     "'self'",
     "https://storage.googleapis.com",
@@ -59,8 +59,58 @@ function connectSrcContent(): string {
     sources.add(`ws://localhost:${port}`);
     sources.add(`ws://127.0.0.1:${port}`);
   }
-  return `connect-src ${[...sources].join(" ")};`;
+  return [...sources];
 }
+
+function contentSecurityPolicy(
+  includeFrameAncestors: boolean,
+  allowDevelopmentInlineScripts = false,
+): string {
+  const directives = [
+    "default-src 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    "form-action 'self'",
+    `script-src 'self' ${allowDevelopmentInlineScripts ? "'unsafe-inline' " : ""}https://www.googletagmanager.com https://us-assets.i.posthog.com`,
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data: https://fonts.gstatic.com",
+    `connect-src ${connectSrcSources().join(" ")}`,
+    "frame-src 'self' blob: data: https:",
+    "worker-src 'self' blob:",
+    "media-src 'self' blob: data: https:",
+    "manifest-src 'self'",
+    "upgrade-insecure-requests",
+  ];
+  if (includeFrameAncestors) directives.splice(4, 0, "frame-ancestors 'self' https:");
+  return directives.join("; ");
+}
+
+const browserSecurityPolicyPlugin: Plugin = {
+  name: 'etch-browser-security-policy',
+  configureServer(server) {
+    server.middlewares.use((_req, res, next) => {
+      res.setHeader('Content-Security-Policy', contentSecurityPolicy(true, true));
+      next();
+    });
+  },
+  configurePreviewServer(server) {
+    server.middlewares.use((_req, res, next) => {
+      res.setHeader('Content-Security-Policy', contentSecurityPolicy(true));
+      next();
+    });
+  },
+  transformIndexHtml(_html, context) {
+    return [{
+      tag: 'meta',
+      attrs: {
+        'http-equiv': 'Content-Security-Policy',
+        content: contentSecurityPolicy(false, Boolean(context.server)),
+      },
+      injectTo: 'head-prepend',
+    }];
+  },
+};
 
 export default defineConfig({
   base: basePath,
@@ -68,19 +118,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     runtimeErrorOverlay(),
-    {
-      name: "etch-browser-connect-policy",
-      transformIndexHtml() {
-        return [{
-          tag: "meta",
-          attrs: {
-            "http-equiv": "Content-Security-Policy",
-            content: connectSrcContent(),
-          },
-          injectTo: "head-prepend",
-        }];
-      },
-    },
+    browserSecurityPolicyPlugin,
     ...(process.env.NODE_ENV !== 'production' &&
     process.env.REPL_ID !== undefined
       ? [

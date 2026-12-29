@@ -55,7 +55,7 @@ const PUBLIC_ROUTES = new Set([
   "GET /api/oauth/quickbooks/callback",
   "GET /api/login",
   "GET /api/callback",
-  "GET /api/logout",
+  "POST /api/logout",
   "GET /api/onboarding/invitations/:token",
   "POST /api/mobile-auth/token-exchange",
   "POST /api/mobile-auth/logout",

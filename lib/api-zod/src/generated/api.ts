@@ -1898,7 +1898,9 @@ export const LogoutBrowserSessionHeader = zod.object({
   "Authorization": zod.string().optional()
 })
 
-export const LogoutBrowserSessionResponse = zod.void()
+export const LogoutBrowserSessionResponse = zod.object({
+  "redirectUrl": zod.string()
+})
 
 
 /**

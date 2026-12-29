@@ -29,6 +29,7 @@ import { SESSION_COOKIE, SESSION_TTL } from "../../lib/auth.js";
 
 export type TestSessionHandle = {
   sid: string;
+  csrfToken: string;
   userId: string;
   organizationId: number;
   cookieHeader: string;
@@ -97,6 +98,7 @@ export async function createTestSession(options?: TestSessionOptions): Promise<T
   const suffix = randomBytes(6).toString("hex");
   const userId = `test-user-${suffix}`;
   const sid = `test-sid-${suffix}`;
+  const csrfToken = randomBytes(32).toString("base64url");
   const organizationId = options?.organizationId ?? 1;
   const role: OrganizationRole = options?.role ?? "owner";
   const email = options?.email ?? `${userId}@example.test`;
@@ -137,6 +139,7 @@ export async function createTestSession(options?: TestSessionOptions): Promise<T
       },
       access_token: "test-access-token",
       expires_at: Math.floor(expire.getTime() / 1000),
+      csrfToken,
     },
     expire,
   });
@@ -147,7 +150,8 @@ export async function createTestSession(options?: TestSessionOptions): Promise<T
     userId,
     organizationId,
     cookieHeader,
-    headers: { Cookie: cookieHeader },
+    csrfToken,
+    headers: { Cookie: cookieHeader, "X-CSRF-Token": csrfToken },
     cleanup: async () => {
       await db.delete(userActivityEventsTable).where(eq(userActivityEventsTable.userId, userId));
       await db.delete(platformAdminAuditEventsTable).where(eq(platformAdminAuditEventsTable.actorId, userId));

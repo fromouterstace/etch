@@ -13,6 +13,7 @@ import {
   withTenantTransaction,
 } from "@workspace/db";
 import app from "../app.js";
+import { createSession, deleteSession, getSession } from "../lib/auth.js";
 import {
   createTestOrganization,
   createTestSession,
@@ -90,6 +91,52 @@ describe("Database Contracts — RLS Context & Cascade Integrity", () => {
 });
 
 describe("Security & Quota Edge Contracts", () => {
+  it("rejects cookie-authenticated writes without the session CSRF token", async () => {
+    const session = await createTestSession();
+    try {
+      const response = await fetch(`${baseUrl}/api/clients`, {
+        method: "POST",
+        headers: { Cookie: session.cookieHeader, "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      assert.equal(response.status, 403);
+      assert.match((await response.json() as { error: string }).error, /CSRF token/i);
+    } finally {
+      await session.cleanup();
+    }
+  });
+
+  it("returns the CSRF token and accepts it on an authenticated write", async () => {
+    const session = await createTestSession();
+    try {
+      const auth = await fetch(`${baseUrl}/api/auth/user`, { headers: session.headers });
+      assert.equal(auth.headers.get("X-CSRF-Token"), session.csrfToken);
+      const response = await fetch(`${baseUrl}/api/clients`, {
+        method: "POST",
+        headers: { ...session.headers, "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      assert.notEqual(response.status, 403);
+    } finally {
+      await session.cleanup();
+    }
+  });
+
+  it("revokes the old session only after a replacement session is created", async () => {
+    const previous = await createTestSession();
+    let replacementSid: string | undefined;
+    try {
+      const previousData = await getSession(previous.sid);
+      assert.ok(previousData);
+      replacementSid = await createSession(previousData, previous.sid);
+      assert.equal(await getSession(previous.sid), null);
+      assert.ok(await getSession(replacementSid));
+    } finally {
+      if (replacementSid) await deleteSession(replacementSid);
+      await previous.cleanup();
+    }
+  });
+
   it("blocks cross-tenant supplier invoice document downloads with HTTP 404", async () => {
     const { org: orgB, cleanup } = await createTestOrganization("Storage Isolated Stone");
     const sessionB = await createTestSession({ organizationId: orgB.id, role: "owner" });

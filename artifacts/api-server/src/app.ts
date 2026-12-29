@@ -6,6 +6,7 @@ import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
 import { authMiddleware, supportImpersonationReadOnlyGuard } from "./middlewares/authMiddleware";
+import { csrfProtectionMiddleware } from "./middlewares/csrfProtectionMiddleware";
 import { securityTelemetryMiddleware } from "./middlewares/securityTelemetryMiddleware";
 import { WebhookHandlers } from "./lib/webhookHandlers";
 import { handleMerchantPaymentWebhook } from "./lib/payment-webhooks";
@@ -112,7 +113,7 @@ app.use(cors((req, callback) => {
   callback(null, {
     origin: origin && allowed ? origin : false,
     credentials: true,
-    exposedHeaders: ["X-Request-Id"],
+    exposedHeaders: ["X-Request-Id", "X-CSRF-Token"],
   });
 }));
 app.use(cookieParser());
@@ -128,6 +129,7 @@ app.use((req, res, next) => {
 });
 app.use(express.urlencoded({ extended: true, limit: "30mb" }));
 app.use(authMiddleware);
+app.use(csrfProtectionMiddleware);
 app.use(supportImpersonationReadOnlyGuard);
 
 app.use("/api", router);

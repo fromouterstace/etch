@@ -12,7 +12,7 @@ import {
   platformAdminRolesTable,
 } from "@workspace/db";
 import app from "../app.js";
-import { createTestOrganization, createTestSession } from "./helpers/test-auth.js";
+import { createTestOrganization, createTestSession, type TestSessionHandle } from "./helpers/test-auth.js";
 
 const REASON = "Support request for account review";
 
@@ -20,10 +20,10 @@ async function assignRole(userId: string, email: string, role: "master_admin" | 
   await db.insert(platformAdminRolesTable).values({ userId, email, role, assignedBy: "test" });
 }
 
-async function postJson(baseUrl: string, path: string, cookie: string, body: unknown) {
+async function postJson(baseUrl: string, path: string, session: TestSessionHandle, body: unknown) {
   return fetch(`${baseUrl}${path}`, {
     method: "POST",
-    headers: { Cookie: cookie, "Content-Type": "application/json" },
+    headers: { ...session.headers, "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
 }
@@ -50,7 +50,7 @@ describe("Platform account support actions", () => {
     const target = await createTestSession();
     await assignRole(admin.userId, `${admin.userId}@example.test`, "support");
     try {
-      const started = await postJson(baseUrl, "/api/super-admin/impersonation/start", admin.cookieHeader, {
+      const started = await postJson(baseUrl, "/api/super-admin/impersonation/start", admin, {
         targetUserId: target.userId, targetOrganizationId: target.organizationId, reason: REASON,
       });
       assert.equal(started.status, 201);
@@ -59,9 +59,9 @@ describe("Platform account support actions", () => {
       assert.equal(viewed.user.id, target.userId);
       assert.equal(viewed.supportImpersonation.actorUserId, admin.userId);
       assert.equal(viewed.supportImpersonation.targetUserId, target.userId);
-      const blocked = await postJson(baseUrl, "/api/auth/switch-organization", admin.cookieHeader, {});
+      const blocked = await postJson(baseUrl, "/api/auth/switch-organization", admin, {});
       assert.equal(blocked.status, 403);
-      const ended = await postJson(baseUrl, "/api/super-admin/impersonation/stop", admin.cookieHeader, { reason: REASON });
+      const ended = await postJson(baseUrl, "/api/super-admin/impersonation/stop", admin, { reason: REASON });
       assert.equal(ended.status, 200);
       const restored = await (await fetch(`${baseUrl}/api/auth/user`, { headers: admin.headers })).json() as { user: { id: string }; supportImpersonation: null };
       assert.equal(restored.user.id, admin.userId);
@@ -82,11 +82,11 @@ describe("Platform account support actions", () => {
     await assignRole(support.userId, `${support.userId}@example.test`, "support");
     await assignRole(master.userId, `${master.userId}@example.test`, "master_admin");
     try {
-      const started = await postJson(baseUrl, "/api/super-admin/impersonation/start", support.cookieHeader, {
+      const started = await postJson(baseUrl, "/api/super-admin/impersonation/start", support, {
         targetUserId: target.userId, targetOrganizationId: target.organizationId, reason: REASON,
       });
       assert.equal(started.status, 201);
-      const suspended = await postJson(baseUrl, `/api/super-admin/accounts/${target.userId}/status`, master.cookieHeader, {
+      const suspended = await postJson(baseUrl, `/api/super-admin/accounts/${target.userId}/status`, master, {
         status: "suspended", reason: REASON,
       });
       assert.equal(suspended.status, 200);
@@ -107,20 +107,20 @@ describe("Platform account support actions", () => {
     const target = await createTestSession();
     await assignRole(admin.userId, `${admin.userId}@example.test`, "support");
     try {
-      const suspended = await postJson(baseUrl, `/api/super-admin/accounts/${target.userId}/status`, admin.cookieHeader, { status: "suspended", reason: REASON });
+      const suspended = await postJson(baseUrl, `/api/super-admin/accounts/${target.userId}/status`, admin, { status: "suspended", reason: REASON });
       assert.equal(suspended.status, 200);
       assert.equal((await (await fetch(`${baseUrl}/api/auth/user`, { headers: target.headers })).json() as { user: unknown }).user, null);
-      assert.equal((await postJson(baseUrl, `/api/super-admin/accounts/${target.userId}/unlock`, admin.cookieHeader, { reason: REASON })).status, 200);
-      const deniedBan = await postJson(baseUrl, `/api/super-admin/accounts/${target.userId}/status`, admin.cookieHeader, { status: "banned", reason: REASON });
+      assert.equal((await postJson(baseUrl, `/api/super-admin/accounts/${target.userId}/unlock`, admin, { reason: REASON })).status, 200);
+      const deniedBan = await postJson(baseUrl, `/api/super-admin/accounts/${target.userId}/status`, admin, { status: "banned", reason: REASON });
       assert.equal(deniedBan.status, 403);
-      const verified = await postJson(baseUrl, `/api/super-admin/accounts/${target.userId}/email-verification`, admin.cookieHeader, { verified: true, reason: REASON });
+      const verified = await postJson(baseUrl, `/api/super-admin/accounts/${target.userId}/email-verification`, admin, { verified: true, reason: REASON });
       assert.equal(verified.status, 200);
       const control = await db.select().from(platformAdminAccountControlsTable).where(eq(platformAdminAccountControlsTable.userId, target.userId));
       assert.ok(control[0]?.emailVerifiedOverrideAt);
       assert.equal(control[0]?.status, "active");
       const secondSession = await createTestSession({ skipMembership: true });
       try {
-        const reauth = await postJson(baseUrl, `/api/super-admin/accounts/${secondSession.userId}/reauthenticate`, admin.cookieHeader, { reason: REASON });
+        const reauth = await postJson(baseUrl, `/api/super-admin/accounts/${secondSession.userId}/reauthenticate`, admin, { reason: REASON });
         assert.equal(reauth.status, 200);
         assert.equal((await (await fetch(`${baseUrl}/api/auth/user`, { headers: secondSession.headers })).json() as { user: unknown }).user, null);
       } finally {
@@ -137,14 +137,14 @@ describe("Platform account support actions", () => {
     const target = await createTestSession();
     await assignRole(admin.userId, `${admin.userId}@example.test`, "master_admin");
     try {
-      const deleted = await postJson(baseUrl, `/api/super-admin/accounts/${target.userId}/delete`, admin.cookieHeader, {
+      const deleted = await postJson(baseUrl, `/api/super-admin/accounts/${target.userId}/delete`, admin, {
         confirmEmail: `${target.userId}@example.test`, reason: REASON,
       });
       assert.equal(deleted.status, 200);
       const control = await db.select().from(platformAdminAccountControlsTable).where(eq(platformAdminAccountControlsTable.userId, target.userId));
       assert.equal(control[0]?.status, "deleted");
       assert.ok(control[0]?.recoverUntil && control[0].recoverUntil > new Date());
-      assert.equal((await postJson(baseUrl, `/api/super-admin/accounts/${target.userId}/restore`, admin.cookieHeader, { reason: REASON })).status, 200);
+      assert.equal((await postJson(baseUrl, `/api/super-admin/accounts/${target.userId}/restore`, admin, { reason: REASON })).status, 200);
       const restored = await db.select().from(platformAdminAccountControlsTable).where(eq(platformAdminAccountControlsTable.userId, target.userId));
       assert.equal(restored[0]?.status, "active");
       assert.equal(restored[0]?.recoverUntil, null);
@@ -162,18 +162,18 @@ describe("Platform account support actions", () => {
     const target = await createTestSession({ organizationId: targetOrg.org.id });
     await assignRole(admin.userId, `${admin.userId}@example.test`, "master_admin");
     try {
-      const preview = await postJson(baseUrl, `/api/super-admin/accounts/${source.userId}/merge-preview`, admin.cookieHeader, {
+      const preview = await postJson(baseUrl, `/api/super-admin/accounts/${source.userId}/merge-preview`, admin, {
         targetUserId: target.userId, reason: REASON,
       });
       const previewData = await preview.json() as { canMerge: boolean; confirmationPhrase: string };
       assert.equal(preview.status, 200);
       assert.equal(previewData.canMerge, true);
-      const merged = await postJson(baseUrl, `/api/super-admin/accounts/${source.userId}/merge`, admin.cookieHeader, {
+      const merged = await postJson(baseUrl, `/api/super-admin/accounts/${source.userId}/merge`, admin, {
         targetUserId: target.userId, confirmationPhrase: previewData.confirmationPhrase, reason: REASON,
       });
       assert.equal(merged.status, 200);
       assert.equal((await db.select().from(organizationMembershipsTable).where(eq(organizationMembershipsTable.userId, source.userId))).length, 0);
-      assert.equal((await postJson(baseUrl, `/api/super-admin/accounts/${source.userId}/restore`, admin.cookieHeader, { reason: REASON })).status, 200);
+      assert.equal((await postJson(baseUrl, `/api/super-admin/accounts/${source.userId}/restore`, admin, { reason: REASON })).status, 200);
       assert.equal((await db.select().from(organizationMembershipsTable).where(eq(organizationMembershipsTable.userId, source.userId))).length, 1);
     } finally {
       await admin.cleanup();

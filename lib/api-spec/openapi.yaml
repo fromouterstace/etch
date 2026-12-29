@@ -1006,7 +1006,7 @@ paths:
           description: Redirect to validated return path
 
   /logout:
-    get:
+    post:
       operationId: logoutBrowserSession
       tags: [auth]
       summary: End browser session
@@ -1020,8 +1020,12 @@ paths:
           schema:
             type: string
       responses:
-        "302":
-          description: Redirect after logout
+        "200":
+          description: Redirect destination after logout
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogoutRedirectResponse"
 
   /mobile-auth/token-exchange:
     post:
@@ -5020,6 +5024,12 @@ components:
       required: [success]
       properties:
         success: { type: boolean, const: true }
+
+    LogoutRedirectResponse:
+      type: object
+      required: [redirectUrl]
+      properties:
+        redirectUrl: { type: string, format: uri-reference }
 
     ErrorEnvelope:
       type: object

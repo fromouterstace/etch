@@ -78,6 +78,10 @@ function setSessionCookie(res: Response, sid: string) {
   });
 }
 
+async function createBrowserSession(req: Request, data: SessionData): Promise<string> {
+  return createSession(data, req.cookies?.[SESSION_COOKIE]);
+}
+
 function setOidcCookie(res: Response, name: string, value: string) {
   res.cookie(name, value, {
     httpOnly: true,
@@ -371,7 +375,7 @@ for (const provider of ['google', 'microsoft'] as const satisfies readonly Socia
         return;
       }
 
-      const sessionId = await createSession({
+      const sessionId = await createBrowserSession(req, {
         user: {
           id: dbUser.id,
           email: dbUser.email,
@@ -496,17 +500,17 @@ router.get('/callback', async (req: Request, res: Response) => {
     expires_at: tokens.expiresIn() ? now + tokens.expiresIn()! : claims.exp,
   };
 
-  const sid = await createSession(sessionData);
+  const sid = await createBrowserSession(req, sessionData);
   setSessionCookie(res, sid);
   redirectToInternalPath(res, returnTo);
 });
 
-router.get('/logout', async (req: Request, res: Response) => {
+router.post('/logout', async (req: Request, res: Response) => {
   const config = await getOidcConfig();
   const origin = getOrigin(req);
   const returnTo = getSafeReturnTo(req.query.returnTo);
 
-  const sid = getSessionId(req);
+  const sid = req.cookies?.[SESSION_COOKIE];
   const session = sid ? await getSession(sid) : null;
   const impersonationId = session?.supportImpersonationId;
   if (impersonationId) {
@@ -544,7 +548,7 @@ router.get('/logout', async (req: Request, res: Response) => {
   await clearSession(res, sid);
 
   if (!origin) {
-    redirectToInternalPath(res, '/');
+    res.json({ redirectUrl: returnTo || '/' });
     return;
   }
   const postLogoutRedirectUrl = new URL(returnTo, `${origin}/`).href;
@@ -553,7 +557,7 @@ router.get('/logout', async (req: Request, res: Response) => {
     post_logout_redirect_uri: postLogoutRedirectUrl,
   });
 
-  redirectToOAuthProvider(res, endSessionUrl.href, new URL(ISSUER_URL).origin);
+  res.json({ redirectUrl: endSessionUrl.href });
 });
 
 router.post(

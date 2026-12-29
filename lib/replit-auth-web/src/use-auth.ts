@@ -28,7 +28,21 @@ export function useAuth(): AuthState {
 
   const logout = useCallback(() => {
     const returnTo = window.location.pathname || '/';
-    window.location.href = `/api/logout?returnTo=${encodeURIComponent(returnTo)}`;
+    void fetch(`/api/logout?returnTo=${encodeURIComponent(returnTo)}`, {
+      method: 'POST',
+      credentials: 'same-origin',
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Unable to end the session.');
+        const body = await response.json() as { redirectUrl?: unknown };
+        if (typeof body.redirectUrl !== 'string') {
+          throw new Error('The logout response did not include a redirect URL.');
+        }
+        window.location.assign(body.redirectUrl);
+      })
+      .catch(() => {
+        window.location.assign('/login?auth_error=logout_failed');
+      });
   }, []);
 
   return {

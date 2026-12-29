@@ -99,7 +99,10 @@ describe("Multi-Org Switcher & Shared Client Independence Across Tenants", () =>
       assert.equal(switchRes.status, 200);
       const setCookie = switchRes.headers.get("set-cookie") ?? "";
       const orgCookiePair = setCookie.split(";")[0]!;
-      const orgBHeaders = { Cookie: `${session.cookieHeader}; ${orgCookiePair}` };
+      const orgBHeaders = {
+        Cookie: `${session.cookieHeader}; ${orgCookiePair}`,
+        "X-CSRF-Token": session.csrfToken,
+      };
 
       // 5. Same client "Studio Luxe" can be created independently in Org B with zero collision
       const clientBRes = await fetch(`${baseUrl}/api/clients`, {
