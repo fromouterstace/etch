@@ -1,45 +1,9 @@
-import { type ReactNode, useEffect } from 'react';
+import { lazy, Suspense, type ReactNode, useEffect } from 'react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import NotFound from '@/pages/not-found';
-import Home from '@/pages/home';
-import Login from '@/pages/login';
 import WipPage from '@/pages/wip-page';
-import InventoryTrackingPage from '@/pages/inventory-tracking';
-import InteractiveWarehousePage from '@/pages/interactive-warehouse';
-import PublicShowroomsPage from '@/pages/public-showrooms';
-import EtchProcurementPage from '@/pages/etch-procurement';
-import FraudPreventionPage from '@/pages/fraud-prevention';
-import ByoppPage from '@/pages/byopp';
-import FaqPage from '@/pages/faq';
-import IdkYetPage from '@/pages/idk-yet';
-import OwnYourDataPage from '@/pages/own-your-data';
-import OnsiteInventory from '@/pages/onsite-inventory';
-import VanessaOnboardingPage from '@/pages/vanessa-onboarding';
-import InviteAcceptPage from '@/pages/invite-accept';
-import StoneInventory from '@/pages/stone-inventory';
-import Warehouse from '@/pages/warehouse';
-import Payments from '@/pages/payments';
-import Clients from '@/pages/clients';
-import SlabDetail from '@/pages/slab-detail';
-import SalesQuoteBuilder from '@/pages/sales-quote-builder';
-import SalesInvoicing from '@/pages/sales-invoicing';
-import SalesRepDashboard from '@/pages/sales-rep-dashboard';
-import SalesCrmPage from '@/pages/sales-crm';
-import QuoteDetail from '@/pages/quote-detail';
-import Birthstones from '@/pages/birthstones';
-import SupplierDetail from '@/pages/supplier-detail';
-import Governance from '@/pages/governance';
-import SettingsPage from '@/pages/settings';
-import SuperAdminPage from '@/pages/super-admin';
-import Procurement from '@/pages/procurement';
-import ReportingPage from '@/pages/reporting';
-import BusinessReportingPage from '@/pages/business-reporting';
-import PaymentsFinancePage from '@/pages/payments-finance';
-import PricingPage from '@/pages/pricing';
-import SupportPage from '@/pages/support';
 import { Shell } from '@/components/shell';
 import { OperatorProvider, useOperator } from '@/lib/operator';
 import {
@@ -52,7 +16,55 @@ import { ensurePublicGtmLoaded } from '@/lib/gtm';
 import { useGetCurrentAuthUser, type AuthUserEnvelope } from '@workspace/api-client-react';
 import { Redirect, Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
 
+const NotFound = lazy(() => import('@/pages/not-found'));
+const Home = lazy(() => import('@/pages/home'));
+const Login = lazy(() => import('@/pages/login'));
+const InventoryTrackingPage = lazy(() => import('@/pages/inventory-tracking'));
+const InteractiveWarehousePage = lazy(() => import('@/pages/interactive-warehouse'));
+const PublicShowroomsPage = lazy(() => import('@/pages/public-showrooms'));
+const EtchProcurementPage = lazy(() => import('@/pages/etch-procurement'));
+const FraudPreventionPage = lazy(() => import('@/pages/fraud-prevention'));
+const ByoppPage = lazy(() => import('@/pages/byopp'));
+const FaqPage = lazy(() => import('@/pages/faq'));
+const IdkYetPage = lazy(() => import('@/pages/idk-yet'));
+const OwnYourDataPage = lazy(() => import('@/pages/own-your-data'));
+const OnsiteInventory = lazy(() => import('@/pages/onsite-inventory'));
+const VanessaOnboardingPage = lazy(() => import('@/pages/vanessa-onboarding'));
+const InviteAcceptPage = lazy(() => import('@/pages/invite-accept'));
+const StoneInventory = lazy(() => import('@/pages/stone-inventory'));
+const Warehouse = lazy(() => import('@/pages/warehouse'));
+const Payments = lazy(() => import('@/pages/payments'));
+const Clients = lazy(() => import('@/pages/clients'));
+const SlabDetail = lazy(() => import('@/pages/slab-detail'));
+const SalesQuoteBuilder = lazy(() => import('@/pages/sales-quote-builder'));
+const SalesInvoicing = lazy(() => import('@/pages/sales-invoicing'));
+const SalesRepDashboard = lazy(() => import('@/pages/sales-rep-dashboard'));
+const SalesCrmPage = lazy(() => import('@/pages/sales-crm'));
+const QuoteDetail = lazy(() => import('@/pages/quote-detail'));
+const Birthstones = lazy(() => import('@/pages/birthstones'));
+const SupplierDetail = lazy(() => import('@/pages/supplier-detail'));
+const Governance = lazy(() => import('@/pages/governance'));
+const SettingsPage = lazy(() => import('@/pages/settings'));
+const SuperAdminPage = lazy(() => import('@/pages/super-admin'));
+const Procurement = lazy(() => import('@/pages/procurement'));
+const ReportingPage = lazy(() => import('@/pages/reporting'));
+const BusinessReportingPage = lazy(() => import('@/pages/business-reporting'));
+const PaymentsFinancePage = lazy(() => import('@/pages/payments-finance'));
+const PricingPage = lazy(() => import('@/pages/pricing'));
+const SupportPage = lazy(() => import('@/pages/support'));
+
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: false } } });
+
+function RouteLoading() {
+  return (
+    <div
+      className="grid min-h-[50vh] place-items-center px-6 py-16 text-sm text-[#5C5A54]"
+      role="status"
+    >
+      Loading page…
+    </div>
+  );
+}
 
 function WorkspaceRoutes() {
   const [location, setLocation] = useLocation();
@@ -93,28 +105,30 @@ function WorkspaceRoutes() {
   return (
     <Shell>
       <RoutedErrorBoundary>
-        <Switch>
-          <Route path="/inventory" component={StoneInventory} />
-          <Route path="/procurement" component={Procurement} />
-          <Route path="/warehouse" component={Warehouse} />
-          <Route path="/payments" component={Payments} />
-          <Route path="/reporting" component={ReportingPage} />
-          <Route path="/clients" component={Clients} />
-          <Route path="/slabs/:id" component={SlabDetail} />
-          <Route path="/dens" component={Warehouse} />
-          <Route path="/sales-quote-builder" component={SalesQuoteBuilder} />
-          <Route path="/sales-invoicing" component={SalesInvoicing} />
-          <Route path="/sales/:username">{(params) => <SalesRepDashboard params={params} />}</Route>
-          <Route path="/quotes" component={SalesQuoteBuilder} />
-          <Route path="/quotes/:id" component={QuoteDetail} />
-          <Route path="/suppliers" component={Birthstones} />
-          <Route path="/suppliers/:supplierName" component={SupplierDetail} />
-          <Route path="/birthstones" component={Birthstones} />
-          <Route path="/governance" component={Governance} />
-          <Route path="/settings" component={SettingsPage} />
-          <Route path="/super-admin" component={SuperAdminPage} />
-          <Route component={NotFound} />
-        </Switch>
+        <Suspense fallback={<RouteLoading />}>
+          <Switch>
+            <Route path="/inventory" component={StoneInventory} />
+            <Route path="/procurement" component={Procurement} />
+            <Route path="/warehouse" component={Warehouse} />
+            <Route path="/payments" component={Payments} />
+            <Route path="/reporting" component={ReportingPage} />
+            <Route path="/clients" component={Clients} />
+            <Route path="/slabs/:id" component={SlabDetail} />
+            <Route path="/dens" component={Warehouse} />
+            <Route path="/sales-quote-builder" component={SalesQuoteBuilder} />
+            <Route path="/sales-invoicing" component={SalesInvoicing} />
+            <Route path="/sales/:username">{(params) => <SalesRepDashboard params={params} />}</Route>
+            <Route path="/quotes" component={SalesQuoteBuilder} />
+            <Route path="/quotes/:id" component={QuoteDetail} />
+            <Route path="/suppliers" component={Birthstones} />
+            <Route path="/suppliers/:supplierName" component={SupplierDetail} />
+            <Route path="/birthstones" component={Birthstones} />
+            <Route path="/governance" component={Governance} />
+            <Route path="/settings" component={SettingsPage} />
+            <Route path="/super-admin" component={SuperAdminPage} />
+            <Route component={NotFound} />
+          </Switch>
+        </Suspense>
       </RoutedErrorBoundary>
     </Shell>
   );
@@ -327,7 +341,9 @@ function App() {
           <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
             <PostHogTracker />
             <PublicGtmTracker />
-            <Router />
+            <Suspense fallback={<RouteLoading />}>
+              <Router />
+            </Suspense>
           </WouterRouter>
         </OperatorProvider>
         <Toaster />
