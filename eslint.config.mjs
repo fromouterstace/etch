@@ -17,6 +17,8 @@ export default tseslint.config(
       "attached_assets/**",
     ],
   },
+  // Inline "eslint-disable" comments are ignored so a violation cannot be hidden.
+  { linterOptions: { noInlineConfig: true } },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
