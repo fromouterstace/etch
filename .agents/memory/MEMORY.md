@@ -4,7 +4,7 @@
 - [Facility roles](facility-roles.md) — Site 1 (e.g. HOU) is a nonpublic-facing warehouse; Site 2 (e.g. TCF) is a public-facing retail storefront; read names/codes/zones from organization_facilities.
 - [Development schema push drift](development-schema-push-drift.md) — If Drizzle push tries to drop the supplier composite key, do not force it; inspect the dependent foreign key and apply only the intended additive change.
 - [Canonical supplier test documents](canonical-supplier-test-documents.md) — Use the attached TH-0236/25 supplier invoice and packing list as the canonical ingest test pair.
-- [Dev Postgres role bypasses RLS](rls-dev-role.md) — Local DB role has BYPASSRLS; verify pg_class/pg_policy flags and GUC context isolation rather than trusting local query denials.
+- [Database roles can bypass RLS](rls-dev-role.md) — Development and production audit roles may bypass RLS; verify runtime role, pg_class/pg_policy flags, and tenant GUC isolation.
 - [One email per organization](one-email-one-org.md) — Standing rule: 1 email = 1 active org/tenant; block creating or joining a second org with an email that already has one.
 - [Paid invoice Den transition](paid-invoice-den-transition.md) — Tax feeds quote and invoice builders; paid invoices in Den 3.0.0 move to 3.0.1 after the refund window.
 - [Financial staging and the 1-3-7 Double Play](financial-staging-double-play.md) — 0.0.x and 3.0.x are AP/AR financial staging rails, distinct from physical site steps.
