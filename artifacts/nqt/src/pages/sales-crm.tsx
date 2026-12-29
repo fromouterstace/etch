@@ -291,6 +291,8 @@ function ProductImage({
     <img
       src={assetUrl(src)}
       alt={alt}
+      loading="lazy"
+      decoding="async"
       className={`mx-auto block h-auto w-auto max-w-full object-contain ${className}`}
     />
   );

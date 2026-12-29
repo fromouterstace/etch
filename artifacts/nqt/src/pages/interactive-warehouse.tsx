@@ -221,6 +221,8 @@ export default function InteractiveWarehousePage() {
                 <img
                   src={assetUrl("/images/interactive-warehouse/warehouse-overview.jpg")}
                   alt="Etch Enhanced QBR Warehouse System overview showing Den phases, 21-stage lifecycle distribution, and recent movement memos"
+                  loading="lazy"
+                  decoding="async"
                   className="block w-full h-auto"
                 />
               </div>
@@ -237,6 +239,8 @@ export default function InteractiveWarehousePage() {
                 <img
                   src={assetUrl("/images/interactive-warehouse/warehouse-grid.jpg")}
                   alt="Etch Interactive Warehouse Grid displaying OTW, Houston Port Warehouse, TCF Dallas Showroom, and Post-Sale steps"
+                  loading="lazy"
+                  decoding="async"
                   className="block w-full h-auto"
                 />
               </div>
@@ -379,6 +383,8 @@ export default function InteractiveWarehousePage() {
               <img
                 src={assetUrl("/images/interactive-warehouse/warehouse-bays.jpg")}
                 alt="HOU Physical Storage Bays (Bundles) 1.1.0 through 1.10.9 across Zones 1 to 4"
+                loading="lazy"
+                decoding="async"
                 className="block w-full h-auto"
               />
             </div>
@@ -437,6 +443,8 @@ export default function InteractiveWarehousePage() {
                 <img
                   src={assetUrl("/images/interactive-warehouse/movement-memo-drawer.jpg")}
                   alt="Etch slab drawer for Bay 2.1.0 displaying immutable Movement Memos audit history"
+                  loading="lazy"
+                  decoding="async"
                   className="block w-full h-auto"
                 />
               </div>
@@ -478,6 +486,8 @@ export default function InteractiveWarehousePage() {
                 <img
                   src={assetUrl("/images/interactive-warehouse/warehouse-operations-preview.jpg")}
                   alt="Design preview of Etch Operations tab showing Stuck stone, Today's moves, Bay capacity, Pending approvals, and Movement velocity"
+                  loading="lazy"
+                  decoding="async"
                   className="block w-full h-auto"
                 />
               </div>

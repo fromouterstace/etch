@@ -328,6 +328,8 @@ function LightFeatureCard({ card }: { card: FeatureCardItem }) {
         <img
           src={assetUrl(card.image)}
           alt={card.imageAlt}
+          loading="lazy"
+          decoding="async"
           className="block w-full h-auto object-cover"
         />
       </div>
@@ -418,8 +420,11 @@ export default function Home() {
               </div>
               <div className="lg:col-span-6">
                 <img
-                  src={assetUrl("/images/landing/hero-home-page26.jpg")}
+                  src={assetUrl("/images/landing/hero-home-page26.webp")}
                   alt="Etch Natural Stone Inventory on a mobile phone beside the Interactive Warehouse Grid"
+                  loading="eager"
+                  fetchPriority="high"
+                  decoding="async"
                   className="block w-full h-auto object-contain"
                 />
               </div>
@@ -658,6 +663,8 @@ export default function Home() {
                       <img
                         src={assetUrl(logo.src)}
                         alt={logo.alt}
+                        loading="lazy"
+                        decoding="async"
                         className="max-h-8 w-auto object-contain"
                       />
                     </div>
@@ -675,6 +682,8 @@ export default function Home() {
                   <img
                     src={assetUrl("/images/landing/logo-affirm.jpg")}
                     alt="Affirm"
+                    loading="lazy"
+                    decoding="async"
                     className="max-h-9 w-auto object-contain"
                   />
                 </div>

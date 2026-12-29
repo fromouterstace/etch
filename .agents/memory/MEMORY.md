@@ -17,3 +17,4 @@
 - [Order ordinal N-one is per-supplier](order-ordinal-per-supplier.md) — N-one (<ordinal><YY>) is scoped per (organization_id, supplier_code, calendar year), not org-wide.
 - [Tenant-local quote dates](tenant-local-quote-dates.md) — Sales quote ID calendar dates must use the tenant's configured IANA timezone, not server or browser time.
 - [CSP framing policy](content-security-policy-embedding.md) — Production pages are self-origin framed; public showroom pages use shareable links rather than customer-site iframes.
+- [Zod Rollup warnings](zod-rollup-comment-warning.md) — Keep the package-local fix limited to false-positive prose comments; remove it once upstream publishes the fix.

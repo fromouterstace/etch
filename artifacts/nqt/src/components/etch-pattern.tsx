@@ -6,6 +6,9 @@ export function EtchPattern({ className = "" }: { className?: string }) {
       src={BACKDROP_URL}
       alt=""
       aria-hidden="true"
+      loading="eager"
+      fetchPriority="low"
+      decoding="async"
       className={`object-cover object-center select-none ${className}`}
     />
   );

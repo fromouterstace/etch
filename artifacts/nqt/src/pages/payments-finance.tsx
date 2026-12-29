@@ -18,7 +18,7 @@ function Eyebrow({ children, dark = false }: { children: string; dark?: boolean 
 }
 
 function Screenshot({ src, alt, className = "" }: { src: string; alt: string; className?: string }) {
-  return <img src={assetUrl(src)} alt={alt} className={`block h-auto w-full rounded-xl border border-black/5 shadow-[0_16px_40px_rgba(0,0,0,0.1)] ${className}`} />;
+  return <img src={assetUrl(src)} alt={alt} loading="lazy" decoding="async" className={`block h-auto w-full rounded-xl border border-black/5 shadow-[0_16px_40px_rgba(0,0,0,0.1)] ${className}`} />;
 }
 
 export default function PaymentsFinancePage() {

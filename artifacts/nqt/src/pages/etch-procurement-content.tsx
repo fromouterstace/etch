@@ -107,6 +107,8 @@ export default function EtchProcurementContent() {
                   <img
                     src={assetUrl("/images/etch-procurement/shipping-docs-checklist.jpg")}
                     alt="Container 126.3 shipping-document checklist showing ten of eighteen documents received"
+                    loading="lazy"
+                    decoding="async"
                     className="block h-auto w-full"
                   />
                 </div>
@@ -373,7 +375,7 @@ function Eyebrow({ children, dark = false }: { children: ReactNode; dark?: boole
 function ProductImage({ src, alt }: { src: string; alt: string }) {
   return (
     <div className="overflow-hidden rounded-xl border border-black/5 bg-white shadow-[0_16px_40px_rgba(0,0,0,0.1)]">
-      <img src={assetUrl(src)} alt={alt} className="block h-auto w-full" />
+      <img src={assetUrl(src)} alt={alt} loading="lazy" decoding="async" className="block h-auto w-full" />
     </div>
   );
 }

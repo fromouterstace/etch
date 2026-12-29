@@ -489,6 +489,8 @@ function BundleDetailsModal({
               <img
                 src={resolvedPhotoUrl}
                 alt={`${lead.speciesName} — ${lead.qbrBundleId ?? lead.qbrSlabId}`}
+                loading="lazy"
+                decoding="async"
                 className="w-full max-h-[45vh] object-contain bg-black"
               />
             </div>

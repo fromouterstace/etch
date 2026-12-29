@@ -113,7 +113,7 @@ export default function InventoryTrackingPage() {
         <Eyebrow>SEE IT IN ETCH</Eyebrow><h2 className="mt-2.5 text-[30px] font-bold sm:text-[38px]" style={DISPLAY_FONT}>Every slab has a story. Open it in one click.</h2>
         <p className="mt-3 max-w-[680px] text-[14.5px] leading-[1.65] text-[#45433E]">Slab detail. Tap any bay to see the slab, its sales price, the quote holding it, and every move it has made.</p>
         <div className="mt-7 overflow-hidden rounded-xl border border-black/5 bg-white shadow-[0_16px_40px_rgba(0,0,0,0.1)]">
-          <img src={assetUrl("/images/landing/feature-slab-tracking.jpg")} alt="Slab detail drawer showing the slab's price, quote hold, and movement memo history" className="block h-auto w-full" />
+          <img src={assetUrl("/images/landing/feature-slab-tracking.jpg")} alt="Slab detail drawer showing the slab's price, quote hold, and movement memo history" loading="lazy" decoding="async" className="block h-auto w-full" />
         </div>
         <div className="mt-7 grid gap-5 md:grid-cols-2">
           <article className="rounded-2xl bg-[#F4F3EE] p-6"><Eyebrow>SAFE BY DESIGN</Eyebrow><h3 className="mt-2 text-[20px] font-bold" style={DISPLAY_FONT}>Data you can trust.</h3></article>

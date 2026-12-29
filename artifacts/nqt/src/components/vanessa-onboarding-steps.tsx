@@ -370,7 +370,7 @@ function SampleSlabCard({ item }: { item: InventoryRow }) {
     <div className="rounded-xl border border-[#ded5c6] bg-[#fffdf9] p-4">
       <p className="mb-3 text-xs font-semibold text-[#526256]">One sample slab</p>
       <div className="flex items-center gap-3">
-        {sampleImage ? <img src={sampleImage} alt={`Sample ${item.speciesName} slab`} className="h-20 w-24 rounded-lg object-cover" /> : <div className="grid h-20 w-24 place-items-center rounded-lg bg-[#f0ece1] text-xs text-[#778074]">Sample</div>}
+        {sampleImage ? <img src={sampleImage} alt={`Sample ${item.speciesName} slab`} loading="lazy" decoding="async" className="h-20 w-24 rounded-lg object-cover" /> : <div className="grid h-20 w-24 place-items-center rounded-lg bg-[#f0ece1] text-xs text-[#778074]">Sample</div>}
         <div>
           <p className="font-semibold text-[#405448]">{item.speciesName}</p>
           <p className="mt-1 text-xs text-[#778074]">{item.finishName} · {item.lengthIn} × {item.widthIn} in</p>
