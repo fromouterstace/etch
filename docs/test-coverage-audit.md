@@ -32,9 +32,32 @@ At this audit snapshot, Express registers 220 unique API method/path operations.
 | 22 | Sales quote IDs use tenant-local dates | `quotes-settings-api.test.ts`, `nqt-standards.test.ts` | Covered |
 | 23 | Leaving the builder cancels the draft and releases held slabs | `quotes-settings-api.test.ts` (held-slab release + Movement Memo on `/cancel-draft`), `quote-draft-exit.test.ts` (`pagehide`/unmount `keepalive` cleanup) | Covered for API & exit controller; live browser `pagehide` not covered |
 | 24 | Invoice step order, edit audit, and payment/refund protections | `sales-invoicing.test.ts`, `rls-and-composite-uniques.test.ts`, `payment-providers.test.ts`, `quotes-settings-api.test.ts`, Stagehand browser verification (`/sales-invoicing`, `/quotes/521`) | Covered |
-| 25 | Cross-origin, CSRF, session rotation, and framing boundaries | `network-boundaries.test.ts`, `security-and-db-contracts.test.ts`, `social-oauth.test.ts`, `api-route-auth.test.ts`, `canon-check`, `smoke` | Partial: cookie flags and rotation are checked statically |
+| 25 | Cross-origin, CSRF, session rotation, and framing boundaries | `session-security.test.ts`, `network-boundaries.test.ts`, `security-and-db-contracts.test.ts`, `social-oauth.test.ts`, `api-route-auth.test.ts`, `canon-check`, `smoke` | Covered for Google web login, expiry, and logout; other providers share the cookie code but are not exercised |
 | 26 | Startup route loading, direct externals, no web source maps, registry-only packages | `api-route-auth.test.ts`, `canon-check` | Covered |
 | 27 | Monitor logs name events and initiators, redacted | `monitor-event-log.test.ts`, `canon-check` | Partial: redaction is tested; initiator lookup is not |
+
+## Domain Canon Traceability
+
+Evidence was located by test names and targeted searches; it is not a line-by-line review of every clause. “Partial” and “Not covered” name what is still open.
+
+| Domain canon rule | Evidence | Status |
+| --- | --- | --- |
+| §1 Identifier formats | `nqt-standards.test.ts`, `nqt-boundaries.test.ts`, `sales-quote-builder.test.ts` | Covered |
+| §2 Den taxonomy and procurement milestones | `nqt-standards.test.ts`, `container-plan-api.test.ts`, `canon-check` | Covered |
+| §3 Den drawer layouts and page actions | `warehouse-grid.test.ts` | Not covered: no component or browser tests for drawer cards, sorting, or action buttons |
+| §3 Quote and invoice flows, public showroom | `sales-quote-builder.test.ts`, `sales-invoicing.test.ts`, `public-inventory.test.ts`, `smoke` | Covered at the API |
+| §3 Signed payment webhooks and tenant email | `billing-email-webhooks.test.ts`, `payment-webhook-reconcile.test.ts` | Partial: Stripe paid event to `3.0.0` is tested; Square end to end and live email sending are not |
+| §4 Hierarchy and soft delete | `inventory-rollups.test.ts`, `supplier-delete-api.test.ts`, `canon-check`, `smoke` | Covered, with the documented hard-delete exceptions |
+| §5 Stage 6 to 7 packing-list gate | `destructive-guardrails.test.ts` | Partial: the gate requires some mapped items, not 100% of active slabs, and skips containers with no supplier invoice |
+| §5 Packing-list mapping, AI gateway, bundle photos | `packing-list-validation.test.ts`, `tenant-claude.unit.test.ts`, `bundle-photos.test.ts`, `canon-check` | Covered |
+| §6 Auth, sessions, origins | `session-security.test.ts`, `social-oauth.test.ts`, `network-boundaries.test.ts` | Covered; HSTS and MFA are outside repository tests |
+| §7 Tenant isolation and file storage | `tenant-isolation.test.ts`, `rls-and-composite-uniques.test.ts`, `tenant-files-storage-cost.test.ts` | Covered |
+| §8 Plans, quotas, trial | `usage-quotas.test.ts` | Covered |
+| §9 Super-admin, anchor protection, SEO scoring | `super-admin.test.ts`, `platform-operations.test.ts`, `destructive-guardrails.test.ts` | Covered |
+| §10 Reporting, finance, unit conversion | `reporting.test.ts`, `finance-cogs.test.ts`, `unit-conversions.unit.test.ts` | Covered |
+| §11 Brand | None | Not covered: written rule only |
+| §12-§13 Build and dependencies | `api-route-auth.test.ts`, `canon-check` | Partial: unused and undeclared imports are not checked automatically |
+| §14 Monitor logs | `monitor-event-log.test.ts`, `canon-check` | Partial: initiator lookup is not tested |
 
 ## Verified Gaps
 
@@ -54,5 +77,5 @@ At this audit snapshot, Express registers 220 unique API method/path operations.
 ## Recommended Follow-Up Order
 
 1. Add a browser test harness for the invoice and Ship To workflows.
-2. Add behavior tests for session cookie flags and rotation.
+2. Close the open items in the domain canon traceability table.
 3. Decide whether test-body purity and size limits should become enforceable lint rules.

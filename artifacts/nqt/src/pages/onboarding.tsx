@@ -789,7 +789,7 @@ export default function OnboardingPage() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => (window.location.href = apiUrl("/api/logout"))}
+              onClick={auth.logout}
               className="rounded-xl"
               data-testid="button-signout-for-new-org"
             >
@@ -835,7 +835,7 @@ export default function OnboardingPage() {
                 variant="ghost"
                 size="sm"
                 className="h-9 rounded-full px-3 text-[#d5e1d8] hover:bg-white/10 hover:text-white"
-                onClick={() => (window.location.href = apiUrl("/api/logout"))}
+                onClick={auth.logout}
                 data-testid="button-onboarding-signout"
               >
                 <LogOut className="mr-1.5 h-3.5 w-3.5" />

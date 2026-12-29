@@ -784,6 +784,22 @@ for (const file of readdirSync(join(ROOT, "scripts/src")).filter((name) => name.
   }
 }
 
+// Guardrail: sign-out is POST-only, so a link or page visit to /api/logout leaves the user signed in.
+for (const file of walk(join(ROOT, "artifacts/nqt/src"))) {
+  if (/(href=\{?|location(\.href)?\s*=\s*)[^\n]*\/api\/logout/.test(readFileSync(file, "utf8"))) {
+    failures.push(`Sign-out violation: ${file.slice(ROOT.length + 1)} must use useAuth().logout, not a link to /api/logout`);
+  }
+}
+
+// Guardrail: inventory is soft-deleted; only the documented tenant and supplier purges may hard-delete.
+const hardDeleteAllowed = ["routes/super-admin.ts", "routes/birthstones.ts"];
+for (const file of walk(join(ROOT, "artifacts/api-server/src"))) {
+  if (file.includes("__tests__") || hardDeleteAllowed.some((allowed) => file.endsWith(allowed))) continue;
+  if (/\.delete\((slabs|bundles|containers|materialOrders|physicalContainers)Table\)/.test(readFileSync(file, "utf8"))) {
+    failures.push(`Soft-delete violation: ${file.slice(ROOT.length + 1)} hard-deletes inventory rows; set status = -1`);
+  }
+}
+
 if (failures.length > 0) {
   for (const f of failures) console.error(`FAIL  ${f}`);
   process.exit(1);

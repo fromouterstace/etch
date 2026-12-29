@@ -22,6 +22,7 @@ import {
   BookOpen,
   ChevronDown,
 } from "lucide-react";
+import { useAuth } from "@workspace/replit-auth-web";
 import { useOperator } from "@/lib/operator";
 import { salesProfileSlug } from "@/lib/operator-selection";
 import { cn } from "@/lib/utils";
@@ -122,6 +123,7 @@ function SidebarOperatorFooter({
   selectionReady: boolean;
   close: () => void;
 }) {
+  const { logout } = useAuth();
   return (
     <div className="border-t border-border px-4 py-3 space-y-2">
       <div className="flex items-center gap-2.5">
@@ -146,14 +148,15 @@ function SidebarOperatorFooter({
         >
           <Settings className="w-4 h-4" />
         </Link>
-        <a
-          href={apiUrl("/api/logout")}
+        <button
+          type="button"
+          onClick={logout}
           data-testid="link-sign-out"
           className="p-1.5 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground"
           title="Sign out"
         >
           <LogOut className="w-4 h-4" />
-        </a>
+        </button>
       </div>
     </div>
   );
