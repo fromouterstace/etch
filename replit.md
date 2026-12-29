@@ -75,6 +75,7 @@ Multi-tenant SaaS natural stone inventory, warehouse Den tracking, 23-stage Move
 
 - **OpenAPI Codegen Required:** Any change to `lib/api-spec/openapi.yaml` must be followed by `pnpm --filter @workspace/api-spec run codegen` before typechecking.
 - **Connection Boundaries:** Keep browser API requests same-origin by default; deliberate cross-origin clients must use exact HTTPS origins in `CORS_ALLOWED_ORIGINS`. Keep server `fetch` calls behind the outbound host guard, and route user-supplied website reads through the DNS-pinned public fetch helper. Public showroom pages remain link-accessible, but production framing is self-origin only; do not generate customer-site iframe snippets. Development CSP may additionally allow Replit preview origins. Signature-verified webhooks remain intentionally reachable.
+- **Before changing auth, CORS, build, dependencies, brand, or monitors:** follow domain canon sections 6 and 11-14; `canon-check` enforces the security, build, and supply-chain rules.
 - **Packing-List Revalidation Order:** Always preserve and sort by `rowNumber` before revalidating `slabItems` in `commit-packing-list`, or regrouped rows will fail the assignment hash check with HTTP 409.
 - **Site TCF Slab Count:** Count all slabs with `whId === 2` (including intake stages 12–14 at `2.0.0–2.0.2`), not just showroom + quoted slabs.
 - **Build Env Vars:** Building `@workspace/nqt` from the shell requires `PORT=25843 BASE_PATH=/`.

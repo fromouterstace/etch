@@ -1,6 +1,6 @@
 # App Test and Canon Coverage Audit
 
-This map connects the 24 mandatory rules in `docs/testing-canon.md` to current automated evidence. “Covered” means a focused test or gate exists for the core rule; it does not claim exhaustive combinations or live-provider testing. “Partial” identifies a specific boundary that still lacks direct verification.
+This map connects the 27 mandatory rules in `docs/testing-canon.md` to current automated evidence. “Covered” means a focused test or gate exists for the core rule; it does not claim exhaustive combinations or live-provider testing. “Partial” identifies a specific boundary that still lacks direct verification.
 
 At this audit snapshot, Express registers 220 unique API method/path operations. The runtime route test checks all 201 session-protected operations, with 19 explicit public, mobile-token, or webhook exceptions. The same test verifies all 110 operations declared in `openapi.yaml` are mounted, enforces exact alignment between OpenAPI `security` declarations (`sessionCookie` / `bearerAuth` vs. `security: []`) and runtime auth rules, and requires every remaining runtime route to match an explicit exclusion policy.
 
@@ -32,6 +32,9 @@ At this audit snapshot, Express registers 220 unique API method/path operations.
 | 22 | Sales quote IDs use tenant-local dates | `quotes-settings-api.test.ts`, `nqt-standards.test.ts` | Covered |
 | 23 | Leaving the builder cancels the draft and releases held slabs | `quotes-settings-api.test.ts` (held-slab release + Movement Memo on `/cancel-draft`), `quote-draft-exit.test.ts` (`pagehide`/unmount `keepalive` cleanup) | Covered for API & exit controller; live browser `pagehide` not covered |
 | 24 | Invoice step order, edit audit, and payment/refund protections | `sales-invoicing.test.ts`, `rls-and-composite-uniques.test.ts`, `payment-providers.test.ts`, `quotes-settings-api.test.ts`, Stagehand browser verification (`/sales-invoicing`, `/quotes/521`) | Covered |
+| 25 | Cross-origin, CSRF, session rotation, and framing boundaries | `network-boundaries.test.ts`, `security-and-db-contracts.test.ts`, `social-oauth.test.ts`, `api-route-auth.test.ts`, `canon-check`, `smoke` | Partial: cookie flags and rotation are checked statically |
+| 26 | Startup route loading, direct externals, no web source maps, registry-only packages | `api-route-auth.test.ts`, `canon-check` | Covered |
+| 27 | Monitor logs name events and initiators, redacted | `monitor-event-log.test.ts`, `canon-check` | Partial: redaction is tested; initiator lookup is not |
 
 ## Verified Gaps
 
@@ -41,7 +44,8 @@ At this audit snapshot, Express registers 220 unique API method/path operations.
 4. **Test-structure enforcement:** `docs/testing-canon.md` sets unit-test purity, line-count, and focused-case limits, but the current gates do not automatically enforce those limits. ESLint checks code quality and complexity, not test-body size or I/O.
 5. **Manual smoke coverage:** `scripts/src/smoke.ts` intentionally probes a curated sample of protected routes and core web pages rather than every route. The runtime route-auth test now checks every discovered session-protected API operation, but role-specific authorization and tenant data isolation still rely on focused contract suites.
 6. **External-provider paths:** AI ingestion, OAuth, and payment integrations have deterministic contract/unit coverage, but this suite does not perform real Claude, OAuth-provider, hosted-checkout, refund, or dispute transactions. Such live tests require separate test accounts and must not run in the normal `check` gate.
-7. **Non-blocking build/test warnings:** the production web build emits a 2.3 MB JavaScript chunk warning (about 648 KB gzip) and Zod annotation warnings. The API test suite also emits a PostgreSQL client-query deprecation warning. All gates pass; these warnings have no owner or budget gate yet.
+7. **Non-blocking warnings:** the API test suite emits a PostgreSQL client-query deprecation warning. Bundle size has no automated budget gate.
+8. **Security features not present:** MFA is not implemented. HSTS comes from the hosting platform and has no repository check. The production database role's RLS bypass status for the published API is unverified.
 
 ## Gate Alignment
 
@@ -49,7 +53,6 @@ At this audit snapshot, Express registers 220 unique API method/path operations.
 
 ## Recommended Follow-Up Order
 
-1. Add a browser test harness for the invoice and Ship To workflows; cover the expanded client row, required Ship To confirmation before slabs, and the three-action detail view.
-2. Extend the quote-cancellation regression to seed a held slab, call `/api/quotes/:id/cancel-draft`, and assert restored bay, cleared reservation, inactive quote, and Movement Memo.
-3. Expand OpenAPI coverage to the remaining runtime operations, or document which route groups are intentionally excluded from generated client contracts.
-4. Decide whether test-body purity and size limits should become enforceable lint rules or remain reviewed standards; implement the chosen policy in `canon-check`.
+1. Add a browser test harness for the invoice and Ship To workflows.
+2. Add behavior tests for session cookie flags and rotation.
+3. Decide whether test-body purity and size limits should become enforceable lint rules.

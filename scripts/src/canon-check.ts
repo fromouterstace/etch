@@ -752,6 +752,38 @@ for (const requiredToken of [
   }
 }
 
+// Guardrails: browser boundary, session, build, supply-chain, and monitor-log rules (testing canon 25-27).
+const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
+const apiApp = read("artifacts/api-server/src/app.ts");
+if (/origin:\s*(true|["']\*["'])/.test(apiApp) || !apiApp.includes("shouldBlockBrowserRequest") || !apiApp.includes("app.use(csrfProtectionMiddleware)")) {
+  failures.push("Browser boundary violation: app.ts must keep the origin allowlist and CSRF middleware, with no wildcard CORS");
+}
+const authRoutes = read("artifacts/api-server/src/routes/auth.ts");
+if (!/httpOnly: true,\s*secure: true,\s*sameSite: 'lax'/.test(authRoutes) || !authRoutes.includes("createSession(data, req.cookies?.[SESSION_COOKIE])")) {
+  failures.push("Session violation: auth.ts must set httpOnly/secure/sameSite cookies and replace the previous session on login");
+}
+if (!/frame-ancestors 'self';/.test(read(".replit"))) {
+  failures.push("Framing violation: production CSP in .replit must keep frame-ancestors 'self' only");
+}
+if (!/sourcemap:\s*false/.test(read("artifacts/nqt/vite.config.ts"))) {
+  failures.push("Build violation: the public web build must not emit source maps");
+}
+const apiDependencies = (JSON.parse(read("artifacts/api-server/package.json")) as { dependencies: Record<string, string> }).dependencies;
+for (const external of ["@anthropic-ai/sdk", "drizzle-orm", "express", "pg", "zod"]) {
+  if (!apiDependencies[external]) failures.push(`Build violation: externalized package "${external}" must be a direct api-server dependency`);
+}
+if (/(tarball:|git\+|type: git)/.test(read("pnpm-lock.yaml"))) {
+  failures.push("Supply-chain violation: pnpm-lock.yaml must not pull packages from Git or direct downloads");
+}
+if (Number(read("pnpm-workspace.yaml").match(/^minimumReleaseAge:\s*(\d+)/m)?.[1] ?? 0) < 1440) {
+  failures.push("Supply-chain violation: minimumReleaseAge must be at least 1440 minutes");
+}
+for (const file of readdirSync(join(ROOT, "scripts/src")).filter((name) => name.endsWith("-monitor.ts"))) {
+  if (!read(`scripts/src/${file}`).includes("logSentEvents(")) {
+    failures.push(`Monitor log violation: ${file} must log each sent event and its initiator with logSentEvents`);
+  }
+}
+
 if (failures.length > 0) {
   for (const f of failures) console.error(`FAIL  ${f}`);
   process.exit(1);

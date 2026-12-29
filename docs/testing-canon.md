@@ -56,6 +56,9 @@ Every invariant below must have at least one direct test or gate mapped in `docs
 22. **Tenant-Local Sales Quote IDs:** Quote ID calendar dates use the tenant's configured IANA timezone, not server or browser time.
 23. **Open Sales Draft Cleanup:** Leaving the quote builder requests cancellation; cancellation marks the draft inactive and releases every held slab to its original bay with Movement Memo history. Browser page-exit cleanup must have an interaction-level regression test.
 24. **Invoice Flow, Edit History & Payments:** The builder requires Client -> Quote -> Confirm Ship To -> Slabs -> Finalize. Quote and unpaid-invoice amount/slab edits require a reason and immutable audit history; payment flows must reject overpayment, prevent cash while hosted checkout is pending, and cap externally-issued refunds to collected funds.
+25. **Browser Session & Connection Boundaries:** Unapproved cross-origin requests are rejected, cookie-authenticated writes require a CSRF token, login rotates the session, and production framing is self-only.
+26. **Build & Supply-Chain Safety:** All routes load at startup, externalized server packages are direct dependencies, the public web build ships no source maps, and packages come only from the registry after the minimum release age.
+27. **Accountable Monitor Logs:** Monitor console entries name each event and its initiator, with emails and credentials removed.
 
 ## Commands & Validation Gates
 

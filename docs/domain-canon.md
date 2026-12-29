@@ -93,7 +93,7 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
 - **Sales Invoicing (`/sales-invoicing`):** The required sequence is **Client → Quote → Confirm Ship To → Slabs → Finalize**. The selected quote must belong to the selected client and have a complete Ship To contact before the rep can add slabs or finalize. `community.ship_to_contacts` requires name, company, email, and phone; address is optional. The rep may optionally add available showroom slabs from `2.(1-N).(0-M)`, then finalizes — assigning `sales_invoice_id = NMMDDYYYYABC` (daily sequence `N` per rep + `MMDDYYYY` + 3-letter rep initials `ABC`), moving every attached slab into **`2.0.5.<sales_invoice_id>`** (`stage = 17`), and emailing the itemized final invoice (including Sales Tax, Payment Processing Fee, and Cash Price).
 - **Quote and Invoice Actions:** Quote/invoice detail pages expose only **Close/Lost Invoice**, **Payments**, and **Edit** as primary actions. Edit supports quote and unpaid issued-invoice amount/slab changes only, requires a reason, and writes an immutable `sales.quote_edit_events` audit snapshot; edits are blocked after any payment. Payments supports cash records and hosted processor checkout, blocks cash while a hosted checkout is pending, and rejects overpayment. Refunds are performed in the processor and then recorded with a reference, capped at the paid balance. Disputes open the processor dashboard; the app does not represent that it adjudicates disputes.
 - **Sales Tax & Refund-Window Finalization:** The organization sales-tax rate feeds both sales quote and invoice builders; issued invoices keep their pricing snapshots. Each invoice also snapshots the configured refund window. After full payment, linked inventory slabs move to Sold Den `3.0.0`; when the invoice's non-null refund-window hours have elapsed from `paid_at`, the worker moves the slabs to Final Den `3.0.1`, records Movement Memos, and closes the invoice and quote. A no-refund or unconfigured window leaves the paid invoice in `3.0.0` for manual movement.
-- **Public Showroom Page (`/showroom/:slug` & `GET /api/public/showroom/:slug`, with `/onsite-inventory` fallback):** Public, unauthenticated tenant-scoped showroom catalog displaying **only** active, unheld stage-15 slabs in Site 2 Dens `2.(1-zoneCount).(0-baysPerZone-1)` (never Site 2 Zone 0 `2.0.x`, Site 1 nonpublic warehouse `1.x.x`, OTW `0.x.x`, or sold `3.x.x`, and never exposing internal supplier cost or quote PII). Uses the organization's `logoUrl` and `websiteUrl` from `organizations` and supports `?embed=1` for iframe embedding.
+- **Public Showroom Page (`/showroom/:slug` & `GET /api/public/showroom/:slug`, with `/onsite-inventory` fallback):** Public, unauthenticated tenant-scoped showroom catalog displaying **only** active, unheld stage-15 slabs in Site 2 Dens `2.(1-zoneCount).(0-baysPerZone-1)` (never Site 2 Zone 0 `2.0.x`, Site 1 nonpublic warehouse `1.x.x`, OTW `0.x.x`, or sold `3.x.x`, and never exposing internal supplier cost or quote PII). Uses the organization's `logoUrl` and `websiteUrl` from `organizations` and is shared as a direct link (external iframe embedding is blocked).
 - **Per-Tenant Outbound Email & Signed Payment Webhooks:** Quote and invoice emails route through the active tenant's configured provider (`email_provider_configs`: Resend, Postmark, or Workspace Gmail). Signed Square and Stripe payment webhooks (`/api/webhooks/payments/:provider/:organizationKey`) auto-reconcile paid sales invoices to Den `3.0.0` (`stage = 19`).
 
 ---
@@ -136,7 +136,10 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
 
 ## 6. Auth & Preview Guardrails
 
-- Keep `cors({ credentials: true, origin: true })` in `artifacts/api-server/src/app.ts`.
+- **Same-origin browser boundary:** Cross-origin requests are rejected unless the origin is listed exactly in `CORS_ALLOWED_ORIGINS` (`browser-origin-policy.ts`). Never use `origin: true` or a wildcard with credentials. Outbound calls and public-URL fetches follow `docs/network-boundaries.md`.
+- **Sessions:** Session cookies are `httpOnly`, `Secure`, and `SameSite=Lax`. Sessions expire after 7 days, can be revoked server-side, and a browser login replaces the previous session. Cookie-authenticated writes require the `X-CSRF-Token` header.
+- **Response headers:** Production CSP is declared in `.replit` with `frame-ancestors 'self'`; never restore a wildcard or `https:` ancestor, and do not offer customer-site iframe snippets. HSTS is currently supplied by the hosting platform, not application code.
+- **Not implemented:** MFA. Do not claim it in product or security copy.
 - Keep `/`, `/login`, and `/login?mode=trial` aligned to the `etch` landing/login design with top-right "Log In" and "Start your Organization's Freeish Trial" buttons.
 - Never display internal authentication provider names in user-facing UI text.
 - **Direct OAuth Login:** `GET /api/auth/providers` returns only boolean capability flags (`{ google, microsoft }`) and never exposes client secrets; OAuth callbacks validate PKCE/state cookies and issue standard `httpOnly` session cookies.
@@ -181,3 +184,34 @@ Every active slab and bundle must obey **Warehouse/Den Parity**: `whId === Numbe
 - **Dedicated `reports` Schema & `security_invoker = true` Views:** Read-only reporting views (`reports.inventory_summary_v`, `reports.sales_pipeline_v`, `reports.finalized_sales_v`, `reports.supplier_performance_v`, `reports.movement_audit_v`) live in the `reports` schema and MUST set `WITH (security_invoker = true)` so PostgreSQL enforces caller RLS rather than view-owner privileges. Tenant-saved report definitions live in `reports.saved_reports` (`organization_id NOT NULL`, forced RLS) and are served via `/api/reporting/saved` and `/api/reporting/views/:viewName`.
 - **Finance COGS, Landed Cost, Variance & Area-Proportional Remnants:** `finance.landed_cost_allocations`, `finance.cost_layers`, `finance.cogs_entries`, `finance.pricing_variances`, and `inventory.remnants` store exact integer-cent money amounts (`bigint`) plus `currency` (default `USD`), enforce `organization_id NOT NULL`, composite tenant FKs, and forced RLS, and follow append-only snapshot semantics (never mutating historical cost layers or COGS entries). Landed costs spread across bundle slabs proportionally by square footage with exact cent conservation (largest-remainder rounding), and stone remnants split slab cost basis proportionally by area (`consumed_sqft / original_slab_sqft`).
 - **Unit Conversion Hard Rule (4 Significant Digits):** `tcf.conversion_factors` stores canonical conversion factors sourced from the 1959 International Yard and Pound Agreement (`LB_TO_KG` = `0.4536` / exact `0.45359237`, `KG_TO_LB` = `2.2046` / exact `2.20462262`, `FT_TO_M` = `0.3048` / exact `0.30480000`, `M_TO_FT` = `3.2808` / exact `3.28083990`). Converted measurement outputs across the app must use 4 significant digits (`roundToSignificantDigits(value, 4)`).
+
+---
+
+## 11. Brand Guardrails
+
+- The wordmark is `etch.` with the stylized `e` from `components/etch-wordmark.tsx`; reuse that component rather than retyping the letter. In the dark header and footer, `tch.` is white.
+- The tagline is exactly **Your business, unsiloed.**
+
+---
+
+## 12. Build & Startup Guardrails
+
+- **All API routes load before the server listens.** Route modules may be split into chunks, but must be imported at startup, never on first request: deferred loading hides routes from the sign-in coverage test.
+- A package marked `external` in `artifacts/api-server/build.mjs` and used by the server must be a direct dependency of `@workspace/api-server`.
+- Public web builds ship no source maps. Signed-in workspace routes, analytics, and error-reporting SDKs load separately from the public entry.
+- Fix bundle-size warnings by splitting or trimming code, not by raising or hiding the threshold.
+
+---
+
+## 13. Dependency Guardrails
+
+- Every import is a declared dependency. Before removing one, confirm no source, config, or CSS file references it.
+- Install only from the package registry (no Git or direct-download sources). Keep `minimumReleaseAge` at one day or more; do not add exclusions beyond the existing platform packages without review.
+
+---
+
+## 14. Monitoring Guardrails
+
+- Every monitor console entry names each event and what initiated it, using `logSentEvents` (`scripts/src/monitor-event-log.ts`). When the initiator cannot be known, say so; never guess.
+- Console entries mask emails and remove credentials.
+
