@@ -55,6 +55,6 @@
     "@sentry/react": "^11.27.0",
     "@sentry/replay": "^11.27.0",
     "@workspace/replit-auth-web": "workspace:*",
-    "posthog-js": "^1.458.7"
+    "posthog-js": "^1.467.13"
   }
 }
