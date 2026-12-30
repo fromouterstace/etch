@@ -52,6 +52,8 @@ import {
 } from "@workspace/db";
 import { listMaterialCatalog } from "../lib/material-catalog";
 import { runSeoAeoGeoAudit } from "../lib/seoAeoGeoAudit";
+import { platformAdminRateLimitMiddleware } from "../middlewares/requestRateLimitMiddleware";
+import { isValidEmailAddress } from "../lib/email-validation";
 import {
   AdminStripeBillingError,
   createAdminFullInvoiceRefund,
@@ -148,7 +150,7 @@ async function recordAdminAction(
   await db.insert(platformAdminAuditEventsTable).values(auditValues(req, res, input));
 }
 
-router.use("/super-admin", requirePlatformAdmin, trustedRlsContextMiddleware);
+router.use("/super-admin", platformAdminRateLimitMiddleware, requirePlatformAdmin, trustedRlsContextMiddleware);
 router.use("/super-admin", requireAdminReason);
 
 router.get("/super-admin/admin-roles", requireMasterAdminRole, async (req, res, next) => {
@@ -180,7 +182,7 @@ router.post("/super-admin/admin-roles", requireMasterAdmin, async (req, res, nex
   try {
     const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
     const role = req.body?.role as PlatformAdminRole;
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!isValidEmailAddress(email)) {
       res.status(400).json({ error: "Enter a valid admin email address." });
       return;
     }

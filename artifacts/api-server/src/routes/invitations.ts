@@ -2,6 +2,7 @@ import { Router, type IRouter, type Request } from "express";
 import { and, desc, eq } from "drizzle-orm";
 import { db, organizationInvitationsTable } from "@workspace/db";
 import { getTenantOrgId } from "../middlewares/tenantMiddleware";
+import { isValidEmailAddress } from "../lib/email-validation";
 import {
   buildInvitationEmailRaw,
   generateInviteToken,
@@ -79,7 +80,7 @@ router.post("/invitations", async (req, res, next) => {
     };
 
     const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!isValidEmailAddress(email)) {
       res.status(400).json({ error: "Enter a valid staff email address." });
       return;
     }

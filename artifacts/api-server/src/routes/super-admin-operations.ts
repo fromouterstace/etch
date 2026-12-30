@@ -22,6 +22,7 @@ import { getGoogleDriveStatus } from "../lib/google-drive";
 import { getPlatformAdminRole } from "../lib/superAdmin";
 import { trustedRlsContextMiddleware } from "../middlewares/rlsContextMiddleware";
 import { invalidateRateLimitOverrideCache } from "../middlewares/rateLimitMiddleware";
+import { platformAdminRateLimitMiddleware } from "../middlewares/requestRateLimitMiddleware";
 import {
   buildFeatureFlagScopeKey,
   evaluateFeatureFlag,
@@ -235,7 +236,13 @@ function serializeAnnouncement(row: typeof platformAnnouncementsTable.$inferSele
   };
 }
 
-router.use("/super-admin/operations", requirePlatformAdmin, trustedRlsContextMiddleware, requireAdminReason);
+router.use(
+  "/super-admin/operations",
+  platformAdminRateLimitMiddleware,
+  requirePlatformAdmin,
+  trustedRlsContextMiddleware,
+  requireAdminReason,
+);
 
 router.get("/super-admin/operations/feature-flags", async (_req, res, next) => {
   try {
