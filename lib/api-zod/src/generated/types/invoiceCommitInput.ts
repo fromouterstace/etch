@@ -14,7 +14,10 @@ export interface InvoiceCommitInput {
   createNewSupplier: boolean;
   supplier: SupplierInput;
   invoiceMeta: IngestedInvoiceMeta;
-  /** @minItems 1 */
+  /**
+     * @minItems 1
+     * @maxItems 250
+     */
   lineItems: IngestedLineItem[];
   /** @minLength 1 */
   performedBy: string;

@@ -1,4 +1,5 @@
 import { normalizePublicHttpUrl } from "./safe-public-fetch";
+import { scanHtmlText } from "./html-text";
 
 export type AuditedInventoryItem = {
   stoneClassName: string;
@@ -44,46 +45,13 @@ export function extractPageTextForAudit(html: string): {
   pageTitle: string;
   text: string;
 } {
-  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  const pageTitle = titleMatch
-    ? titleMatch[1]!.replace(/\s+/g, " ").trim().slice(0, 160)
-    : "";
-
-  // Preserve JSON-LD structured product blocks before stripping scripts
-  const jsonLdBlocks: string[] = [];
-  const jsonLdRegex = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
-  let m: RegExpExecArray | null;
-  while ((m = jsonLdRegex.exec(html)) !== null) {
-    const content = m[1]!.trim();
-    if (content) {
-      jsonLdBlocks.push(content);
-    }
-  }
-
-  const stripped = html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
-    .replace(/<svg[\s\S]*?<\/svg>/gi, " ")
-    .replace(/<(?:br|\/p|\/div|\/li|\/tr|\/h[1-6]|\/section|\/article)[^>]*>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/[ \t]+/g, " ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-
-  const combined =
-    jsonLdBlocks.length > 0
-      ? `STRUCTURED JSON-LD:\n${jsonLdBlocks.join("\n")}\n\nPAGE TEXT:\n${stripped}`
-      : stripped;
+  const scanned = scanHtmlText(html, { captureJsonLd: true });
+  const combined = scanned.jsonLdBlocks.length > 0
+    ? `STRUCTURED JSON-LD:\n${scanned.jsonLdBlocks.join("\n")}\n\nPAGE TEXT:\n${scanned.text}`
+    : scanned.text;
 
   return {
-    pageTitle,
+    pageTitle: scanned.pageTitle,
     text: combined,
   };
 }

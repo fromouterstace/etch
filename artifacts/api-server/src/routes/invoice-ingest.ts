@@ -34,6 +34,9 @@ import {
   buildBundleQbr,
   buildSlabQbr,
 } from "../lib/nqt-standards";
+import {
+  validateInvoiceCommitWorkWithinLimits,
+} from "../lib/invoice-commit-limits";
 import { nextOrderOrdinalForYear } from "../lib/procurement";
 import { ensureMaterialCatalogEntry } from "../lib/material-catalog";
 
@@ -47,6 +50,14 @@ const ALLOWED_DOCUMENT_TYPES = new Set([
   "text/plain",
   "text/csv",
 ]);
+function parseCommitInvoiceBody(value: unknown) {
+  const parsed = CommitSupplierInvoiceBody.safeParse(value);
+  if (!parsed.success) return { ok: false as const, error: parsed.error.message };
+  const workLimitError = validateInvoiceCommitWorkWithinLimits(parsed.data.lineItems);
+  if (workLimitError) return { ok: false as const, error: workLimitError };
+  return { ok: true as const, data: parsed.data };
+}
+
 const KNOWN_MIME_TYPES = new Set([
   "application/pdf",
   "image/png",
@@ -528,9 +539,9 @@ Always include at least 1 helpful integrityPrompt (especially if a new supplier 
 
 router.post("/suppliers/commit-invoice", async (req, res, next) => {
   try {
-    const parsed = CommitSupplierInvoiceBody.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: parsed.error.message });
+    const parsed = parseCommitInvoiceBody(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
       return;
     }
 
