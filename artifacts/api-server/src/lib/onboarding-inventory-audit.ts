@@ -1,5 +1,5 @@
 import { normalizePublicHttpUrl } from "./safe-public-fetch";
-import { scanHtmlText } from "./html-text";
+import { hasEmptyElementById, scanHtmlText } from "./html-text";
 
 export type AuditedInventoryItem = {
   stoneClassName: string;
@@ -57,11 +57,46 @@ export function extractPageTextForAudit(html: string): {
 }
 
 export function isEmptyDynamicInventoryShell(html: string): boolean {
-  const emptyResultsPanel =
-    /<div\b[^>]*\bid=["']divPagina["'][^>]*>\s*<\/div>/i.test(html);
+  const emptyResultsPanel = hasEmptyElementById(html, "div", "divPagina");
   const loadsInventoryAfterPageRender =
-    /obterListaBundles\s*\(/i.test(html) || /slabware_loadbundles\.js/i.test(html);
+    containsAsciiIgnoreCase(html, "slabware_loadbundles.js")
+    || containsFunctionCall(html, "obterListaBundles");
   return emptyResultsPanel && loadsInventoryAfterPageRender;
+}
+
+function indexOfAsciiIgnoreCase(value: string, search: string, start: number): number {
+  const normalizedSearch = search.toLowerCase();
+  for (let index = start; index <= value.length - search.length; index += 1) {
+    let matches = true;
+    for (let offset = 0; offset < search.length; offset += 1) {
+      if (value[index + offset]!.toLowerCase() !== normalizedSearch[offset]) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) return index;
+  }
+  return -1;
+}
+
+function containsAsciiIgnoreCase(value: string, search: string): boolean {
+  return indexOfAsciiIgnoreCase(value, search, 0) !== -1;
+}
+
+function containsFunctionCall(value: string, functionName: string): boolean {
+  let foundAt = indexOfAsciiIgnoreCase(value, functionName, 0);
+  while (foundAt !== -1) {
+    let cursor = foundAt + functionName.length;
+    while (isLoaderWhitespace(value[cursor])) cursor += 1;
+    if (value[cursor] === "(") return true;
+    foundAt = indexOfAsciiIgnoreCase(value, functionName, cursor);
+  }
+  return false;
+}
+
+function isLoaderWhitespace(value: string | undefined): boolean {
+  return value === " " || value === "\t" || value === "\n"
+    || value === "\r" || value === "\f" || value === "\v";
 }
 
 export function splitInventoryAuditText(text: string, maxChars = 30000): string[] {

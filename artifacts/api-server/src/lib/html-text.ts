@@ -192,6 +192,18 @@ function hasJsonLdType(rawTag: string): boolean {
   return false;
 }
 
+function readTagAttributeValue(rawTag: string, name: string): string | null {
+  let cursor = 0;
+  while (cursor < rawTag.length) {
+    const attribute = readTagAttribute(rawTag, cursor);
+    if (!attribute) return null;
+    if (attribute.name === name) return attribute.value;
+    if (attribute.next <= cursor) return null;
+    cursor = attribute.next;
+  }
+  return null;
+}
+
 function findClosingTag(html: string, start: number, tagName: string): number {
   const needle = `</${tagName}`;
   let candidate = html.indexOf("<", start);
@@ -208,6 +220,69 @@ function findClosingTag(html: string, start: number, tagName: string): number {
     candidate = html.indexOf("<", candidate + 1);
   }
   return -1;
+}
+
+type HtmlTagScanStep = { found: boolean; next: number };
+
+function skipHtmlComment(html: string, start: number): number {
+  const commentEnd = html.indexOf("-->", start + 4);
+  return commentEnd === -1 ? html.length : commentEnd + 3;
+}
+
+function skipRawHtmlTag(html: string, tagEnd: number, tagName: string): number {
+  const closeStart = findClosingTag(html, tagEnd + 1, tagName);
+  if (closeStart === -1) return html.length;
+  const closeEnd = findTagEnd(html, closeStart + 1);
+  return closeEnd === -1 ? html.length : closeEnd + 1;
+}
+
+function scanHtmlForElement(
+  html: string,
+  cursor: number,
+  elementName: string,
+  elementId: string,
+): HtmlTagScanStep {
+  const tagStart = html.indexOf("<", cursor);
+  if (tagStart === -1) return { found: false, next: html.length };
+  if (html.startsWith("<!--", tagStart)) {
+    return { found: false, next: skipHtmlComment(html, tagStart) };
+  }
+  const tagEnd = findTagEnd(html, tagStart + 1);
+  if (tagEnd === -1) return { found: false, next: html.length };
+  const rawTag = html.slice(tagStart + 1, tagEnd);
+  const tag = parseTag(rawTag);
+  if (!tag) return { found: false, next: tagEnd + 1 };
+  const isMatch = !tag.closing
+    && tag.name === elementName
+    && readTagAttributeValue(rawTag, "id") === elementId
+    && isImmediatelyClosed(html, tagEnd + 1, tag.name);
+  if (isMatch) return { found: true, next: tagEnd + 1 };
+  const next = !tag.closing && !tag.selfClosing && DEFAULT_RAW_TEXT_TAGS.has(tag.name)
+    ? skipRawHtmlTag(html, tagEnd, tag.name)
+    : tagEnd + 1;
+  return { found: false, next };
+}
+
+export function hasEmptyElementById(html: string, elementName: string, elementId: string): boolean {
+  const normalizedName = elementName.toLowerCase();
+  const normalizedId = elementId.toLowerCase();
+  let cursor = 0;
+  while (cursor < html.length) {
+    const step = scanHtmlForElement(html, cursor, normalizedName, normalizedId);
+    if (step.found) return true;
+    if (step.next <= cursor) return false;
+    cursor = step.next;
+  }
+  return false;
+}
+
+function isImmediatelyClosed(html: string, contentStart: number, elementName: string): boolean {
+  const closeStart = skipWhitespace(html, contentStart);
+  if (html[closeStart] !== "<") return false;
+  const closeEnd = findTagEnd(html, closeStart + 1);
+  if (closeEnd === -1) return false;
+  const rawClose = html.slice(closeStart + 1, closeEnd).trim().toLowerCase();
+  return rawClose === `/${elementName}`;
 }
 
 type HtmlScanOptions = { rawTextTags?: ReadonlySet<string>; captureJsonLd?: boolean };
@@ -263,6 +338,8 @@ class HtmlScanner {
   }
 
   private skipComment(html: string, start: number): number {
+    this.visible.appendSpace();
+    if (this.inTitle) this.title.appendSpace();
     const end = html.indexOf("-->", start + 4);
     return end === -1 ? html.length : end + 3;
   }
