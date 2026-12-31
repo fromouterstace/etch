@@ -59,6 +59,17 @@ function parseCommitInvoiceBody(value: unknown) {
   return { ok: true as const, data: parsed.data };
 }
 
+async function processBoundedInvoiceLineItems<T>(
+  lineItems: readonly T[],
+  processLine: (index: number, lineItem: T) => Promise<void>,
+): Promise<void> {
+  for (let idx = 0; idx < MAX_COMMIT_INVOICE_LINE_ITEMS; idx++) {
+    const lineItem = lineItems[idx];
+    if (lineItem === undefined) break;
+    await processLine(idx, lineItem);
+  }
+}
+
 const KNOWN_MIME_TYPES = new Set([
   "application/pdf",
   "image/png",
@@ -1044,11 +1055,7 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         notes: `Order ${orderCode} · material ${materialOrderId} · ${item.bundleCount} crate(s) / ${item.totalSlabCount} total slabs`,
       });
     };
-    for (let idx = 0; idx < MAX_COMMIT_INVOICE_LINE_ITEMS; idx++) {
-      const lineItem = lineItems[idx];
-      if (lineItem === undefined) break;
-      await processMaterialLine(idx, lineItem);
-    }
+    await processBoundedInvoiceLineItems(lineItems, processMaterialLine);
 
     res.status(201).json({
       invoiceId: invoiceRow!.id,
