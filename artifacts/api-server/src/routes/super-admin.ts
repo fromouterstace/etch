@@ -1,4 +1,5 @@
 import { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
+import { rateLimit } from "express-rate-limit";
 import { and, asc, desc, eq, gte, ilike, inArray, or, sql } from "drizzle-orm";
 import { normalizePublicHttpUrl } from "../lib/safe-public-fetch";
 import {
@@ -52,7 +53,6 @@ import {
 } from "@workspace/db";
 import { listMaterialCatalog } from "../lib/material-catalog";
 import { runSeoAeoGeoAudit } from "../lib/seoAeoGeoAudit";
-import { platformAdminRateLimitMiddleware } from "../middlewares/requestRateLimitMiddleware";
 import { isValidEmailAddress } from "../lib/email-validation";
 import {
   AdminStripeBillingError,
@@ -76,6 +76,12 @@ import {
 } from "../lib/usageQuotas";
 
 const router: IRouter = Router();
+const platformAdminRateLimitMiddleware = rateLimit({
+  windowMs: 60_000,
+  limit: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 async function requirePlatformAdmin(req: Request, res: Response, next: NextFunction) {
   try {
@@ -150,7 +156,12 @@ async function recordAdminAction(
   await db.insert(platformAdminAuditEventsTable).values(auditValues(req, res, input));
 }
 
-router.use("/super-admin", platformAdminRateLimitMiddleware, requirePlatformAdmin, trustedRlsContextMiddleware);
+router.use(
+  "/super-admin",
+  platformAdminRateLimitMiddleware,
+  requirePlatformAdmin,
+  trustedRlsContextMiddleware,
+);
 router.use("/super-admin", requireAdminReason);
 
 router.get("/super-admin/admin-roles", requireMasterAdminRole, async (req, res, next) => {

@@ -13,6 +13,7 @@ import {
 } from '@workspace/db';
 import { and, eq, isNull } from 'drizzle-orm';
 import { Router, type IRouter, type Request, type Response } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import * as oidc from 'openid-client';
 
 import {
@@ -53,9 +54,14 @@ import {
   resolveTrustedAppOrigin,
   safeInternalPath,
 } from '../lib/safe-redirect';
-import { authRateLimitMiddleware } from '../middlewares/requestRateLimitMiddleware';
 
 const OIDC_COOKIE_TTL = 10 * 60 * 1000;
+const authRateLimitMiddleware = rateLimit({
+  windowMs: 60_000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 const router: IRouter = Router();
 

@@ -1,4 +1,5 @@
 import { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
+import { rateLimit } from "express-rate-limit";
 import { asc, desc, eq, ne, sql } from "drizzle-orm";
 import {
   db,
@@ -22,7 +23,6 @@ import { getGoogleDriveStatus } from "../lib/google-drive";
 import { getPlatformAdminRole } from "../lib/superAdmin";
 import { trustedRlsContextMiddleware } from "../middlewares/rlsContextMiddleware";
 import { invalidateRateLimitOverrideCache } from "../middlewares/rateLimitMiddleware";
-import { platformAdminRateLimitMiddleware } from "../middlewares/requestRateLimitMiddleware";
 import {
   buildFeatureFlagScopeKey,
   evaluateFeatureFlag,
@@ -40,6 +40,12 @@ import { listLiveStripeBillingPlans, updateStripeProductPrice } from "../lib/str
 import "../lib/refund-window-transitions";
 
 const router: IRouter = Router();
+const platformAdminRateLimitMiddleware = rateLimit({
+  windowMs: 60_000,
+  limit: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 async function requirePlatformAdmin(req: Request, res: Response, next: NextFunction) {
   try {

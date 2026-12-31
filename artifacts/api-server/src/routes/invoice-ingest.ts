@@ -35,6 +35,7 @@ import {
   buildSlabQbr,
 } from "../lib/nqt-standards";
 import {
+  MAX_COMMIT_INVOICE_LINE_ITEMS,
   validateInvoiceCommitWorkWithinLimits,
 } from "../lib/invoice-commit-limits";
 import { nextOrderOrdinalForYear } from "../lib/procurement";
@@ -1043,8 +1044,9 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         notes: `Order ${orderCode} · material ${materialOrderId} · ${item.bundleCount} crate(s) / ${item.totalSlabCount} total slabs`,
       });
     };
-    for (let idx = 0; idx < lineItems.length; idx++) {
-      await processMaterialLine(idx, lineItems[idx]!);
+    const boundedLineItems = lineItems.slice(0, MAX_COMMIT_INVOICE_LINE_ITEMS);
+    for (let idx = 0; idx < boundedLineItems.length; idx++) {
+      await processMaterialLine(idx, boundedLineItems[idx]!);
     }
 
     res.status(201).json({
