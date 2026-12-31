@@ -1,4 +1,5 @@
 import { normalizePublicHttpUrl } from "./safe-public-fetch";
+import { hasEmptyElementById, scanHtmlText } from "./html-text";
 
 export type AuditedInventoryItem = {
   stoneClassName: string;
@@ -44,56 +45,58 @@ export function extractPageTextForAudit(html: string): {
   pageTitle: string;
   text: string;
 } {
-  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  const pageTitle = titleMatch
-    ? titleMatch[1]!.replace(/\s+/g, " ").trim().slice(0, 160)
-    : "";
-
-  // Preserve JSON-LD structured product blocks before stripping scripts
-  const jsonLdBlocks: string[] = [];
-  const jsonLdRegex = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
-  let m: RegExpExecArray | null;
-  while ((m = jsonLdRegex.exec(html)) !== null) {
-    const content = m[1]!.trim();
-    if (content) {
-      jsonLdBlocks.push(content);
-    }
-  }
-
-  const stripped = html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
-    .replace(/<svg[\s\S]*?<\/svg>/gi, " ")
-    .replace(/<(?:br|\/p|\/div|\/li|\/tr|\/h[1-6]|\/section|\/article)[^>]*>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/[ \t]+/g, " ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-
-  const combined =
-    jsonLdBlocks.length > 0
-      ? `STRUCTURED JSON-LD:\n${jsonLdBlocks.join("\n")}\n\nPAGE TEXT:\n${stripped}`
-      : stripped;
+  const scanned = scanHtmlText(html, { captureJsonLd: true });
+  const combined = scanned.jsonLdBlocks.length > 0
+    ? `STRUCTURED JSON-LD:\n${scanned.jsonLdBlocks.join("\n")}\n\nPAGE TEXT:\n${scanned.text}`
+    : scanned.text;
 
   return {
-    pageTitle,
+    pageTitle: scanned.pageTitle,
     text: combined,
   };
 }
 
 export function isEmptyDynamicInventoryShell(html: string): boolean {
-  const emptyResultsPanel =
-    /<div\b[^>]*\bid=["']divPagina["'][^>]*>\s*<\/div>/i.test(html);
+  const emptyResultsPanel = hasEmptyElementById(html, "div", "divPagina");
   const loadsInventoryAfterPageRender =
-    /obterListaBundles\s*\(/i.test(html) || /slabware_loadbundles\.js/i.test(html);
+    containsAsciiIgnoreCase(html, "slabware_loadbundles.js")
+    || containsFunctionCall(html, "obterListaBundles");
   return emptyResultsPanel && loadsInventoryAfterPageRender;
+}
+
+function indexOfAsciiIgnoreCase(value: string, search: string, start: number): number {
+  const normalizedSearch = search.toLowerCase();
+  for (let index = start; index <= value.length - search.length; index += 1) {
+    let matches = true;
+    for (let offset = 0; offset < search.length; offset += 1) {
+      if (value[index + offset]!.toLowerCase() !== normalizedSearch[offset]) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) return index;
+  }
+  return -1;
+}
+
+function containsAsciiIgnoreCase(value: string, search: string): boolean {
+  return indexOfAsciiIgnoreCase(value, search, 0) !== -1;
+}
+
+function containsFunctionCall(value: string, functionName: string): boolean {
+  let foundAt = indexOfAsciiIgnoreCase(value, functionName, 0);
+  while (foundAt !== -1) {
+    let cursor = foundAt + functionName.length;
+    while (isLoaderWhitespace(value[cursor])) cursor += 1;
+    if (value[cursor] === "(") return true;
+    foundAt = indexOfAsciiIgnoreCase(value, functionName, cursor);
+  }
+  return false;
+}
+
+function isLoaderWhitespace(value: string | undefined): boolean {
+  return value === " " || value === "\t" || value === "\n"
+    || value === "\r" || value === "\f" || value === "\v";
 }
 
 export function splitInventoryAuditText(text: string, maxChars = 30000): string[] {

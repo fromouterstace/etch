@@ -1,4 +1,5 @@
 import { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
+import { rateLimit } from "express-rate-limit";
 import { asc, desc, eq, ne, sql } from "drizzle-orm";
 import {
   db,
@@ -39,6 +40,12 @@ import { listLiveStripeBillingPlans, updateStripeProductPrice } from "../lib/str
 import "../lib/refund-window-transitions";
 
 const router: IRouter = Router();
+const platformAdminRateLimitMiddleware = rateLimit({
+  windowMs: 60_000,
+  limit: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 async function requirePlatformAdmin(req: Request, res: Response, next: NextFunction) {
   try {
@@ -235,7 +242,13 @@ function serializeAnnouncement(row: typeof platformAnnouncementsTable.$inferSele
   };
 }
 
-router.use("/super-admin/operations", requirePlatformAdmin, trustedRlsContextMiddleware, requireAdminReason);
+router.use(
+  "/super-admin/operations",
+  platformAdminRateLimitMiddleware,
+  requirePlatformAdmin,
+  trustedRlsContextMiddleware,
+  requireAdminReason,
+);
 
 router.get("/super-admin/operations/feature-flags", async (_req, res, next) => {
   try {

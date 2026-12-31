@@ -13,6 +13,7 @@ import {
 } from '@workspace/db';
 import { and, eq, isNull } from 'drizzle-orm';
 import { Router, type IRouter, type Request, type Response } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import * as oidc from 'openid-client';
 
 import {
@@ -55,6 +56,12 @@ import {
 } from '../lib/safe-redirect';
 
 const OIDC_COOKIE_TTL = 10 * 60 * 1000;
+const authRateLimitMiddleware = rateLimit({
+  windowMs: 60_000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 const router: IRouter = Router();
 
@@ -285,7 +292,7 @@ router.get('/auth/providers', (_req: Request, res: Response) => {
 });
 
 for (const provider of ['google', 'microsoft'] as const satisfies readonly SocialProvider[]) {
-  router.get(`/auth/${provider}`, (req: Request, res: Response) => {
+  router.get(`/auth/${provider}`, authRateLimitMiddleware, (req: Request, res: Response) => {
     const config = getSocialProviderConfig(provider);
     if (!config) {
       res.status(503).json({
@@ -334,7 +341,7 @@ for (const provider of ['google', 'microsoft'] as const satisfies readonly Socia
     redirectToOAuthProvider(res, authorizeUrl, providerOrigin);
   });
 
-  router.get(`/auth/${provider}/callback`, async (req: Request, res: Response) => {
+  router.get(`/auth/${provider}/callback`, authRateLimitMiddleware, async (req: Request, res: Response) => {
     const config = getSocialProviderConfig(provider);
     const savedState = req.cookies?.[`social_${provider}_state`];
     const codeVerifier = req.cookies?.[`social_${provider}_verifier`];
@@ -396,7 +403,7 @@ for (const provider of ['google', 'microsoft'] as const satisfies readonly Socia
   });
 }
 
-router.get('/login', async (req: Request, res: Response) => {
+router.get('/login', authRateLimitMiddleware, async (req: Request, res: Response) => {
   const config = await getOidcConfig();
   const origin = getOrigin(req);
   if (!origin) {
@@ -432,7 +439,7 @@ router.get('/login', async (req: Request, res: Response) => {
 
 // Query params are not validated because the OIDC provider may include
 // parameters not expressed in the schema.
-router.get('/callback', async (req: Request, res: Response) => {
+router.get('/callback', authRateLimitMiddleware, async (req: Request, res: Response) => {
   const config = await getOidcConfig();
   const origin = getOrigin(req);
   if (!origin) {
@@ -562,6 +569,7 @@ router.post('/logout', async (req: Request, res: Response) => {
 
 router.post(
   '/mobile-auth/token-exchange',
+  authRateLimitMiddleware,
   async (req: Request, res: Response) => {
     const parsed = ExchangeMobileAuthorizationCodeBody.safeParse(req.body);
     if (!parsed.success) {

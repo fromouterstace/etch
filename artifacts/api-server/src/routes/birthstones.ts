@@ -31,6 +31,7 @@ import {
   AddSupplierPocResponse,
 } from "@workspace/api-zod";
 import { buildMaterialCode, buildMaterialOrderCode, getStageDef } from "../lib/nqt-standards";
+import { slugifySupplier } from "../lib/supplier-slug";
 import { buildInventoryRollups } from "../lib/inventory-rollups";
 import {
   ensureMaterialCatalogEntry,
@@ -485,15 +486,8 @@ router.delete("/suppliers/:id", async (req, res, next) => {
   }
 });
 
-function slugifySupplier(value: string): string {
-  return value
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
 async function findSupplierByParam(rawParam: string, orgId: number) {
+  if (!rawParam || rawParam.length > 256) return undefined;
   await ensureSuppliersBackfilled(orgId);
   const paramLower = rawParam.toLowerCase();
   const paramSlug = slugifySupplier(rawParam);

@@ -995,8 +995,15 @@ export interface IngestedLineItem {
   stoneFinishName: string;
   /** @nullable */
   existingBirthstoneId?: number | null;
+  /**
+     * @minimum 1
+     * @maximum 2000
+     */
   bundleCount: number;
-  /** @minimum 1 */
+  /**
+     * @minimum 1
+     * @maximum 10000
+     */
   totalSlabCount: number;
   sqFtPerSlab: number;
   pricePerSqFt: number;
@@ -1020,7 +1027,10 @@ export interface InvoiceCommitInput {
   createNewSupplier: boolean;
   supplier: SupplierInput;
   invoiceMeta: IngestedInvoiceMeta;
-  /** @minItems 1 */
+  /**
+     * @minItems 1
+     * @maxItems 250
+     */
   lineItems: IngestedLineItem[];
   /** @minLength 1 */
   performedBy: string;

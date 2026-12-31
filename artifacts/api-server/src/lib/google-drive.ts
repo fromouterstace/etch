@@ -1,4 +1,5 @@
 import { ReplitConnectors } from "@replit/connectors-sdk";
+import { buildDriveFolderSearchQuery } from "./google-drive-query";
 
 const DRIVE_CONNECTOR = "google-drive";
 const ROOT_FOLDER_NAME = "etch-tenants";
@@ -58,9 +59,7 @@ export async function getGoogleDriveStatus(): Promise<GoogleDriveStatus> {
 }
 
 async function findOrCreateFolder(name: string, parentId?: string): Promise<string> {
-  const safeName = name.replace(/'/g, "\\'");
-  const parentClause = parentId ? ` and '${parentId}' in parents` : "";
-  const q = `mimeType = 'application/vnd.google-apps.folder' and name = '${safeName}' and trashed = false${parentClause}`;
+  const q = buildDriveFolderSearchQuery(name, parentId);
   const listRes = await getConnectors().proxy(
     DRIVE_CONNECTOR,
     `/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name)&pageSize=1`,

@@ -9,12 +9,22 @@ export function hashInviteToken(rawToken: string): string {
 }
 
 export function slugifyOrganizationName(name: string): string {
-  const base = name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40);
+  let base = "";
+  let needsSeparator = false;
+  for (const character of name.trim().toLowerCase()) {
+    const code = character.charCodeAt(0);
+    const isAsciiAlphaNumeric =
+      (code >= 97 && code <= 122) || (code >= 48 && code <= 57);
+    if (!isAsciiAlphaNumeric) {
+      needsSeparator = base.length > 0;
+      continue;
+    }
+    if (needsSeparator && base.length < 40) base += "-";
+    if (base.length < 40) base += character;
+    needsSeparator = false;
+    if (base.length === 40) break;
+  }
+  if (base.endsWith("-")) base = base.slice(0, -1);
   return base.length >= 3 ? base : `org-${randomBytes(3).toString("hex")}`;
 }
 

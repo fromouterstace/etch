@@ -1,5 +1,6 @@
 import { callClaudeForPlatform } from "./tenant-claude";
 import { fetchPublicText } from "./safe-public-fetch";
+import { stripHtmlToText } from "./html-text";
 
 export interface SiteProbes {
   hasRobotsTxt: boolean;
@@ -46,12 +47,7 @@ export interface SeoAeoGeoAnalysis {
 }
 
 function stripTags(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  return stripHtmlToText(html);
 }
 
 export function analyzeHtmlForSeoAeoGeo(

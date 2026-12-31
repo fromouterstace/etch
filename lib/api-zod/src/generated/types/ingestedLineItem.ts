@@ -16,8 +16,15 @@ export interface IngestedLineItem {
   stoneFinishName: string;
   /** @nullable */
   existingBirthstoneId?: number | null;
+  /**
+     * @minimum 1
+     * @maximum 2000
+     */
   bundleCount: number;
-  /** @minimum 1 */
+  /**
+     * @minimum 1
+     * @maximum 10000
+     */
   totalSlabCount: number;
   sqFtPerSlab: number;
   pricePerSqFt: number;

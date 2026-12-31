@@ -1966,7 +1966,11 @@ export const ingestSupplierInvoiceResponseSupplierMatchProposedSupplierSupplierC
 
 export const ingestSupplierInvoiceResponseSupplierMatchProposedSupplierNameMin = 1;
 
+export const ingestSupplierInvoiceResponseLineItemsItemBundleCountMin = 1;
+export const ingestSupplierInvoiceResponseLineItemsItemBundleCountMax = 2000;
+
 export const ingestSupplierInvoiceResponseLineItemsItemTotalSlabCountMin = 1;
+export const ingestSupplierInvoiceResponseLineItemsItemTotalSlabCountMax = 10000;
 
 
 
@@ -2005,8 +2009,8 @@ export const IngestSupplierInvoiceResponse = zod.object({
   "stoneFinishId": zod.string(),
   "stoneFinishName": zod.string(),
   "existingBirthstoneId": zod.int().nullish(),
-  "bundleCount": zod.int(),
-  "totalSlabCount": zod.int().min(ingestSupplierInvoiceResponseLineItemsItemTotalSlabCountMin),
+  "bundleCount": zod.int().min(ingestSupplierInvoiceResponseLineItemsItemBundleCountMin).max(ingestSupplierInvoiceResponseLineItemsItemBundleCountMax),
+  "totalSlabCount": zod.int().min(ingestSupplierInvoiceResponseLineItemsItemTotalSlabCountMin).max(ingestSupplierInvoiceResponseLineItemsItemTotalSlabCountMax),
   "sqFtPerSlab": zod.number(),
   "pricePerSqFt": zod.number(),
   "supplierBundleCode": zod.string().nullish(),
@@ -2032,9 +2036,14 @@ export const commitSupplierInvoiceBodySupplierSupplierCodeMax = 6;
 
 export const commitSupplierInvoiceBodySupplierNameMin = 1;
 
+export const commitSupplierInvoiceBodyLineItemsItemBundleCountMin = 1;
+export const commitSupplierInvoiceBodyLineItemsItemBundleCountMax = 2000;
+
 export const commitSupplierInvoiceBodyLineItemsItemTotalSlabCountMin = 1;
+export const commitSupplierInvoiceBodyLineItemsItemTotalSlabCountMax = 10000;
 
 export const commitSupplierInvoiceBodyLineItemsMin = 1;
+export const commitSupplierInvoiceBodyLineItemsMax = 250;
 
 export const commitSupplierInvoiceBodyPerformedByMin = 1;
 
@@ -2076,15 +2085,15 @@ export const CommitSupplierInvoiceBody = zod.object({
   "stoneFinishId": zod.string(),
   "stoneFinishName": zod.string(),
   "existingBirthstoneId": zod.int().nullish(),
-  "bundleCount": zod.int(),
-  "totalSlabCount": zod.int().min(commitSupplierInvoiceBodyLineItemsItemTotalSlabCountMin),
+  "bundleCount": zod.int().min(commitSupplierInvoiceBodyLineItemsItemBundleCountMin).max(commitSupplierInvoiceBodyLineItemsItemBundleCountMax),
+  "totalSlabCount": zod.int().min(commitSupplierInvoiceBodyLineItemsItemTotalSlabCountMin).max(commitSupplierInvoiceBodyLineItemsItemTotalSlabCountMax),
   "sqFtPerSlab": zod.number(),
   "pricePerSqFt": zod.number(),
   "supplierBundleCode": zod.string().nullish(),
   "supplierBlockCode": zod.string().nullish(),
   "confidence": zod.number(),
   "warnings": zod.array(zod.string())
-})).min(commitSupplierInvoiceBodyLineItemsMin),
+})).min(commitSupplierInvoiceBodyLineItemsMin).max(commitSupplierInvoiceBodyLineItemsMax),
   "performedBy": zod.string().min(commitSupplierInvoiceBodyPerformedByMin),
   "document": zod.object({
   "objectPath": zod.string().min(commitSupplierInvoiceBodyDocumentObjectPathMin),

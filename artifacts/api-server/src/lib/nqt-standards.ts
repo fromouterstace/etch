@@ -389,8 +389,10 @@ export function resolveDenForStage(
   opts?: ResolveDenForStageOptions,
 ): ResolvedStageDen {
   const def = getStageDef(stage);
-  const resolveSpecialDen = stageDenResolvers[stage];
-  if (resolveSpecialDen) return resolveSpecialDen(opts ?? {});
+  if (Object.hasOwn(stageDenResolvers, stage)) {
+    const resolveSpecialDen = stageDenResolvers[stage];
+    if (typeof resolveSpecialDen === "function") return resolveSpecialDen(opts ?? {});
+  }
   return { whId: def.phase, whLocationId: null, whSlot: null, denCode: def.denPattern };
 }
 

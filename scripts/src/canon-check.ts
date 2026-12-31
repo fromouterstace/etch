@@ -720,7 +720,7 @@ const opsRouterContent = readFileSync(
   "utf8",
 );
 if (
-  !opsRouterContent.includes('router.use("/super-admin/operations", requirePlatformAdmin, trustedRlsContextMiddleware, requireAdminReason)')
+  !/router\.use\(\s*["']\/super-admin\/operations["'],\s*platformAdminRateLimitMiddleware,\s*requirePlatformAdmin,\s*trustedRlsContextMiddleware,\s*requireAdminReason,\s*\)/.test(opsRouterContent)
 ) {
   failures.push(
     "Master-admin operations guard violation: super-admin-operations.ts must enforce requirePlatformAdmin, trustedRlsContextMiddleware, and requireAdminReason",
