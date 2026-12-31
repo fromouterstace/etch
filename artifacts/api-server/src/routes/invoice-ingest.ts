@@ -1044,9 +1044,10 @@ router.post("/suppliers/commit-invoice", async (req, res, next) => {
         notes: `Order ${orderCode} · material ${materialOrderId} · ${item.bundleCount} crate(s) / ${item.totalSlabCount} total slabs`,
       });
     };
-    const boundedLineItems = lineItems.slice(0, MAX_COMMIT_INVOICE_LINE_ITEMS);
-    for (let idx = 0; idx < boundedLineItems.length; idx++) {
-      await processMaterialLine(idx, boundedLineItems[idx]!);
+    for (let idx = 0; idx < MAX_COMMIT_INVOICE_LINE_ITEMS; idx++) {
+      const lineItem = lineItems[idx];
+      if (lineItem === undefined) break;
+      await processMaterialLine(idx, lineItem);
     }
 
     res.status(201).json({
