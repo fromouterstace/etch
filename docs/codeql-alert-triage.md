@@ -34,4 +34,4 @@ The HTML scanner is linear in input size, limits JSON-LD capture to 20 blocks of
 
 The rate limiters keep bounded in-memory buckets and do not write to PostgreSQL. Their keys use Express's current `req.ip`/socket address and the platform-admin user ID when available. The app does not manually trust `X-Forwarded-For`; verify that the deployed proxy chain makes `req.ip` represent the original client before treating these as per-client limits. Buckets are also process-local, not shared across server replicas. A shared edge or distributed limiter is needed for a global per-client ceiling across replicas.
 
-No tenant data, provider, Drive, or production operations were performed. GitHub alert statuses were not changed; the documented false positives can be dismissed there with these rationales after the code changes are published and rescanned.
+GitHub alert statuses were not changed; review the documented false positives after the branch receives a CodeQL rescan.
